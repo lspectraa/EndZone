@@ -593,12 +593,10 @@ export function PhoneClips({
         </PhoneCardRow>
       ) : (
         <div className="m-lnote">
-          <p>{strip === 'no_key' ? CLIP_TEXT.noKey : CLIP_TEXT.empty}</p>
-          {strip === 'no_key' ? (
-            <button type="button" className="m-btn sm" onClick={onSettings}>
-              {CLIP_TEXT.settings}
-            </button>
-          ) : null}
+          <p>{CLIP_TEXT.empty}</p>
+          <button type="button" className="m-btn sm" onClick={onSettings}>
+            {CLIP_TEXT.settings}
+          </button>
         </div>
       )}
     </section>

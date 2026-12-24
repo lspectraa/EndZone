@@ -6,6 +6,8 @@ import type {
   AddonInfo,
   BreakState,
   ChannelView,
+  ClipSourceCheck,
+  ClipSourceStatus,
   Command,
   CommandResult,
   DetectedKind,
@@ -1296,6 +1298,15 @@ export class BrowserBridge implements Bridge {
       items: feed.enabled && feed.id !== failing ? stories : 0,
       hasImages: false,
     }));
+  }
+
+  /** The preview reads no feeds: a source that is on has "not been read yet". */
+  async getClipSources(): Promise<ClipSourceStatus[]> {
+    return [];
+  }
+
+  async checkClipSource(): Promise<ClipSourceCheck> {
+    throw new BridgeError(DESKTOP_ONLY);
   }
 
   async checkFeed(url: string): Promise<FeedCheck> {

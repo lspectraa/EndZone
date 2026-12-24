@@ -28,8 +28,8 @@ function settingsRows(): typeof ROWS {
 }
 
 /**
- * Settings list: the desktop sections open full-screen (News & clips too: the video key, clip
- * playlists and the way to Manage feeds); Director and Phone are phone pages.
+ * Settings list: the desktop sections open full-screen (News & clips too: the clip channels,
+ * the optional video key and the way to Manage feeds); Director and Phone are phone pages.
  */
 export function SettingsList({
   settings,

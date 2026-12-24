@@ -6,7 +6,7 @@
  * opens in the browser. Nothing is downloaded or rehosted.
  */
 import { validateHttpUrl } from '../bridge/types';
-import type { Clip, EngineMode } from '../types';
+import type { Clip, ClipSourcePref, EngineMode } from '../types';
 import { ageFrom } from './newsFormat';
 
 /** The player's origin. The app's content policy allows frames from here only. */
@@ -21,8 +21,7 @@ export const CLIP_TEXT = {
   sheetTitle: 'Clip',
   /** The big word on a clip's art, where a story has its category. */
   word: 'CLIP',
-  noKey: 'Clip playlists need a video API key before they can load.',
-  empty: 'No clips yet. Your clip playlists are checked every 15 minutes.',
+  empty: 'No clips yet. Your clip channels are read every 15 minutes; Settings shows how each one is doing.',
   settings: 'Open News & clips',
   outside: 'Open in browser',
   foot: 'Plays in the official YouTube player. Live sound is off while a clip is open.',
@@ -33,7 +32,7 @@ export type ClipFailure =
   'demo' | 'no_video' | 'bad_id' | 'offline' | 'gone' | 'not_allowed' | 'refused' | 'timeout' | 'error';
 
 export const CLIP_FAILURE_TEXT: Readonly<Record<ClipFailure, string>> = {
-  demo: 'This is a demo clip, so there is no video behind it. With live scores on, clips come from the playlists in Settings › News & clips.',
+  demo: 'This is a demo clip, so there is no video behind it. With live scores on, clips come from the channels in Settings › News & clips.',
   no_video: 'This clip came without a video the app can play.',
   bad_id: 'This clip’s video id is not valid, so the app can’t play it.',
   offline: 'You’re offline. The clip starts when the connection is back.',
@@ -98,18 +97,16 @@ export function clipName(clip: Pick<Clip, 'title' | 'channel' | 'durationSecs'>)
     .join(', ');
 }
 
-/** What the Clips section shows. `hidden`: clips aren't set up, so there is no section. */
-export type ClipStrip = 'list' | 'no_key' | 'empty' | 'hidden';
+/** What the Clips section shows. `hidden`: no channel is on, so there is no section. */
+export type ClipStrip = 'list' | 'empty' | 'hidden';
 
 export function clipStrip(from: {
   clips: readonly Clip[];
   mode: EngineMode;
-  playlists: readonly string[];
-  keyHint: string;
+  sources: readonly ClipSourcePref[];
 }): ClipStrip {
   if (from.clips.length > 0) return 'list';
-  if (from.mode === 'demo' || from.playlists.length === 0) return 'hidden';
-  return from.keyHint === 'not set' ? 'no_key' : 'empty';
+  return from.mode === 'demo' || !from.sources.some((s) => s.enabled) ? 'hidden' : 'empty';
 }
 
 /** The clip on screen, with the list as it was when it opened: new clips don't move it. */

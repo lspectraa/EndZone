@@ -56,7 +56,7 @@ describe('SettingsPanel', () => {
     const { user } = open(DEFAULT_SETTINGS, { initialTab: 'news', onManageFeeds: onManage });
     const on = DEFAULT_SETTINGS.newsFeeds.filter((f) => f.enabled).length;
     expect(screen.getAllByText(`${on} on`).length).toBeGreaterThan(0);
-    expect(screen.getByText(/no clip channels/)).toBeInTheDocument();
+    expect(screen.getByText(/news feeds \(ESPN, Yahoo Sports\) and clip channels/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Manage feeds' }));
     expect(onManage).toHaveBeenCalled();
   });

@@ -785,6 +785,39 @@ export interface NewsFeedPref {
   builtin: boolean;
 }
 
+/** A YouTube channel (`UC…`) or playlist the Clips section reads (ez-028). */
+export interface ClipSourcePref {
+  id: string;
+  /** The user's name for it. Empty shows the channel's or playlist's own title. */
+  label: string;
+  enabled: boolean;
+}
+
+/** A channel Settings can add with one press. */
+export interface ClipPreset {
+  id: string;
+  label: string;
+}
+
+/** How a clip source was last read. */
+export interface ClipSourceStatus {
+  id: string;
+  /** Its own title, once a read gave one. */
+  title: string;
+  state: FeedStatusView['state'];
+  reason: string | null;
+  lastOkAt: number | null;
+  clips: number;
+}
+
+/** What a pasted address leads to. `id` null: nothing EndZone can read. */
+export interface ClipSourceCheck {
+  id: string | null;
+  title: string;
+  clips: number;
+  problem: string | null;
+}
+
 export interface Settings {
   dataAdapter: DataAdapterId;
   /** User acknowledged the personal-use-only notice for the ESPN adapter. */
@@ -813,8 +846,10 @@ export interface Settings {
   newsFillTiles: boolean;
   /** Download feed pictures on a metered connection. */
   newsImagesOnMetered: boolean;
-  /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
-  clipPlaylists: string[];
+  /** YouTube channels and playlists for the Clips section. Read without a key. */
+  clipSources: ClipSourcePref[];
+  /** Read-only, from the shell: the channels Settings suggests. */
+  clipPresets: ClipPreset[];
   /** Never the key itself: "not set" / "set (…7f2a)". */
   youtubeKeyHint: string;
   /**

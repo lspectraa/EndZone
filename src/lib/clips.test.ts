@@ -82,21 +82,21 @@ describe('clip labels', () => {
 });
 
 describe('what the Clips section shows', () => {
-  const live = { clips: [], mode: 'live' as const, playlists: ['PLfictional'], keyHint: 'set (…1234)' };
+  const source = { id: 'PLfictional', label: '', enabled: true };
+  const live = { clips: [], mode: 'live' as const, sources: [source] };
 
   it('lists clips whenever there are some', () => {
     expect(clipStrip({ ...live, clips: [clip('a')] })).toBe('list');
-    expect(clipStrip({ clips: [clip('a')], mode: 'demo', playlists: [], keyHint: 'not set' })).toBe('list');
+    expect(clipStrip({ clips: [clip('a')], mode: 'demo', sources: [] })).toBe('list');
   });
 
-  it('is not there when clips are not set up', () => {
-    expect(clipStrip({ ...live, playlists: [] })).toBe('hidden');
-    expect(clipStrip({ ...live, playlists: [], keyHint: 'not set' })).toBe('hidden');
+  it('is not there when no channel is on, or in the demo without clips', () => {
+    expect(clipStrip({ ...live, sources: [] })).toBe('hidden');
+    expect(clipStrip({ ...live, sources: [{ ...source, enabled: false }] })).toBe('hidden');
     expect(clipStrip({ ...live, mode: 'demo' })).toBe('hidden');
   });
 
-  it('asks for the key when playlists have none, and says so when nothing came yet', () => {
-    expect(clipStrip({ ...live, keyHint: 'not set' })).toBe('no_key');
+  it('says so when nothing came yet', () => {
     expect(clipStrip(live)).toBe('empty');
   });
 });

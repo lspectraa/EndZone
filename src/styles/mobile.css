@@ -3220,6 +3220,10 @@ li.m-mini {
   min-width: 44px;
   min-height: 44px;
 }
+/* A clip channel's buttons are 44 px tall already, so its second line needs no gap of its own. */
+[data-ui='mobile'] .m-app .set-screen .clip-src .list li {
+  row-gap: 0;
+}
 /* The switches keep their shape, drawn behind a taller button; the rows keep their height. It is a
    skewed box, like the buttons', so the focus ring can go round it. (`button` puts these above the
    ring styles/controller.css draws in the same place, where the switch would be gone.) */

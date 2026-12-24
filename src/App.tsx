@@ -1361,8 +1361,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           clipStrip={clipStrip({
             clips: snap.clips,
             mode: snap.mode,
-            playlists: settings.clipPlaylists,
-            keyHint: settings.youtubeKeyHint,
+            sources: settings.clipSources,
           })}
           onPlayClip={(id) => setClip({ clips: snap.clips, id })}
           onClipSettings={openClipSettings}

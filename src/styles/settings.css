@@ -438,6 +438,61 @@
   color: var(--amber);
 }
 
+/* clip channels (News & clips): name and state, then the switch, Edit and Remove */
+.set-screen .clip-src .list {
+  margin-top: 12px;
+}
+.set-screen .clip-src-name {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.set-screen .clip-src-name b,
+.set-screen .clip-src-name small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.set-screen .clip-src-name small {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mut);
+}
+.set-screen .clip-src li[data-state='failing'] small {
+  color: var(--tally-ink);
+}
+.set-screen .clip-src li[data-state='paused'] b {
+  color: var(--mut);
+}
+.set-screen .clip-src-btns {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+.set-screen .clip-src-edit {
+  display: grid;
+  flex: 1 0 100%;
+  gap: 10px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--line);
+}
+.set-screen .clip-src-edit label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.set-screen .clip-src-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.set-screen .clip-src-bad .fbtn {
+  margin-top: 6px;
+}
+.set-screen .clip-src-more {
+  margin-top: 16px;
+}
+
 /* ---------- picture-card radios ---------- */
 .set-screen .pcards {
   display: grid;

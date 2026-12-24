@@ -52,8 +52,7 @@ const board = (over: Partial<UiSnapshot> = {}): UiSnapshot => ({
 });
 const withClips = (over: Partial<Settings> = {}): Settings => ({
   ...DEFAULT_SETTINGS,
-  clipPlaylists: ['PLfictional-one'],
-  youtubeKeyHint: 'set (…1234)',
+  clipSources: [{ id: 'PLfictional-one', label: 'Placeholder reel', enabled: true }],
   ...over,
 });
 
@@ -170,23 +169,32 @@ describe('Clips on the desktop', () => {
     expect(bridge.saveSettings).not.toHaveBeenCalled();
   });
 
-  it('are absent when no playlist is set up', async () => {
-    await desktop(board({ clips: [] }), DEFAULT_SETTINGS);
+  it('are absent when no channel is on', async () => {
+    await desktop(board({ clips: [] }), withClips({ clipSources: [] }));
     expect(section()).toBeNull();
     expect(screen.queryByRole('button', { name: 'Clips' })).toBeNull();
   });
 
-  it('ask for the key and open Settings › News & clips, where a playlist can be added', async () => {
-    const { bridge, user } = await desktop(board({ clips: [] }), withClips({ youtubeKeyHint: 'not set' }));
-    await within(section()!).findByText(/need a video API key/);
+  it('need no key: an empty list leads to Settings › News & clips, where a channel can be added', async () => {
+    const { bridge, user } = await desktop(board({ clips: [] }), withClips());
+    await within(section()!).findByText(/No clips yet/);
+    expect(section()).not.toHaveTextContent(/key/);
     await user.click(button('Open News & clips'));
     expect(await screen.findByRole('heading', { name: /News & clips/ })).toBeInTheDocument();
-    expect(screen.getByLabelText(/Video API key/)).toBeInTheDocument();
-    await user.type(screen.getByRole('textbox', { name: 'Clip playlist or channel id' }), 'PLfictional-two');
-    await user.click(button('Add playlist'));
-    expect(bridge.saveSettings).toHaveBeenCalledWith({
-      clipPlaylists: ['PLfictional-one', 'PLfictional-two'],
-    });
+    await user.type(
+      screen.getByRole('textbox', { name: 'YouTube channel or playlist link' }),
+      '@placeholder',
+    );
+    await user.click(button('Add'));
+    expect(bridge.checkClipSource).toHaveBeenCalledWith('@placeholder');
+    await waitFor(() =>
+      expect(bridge.saveSettings).toHaveBeenCalledWith({
+        clipSources: [
+          { id: 'PLfictional-one', label: 'Placeholder reel', enabled: true },
+          { id: 'PLfictional-new', label: 'Placeholder highlights', enabled: true },
+        ],
+      }),
+    );
   });
 
   it('a demo clip explains itself, and its Settings button closes it', async () => {
@@ -349,24 +357,19 @@ describe('Clips on the phone', () => {
     expect(bridge.openExternal).toHaveBeenCalledExactlyOnceWith(OUTSIDE);
   });
 
-  it('are absent when no playlist is set up', async () => {
-    await phone(board({ clips: [] }), DEFAULT_SETTINGS);
+  it('are absent when no channel is on', async () => {
+    await phone(board({ clips: [] }), withClips({ clipSources: [] }));
     expect(section()).toBeNull();
     expect(screen.queryByRole('button', { name: 'Clips' })).toBeNull();
   });
 
-  it('lead to Settings › News & clips without a key', async () => {
-    const { user } = await phone(board({ clips: [] }), withClips({ youtubeKeyHint: 'not set' }));
-    await within(await screen.findByRole('region', { name: /^Clips/ })).findByText(/need a video API key/);
-    await user.click(button('Open News & clips'));
-    expect(await screen.findByRole('heading', { level: 3, name: 'News & clips' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Clip playlist or channel id' })).toBeInTheDocument();
-  });
-
-  it('say so when the playlists have nothing yet', async () => {
-    await phone(board({ clips: [] }));
+  it('need no key: an empty list says so and leads to Settings › News & clips', async () => {
+    const { user } = await phone(board({ clips: [] }), withClips());
     const none = await screen.findByRole('region', { name: /^Clips/ });
     expect(none).toHaveTextContent('No clips yet');
-    expect(within(none).queryByRole('button')).toBeNull();
+    expect(none).not.toHaveTextContent(/key/);
+    await user.click(button('Open News & clips'));
+    expect(await screen.findByRole('heading', { level: 3, name: 'News & clips' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'YouTube channel or playlist link' })).toBeInTheDocument();
   });
 });

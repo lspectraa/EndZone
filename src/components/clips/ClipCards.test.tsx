@@ -51,17 +51,12 @@ describe('ClipCards', () => {
     expect(container.querySelector('img[src^="http"]')).toBeNull();
   });
 
-  it('asks for the key, says there are no clips yet, or shows nothing', async () => {
-    const { onSettings, user, unmount } = cards({ strip: 'no_key', clips: [] });
-    expect(screen.getByText(/need a video API key/)).toBeInTheDocument();
+  it('says there are no clips yet and leads to the channels, or shows nothing', async () => {
+    const { onSettings, user, unmount } = cards({ strip: 'empty', clips: [] });
+    expect(screen.getByText(/No clips yet/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open News & clips' }));
     expect(onSettings).toHaveBeenCalledOnce();
     unmount();
-
-    const none = cards({ strip: 'empty', clips: [] });
-    expect(screen.getByText(/No clips yet/)).toBeInTheDocument();
-    expect(screen.queryByRole('button')).toBeNull();
-    none.unmount();
 
     expect(cards({ strip: 'hidden', clips: [] }).container).toBeEmptyDOMElement();
   });

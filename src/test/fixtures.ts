@@ -370,6 +370,13 @@ export function mockBridge(snap: UiSnapshot = snapshot(), settings: Settings = D
       preview: [],
       alternates: [],
     })),
+    getClipSources: vi.fn(async () => []),
+    checkClipSource: vi.fn(async () => ({
+      id: 'PLfictional-new',
+      title: 'Placeholder highlights',
+      clips: 3,
+      problem: null,
+    })),
     refreshNews: vi.fn(async () => undefined),
     openNews: vi.fn(async () => undefined),
     gameDetail: vi.fn(async () => null),

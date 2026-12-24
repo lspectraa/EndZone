@@ -80,12 +80,10 @@ export function ClipCards({
   if (strip !== 'list') {
     return (
       <div className="clip-note">
-        <p className="card-note">{strip === 'no_key' ? CLIP_TEXT.noKey : CLIP_TEXT.empty}</p>
-        {strip === 'no_key' ? (
-          <button type="button" className="fbtn sm" onClick={onSettings}>
-            {CLIP_TEXT.settings}
-          </button>
-        ) : null}
+        <p className="card-note">{CLIP_TEXT.empty}</p>
+        <button type="button" className="fbtn sm" onClick={onSettings}>
+          {CLIP_TEXT.settings}
+        </button>
       </div>
     );
   }

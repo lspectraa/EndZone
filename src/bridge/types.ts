@@ -1,6 +1,8 @@
 import type {
   AddonInfo,
   ChannelView,
+  ClipSourceCheck,
+  ClipSourceStatus,
   Command,
   CommandResult,
   DetectedKind,
@@ -23,6 +25,7 @@ import type {
   UiSnapshot,
 } from '../types';
 import type { PadSnapshot } from '../lib/input/gamepad';
+import { PREVIEW_CLIP_PRESETS, PREVIEW_CLIP_SOURCES } from '../lib/clipSources';
 
 /** Everything the UI needs from the shell. Tauri implements it for real; the browser fallback
  * plays an engine-exported demo timeline so `npm run dev` and tests work without Rust. */
@@ -92,6 +95,10 @@ export interface Bridge {
   teamCatalog(): Promise<RosterTeam[]>;
   getFeeds(): Promise<FeedStatusView[]>;
   checkFeed(url: string): Promise<FeedCheck>;
+  /** How each clip channel and playlist was last read. */
+  getClipSources(): Promise<ClipSourceStatus[]>;
+  /** What a YouTube link, `@name` or id leads to. Nothing is saved. */
+  checkClipSource(text: string): Promise<ClipSourceCheck>;
   refreshNews(feedId?: string): Promise<void>;
   openNews(id: string): Promise<void>;
   /** Cached summary for the open stats panel. Null in the demo and until ESPN is acknowledged. */
@@ -149,7 +156,8 @@ export const DEFAULT_SETTINGS: Settings = {
   newsOnLive: true,
   newsFillTiles: true,
   newsImagesOnMetered: false,
-  clipPlaylists: [],
+  clipSources: PREVIEW_CLIP_SOURCES,
+  clipPresets: PREVIEW_CLIP_PRESETS,
   youtubeKeyHint: 'not set',
   useMpvForTuners: false,
   dynamicBackground: true,

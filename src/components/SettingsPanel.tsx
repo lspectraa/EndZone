@@ -43,6 +43,8 @@ import { BigSwitch, Knob, Meter, PictureCards } from './settings/controls';
 import { Box, SectionHead, type SectionId } from './settings/parts';
 import { sourcesSummary } from '../lib/sourcesText';
 import { SourcesSection } from './settings/SourcesSection';
+import { ClipSources } from './settings/ClipSources';
+import { CLIP_SOURCES_TEXT } from '../lib/clipSources';
 import { RefreshIcon } from './icons';
 import { isAndroidPlatform, isSimulateUpdateEnabled, updatesShown } from '../updater/platform';
 import { UPDATE_TEXT } from '../updater/text';
@@ -499,7 +501,6 @@ export function SettingsPanel({
   const numberOf = (id: SectionId) => String(sections.findIndex(([s]) => s === id) + 1).padStart(2, '0');
   const [tab, setTab] = useState<SectionId>(initialTab);
   const [ytKey, setYtKey] = useState('');
-  const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [srcSummary, setSrcSummary] = useState('');
   const [roster, setRoster] = useState<RosterTeam[]>([]);
@@ -939,8 +940,8 @@ export function SettingsPanel({
     news: () => (
       <>
         <SectionHead id="news" n="08" title="News & clips" total={total}>
-          EndZone ships a few news feeds (ESPN, Yahoo Sports) that you can turn off, and no clip channels.
-          Stories open in your browser.
+          EndZone ships a few news feeds (ESPN, Yahoo Sports) and clip channels. Turn any of them off, or add
+          your own. Stories open in your browser; clips play in the app.
         </SectionHead>
         <div className="grid2">
           <Box span title="News feeds" aside={`${s.newsFeeds.filter((f) => f.enabled).length} on`}>
@@ -949,7 +950,9 @@ export function SettingsPanel({
               Manage feeds
             </button>
           </Box>
-          <Box title="Video API key" aside={`${s.youtubeKeyHint} · for clip playlists`}>
+          <ClipSources bridge={bridge} settings={s} onChange={onChange} onError={setErr} />
+          <Box span title="Video API key" aside={`${s.youtubeKeyHint} · optional`}>
+            <p>{CLIP_SOURCES_TEXT.keyIntro}</p>
             <label className="sr-only" htmlFor="set-yt">
               Video API key
             </label>
@@ -970,29 +973,19 @@ export function SettingsPanel({
               >
                 Save key
               </button>
-            </div>
-          </Box>
-          <Box title="Clip playlists" aside={`${s.clipPlaylists.length} configured`}>
-            <div className="inrow">
-              <input
-                className="inp"
-                type="text"
-                aria-label="Clip playlist or channel id"
-                placeholder="Playlist or channel id"
-                value={playlist}
-                onChange={(e) => setPlaylist(e.target.value)}
-              />
-              <button
-                type="button"
-                className="fbtn sm"
-                disabled={!/^[A-Za-z0-9_-]{10,64}$/.test(playlist.trim())}
-                onClick={() => {
-                  void save({ clipPlaylists: [...s.clipPlaylists, playlist.trim()] });
-                  setPlaylist('');
-                }}
-              >
-                Add playlist
-              </button>
+              {s.youtubeKeyHint === 'not set' ? null : (
+                <button
+                  type="button"
+                  className="fbtn sm"
+                  onClick={() => {
+                    // The button leaves with the key.
+                    document.getElementById('set-yt')?.focus();
+                    void saveSecret('youtube', '', () => setYtKey(''));
+                  }}
+                >
+                  {CLIP_SOURCES_TEXT.removeKey}
+                </button>
+              )}
             </div>
           </Box>
         </div>
