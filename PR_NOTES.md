@@ -81,8 +81,12 @@ or your own authorised content only.
 - [ ] A final counts down. Keep watching stops it. Close now closes it.
 - [ ] When nothing is on, Multiview says "No games on right now" and Go to Home returns to Live.
 - [ ] J opens News.
-- [ ] Add a video-platform key and a playlist or channel id. Clips appear and play in the
-      embedded player at 640×360, one at a time. "Open" links out.
+- [ ] With live scores on and no video API key, clips from the built-in channels appear on Live
+      within a minute and play in the embedded player, one at a time. "Open in browser" links out.
+- [ ] Settings › News & clips: add a channel by `@name` and a playlist by link, rename one, turn
+      one off, remove one. Live follows each change. The same on the phone.
+- [ ] Add a video API key: clips still load. Enter a wrong key: a message says so, and the public
+      feeds are used.
 
 ## Accessibility
 

@@ -421,6 +421,10 @@ fn builtin_feeds_are_the_reviewed_table_only() {
         }
     }
     let allowed = root.join("crates/endzone-core/src/news/builtin.rs");
+    // ez-028: the public feed address every clip channel and playlist is read from. Which
+    // channels ship is `clips/presets.rs`, checked below.
+    const CLIP_FEED: &str = "https://www.youtube.com/feeds/videos.xml";
+    let clips = root.join("crates/endzone-core/src/clips");
     let mut files = vec![];
     for d in &dirs {
         let p = root.join(d);
@@ -448,7 +452,9 @@ fn builtin_feeds_are_the_reviewed_table_only() {
                 })
                 .unwrap_or(tail.len());
             let url = &tail[..end];
-            if looks_like_feed_url(url) {
+            let clip_feed =
+                f.starts_with(&clips) && url.split('?').next().is_some_and(|u| u == CLIP_FEED);
+            if looks_like_feed_url(url) && !clip_feed {
                 hits.push(format!("{url} in {}", f.display()));
             }
             rest = &tail[end.max(1)..];
@@ -456,12 +462,56 @@ fn builtin_feeds_are_the_reviewed_table_only() {
     }
     assert!(
         hits.is_empty(),
-        "feed URLs belong in news/builtin.rs: {hits:?}"
+        "feed URLs belong in news/builtin.rs (clips: clips/feed.rs): {hits:?}"
     );
     let demo = fs::read_to_string(root.join("crates/endzone-core/src/demo.rs")).unwrap();
     let news = demo.split("pub const NEWS").nth(1).unwrap_or("");
     let news = news.split("];").next().unwrap_or("");
     assert!(!news.contains("http"), "demo headlines have no URLs");
+}
+
+/// YouTube channel ids in a text: `UC` and 22 more id characters, on their own.
+fn channel_ids(text: &str) -> Vec<&str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .filter(|w| w.len() == 24 && w.starts_with("UC"))
+        .collect()
+}
+
+/// ez-028: the clip channels that ship are the reviewed table and the browser preview's copy.
+#[test]
+fn clip_channels_ship_in_the_preset_table_only() {
+    let root = repo_root();
+    let table = root.join("crates/endzone-core/src/clips/presets.rs");
+    let copy = root.join("src/lib/clipSources.ts");
+    let mut files = vec![];
+    for d in ["src", "src-tauri/src", "crates/endzone-core/src"] {
+        collect(&root.join(d), &mut files);
+    }
+    let mut hits = vec![];
+    for f in files {
+        let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if f == table || f == copy || name == "tests.rs" || name.contains(".test.") {
+            continue;
+        }
+        let mut text = fs::read_to_string(&f).unwrap_or_default();
+        if name.ends_with(".rs") {
+            text = production_rust(&text);
+        }
+        hits.extend(
+            channel_ids(&text)
+                .iter()
+                .map(|id| format!("{id} in {}", f.display())),
+        );
+    }
+    assert!(
+        hits.is_empty(),
+        "clip channels belong in presets.rs: {hits:?}"
+    );
+    let shipped = fs::read_to_string(&table).unwrap();
+    assert_eq!(
+        channel_ids(&shipped).len(),
+        endzone_core::clips::CLIP_PRESETS.len()
+    );
 }
 
 #[test]

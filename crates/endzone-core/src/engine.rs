@@ -510,7 +510,8 @@ pub struct CommandResult {
 
 const MAX_TOASTS: usize = 6;
 const MAX_NEWS: usize = crate::news::SNAPSHOT_HEADLINES;
-const MAX_CLIPS: usize = 12;
+/// Highlight clips on the snapshot.
+pub const MAX_CLIPS: usize = 12;
 
 #[derive(Debug, Clone)]
 pub struct Engine {
@@ -1209,9 +1210,11 @@ impl Engine {
         self.clips.truncate(MAX_CLIPS);
     }
 
-    /// Drop highlight clips. Headlines live in the news store, not here.
-    pub fn clear_media(&mut self) {
-        self.clips.clear();
+    /// Replace the highlight clips with the ones [`crate::clips::ClipBook`] picked, newest first.
+    /// Headlines live in the news store, not here.
+    pub fn set_clips(&mut self, clips: Vec<Clip>) {
+        self.clips = clips.into();
+        self.clips.truncate(MAX_CLIPS);
     }
 
     /// Informational toast from the shell (data errors, mode changes).

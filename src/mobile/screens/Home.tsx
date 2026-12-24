@@ -179,8 +179,7 @@ export function Home({
   const strip = clipStrip({
     clips: snap.clips,
     mode: snap.mode,
-    playlists: settings.clipPlaylists,
-    keyHint: settings.youtubeKeyHint,
+    sources: settings.clipSources,
   });
   const narrowed = active.sport !== 'all' || active.conf !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);

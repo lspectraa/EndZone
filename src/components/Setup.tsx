@@ -693,8 +693,8 @@ function NewsStep(p: Props & { save: (patch: Partial<Settings>) => Promise<void>
         />
       </div>
       <p className="su-note">
-        <b>Clip playlists</b> Optional. Needs your own video API key. Skip for now: Settings › News &amp;
-        clips.
+        <b>Clips</b> Highlights from YouTube channels are on, and need no key. Change the channels any time:
+        Settings › News &amp; clips.
       </p>
     </>
   );

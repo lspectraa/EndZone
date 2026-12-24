@@ -3,6 +3,8 @@ import { listen } from '@tauri-apps/api/event';
 import type {
   AddonInfo,
   ChannelView,
+  ClipSourceCheck,
+  ClipSourceStatus,
   Command,
   CommandResult,
   DetectedKind,
@@ -198,6 +200,12 @@ export class TauriBridge implements Bridge {
   }
   checkFeed(url: string): Promise<FeedCheck> {
     return call('check_feed', { url });
+  }
+  getClipSources(): Promise<ClipSourceStatus[]> {
+    return call('get_clip_sources');
+  }
+  checkClipSource(text: string): Promise<ClipSourceCheck> {
+    return call('check_clip_source', { text });
   }
   refreshNews(feedId?: string): Promise<void> {
     return call('refresh_news', { feedId: feedId ?? null });

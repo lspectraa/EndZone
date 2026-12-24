@@ -5,6 +5,7 @@
 //! the file is created owner-read/write only on Unix. Nothing here is committed: the file lives
 //! outside the repo.
 
+use endzone_core::clips::CLIP_PRESETS;
 use endzone_core::secret::Secret;
 use endzone_core::session::{Prefs, Session};
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,14 @@ pub enum SecretKind {
     Youtube,
 }
 
+/// One [`endzone_core::clips::CLIP_PRESETS`] row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipPresetView {
+    pub id: &'static str,
+    pub label: &'static str,
+}
+
 /// What `get_settings` returns: preferences plus key hints (never the keys).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +62,8 @@ pub struct SettingsView {
     #[serde(flatten)]
     pub prefs: Prefs,
     pub youtube_key_hint: String,
+    /// Clip channels Settings can add with one press, from the core's table.
+    pub clip_presets: Vec<ClipPresetView>,
     /// This build has a system text engine that reads the picture's top and bottom bands
     /// (`ocr::SYSTEM_TEXT`). Where it does not, the webview does not capture them (ez-006).
     pub system_text: bool,
@@ -120,6 +131,13 @@ impl Stored {
         SettingsView {
             prefs: self.prefs.clone(),
             youtube_key_hint: hint(&self.secrets.youtube_key),
+            clip_presets: CLIP_PRESETS
+                .iter()
+                .map(|p| ClipPresetView {
+                    id: p.id,
+                    label: p.label,
+                })
+                .collect(),
             system_text: crate::ocr::SYSTEM_TEXT,
         }
     }
@@ -250,6 +268,13 @@ mod tests {
         let v = serde_json::to_value(s.view()).unwrap();
         assert_eq!(v["dataAdapter"], "demo");
         assert_eq!(v["youtubeKeyHint"], "not set");
+        // ez-028: clips need no key, so a new install has channels to read, and more to add.
+        assert_eq!(v["clipSources"].as_array().unwrap().len(), 7);
+        assert_eq!(
+            v["clipPresets"].as_array().unwrap().len(),
+            CLIP_PRESETS.len()
+        );
+        assert_eq!(v["clipPresets"][0]["label"], "ESPN College Football");
         assert!(v.get("cfbdKeyHint").is_none());
         // ez-006 PERF-3: the webview reads this to skip the OCR bands where nothing reads them.
         assert_eq!(v["systemText"], crate::ocr::SYSTEM_TEXT);
@@ -367,6 +392,34 @@ mod tests {
             file.contains("ytkey0123456789"),
             "the video key stays local"
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn clip_playlists_from_an_older_file_are_kept_and_an_empty_list_gets_the_defaults() {
+        let dir = tmp_dir("old-clips");
+        let store = Store::new(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for (old, count, first) in [
+            (r#"["PLfictional-one"]"#, 1, "PLfictional-one"),
+            ("[]", 7, "UCzRWWsFjqHk1an4OnVPsl9g"),
+        ] {
+            let body = format!(
+                r#"{{"prefs":{{"masterVolume":40,"clipPlaylists":{old}}},"secrets":{{"youtubeKey":"ytkey0123456789"}}}}"#
+            );
+            fs::write(dir.join(FILE_NAME), body).unwrap();
+            let (mut s, warning) = store.load_report();
+            assert!(warning.is_none());
+            assert_eq!(s.prefs.clip_sources.len(), count, "{old}");
+            assert_eq!(s.prefs.clip_sources[0].id, first);
+            assert_eq!(s.secret(SecretKind::Youtube).expose(), "ytkey0123456789");
+            // Emptied by the user after that: it stays empty.
+            s.prefs.clip_sources.clear();
+            store.save(&s).unwrap();
+            let file = fs::read_to_string(dir.join(FILE_NAME)).unwrap();
+            assert!(!file.contains("clipPlaylists"), "{file}");
+            assert!(store.load().prefs.clip_sources.is_empty());
+        }
         let _ = fs::remove_dir_all(dir);
     }
 

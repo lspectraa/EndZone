@@ -5,13 +5,13 @@ use crate::imgcache::NewsImageCache;
 use crate::logos::LogoCache;
 use crate::net::FeedFetch;
 use crate::settings::{SecretKind, SettingsView, Store, Stored};
+use endzone_core::clips::{ClipBook, ClipSourceStatus};
 use endzone_core::data::espn::EspnAdapter;
 use endzone_core::data::{AdapterKind, DataAdapter};
 use endzone_core::demo::{self, DemoDriver, DEMO_SEED};
 use endzone_core::engine::{Command, CommandResult, Engine, EngineMode, UiSnapshot};
 use endzone_core::health::{self, DataStatus, FetchFailure};
 use endzone_core::http::HttpRequest;
-use endzone_core::media;
 use endzone_core::model::{CatalogTeam, Game, GameStatus, Millis, Situation, Sport, Team};
 use endzone_core::news::schedule::{self, FeedState, SchedulePolicy};
 use endzone_core::news::store::{NewsPage, NewsQuery, NewsStore, RankCtx};
@@ -83,7 +83,6 @@ fn local_offset_secs() -> i64 {
 
 /// News fetches running at once.
 const MAX_NEWS_IN_FLIGHT: usize = 4;
-const CLIPS_EVERY_MS: u64 = 15 * 60_000;
 const ERROR_TOAST_EVERY_MS: u64 = 60_000;
 
 enum Mode {
@@ -104,7 +103,11 @@ pub enum JobKind {
     News {
         feed_id: String,
     },
-    Clips,
+    /// One clip channel or playlist, from its public feed or, `keyed`, through the video API.
+    Clips {
+        source_id: String,
+        keyed: bool,
+    },
     /// ESPN summary for a game whose page or stats panel is open.
     Detail {
         game_id: String,
@@ -176,7 +179,8 @@ pub struct Runtime {
     stream_cache: BTreeMap<(String, String, String), (Millis, StreamTriage)>,
     /// Channel cards from the last catalog read, for this set of manifest URLs.
     channel_list: Option<(Vec<String>, Vec<CachedChannel>)>,
-    next_clips: Millis,
+    /// Clip sources: when each is read, and the clips it gave. Kept across a rebuild.
+    clip_book: ClipBook,
     last_error_toast: Millis,
     /// Delay learned for a game whose stream was taken off the grid for a period break.
     return_delay: BTreeMap<String, (u64, bool)>,
@@ -312,7 +316,7 @@ impl Runtime {
             decided: true,
             stream_cache: BTreeMap::new(),
             channel_list: None,
-            next_clips: 0,
+            clip_book: ClipBook::default(),
             last_error_toast: 0,
             return_delay: BTreeMap::new(),
             seen_live: BTreeSet::new(),
@@ -404,8 +408,8 @@ impl Runtime {
             engine: Box::new(engine),
             poller,
         };
-        self.next_clips = 0;
         self.last = None;
+        self.follow_clip_sources();
         self.refresh_tiles();
     }
 
@@ -1596,7 +1600,7 @@ impl Runtime {
             .patched(patch)
             .map_err(|e| e.to_string())?;
         let feeds_changed = next.news_feeds != self.stored.prefs.news_feeds;
-        let clips_changed = next.clip_playlists != self.stored.prefs.clip_playlists;
+        let clips_changed = next.clip_sources != self.stored.prefs.clip_sources;
         let boards_changed = next.favorite_sports != self.stored.prefs.favorite_sports
             || next.espn_sport_paths != self.stored.prefs.espn_sport_paths;
         self.stored.prefs = next;
@@ -1619,12 +1623,11 @@ impl Runtime {
                     if let Some(p) = poller {
                         p.set_poll_intervals(&budget);
                     }
-                    if clips_changed {
-                        engine.clear_media();
-                        self.next_clips = 0;
-                    }
                 }
             }
+        }
+        if clips_changed {
+            self.follow_clip_sources();
         }
         // In every mode: demo polls news too, and a rebuild keeps the store (Dec 10 audit E12).
         if feeds_changed {
@@ -1633,11 +1636,11 @@ impl Runtime {
         Ok(self.stored.view())
     }
 
-    /// Store the video API key. The clip playlists refetch on the next tick.
+    /// Store or clear the video API key. The clip sources are read again on the next tick.
     pub fn set_secret(&mut self, kind: SecretKind, value: &str) -> Result<SettingsView, String> {
         self.stored.set_secret(kind, value)?;
         self.store.save(&self.stored)?;
-        self.next_clips = 0;
+        self.clip_book.refetch();
         Ok(self.stored.view())
     }
 
@@ -2271,19 +2274,17 @@ impl Runtime {
                 generation,
             })
             .collect();
-        if now >= self.next_clips {
-            self.next_clips = now + CLIPS_EVERY_MS;
+        // Like news: nothing is read while the phone app is in the background.
+        if !self.schedule_policy.background {
             let key = self.stored.secret(SecretKind::Youtube);
-            if !key.is_empty() {
-                for p in &self.stored.prefs.clip_playlists {
-                    let id = media::uploads_playlist_id(p).unwrap_or_else(|| p.clone());
-                    jobs.push(Job {
-                        kind: JobKind::Clips,
-                        generation,
-                        request: media::playlist_request(&id, &key),
-                    });
-                }
-            }
+            jobs.extend(self.clip_book.due(now, &key).into_iter().map(|j| Job {
+                kind: JobKind::Clips {
+                    source_id: j.source_id,
+                    keyed: j.keyed,
+                },
+                request: j.request,
+                generation,
+            }));
         }
         for job in &jobs {
             if let JobKind::Data(PollTarget::Plays(id)) = &job.kind {
@@ -2393,6 +2394,10 @@ impl Runtime {
     /// and the status line in the snapshot); other errors become a rate-limited toast. Nothing
     /// shown ever includes a key.
     pub fn ingest(&mut self, now: Millis, job: &Job, body: Result<String, FetchFailure>) {
+        // Clips belong to their source, not to a data adapter, so a rebuild doesn't drop them.
+        if let JobKind::Clips { source_id, keyed } = &job.kind {
+            return self.ingest_clips(now, source_id, *keyed, body);
+        }
         if job.generation != self.data_generation {
             return;
         }
@@ -2442,28 +2447,18 @@ impl Runtime {
                     }
                 }
             },
-            JobKind::Clips => body.map_err(|e| e.to_string()).and_then(|b| {
-                let clips = media::parse_playlist_items(&b, now).map_err(|e| e.to_string())?;
-                for c in clips.into_iter().rev() {
-                    engine.add_clip(c);
-                }
-                Ok(())
-            }),
+            JobKind::Clips { .. } => Ok(()),
         };
         if let Err(e) = result {
             // The status line already explains feed-wide problems; toast the rest.
-            if !feed_reported && now.saturating_sub(self.last_error_toast) >= ERROR_TOAST_EVERY_MS {
-                self.last_error_toast = now;
+            if !feed_reported {
                 let what = match job.kind {
                     JobKind::Data(_) => "Data",
                     JobKind::News { .. } => "News feed",
-                    JobKind::Clips => "Clips",
+                    JobKind::Clips { .. } => "Clips",
                     JobKind::Detail { .. } => "Game summary",
                 };
-                let msg = format!("{what}: {e}");
-                let msg =
-                    endzone_core::secret::scrub(&msg, &self.stored.secret(SecretKind::Youtube));
-                engine.info(now, msg);
+                self.toast_error(now, what, &e);
             }
         }
         if let Some(id) = fetched_final_id {
@@ -2479,6 +2474,53 @@ impl Runtime {
         ) {
             self.remap_if_needed(now);
         }
+    }
+
+    /// A rate-limited error toast. It never includes a key.
+    fn toast_error(&mut self, now: Millis, what: &str, why: &str) {
+        let Mode::Live { engine, .. } = &mut self.mode else {
+            return;
+        };
+        if now.saturating_sub(self.last_error_toast) >= ERROR_TOAST_EVERY_MS {
+            self.last_error_toast = now;
+            let key = self.stored.secret(SecretKind::Youtube);
+            let msg = format!("{what}: {why}");
+            engine.info(now, endzone_core::secret::scrub(&msg, &key));
+        }
+    }
+
+    /// Take the saved clip sources and show the clips of the ones that are on.
+    fn follow_clip_sources(&mut self) {
+        self.clip_book.sync(&self.stored.prefs.clip_sources);
+        self.show_clips();
+    }
+
+    /// The demo keeps its own fictional clips.
+    fn show_clips(&mut self) {
+        if let Mode::Live { engine, .. } = &mut self.mode {
+            engine.set_clips(self.clip_book.clips());
+        }
+    }
+
+    /// One clip source's answer. Only a problem with the user's key or the video API is a toast;
+    /// a public feed that can't be read says so on its row in Settings.
+    fn ingest_clips(
+        &mut self,
+        now: Millis,
+        source_id: &str,
+        keyed: bool,
+        body: Result<String, FetchFailure>,
+    ) {
+        let body = body.as_deref();
+        if let Err(why) = self.clip_book.ingest(now, source_id, keyed, body) {
+            self.toast_error(now, "Clips", &why);
+        }
+        self.show_clips();
+    }
+
+    /// Each saved clip source's last read, for Settings › News & clips.
+    pub fn clip_sources(&self) -> Vec<ClipSourceStatus> {
+        self.clip_book.statuses(&self.stored.prefs.clip_sources)
     }
 
     /// "Retry now" on the data status line: poll on the next tick.
@@ -3259,9 +3301,11 @@ mod tests {
             snap.tiles[0].source.as_ref().unwrap().type_label,
             "HLS stream URL"
         );
-        // Streams only: no data adapter, so no scoreboard calls. News still polls.
+        // Streams only: no data adapter, so no scoreboard calls. News and clips still poll.
         let jobs = r.due_jobs(NOW + 2_000);
-        assert!(jobs.iter().all(|j| matches!(j.kind, JobKind::News { .. })));
+        assert!(jobs
+            .iter()
+            .all(|j| matches!(j.kind, JobKind::News { .. } | JobKind::Clips { .. })));
         let st = snap.data_status.as_ref().expect("streams-only status line");
         assert_eq!(st.kind, health::DataStatusKind::NoAdapter);
         assert_eq!(st.actions, vec![health::Recovery::OpenSettings]);
@@ -3398,27 +3442,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    fn clip_jobs(r: &mut Runtime, now: Millis) -> Vec<Job> {
+        r.due_jobs(now)
+            .into_iter()
+            .filter(|j| matches!(j.kind, JobKind::Clips { .. }))
+            .collect()
+    }
+
+    fn clip_ids(snap: &UiSnapshot) -> Vec<&str> {
+        snap.clips.iter().map(|c| c.id.as_str()).collect()
+    }
+
+    const CLIP_FEED: &str = include_str!("../../crates/endzone-core/fixtures/clips/channel.xml");
+
     #[test]
     fn clip_playlists_reach_the_snapshot_and_the_key_stays_in_its_header() {
         const KEY: &str = "yt-key-not-real-1234";
-        fn clip_jobs(r: &mut Runtime, now: Millis) -> Vec<Job> {
-            r.due_jobs(now)
-                .into_iter()
-                .filter(|j| matches!(j.kind, JobKind::Clips))
-                .collect()
-        }
         let (mut r, d) = rt("clips");
         espn_on(&mut r);
+        r.set_secret(SecretKind::Youtube, KEY).unwrap();
         r.save_settings(
             NOW,
-            &serde_json::json!({"clipPlaylists": ["PLfictional-one", "PLfictional-two"]}),
+            &serde_json::json!({"clipSources": [
+                {"id": "PLfictional-one"}, {"id": "PLfictional-two"}
+            ]}),
         )
         .unwrap();
-        assert!(clip_jobs(&mut r, NOW).is_empty(), "no key, no request");
-        r.set_secret(SecretKind::Youtube, KEY).unwrap();
         let jobs = clip_jobs(&mut r, NOW);
         assert_eq!(jobs.len(), 2);
         for j in &jobs {
+            assert!(j.request.url.starts_with(endzone_core::media::PLAYLIST_API));
+            assert!(j.request.headers.iter().any(|h| h.value() == KEY));
             assert!(!j.request.url.contains(KEY));
             assert!(!format!("{j:?}").contains(KEY));
         }
@@ -3443,8 +3497,7 @@ mod tests {
             Ok(body(&[row("older", "2026-11-13T12:00:00Z")])),
         );
         let snap = r.tick(NOW + 1_000);
-        let ids: Vec<&str> = snap.clips.iter().map(|c| c.id.as_str()).collect();
-        assert_eq!(ids, ["newest", "older"]);
+        assert_eq!(clip_ids(&snap), ["newest", "older"]);
 
         // A refused key: the message names the feed, never the key.
         r.ingest(
@@ -3457,15 +3510,112 @@ mod tests {
         );
         let snap = r.tick(NOW + 3_000);
         assert_eq!(snap.clips.len(), 2, "a failed poll keeps the clips");
-        assert!(!serde_json::to_string(&snap).unwrap().contains(KEY));
+        let text = serde_json::to_string(&snap).unwrap();
+        assert!(!text.contains(KEY));
+        assert!(text.contains("Clips: video.example.org refused the request (403)"));
+        // That source is read from its public feed instead, without the key.
+        let jobs = clip_jobs(&mut r, NOW + 3_000);
+        assert_eq!(jobs.len(), 1);
+        assert!(!jobs[0].request.headers.iter().any(|h| h.is_sensitive()));
+        assert!(jobs[0].request.url.ends_with("playlist_id=PLfictional-one"));
 
-        // Changing the playlists drops clips from the old ones.
+        // Changing the playlists drops clips from the old ones, and only those.
         r.save_settings(
             NOW + 4_000,
-            &serde_json::json!({"clipPlaylists": ["PLfictional-two"]}),
+            &serde_json::json!({"clipSources": [{"id": "PLfictional-two"}]}),
         )
         .unwrap();
-        assert!(r.tick(NOW + 5_000).clips.is_empty());
+        assert_eq!(clip_ids(&r.tick(NOW + 5_000)), ["older"]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_new_install_has_clips_without_a_key() {
+        let (mut r, d) = rt("clips-keyless");
+        assert!(clip_jobs(&mut r, NOW).is_empty(), "the demo has its own");
+        espn_on(&mut r);
+        assert_eq!(r.settings().youtube_key_hint, "not set");
+        let jobs = clip_jobs(&mut r, NOW);
+        assert!(!jobs.is_empty());
+        for j in &jobs {
+            let JobKind::Clips { source_id, keyed } = &j.kind else {
+                unreachable!()
+            };
+            assert!(!keyed && source_id.starts_with("UC"));
+            assert_eq!(j.request, endzone_core::clips::feed_request(source_id));
+            assert!(!j.request.headers.iter().any(|h| h.is_sensitive()));
+        }
+        r.ingest(NOW, &jobs[0], Ok(CLIP_FEED.into()));
+        assert_eq!(
+            clip_ids(&r.tick(NOW + 1_000)),
+            ["full0000001", "full-_00002"]
+        );
+
+        // A feed that can't be read is no toast: the user didn't ask for it. Its row says so.
+        let gone = FetchFailure::Http {
+            host: "www.youtube.com".into(),
+            status: 404,
+        };
+        r.ingest(NOW, &jobs[1], Err(gone));
+        let snap = r.tick(NOW + 2_000);
+        assert!(!snap.toasts.iter().any(|t| t.text.contains("Clips")));
+        let failing: Vec<_> = r
+            .clip_sources()
+            .into_iter()
+            .filter(|s| s.state == FeedRun::Failing)
+            .collect();
+        assert_eq!(failing.len(), 1);
+        assert!(failing[0]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("no public feed"));
+
+        // Turning every source off empties the row; the demo shows its own clips again.
+        r.save_settings(NOW + 3_000, &serde_json::json!({"clipSources": []}))
+            .unwrap();
+        assert!(r.tick(NOW + 4_000).clips.is_empty());
+        assert!(clip_jobs(&mut r, NOW + 4_000).is_empty());
+        r.save_settings(NOW + 5_000, &serde_json::json!({"dataAdapter": "demo"}))
+            .unwrap();
+        assert!(r.is_demo());
+        assert!(!r.tick(NOW + 6_000).clips.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn clips_survive_a_rebuild_and_wait_while_the_phone_app_is_in_the_background() {
+        let (mut r, d) = rt("clips-rebuild");
+        espn_on(&mut r);
+        r.save_settings(
+            NOW,
+            &serde_json::json!({"clipSources": [{"id": "PLone"}, {"id": "PLtwo"}]}),
+        )
+        .unwrap();
+        let jobs = clip_jobs(&mut r, NOW);
+        r.ingest(NOW, &jobs[0], Ok(CLIP_FEED.into()));
+        // Picking a sport rebuilds the engine (as in setup) while the second answer is on its way.
+        let generation = r.data_generation;
+        r.save_settings(
+            NOW + 1_000,
+            &serde_json::json!({"favoriteSports": ["hockey"]}),
+        )
+        .unwrap();
+        assert_ne!(r.data_generation, generation);
+        assert_eq!(r.tick(NOW + 2_000).clips.len(), 2);
+        let other = CLIP_FEED.replace("full0000001", "full0000009");
+        r.ingest(NOW + 3_000, &jobs[1], Ok(other));
+        assert!(clip_ids(&r.tick(NOW + 4_000)).contains(&"full0000009"));
+        assert!(
+            clip_jobs(&mut r, NOW + 5_000).is_empty(),
+            "nothing read twice"
+        );
+
+        let later = NOW + endzone_core::clips::CLIPS_EVERY_MS;
+        r.schedule_policy.background = true;
+        assert!(clip_jobs(&mut r, later).is_empty());
+        r.schedule_policy.background = false;
+        assert_eq!(clip_jobs(&mut r, later + 1_000).len(), 2);
         let _ = std::fs::remove_dir_all(d);
     }
 

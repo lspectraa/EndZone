@@ -1189,7 +1189,7 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
     );
     expect(await screen.findByRole('heading', { level: 3, name: 'News & clips' })).toBeInTheDocument();
     expect(screen.getByLabelText('Video API key')).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Clip playlist or channel id' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'YouTube channel or playlist link' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Manage feeds' }));
     expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 3, name: 'News & clips' })).toBeNull();

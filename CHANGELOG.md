@@ -2,6 +2,21 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Clips without a key (ez-028, 2026-12-24)
+
+- **Clips work right away.** With live scores on, Live shows highlights from seven YouTube channels, one per
+  sport. No API key and no account. They come from YouTube's public feeds and play in its own player.
+- **Settings › News & clips lists the channels,** on the desktop and the phone. Rename one, change its link,
+  turn it off or remove it. Each says how many clips it has, or why it couldn't be read.
+- **Adding one is easy:** paste a channel or playlist link, an `@name` or an id, or press a suggestion.
+- **The video API key is optional now.** With one, the same channels are read through the API. If the key is
+  refused, the public feeds are used and a message says so. The key can be removed.
+- **A fair mix.** Up to three clips from each channel come first, so one busy channel no longer fills the
+  list. Turning a channel off keeps the others' clips.
+- **Your list is kept.** Playlists and channels you had added stay, and nothing is added to them. An empty
+  list gets the seven channels; remove them all and it stays empty.
+- The phone app does not read clip channels while it is in the background.
+
 ## [Unreleased] — A background that follows what is on (ez-026, 2026-12-24)
 
 - **The Live page has a stadium behind it:** floodlights, the upper deck, and a field or court drawn for the
