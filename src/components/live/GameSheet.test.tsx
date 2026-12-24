@@ -1,0 +1,391 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { Bridge } from '../../bridge/types';
+import { goBack } from '../../lib/backStack';
+import { moveFocus } from '../../lib/input/focusNav';
+import { matchup, playedDetail, pregameDetail } from '../../test/details';
+import { baseballGame, game } from '../../test/fixtures';
+import type { GameDetail, GameView, Sport } from '../../types';
+import { GameSheet } from './GameSheet';
+
+const NAME = 'Coldwater Tech at Ironwood State';
+const NOW = new Date(2026, 11, 23, 12).getTime();
+const soon = (over: Partial<GameView> = {}) =>
+  game('g', {
+    status: 'scheduled',
+    startsAt: new Date(2026, 11, 23, 19, 5).getTime(),
+    awayScore: 0,
+    homeScore: 0,
+    period: 0,
+    clockLabel: 'PRE',
+    situationLabel: '',
+    homeWp: null,
+    possession: null,
+    broadcasts: ['Harbor Network'],
+    ...over,
+  });
+
+async function show(
+  g: GameView,
+  detail: GameDetail | null | Promise<GameDetail | null>,
+  over: Partial<Parameters<typeof GameSheet>[0]> = {},
+) {
+  const bridge = { gameDetail: vi.fn(() => Promise.resolve(detail)) } as unknown as Bridge;
+  const props = {
+    game: g,
+    watching: false,
+    pending: false,
+    channel: null,
+    pinned: false,
+    onClose: vi.fn(),
+    onPlay: vi.fn(),
+    onGoWatch: vi.fn(),
+    onPin: null,
+    bridge,
+    now: NOW,
+    ...over,
+  };
+  const user = userEvent.setup();
+  const view = render(<GameSheet {...props} />);
+  await act(async () => undefined);
+  const sheet = screen.getByRole('dialog', { name: NAME });
+  return { props, user, sheet, view, bridge };
+}
+
+const sections = (sheet: HTMLElement) =>
+  within(sheet)
+    .getAllByRole('region')
+    .map((el) => el.getAttribute('aria-label') ?? within(el).getAllByRole('heading')[0]?.textContent)
+    .filter((name) => name !== 'Director');
+
+const PLACEHOLDERS = /TBD|N\/A|—|undefined|NaN|null|\[object/;
+
+describe('the game page before the start', () => {
+  it('is the matchup: teams, records, start, place, then each part the feed sent', async () => {
+    const { sheet } = await show(soon(), pregameDetail());
+    expect(sheet).toHaveTextContent('Upcoming');
+    expect(sheet).toHaveTextContent('9-34-2 away');
+    expect(sheet).toHaveTextContent('8-45-1 home');
+    expect(sheet.querySelector('.mu-mid time')).toHaveTextContent(/7:05/);
+    expect(sheet).toHaveTextContent('Harbor Bowl · Ironwood Field · Ironwood, NA');
+    expect(sheet).toHaveTextContent('Harbor Network');
+    expect(sections(sheet)).toEqual([
+      'Recent results',
+      'Season stats',
+      'Season leaders',
+      'Betting line',
+      'Weather',
+      'Injuries',
+      'Season series',
+    ]);
+    const part = (name: string) => within(sheet).getByRole('region', { name });
+    expect(part('Recent results')).toHaveTextContent('Win 31-17 vs SDT');
+    expect(part('Recent results')).toHaveTextContent('Tie 21-21 vs PNH');
+    expect(part('Season stats')).toHaveTextContent('31.4Points per game27.0');
+    expect(part('Season leaders')).toHaveTextContent('Alex Arm QB 2,104 YDS');
+    expect(part('Betting line')).toHaveTextContent('Example Sportsbook');
+    expect(part('Betting line')).toHaveTextContent('SpreadIWS −6.5');
+    expect(part('Betting line')).toHaveTextContent('Total47.5');
+    expect(part('Betting line')).toHaveTextContent('To winCWT +198 · IWS −240');
+    expect(part('Weather')).toHaveTextContent('28°FLight snowGusts 21 mph60% chance of rain or snow');
+    expect(part('Injuries')).toHaveTextContent('Pat Placeholder LT · AnkleQuestionable');
+    expect(part('Injuries')).toHaveTextContent('Ironwood StateNone listed');
+    expect(part('Season series')).toHaveTextContent('CWT leads series 1-0');
+    // No score and no numbers of its own yet.
+    expect(sheet.querySelector('.mu-score')).toBeNull();
+    expect(within(sheet).queryByText('The game in numbers')).toBeNull();
+    expect(sheet).not.toHaveTextContent(PLACEHOLDERS);
+  });
+
+  it('draws a bar only where the two values compare', async () => {
+    const { sheet } = await show(soon(), pregameDetail());
+    const rows = within(within(sheet).getByRole('region', { name: 'Season stats' })).getAllByRole('listitem');
+    expect(rows.map((li) => li.querySelector('.mu-bar') != null)).toEqual([true, false]);
+  });
+
+  it('leaves out what is missing and says so once when there is nothing', async () => {
+    const bare = matchup({
+      records: [null, null],
+      form: [[], []],
+      seasonStats: [],
+      seasonLeaders: [],
+      injuries: null,
+      line: null,
+      weather: null,
+      series: null,
+      note: null,
+    });
+    const { sheet } = await show(
+      soon({ startsAt: null, broadcasts: [] }),
+      pregameDetail({ matchup: bare, venue: null }),
+    );
+    expect(
+      within(sheet)
+        .getAllByRole('region')
+        .map((el) => el.textContent),
+    ).toHaveLength(1); // Director
+    expect(sheet).toHaveTextContent('The feed has no matchup info for this game yet.');
+    expect(sheet.querySelector('time')).toBeNull();
+    expect(sheet.querySelector('.mu-rec')).toBeNull();
+    expect(sheet.querySelector('.mu-place')).toBeNull();
+    expect(sheet).not.toHaveTextContent(PLACEHOLDERS);
+  });
+
+  it('shows one part on its own when that is all the board has', async () => {
+    const only = matchup({
+      records: [null, null],
+      form: [[], []],
+      seasonStats: [],
+      seasonLeaders: [],
+      injuries: null,
+      weather: null,
+      series: null,
+      note: null,
+      line: { source: null, spread: null, total: 47.5, awayPrice: null, homePrice: null, drawPrice: null },
+    });
+    const { sheet } = await show(soon(), pregameDetail({ matchup: only }));
+    const line = within(sheet).getByRole('region', { name: 'Betting line' });
+    expect(
+      within(line)
+        .getAllByRole('term')
+        .map((el) => el.textContent),
+    ).toEqual(['Total']);
+    expect(sections(sheet)).toEqual(['Betting line']);
+    expect(sheet).not.toHaveTextContent('The feed has no matchup info');
+  });
+
+  it('stays quiet while it loads, when the read fails, and with no answer', async () => {
+    const { sheet, view } = await show(soon(), new Promise<null>(() => undefined));
+    expect(sheet).toHaveTextContent('The feed has no matchup info for this game yet.');
+    expect(within(sheet).getByRole('button', { name: 'Watch' })).toBeEnabled();
+    view.unmount();
+    const failing = { gameDetail: vi.fn(() => Promise.reject(new Error('offline'))) } as unknown as Bridge;
+    const again = await show(soon(), null, { bridge: failing });
+    expect(within(again.sheet).queryByRole('alert')).toBeNull();
+    expect(again.sheet).not.toHaveTextContent('offline');
+  });
+
+  it('starts from what the page behind it already has', async () => {
+    const { sheet } = await show(soon(), new Promise<null>(() => undefined), { held: pregameDetail() });
+    expect(within(sheet).getByRole('region', { name: 'Recent results' })).toBeInTheDocument();
+  });
+
+  it('is the matchup without a time for a postponed game', async () => {
+    const { sheet } = await show(soon({ status: 'postponed' }), pregameDetail());
+    expect(sheet.querySelector('.mu-mid')).toHaveTextContent('Postponed');
+    expect(sheet.querySelector('.mu-mid time')).toBeNull();
+    expect(sections(sheet)).toContain('Recent results');
+  });
+});
+
+describe('the game page once it is on', () => {
+  it('leads with the score, the situation and the numbers, then what still applies', async () => {
+    const { sheet } = await show(game('g'), playedDetail());
+    expect(sheet).toHaveTextContent('Live');
+    expect(sheet.querySelector('.mu-score')).toHaveTextContent('Coldwater Tech 17–, Ironwood State 20');
+    expect(sheet.querySelector('.field-ind')).not.toBeNull();
+    expect(within(sheet).getByRole('img', { name: 'Win probability CWT 65%, IWS 35%' })).toBeInTheDocument();
+    expect(within(sheet).getByText('The game in numbers')).toBeInTheDocument();
+    expect(within(sheet).getByText('Caption 4-yd run')).toBeInTheDocument();
+    expect(sections(sheet)).toEqual([
+      'Stats',
+      'Recent results',
+      'Season stats',
+      'Pregame line',
+      'Weather',
+      'Injuries',
+      'Season series',
+    ]);
+    // The line is the one from before the start, and says so.
+    expect(within(sheet).getByRole('region', { name: 'Pregame line' })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('region', { name: 'Betting line' })).toBeNull();
+    expect(within(sheet).queryByRole('region', { name: 'Season leaders' })).toBeNull();
+  });
+
+  it('keeps the score to itself until the stream catches up', async () => {
+    const { sheet } = await show(game('g', { scorePending: true }), playedDetail());
+    expect(sheet.querySelector('.mu-score')).not.toHaveTextContent(/\d/);
+    expect(within(sheet).queryByText('The game in numbers')).toBeNull();
+    expect(within(sheet).queryByRole('img', { name: /Win probability/ })).toBeNull();
+    expect(sheet.querySelector('.field-ind')).toBeNull();
+    expect(sheet).toHaveTextContent('The score shows here once your stream catches up.');
+    expect(sheet.querySelector('.mu-head')).not.toHaveTextContent(/17|20/);
+    // The results from before this game give nothing away.
+    expect(within(sheet).getByRole('region', { name: 'Recent results' })).toBeInTheDocument();
+  });
+
+  it('says the inning, outs and runners for baseball', async () => {
+    const g = baseballGame('g', { away: game('g').away, home: game('g').home });
+    const { sheet } = await show(g, null);
+    expect(sheet).toHaveTextContent('bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd');
+    expect(sheet).toHaveTextContent('Stats show up here when the feed has them.');
+  });
+
+  it('shows the scoreboard’s short list when there is no summary', async () => {
+    const { sheet } = await show(game('g', { sport: 'soccer', teamStats: [['Shots', '9', '11']] }), null);
+    expect(within(sheet).getByRole('region', { name: 'Stats' })).toHaveTextContent('9Shots11');
+  });
+});
+
+describe('the game page after the final', () => {
+  it('has the final score, the numbers and the results around it, and no injuries or weather', async () => {
+    const { sheet } = await show(
+      game('g', { status: 'final', clockLabel: 'FINAL', homeWp: null, situationLabel: '' }),
+      playedDetail({ final: true }),
+    );
+    expect(sheet).toHaveTextContent('Final');
+    expect(sheet.querySelector('.mu-score')).toHaveTextContent('17–, Ironwood State 20');
+    expect(within(sheet).getByRole('table')).toHaveTextContent('IWS1003720');
+    const names = sections(sheet);
+    for (const name of ['Recent results', 'Season series', 'Pregame line']) expect(names).toContain(name);
+    for (const name of ['Injuries', 'Weather', 'Season stats']) expect(names).not.toContain(name);
+    expect(sheet).toHaveTextContent('9-3');
+  });
+});
+
+describe.each<Sport>([
+  'college_football',
+  'pro_football',
+  'basketball',
+  'college_basketball',
+  'hockey',
+  'soccer',
+  'baseball',
+])('%s', (sport) => {
+  it('has a page before, during and after, whatever the feed leaves out', async () => {
+    for (const g of [
+      soon({ sport }),
+      game('g', { sport, situationLabel: '' }),
+      game('g', { sport, status: 'final' }),
+    ]) {
+      const { sheet, view } = await show(g, null);
+      expect(within(sheet).getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+      expect(sheet).not.toHaveTextContent(PLACEHOLDERS);
+      view.unmount();
+    }
+  });
+});
+
+describe('what you can do on the game page', () => {
+  it('watches, and goes to the tile once it is on', async () => {
+    const { props, user, sheet, view } = await show(soon(), pregameDetail());
+    expect(within(sheet).getByRole('button', { name: 'Watch' })).toHaveFocus();
+    await user.click(within(sheet).getByRole('button', { name: 'Watch' }));
+    expect(props.onPlay).toHaveBeenCalledWith(props.game);
+    view.rerender(<GameSheet {...props} pending />);
+    expect(screen.getByRole('button', { name: 'Finding a stream' })).toBeDisabled();
+    view.rerender(<GameSheet {...props} watching />);
+    await user.click(screen.getByRole('button', { name: 'Watching' }));
+    expect(props.onGoWatch).toHaveBeenCalled();
+  });
+
+  it('adds at the start, pins the channel and tells why a game was not added', async () => {
+    const toggle = vi.fn();
+    const onPin = vi.fn();
+    const { user, sheet } = await show(soon(), pregameDetail(), {
+      atStart: { on: false, toggle },
+      atStartNote: 'It could not be added.',
+      channel: {
+        id: 'h',
+        type: 'linear',
+        name: 'Harbor Network',
+        description: '',
+        manifestUrl: 'https://example.invalid/h',
+      },
+      onPin,
+    });
+    const add = within(sheet).getByRole('button', { name: 'Add at game start' });
+    expect(add).toHaveAccessibleDescription('Opens in a free tile when the game starts.');
+    await user.click(add);
+    expect(toggle).toHaveBeenCalled();
+    await user.click(within(sheet).getByRole('button', { name: 'Pin Harbor Network' }));
+    expect(onPin).toHaveBeenCalled();
+    expect(sheet).toHaveTextContent('It could not be added.');
+    expect(within(sheet).getByRole('region', { name: 'Director' })).toBeInTheDocument();
+  });
+
+  it('shows this game’s headline, before the start and in the numbers after', async () => {
+    const card = {
+      id: 'n',
+      source: 'ESPN',
+      builtin: true,
+      headline: 'Coldwater Tech names its starter',
+      at: 1,
+      image: null,
+      sport: 'college_football' as const,
+      teams: [],
+      gameId: 'g',
+      yourTeam: false,
+      onTile: null,
+      alsoIn: 0,
+    };
+    const before = await show(soon(), pregameDetail(), { headlines: [card] });
+    expect(within(before.sheet).getAllByText(card.headline)).toHaveLength(1);
+    before.view.unmount();
+    const after = await show(game('g'), playedDetail(), { headlines: [card] });
+    expect(within(after.sheet).getAllByText(card.headline)).toHaveLength(1);
+  });
+
+  it('closes with Escape, the button, the scrim and Back', async () => {
+    const { props, user, sheet } = await show(soon(), pregameDetail());
+    await user.keyboard('{Escape}');
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(props.onClose).toHaveBeenCalledTimes(2);
+    await user.click(document.querySelector('.scrim')!);
+    expect(props.onClose).toHaveBeenCalledTimes(3);
+    expect(goBack()).toBe(true);
+    expect(props.onClose).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('walking the page with the arrow keys or a D-pad', () => {
+  /** jsdom lays nothing out: the page as it is drawn, two columns of sections under the buttons. */
+  function lay(sheet: HTMLElement) {
+    const place = (el: Element, left: number, top: number, w: number, h: number) => {
+      el.getBoundingClientRect = () =>
+        ({ left, top, right: left + w, bottom: top + h, width: w, height: h, x: left, y: top }) as DOMRect;
+    };
+    place(within(sheet).getByRole('button', { name: 'Close' }), 950, 10, 30, 30);
+    place(within(sheet).getByRole('button', { name: 'Watch' }), 0, 200, 90, 36);
+    sheet.querySelectorAll('.gp-col').forEach((col, c) => {
+      [...col.children].forEach((el, i) => place(el, c * 620, 260 + i * 200, c ? 380 : 600, 180));
+    });
+  }
+  const here = () => {
+    const el = document.activeElement as HTMLElement;
+    return el.getAttribute('aria-label') ?? el.querySelector('h3')?.textContent ?? el.textContent;
+  };
+
+  it('goes from Watch through every section, across the columns, and back up to Close', async () => {
+    const { sheet } = await show(soon(), pregameDetail());
+    lay(sheet);
+    expect(here()).toBe('Watch');
+    const seen: (string | null | undefined)[] = [];
+    for (const dir of ['down', 'down', 'down'] as const) {
+      moveFocus(dir, document.activeElement, { pad: true });
+      seen.push(here());
+    }
+    expect(seen).toEqual(['Recent results', 'Season stats', 'Season leaders']);
+    moveFocus('right', document.activeElement, { pad: true });
+    expect(sheet.querySelectorAll('.gp-col')[1]).toContainElement(document.activeElement as HTMLElement);
+    for (let i = 0; i < 8; i += 1) moveFocus('up', document.activeElement, { pad: true });
+    expect(here()).toBe('Close');
+    // It never leaves the page for the board behind it.
+    expect(sheet).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('reaches every section with Tab, each with a name', async () => {
+    const { sheet } = await show(game('g'), playedDetail());
+    const stops = [...sheet.querySelectorAll<HTMLElement>('[tabindex="0"]')];
+    expect(stops.length).toBeGreaterThan(5);
+    for (const el of stops) expect(el).toHaveAccessibleName();
+  });
+});
+
+it('asks the shell for this game only', async () => {
+  const { bridge } = await show(soon(), pregameDetail());
+  await waitFor(() => expect(bridge.gameDetail).toHaveBeenCalledTimes(1));
+  expect(bridge.gameDetail).toHaveBeenCalledWith('g');
+});

@@ -1,5 +1,5 @@
 import { game } from '../test/fixtures';
-import { fieldSpot, liveSummary, pickHero, redZoneSpan } from './hero';
+import { fieldSpot, liveSummary, pickHero, redZoneSpan, upcomingHero } from './hero';
 
 const cwt = { id: 'c', abbr: 'CWT', name: 'Coldwater Tech', color: '#36b3a8', rank: 9 };
 const iws = { id: 'i', abbr: 'IWS', name: 'Ironwood State', color: '#c9473f', rank: null };
@@ -68,5 +68,42 @@ describe('liveSummary', () => {
       line1: 'None live',
       line2: '1 final',
     });
+  });
+});
+
+describe('upcomingHero', () => {
+  const tonight = new Date(2026, 11, 23, 19).getTime();
+  const DAY = 24 * 60 * 60 * 1000;
+  const soon = (id: string, startsAt: number | null, over = {}) =>
+    game(id, { status: 'scheduled', startsAt, ...over });
+
+  it('is the first game in the given order on the next day with games', () => {
+    const [big, late, early] = [
+      soon('big', tonight + 3 * DAY),
+      soon('late', tonight + 3600_000),
+      soon('early', tonight),
+    ];
+    expect(upcomingHero([big, late, early], [])?.game.id).toBe('late');
+    expect(upcomingHero([big], [])?.game.id).toBe('big');
+  });
+
+  it('takes a game with no start time only when none has one', () => {
+    expect(upcomingHero([soon('when', null), soon('early', tonight)], [])?.game.id).toBe('early');
+    expect(upcomingHero([soon('when', null)], [])?.game.id).toBe('when');
+  });
+
+  it('is never a game that is on, over, postponed or off its board', () => {
+    const board = [
+      game('on'),
+      game('over', { status: 'final' }),
+      game('off', { status: 'postponed' }),
+      soon('stuck', tonight, { offBoard: true }),
+    ];
+    expect(upcomingHero(board, [])).toBeNull();
+  });
+
+  it('knows the tile it waits on', () => {
+    const pick = upcomingHero([soon('a', tonight)], [{ index: 1, gameId: 'a', featured: true }]);
+    expect(pick).toMatchObject({ tile: 2, program: true });
   });
 });
