@@ -858,7 +858,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   const board = multiviewState(snap?.tiles ?? [], sourceCount);
   const listMenuAt = useRef<'list' | 'follow'>('list');
-  listMenuAt.current = follow.followed || board.kind === 'noGames' ? 'follow' : 'list';
+  listMenuAt.current = !gameFullscreen && (follow.followed || board.kind === 'noGames') ? 'follow' : 'list';
+  // The bar hides in game fullscreen, and its picker with it.
+  useEffect(() => {
+    if (gameFullscreen) setMenu((m) => (m === 'follow' ? null : m));
+  }, [gameFullscreen]);
 
   const syncIndex = selected ?? snap?.featured ?? null;
   const syncTile = snap?.tiles.find((t) => t.index === syncIndex) ?? null;
