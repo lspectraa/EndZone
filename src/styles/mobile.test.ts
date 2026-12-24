@@ -284,6 +284,16 @@ describe('phone stylesheet: Settings (ez-025)', () => {
     expect(rule(phone, `${SIDEWAYS} .knobwrap`)['grid-template-columns']).toBe('270px minmax(0, 1fr)');
   });
 
+  it('a field’s hint that does not fit ends in dots', () => {
+    // "Paste a link, a playlist or an add-on ad" was cut off mid-word on every phone.
+    expect(rule(phone, `${SET} .inp:placeholder-shown`)['text-overflow']).toBe('ellipsis');
+    expect(rule(phone, `${SET} .inp::placeholder`)).toMatchObject({
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'white-space': 'nowrap',
+    });
+  });
+
   it('sideways, the way back and the sections share one line', () => {
     expect(rule(phone, `${SIDEWAYS} .set-side`)['flex-direction']).toBe('row');
     // The same height, drawn whole: its shape is not inset like the other buttons'.

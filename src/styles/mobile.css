@@ -3191,6 +3191,16 @@ li.m-mini {
 [data-ui='mobile'] .m-app .set-screen .inp {
   height: 44px;
 }
+/* A hint longer than a narrow field ends in dots, not in the middle of a letter. A one-line field
+   sets the dots itself; in a text area the hint does, and has to stay on one line. */
+[data-ui='mobile'] .m-app .set-screen .inp:placeholder-shown {
+  text-overflow: ellipsis;
+}
+[data-ui='mobile'] .m-app .set-screen .inp::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 [data-ui='mobile'] .m-app .set-screen .chips button {
   height: 38px;
 }
