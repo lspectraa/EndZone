@@ -3063,6 +3063,9 @@ li.m-mini {
   min-height: var(--m-hit);
   margin-bottom: 8px;
 }
+[data-ui='mobile'] .m-app .set-screen .set-side .back::before {
+  inset: 0;
+}
 [data-ui='mobile'] .m-app .set-screen .set-menu {
   display: flex;
   flex-direction: row;
@@ -3104,7 +3107,8 @@ li.m-mini {
 [data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .set-side .back {
   flex: none;
   align-self: center;
-  margin: 0;
+  min-height: 44px;
+  margin: 0 0 4px;
 }
 [data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .set-menu {
   flex: 1;

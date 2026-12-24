@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Dialog } from '../components/Dialog';
 import { Heading, KickerLine } from '../components/Heading';
+import { DRAG_SLOP } from '../lib/useRowScroll';
 
 // Small pieces shared by the phone screens. Icons are aria-hidden and always sit next to a label.
 
@@ -230,9 +231,6 @@ export function Segmented<T extends string | number>({
     </div>
   );
 }
-
-/** How far a finger goes sideways before it is a drag. */
-const DRAG_SLOP = 6;
 
 /**
  * Segmented amber meter (0–100): drag, tap or arrow keys. On a touch screen the page may still scroll

@@ -286,6 +286,10 @@ describe('phone stylesheet: Settings (ez-025)', () => {
 
   it('sideways, the way back and the sections share one line', () => {
     expect(rule(phone, `${SIDEWAYS} .set-side`)['flex-direction']).toBe('row');
+    // The same height, drawn whole: its shape is not inset like the other buttons'.
+    expect(rule(phone, `${SIDEWAYS} .set-side .back`)['min-height']).toBe('44px');
+    expect(rule(phone, `${SET} .set-menu button`)['min-height']).toBe('44px');
+    expect(rule(phone, `${SET} .set-side .back::before`).inset).toBe('0');
   });
 
   it.each([
