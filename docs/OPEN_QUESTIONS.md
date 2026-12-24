@@ -403,3 +403,36 @@ Open:
   and nothing there says a list is followed. Should the Controls button have a mark while one is?
 - **The panel hidden on desktop.** The control bar's List button says On, but its name and status need the
   panel. Is that enough?
+
+## Phone bug audit and polish: defaults to confirm (ez-025, 2026-12-24)
+
+Spectra asked for an "endzone mobile app bug audit and polishing". Most of it is fixes with one right
+answer. A few needed a choice, and Spectra has not decided these.
+
+| Question | Shipped default |
+|---|---|
+| What does a press on It's back, Keep watching, Close now or Not a break do to the controls? | Nothing. It used to show or hide them as well, and sideways they slid over the button |
+| Where do messages show while a sheet, a tile menu, a story, a clip or Settings is open? | On top of it, at the bottom of the screen. Presses go through to what is under them |
+| And a Director message with Keep? | It waits underneath, so its button can't be hit by mistake, and is there again if the sheet closes in time |
+| Stop in the notification, or closing the picture-in-picture window | The sound is muted and the phone's session ends: no notification, no playback in the background. Turning the sound on in the app starts it again. Mute alone keeps the session |
+| Mute, Stop or pulling the headphones during a call | It stays muted after the call |
+| How long does the hint "Tap the screen for controls" stay? | 4 seconds, or until the controls are up. Once per install |
+| A final on a small tile | A strip along the bottom of the tile, with the time left and Close now. The plate across the middle covered the score and was cut off |
+| The top game has not started, or is postponed | No story card under it. It said "Tied 0–0" |
+| Group by Conference on Live | Only when a game in the list has a conference, as on the desktop |
+| A team in the news that the app has no name for | Left out of cards, of the team filter and of the story. With live scores all the feed gives is a number |
+| Stream delay on the phone | −5, −0.5, +0.5 and +5 s buttons under the dial. They are off while the delay follows the picture |
+| The phone's Settings sections | Without the desktop menu's numbers, which don't match the phone's list, and without the hints about keys |
+
+Open:
+
+- **Settings › Breaks & display on the phone** only has "Use mpv for MPEG-TS tuner streams", which does nothing
+  on Android. Should the phone leave the section out?
+- **The text of Stream delay** says "you can also nudge it on the tile itself". On the phone that is Score sync
+  in Controls. Should the phone have its own words?
+- **The desktop has some of the same gaps.** Two quick changes in Manage feeds undo each other and a refused one
+  says nothing; Open article fails without a word; the News page loads for ever when it can't be read;
+  its cards and team filter show numbers for teams with live scores; Swap calls a halftime or final game
+  Live; the delay dial can't be turned with a mouse. They were left alone here. Should they be fixed too?
+- **The phone's keyboard.** Whether it covers the field you type in could not be checked without a phone. The
+  Android project doesn't say how the window should resize.

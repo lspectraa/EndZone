@@ -353,7 +353,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   manager below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
   Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches,
   and a knob for each tile's real stream delay). Esc closes it and focus
-  returns to the gear.
+  returns to the gear. The phone opens the same panel from its own list, with `touch`: buttons for the
+  knob, which answers keys only, and the open section's tab scrolled into view.
 - **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
   the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move
   up / Move down, a switch to pause, Check now / Check all, Manage and Remove (10-second Undo). One
@@ -429,7 +430,9 @@ ADR-012; build and run steps in [`android.md`](android.md).
   includes the game list; Settings, including the Director page with the shared switch margin;
   and Phone). The gear in the top bar opens Settings; it is not a tab. Tokens in `src/theme/mobile.css`, layout in
   `src/styles/mobile.css`. The stage ends above the nav, dock and toast lane, so the toast, the
-  final card and the dock never overlap.
+  final card and the dock never overlap. Sideways the dock lies over the wall, so what a bottom game
+  shows at its lower edge moves up by `--m-lift`. With a sheet, a menu or Settings open the toast lane
+  sits on top of it (`data-over`), and presses go through it.
 - **Native media.** `src/bridge/mobileNative.ts` → shell command `mobile_media`
   (`capabilities/mobile.json`, Android only) → inline plugin `endzone-mobile` →
   `EndZoneMediaPlugin.kt`. Kotlin events go through a Rust channel and come back as the
