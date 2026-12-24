@@ -52,8 +52,36 @@ describe('phone stylesheet: nothing is on (ez-025)', () => {
   });
 
   it('sideways, the page keeps clear of the control bar and the camera cut-out', () => {
-    expect(rule(news, '.nogames.landscape')['padding-bottom']).toBe('var(--m-dock-h, 0px)');
+    expect(rule(news, '.nogames.landscape')['padding-bottom']).toBe(
+      'calc(var(--m-dock-h, 0px) + var(--m-bot, 0px))',
+    );
     const pad = rule(news, '.nogames.landscape .nogames-c').padding ?? '';
     expect(pad).toContain('calc(var(--m-left, 0px) + var(--m-pad, 16px))');
+  });
+});
+
+describe('phone stylesheet: sideways playback (ez-025)', () => {
+  const LAND = ".m-app[data-landscape='1']";
+
+  it('what a game shows at its lower edge moves above the control bar', () => {
+    for (const part of ['.m-l3', '.m-likely', '.m-likely.sm', '.m-final', '.m-tile:not(.r-main) .m-audb'])
+      expect(rule(phone, part).bottom, part).toContain('var(--m-lift, 0px)');
+    expect(rule(phone, '.m-finplate').top).toContain('var(--m-lift, 0px)');
+    // Only the games along the bottom: the program, the third bench game, the second grid row.
+    expect(
+      rule(
+        phone,
+        `${LAND} .m-tile:is(.r-main, .r-bench[data-pos='30'], .r-grid[data-pos='20'], .r-grid[data-pos='30'])`,
+      )['--m-lift'],
+    ).toBe('var(--over-s)');
+    expect(rule(phone, LAND)['--over-s']).toBe('0px');
+    expect(rule(phone, `${LAND}[data-dock='1']`)['--over-s']).toBe('var(--m-dock-h)');
+  });
+
+  it('messages sit above the control bar, and the bar above the phone’s own', () => {
+    expect(rule(phone, `${LAND} .m-lane`).bottom).toBe('calc(var(--m-bot) + var(--over-s))');
+    const dock = rule(phone, `${LAND} .m-dock`);
+    expect(dock.height).toBe('calc(var(--m-dock-h) + var(--m-bot))');
+    expect(dock['padding-bottom']).toBe('var(--m-bot)');
   });
 });

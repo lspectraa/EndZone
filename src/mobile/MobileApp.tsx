@@ -1335,8 +1335,14 @@ export function MobileApp({
         aria-label={view === 'player' ? 'Player' : 'Multiview'}
         aria-hidden={covered ? true : undefined}
         inert={covered ? true : undefined}
-        onPointerDown={() => {
+        onPointerDown={(e) => {
           if (view !== 'mv' && view !== 'player') return;
+          // A button on a game (It's back, Keep watching, Not a break) only does its own job. The
+          // controls stay as they are: sideways they would slide over it under the finger.
+          if ((e.target as HTMLElement).closest('button, a')) {
+            if (chromeRef.current) showChrome();
+            return;
+          }
           // The volume bar sits outside the stage, so a press here is anywhere but the control.
           if (chromeRef.current && hideChrome()) pressHides.current = true;
           else {

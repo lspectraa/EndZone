@@ -1485,3 +1485,32 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
     }
   });
 });
+
+describe('MobileApp phone audit (ez-025)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(PREFS_KEY);
+    failPlayback.tile = null;
+  });
+  afterEach(cleanupAll);
+
+  const dock = () => document.querySelector('.m-dock');
+
+  it('a button on a game only does its own job: the controls neither slide in nor go away', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    s.tiles[1] = { ...s.tiles[1]!, brk: { ...s.tiles[1]!.brk, state: 'break', muted: true } };
+    const { user, nav, bridge } = await setup(s);
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const back = screen.getByRole('button', { name: 'It’s back, tile 2' });
+    // The controls are away. Sideways they would slide over the button under the finger.
+    expect(dock()).toHaveAttribute('data-hidden', '1');
+    await user.click(back);
+    expect(commands(bridge)).toContainEqual({ type: 'its_back', tile: 1 });
+    expect(dock()).toHaveAttribute('data-hidden', '1');
+    // With the controls up, the same press leaves them up.
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(dock()).not.toHaveAttribute('data-hidden');
+    await user.click(back);
+    expect(commands(bridge).filter((c) => c.type === 'its_back')).toHaveLength(2);
+    expect(dock()).not.toHaveAttribute('data-hidden');
+  });
+});

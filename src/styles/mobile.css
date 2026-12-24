@@ -994,7 +994,7 @@
 }
 .m-tile:not(.r-main) .m-audb {
   top: auto;
-  bottom: 0;
+  bottom: var(--m-lift, 0px);
   padding: 11px 5px 5px 11px;
 }
 .m-tile:not(.r-main) .m-audb .m-aud {
@@ -1014,7 +1014,7 @@
 }
 .m-tile:not(.r-main) .m-aud {
   top: auto;
-  bottom: 5px;
+  bottom: calc(5px + var(--m-lift, 0px));
   right: 5px;
   height: 22px;
   padding: 0 7px;
@@ -1113,7 +1113,7 @@
   z-index: 9;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--m-lift, 0px);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1186,7 +1186,7 @@
   z-index: 8;
   left: 8px;
   right: 8px;
-  bottom: 8px;
+  bottom: calc(8px + var(--m-lift, 0px));
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1224,7 +1224,7 @@
 .m-likely.sm {
   right: auto;
   left: 5px;
-  bottom: 5px;
+  bottom: calc(5px + var(--m-lift, 0px));
   min-height: 32px;
   padding: 0 8px;
   border: 0;
@@ -1244,7 +1244,7 @@
 /* notes, final */
 .m-note {
   position: absolute;
-  inset: 0;
+  inset: 0 0 var(--m-lift, 0px);
   z-index: 10;
   display: grid;
   place-content: center;
@@ -1296,7 +1296,7 @@
   position: absolute;
   z-index: 9;
   left: 50%;
-  top: 55%;
+  top: calc(55% - var(--m-lift, 0px) / 2);
   transform: translate(-50%, -50%);
   padding: 3px 12px;
   background: var(--paper);
@@ -1312,7 +1312,7 @@
   z-index: 10;
   left: 10px;
   right: 10px;
-  bottom: 10px;
+  bottom: calc(10px + var(--m-lift, 0px));
   padding: 10px 12px;
   background: var(--plate-2);
   border-top: 3px solid var(--tally);
@@ -3088,6 +3088,11 @@ li.m-mini {
 .m-app[data-landscape='1'] {
   --nav-s: 0px;
   --dock-s: 0px;
+  /* How much of the games' lower edge the control bar covers. */
+  --over-s: 0px;
+}
+.m-app[data-landscape='1'][data-dock='1'] {
+  --over-s: var(--m-dock-h);
 }
 .m-app[data-landscape='1']::after {
   display: none;
@@ -3104,8 +3109,24 @@ li.m-mini {
 .m-app[data-landscape='1'] .m-grows {
   display: none;
 }
+/* Down to the edge of the screen, with the controls above the phone's own bar. */
 .m-app[data-landscape='1'] .m-dock {
   bottom: 0;
+  height: calc(var(--m-dock-h) + var(--m-bot));
+  padding-bottom: var(--m-bot);
+}
+/* The bar lies over the bottom games, so what they show at their lower edge (It's back, the final
+   card, Not a break) moves up above it while it is there. */
+.m-app[data-landscape='1']
+  .m-tile:is(.r-main, .r-bench[data-pos='30'], .r-grid[data-pos='20'], .r-grid[data-pos='30']) {
+  --m-lift: var(--over-s);
+}
+/* Messages sit above the bar, not behind it, and the final card above them. */
+.m-app[data-landscape='1'] .m-lane {
+  bottom: calc(var(--m-bot) + var(--over-s));
+}
+.m-app[data-landscape='1'][data-toast='1'] .m-tile.r-main {
+  --m-lift: calc(var(--over-s) + var(--m-lane-h));
 }
 .m-app[data-landscape='1'] .m-wall {
   height: 100%;

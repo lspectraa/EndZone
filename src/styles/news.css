@@ -1632,7 +1632,7 @@
   inset: 0;
   z-index: 2;
   box-sizing: border-box;
-  padding-bottom: var(--m-dock-h, 0px);
+  padding-bottom: calc(var(--m-dock-h, 0px) + var(--m-bot, 0px));
   overflow-y: auto;
   place-items: center start;
   background: var(--bg);
