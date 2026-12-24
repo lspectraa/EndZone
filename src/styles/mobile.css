@@ -243,6 +243,12 @@
   padding: 0 11px;
   font-size: 11px;
 }
+/* A small button takes presses a few pixels past its edges, so it can be hit in 44 px. */
+.m-btn.xs::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
 .m-btn .m-i {
   width: 18px;
   height: 18px;
@@ -489,18 +495,24 @@
   text-transform: uppercase;
 }
 
-/* meter (master volume) */
+/* meter (master volume): a 28 px bar in a box a finger can hit. A scroll may start on it. */
 .m-meter {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  height: var(--m-hit);
+  min-width: 80px;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+.m-meter-bar {
   position: relative;
   flex: 1;
   height: 28px;
-  min-width: 80px;
   background: var(--surf-3);
   clip-path: var(--shard);
-  touch-action: none;
-  cursor: pointer;
 }
-.m-meter::after {
+.m-meter-bar::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -601,9 +613,12 @@
   align-items: stretch;
   padding: 0;
 }
-/* None of the followed list's games are on yet: "No games on" fills the stage, not below an empty wall. */
-.m-stage[data-follow='1'] .m-wall[data-view='single']:has(+ .nogames) {
+/* Nothing is on: "No games on" fills the stage, not below an empty wall, and scrolls if it must. */
+.m-wall[data-view='single']:has(+ .nogames) {
   height: 0;
+}
+.m-stage:has(.m-wall[data-view='single'] + .nogames) {
+  overflow-y: auto;
 }
 .m-wall[data-view='single'] .m-tile.r-main {
   aspect-ratio: auto;
@@ -617,6 +632,12 @@
 .m-benchk {
   grid-column: 1 / -1;
   margin: 0 0 2px;
+  white-space: nowrap;
+}
+/* On a narrow phone the hash marks give way, not the words. */
+.m-benchk .hash {
+  flex-shrink: 1;
+  min-width: 0;
 }
 .m-binfo {
   display: flex;
@@ -991,7 +1012,7 @@
 }
 .m-tile:not(.r-main) .m-audb {
   top: auto;
-  bottom: 0;
+  bottom: var(--m-lift, 0px);
   padding: 11px 5px 5px 11px;
 }
 .m-tile:not(.r-main) .m-audb .m-aud {
@@ -1011,7 +1032,7 @@
 }
 .m-tile:not(.r-main) .m-aud {
   top: auto;
-  bottom: 5px;
+  bottom: calc(5px + var(--m-lift, 0px));
   right: 5px;
   height: 22px;
   padding: 0 7px;
@@ -1110,7 +1131,7 @@
   z-index: 9;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--m-lift, 0px);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1130,16 +1151,34 @@
   font: 800 15px var(--f-num);
   color: var(--amber);
 }
+/* The slanted shape is drawn behind the label: clipping the button itself would clip its touch
+   area too, which reaches past the shape to 44 px. */
 .m-l3-b {
+  position: relative;
+  isolation: isolate;
   margin-left: auto;
   min-height: 40px;
   padding: 0 12px;
   border: 0;
-  background: var(--amber);
+  background: none;
   color: var(--amber-ink);
   font: 800 11.5px var(--f-ui);
   text-transform: uppercase;
+}
+.m-l3-b::before,
+.m-likely.sm::before,
+.m-finplate::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--amber);
   clip-path: var(--shard);
+}
+.m-l3-b::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 .m-l3.sm {
   gap: 6px;
@@ -1157,6 +1196,9 @@
   padding: 0 8px;
   font-size: 10px;
 }
+.m-l3.sm .m-l3-b::after {
+  inset: -8px -5px -5px;
+}
 .m-l3 {
   flex-wrap: wrap;
 }
@@ -1167,10 +1209,12 @@
   margin-left: 0;
   max-width: 100%;
   overflow: hidden;
-  background: var(--surf-3);
   color: var(--ink);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.m-l3-b.opt::before {
+  background: var(--surf-3);
 }
 .m-l3-b.opt .m-i {
   flex: none;
@@ -1183,7 +1227,7 @@
   z-index: 8;
   left: 8px;
   right: 8px;
-  bottom: 8px;
+  bottom: calc(8px + var(--m-lift, 0px));
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1221,16 +1265,23 @@
 .m-likely.sm {
   right: auto;
   left: 5px;
-  bottom: 5px;
+  bottom: calc(5px + var(--m-lift, 0px));
   min-height: 32px;
   padding: 0 8px;
   border: 0;
-  background: var(--chip-am-bg);
+  background: none;
   color: var(--amber);
   font: 800 10px var(--f-ui);
   text-transform: uppercase;
-  clip-path: var(--shard);
   pointer-events: auto;
+}
+.m-likely.sm::before {
+  background: var(--chip-am-bg);
+}
+.m-likely.sm::after {
+  content: '';
+  position: absolute;
+  inset: -7px -6px -5px -5px;
 }
 .m-likely.sm > i {
   display: inline-block;
@@ -1241,7 +1292,7 @@
 /* notes, final */
 .m-note {
   position: absolute;
-  inset: 0;
+  inset: 0 0 var(--m-lift, 0px);
   z-index: 10;
   display: grid;
   place-content: center;
@@ -1278,6 +1329,7 @@
   display: flex;
 }
 .m-finplate button {
+  position: relative;
   margin-left: 8px;
   min-height: 32px;
   padding: 0 8px;
@@ -1289,27 +1341,68 @@
   text-transform: uppercase;
   vertical-align: middle;
 }
+.m-finplate button::after {
+  content: '';
+  position: absolute;
+  inset: -6px -4px;
+}
 .m-finplate {
   position: absolute;
   z-index: 9;
   left: 50%;
-  top: 55%;
+  top: calc(55% - var(--m-lift, 0px) / 2);
   transform: translate(-50%, -50%);
   padding: 3px 12px;
-  background: var(--paper);
   color: var(--on-paper);
   font: 900 15px var(--f-disp);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  clip-path: var(--shard);
   white-space: nowrap;
+}
+.m-finplate::before {
+  background: var(--paper);
+}
+/* Two games side by side in portrait are narrower than the plate: there it is a strip along the
+   bottom, clear of the score, with the audio chip above it. */
+@container (max-width: 220px) {
+  .m-tile .m-finplate {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: var(--m-lift, 0px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 24px;
+    padding: 0 0 0 7px;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    transform: none;
+  }
+  .m-tile .m-finplate::before {
+    clip-path: none;
+  }
+  .m-tile .m-finplate button {
+    margin-left: 4px;
+    padding: 0 7px;
+    letter-spacing: 0;
+  }
+  .m-tile .m-finplate button::after {
+    inset: -12px 0 0 -4px;
+  }
+  .m-tile.is-final:not(.r-main) .m-aud {
+    bottom: calc(37px + var(--m-lift, 0px));
+  }
+  .m-tile.is-final:not(.r-main) .m-audb {
+    bottom: calc(32px + var(--m-lift, 0px));
+  }
 }
 .m-final {
   position: absolute;
   z-index: 10;
   left: 10px;
   right: 10px;
-  bottom: 10px;
+  bottom: calc(10px + var(--m-lift, 0px));
   padding: 10px 12px;
   background: var(--plate-2);
   border-top: 3px solid var(--tally);
@@ -1344,6 +1437,11 @@
   min-height: 38px;
   padding: 0 10px;
   font-size: 11px;
+}
+.m-final-a .m-btn::after {
+  content: '';
+  position: absolute;
+  inset: -3px 0;
 }
 
 /* ---------- player ---------- */
@@ -1467,6 +1565,14 @@
 .m-chip2 .m-i {
   width: 16px;
   height: 16px;
+}
+button.m-chip2 {
+  position: relative;
+}
+button.m-chip2::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 .m-queue {
   margin: 12px var(--m-pad) 0;
@@ -1644,6 +1750,12 @@
 }
 .m-lane[data-on='1'] {
   pointer-events: auto;
+}
+/* Over a sheet, a menu or Settings, at the bottom of the screen. Presses go through to the sheet. */
+.m-lane[data-over='1'] {
+  bottom: var(--m-bot);
+  z-index: 130;
+  pointer-events: none;
 }
 .m-toast {
   display: flex;
@@ -1946,6 +2058,8 @@
   margin: 0;
   padding: 2px var(--m-pad) 8px;
   scroll-snap-type: x mandatory;
+  /* As the card rows: a snapped card lines up with the page gutter, not the screen edge. */
+  scroll-padding-inline: var(--m-pad);
   scrollbar-width: none;
 }
 .m-mini {
@@ -2024,6 +2138,7 @@ li.m-mini {
   scrollbar-width: none;
 }
 .m-chips button {
+  position: relative;
   flex: 0 0 auto;
   min-height: 40px;
   padding: 0 14px;
@@ -2031,6 +2146,12 @@ li.m-mini {
   background: var(--surf);
   font: 700 12.5px var(--f-ui);
   color: var(--ink-2);
+}
+/* Presses count in the row's own space below too. */
+.m-chips button::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 -6px;
 }
 .m-chips button[aria-pressed='true'] {
   background: var(--amber);
@@ -2157,6 +2278,8 @@ li.m-mini {
 .m-tray {
   position: sticky;
   bottom: 0;
+  /* Above the labels on the artwork that scrolls under it (up to 4). */
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2178,7 +2301,6 @@ li.m-mini {
   box-shadow: none;
 }
 .m-tray.pick {
-  z-index: 5;
   margin-bottom: 4px;
 }
 .m-tray .m-btn.ghost {
@@ -2194,7 +2316,7 @@ li.m-mini {
   /* Sticks under the status-bar scrim: the page's top padding is that inset. */
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 6;
   display: grid;
   gap: 6px;
   margin: 8px 0 4px;
@@ -2531,6 +2653,7 @@ li.m-mini {
   text-transform: uppercase;
 }
 .m-chgame {
+  position: relative;
   justify-self: start;
   min-height: 32px;
   padding: 0;
@@ -2539,6 +2662,11 @@ li.m-mini {
   color: var(--amber);
   font: 700 12px var(--f-ui);
   text-align: left;
+}
+.m-chgame::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
 }
 .m-gsheet-stars {
   flex-wrap: wrap;
@@ -2803,7 +2931,8 @@ li.m-mini {
   max-height: calc(100% - var(--m-top));
   overflow-y: auto;
   box-sizing: border-box;
-  padding: 12px var(--m-pad) calc(var(--m-bot) + 16px);
+  padding: 12px calc(var(--m-right) + var(--m-pad)) calc(var(--m-bot) + 16px)
+    calc(var(--m-left) + var(--m-pad));
   background: linear-gradient(180deg, var(--sheet-1), var(--sheet-2));
 }
 .m-slab-body > .kick {
@@ -2919,6 +3048,10 @@ li.m-mini {
   padding: var(--m-top) var(--m-right) var(--m-bot) var(--m-left);
   grid-template-columns: none;
 }
+/* The slanted line stands between the desktop's menu and its page. Here it would cross the text. */
+[data-ui='mobile'] .m-app .set-screen::after {
+  display: none;
+}
 [data-ui='mobile'] .m-app .set-screen .set-side {
   position: static;
   width: auto;
@@ -2935,6 +3068,10 @@ li.m-mini {
 }
 [data-ui='mobile'] .m-app .set-screen .set-side .back {
   min-height: var(--m-hit);
+  margin-bottom: 8px;
+}
+[data-ui='mobile'] .m-app .set-screen .set-side .back::before {
+  inset: 0;
 }
 [data-ui='mobile'] .m-app .set-screen .set-menu {
   display: flex;
@@ -2960,14 +3097,36 @@ li.m-mini {
 [data-ui='mobile'] .m-app .set-screen .set-menu button[aria-selected='true']::after {
   inset: 4px -4px -4px 6px;
 }
-[data-ui='mobile'] .m-app .set-screen .set-menu button small {
+/* The numbers are the desktop menu's: the phone's own list counts differently. No keys to press. */
+[data-ui='mobile'] .m-app .set-screen .set-menu button small,
+[data-ui='mobile'] .m-app .set-screen .set-menu button .n,
+[data-ui='mobile'] .m-app .set-screen .ph-head .kick,
+[data-ui='mobile'] .m-app .set-screen .set-keys {
   display: none;
+}
+/* Sideways, the way back and the sections share one line. */
+[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .set-side {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding-top: 4px;
+}
+[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .set-side .back {
+  flex: none;
+  align-self: center;
+  min-height: 44px;
+  margin: 0 0 4px;
+}
+[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .set-menu {
+  flex: 1;
+  margin: 0 calc(-1 * var(--m-pad)) 0 0;
+  padding-left: 6px;
 }
 [data-ui='mobile'] .m-app .set-screen .set-stage {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px var(--m-pad) 24px;
+  padding: 16px var(--m-pad) 24px;
 }
 [data-ui='mobile'] .m-app .set-screen .grid2 {
   grid-template-columns: 1fr;
@@ -2987,6 +3146,10 @@ li.m-mini {
   font-size: 36px;
   overflow-wrap: anywhere;
 }
+/* The line that runs on past a title would run past the screen, which then scrolls sideways. */
+[data-ui='mobile'] .m-app .set-screen .ph-head .eh .ln::after {
+  display: none;
+}
 [data-ui='mobile'] .m-app .set-screen .pcards {
   grid-auto-flow: row;
   grid-template-columns: minmax(0, 1fr);
@@ -3004,6 +3167,110 @@ li.m-mini {
 }
 [data-ui='mobile'] .m-app .set-screen .inrow {
   flex-wrap: wrap;
+}
+/* Stream delay: the dial, its buttons, then the text and the switch at full width. */
+[data-ui='mobile'] .m-app .set-screen .knobwrap {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+[data-ui='mobile'] .m-app .set-screen .knob-ctl {
+  justify-self: center;
+}
+[data-ui='mobile'] .m-app .set-screen .knob-steps {
+  justify-content: center;
+}
+/* Sideways there is room for the text beside the dial. */
+[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .knobwrap {
+  grid-template-columns: 270px minmax(0, 1fr);
+}
+[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .knobwrap > :last-child {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+/* Fingers instead of a mouse: every control can be hit in 44 px. */
+[data-ui='mobile'] .m-app .set-screen .fbtn {
+  height: auto;
+  min-height: 44px;
+}
+[data-ui='mobile'] .m-app .set-screen .fbtn::before {
+  inset: 4px 0;
+}
+[data-ui='mobile'] .m-app .set-screen .inp {
+  height: 44px;
+}
+/* A hint longer than a narrow field ends in dots, not in the middle of a letter. A one-line field
+   sets the dots itself; in a text area the hint does, and has to stay on one line. */
+[data-ui='mobile'] .m-app .set-screen .inp:placeholder-shown {
+  text-overflow: ellipsis;
+}
+[data-ui='mobile'] .m-app .set-screen .inp::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-ui='mobile'] .m-app .set-screen .chips button {
+  height: 38px;
+}
+[data-ui='mobile'] .m-app .set-screen .chips button::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+[data-ui='mobile'] .m-app .set-screen .rm-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+/* The switches keep their shape, drawn behind a taller button; the rows keep their height. It is a
+   skewed box, like the buttons', so the focus ring can go round it. (`button` puts these above the
+   ring styles/controller.css draws in the same place, where the switch would be gone.) */
+[data-ui='mobile'] .m-app .set-screen .bigsw,
+[data-ui='mobile'] .m-app .set-screen .src-sw {
+  height: 44px;
+  margin-block: -7px;
+  background: none;
+  clip-path: none;
+}
+[data-ui='mobile'] .m-app .set-screen button.bigsw::before,
+[data-ui='mobile'] .m-app .set-screen button.src-sw::before {
+  content: '';
+  position: absolute;
+  inset: 7px 4px;
+  background: var(--surf-3);
+  clip-path: none;
+  transform: skewX(-15deg);
+}
+[data-ui='mobile'] .m-app .set-screen button.bigsw[aria-checked='true']::before {
+  background: var(--amber-deep);
+}
+[data-ui='mobile'] .m-app .set-screen .bigsw::after {
+  top: 10px;
+}
+[data-ui='mobile'] .m-app .set-screen button:is(.bigsw, .src-sw):focus-visible::before {
+  outline: var(--ring-w) solid var(--focus);
+  outline-offset: 3px;
+}
+/* A source's own row: a smaller switch, and icons that can be hit next to each other. */
+[data-ui='mobile'] .m-app .set-screen .src-sw {
+  margin-block: -11px;
+}
+[data-ui='mobile'] .m-app .set-screen button.src-sw::before {
+  inset: 11px 3px;
+}
+[data-ui='mobile'] .m-app .set-screen button.src-sw[aria-checked='true']::before {
+  background: var(--amber);
+}
+[data-ui='mobile'] .m-app .set-screen .src-sw::after {
+  top: 14px;
+}
+[data-ui='mobile'] .m-app .set-screen .src-ib {
+  position: relative;
+  width: 32px;
+  height: 32px;
+}
+[data-ui='mobile'] .m-app .set-screen .src-ib::after {
+  content: '';
+  position: absolute;
+  inset: -7px -4px;
 }
 /* Settings › Sources on the phone (ADR-014): each row stacks name, status, then the actions. */
 [data-ui='mobile'] .m-app .set-screen .src-row {
@@ -3075,6 +3342,10 @@ li.m-mini {
 }
 
 /* ---------- PiP: only the listening tile ---------- */
+/* An open sheet, menu or Settings waits behind the small window and is back with the app. */
+.m-app[data-view='pip'] > :not(.m-stage) {
+  display: none;
+}
 .m-app[data-view='pip'] .m-stage {
   inset: 0;
   padding: 0;
@@ -3085,6 +3356,11 @@ li.m-mini {
 .m-app[data-landscape='1'] {
   --nav-s: 0px;
   --dock-s: 0px;
+  /* How much of the games' lower edge the control bar covers. */
+  --over-s: 0px;
+}
+.m-app[data-landscape='1'][data-dock='1'] {
+  --over-s: var(--m-dock-h);
 }
 .m-app[data-landscape='1']::after {
   display: none;
@@ -3101,8 +3377,24 @@ li.m-mini {
 .m-app[data-landscape='1'] .m-grows {
   display: none;
 }
+/* Down to the edge of the screen, with the controls above the phone's own bar. */
 .m-app[data-landscape='1'] .m-dock {
   bottom: 0;
+  height: calc(var(--m-dock-h) + var(--m-bot));
+  padding-bottom: var(--m-bot);
+}
+/* The bar lies over the bottom games, so what they show at their lower edge (It's back, the final
+   card, Not a break) moves up above it while it is there. */
+.m-app[data-landscape='1']
+  .m-tile:is(.r-main, .r-bench[data-pos='30'], .r-grid[data-pos='20'], .r-grid[data-pos='30']) {
+  --m-lift: var(--over-s);
+}
+/* Messages sit above the bar, not behind it, and the final card above them. */
+.m-app[data-landscape='1'] .m-lane:not([data-over]) {
+  bottom: calc(var(--m-bot) + var(--over-s));
+}
+.m-app[data-landscape='1'][data-toast='1'] .m-tile.r-main {
+  --m-lift: calc(var(--over-s) + var(--m-lane-h));
 }
 .m-app[data-landscape='1'] .m-wall {
   height: 100%;
@@ -3240,7 +3532,7 @@ li.m-mini {
 }
 .m-news-stale,
 .m-news-empty {
-  margin: 10px 0;
+  margin: 10px var(--m-pad);
   padding: 10px 12px;
   border: 1px solid var(--line);
   background: var(--surf, var(--panel));
@@ -3258,8 +3550,40 @@ li.m-mini {
 }
 .m-news-more {
   display: flex;
+  width: calc(100% - 2 * var(--m-pad));
+  margin: 14px var(--m-pad) 6px;
+}
+/* The story card is the desktop's dialog body. In the sheet it takes the sheet's margins, and
+   buttons a finger can hit. */
+.m-nsheet .news-summary {
+  box-sizing: border-box;
   width: 100%;
-  margin: 14px 0 6px;
+  padding: 4px var(--m-pad) 8px;
+}
+.m-nsheet .news-summary > * + * {
+  margin: 10px 0 0;
+}
+.m-nsheet .news-summary .fbtn {
+  min-height: 44px;
+}
+/* Sideways the sheet is short: the title goes across, the words and buttons beside the picture. */
+.m-app:is([data-rail='1'], [data-landscape='1']) .m-nsheet .news-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: repeat(9, auto) 1fr;
+}
+.m-app:is([data-rail='1'], [data-landscape='1']) .m-nsheet .news-summary > * {
+  grid-column: 2;
+}
+.m-app:is([data-rail='1'], [data-landscape='1']) .m-nsheet .news-summary > h2 {
+  grid-column: 1 / -1;
+}
+.m-app:is([data-rail='1'], [data-landscape='1']) .m-nsheet .news-summary > .news-hero {
+  grid-row: 2 / -1;
+  grid-column: 1;
+  align-self: start;
+  width: 280px;
+  margin-right: 16px;
 }
 .m-feedstat {
   list-style: none;
@@ -3472,7 +3796,8 @@ li.m-mini {
 }
 .m-feedadd {
   position: sticky;
-  bottom: 0;
+  /* The page's own bottom padding: without this a strip of the list shows under the bar. */
+  bottom: -12px;
   background: var(--panel);
   padding: 8px 0;
 }
@@ -3488,6 +3813,10 @@ li.m-mini {
 }
 .m-wall[data-view='p13'] .m-hfill {
   grid-column: 1;
+}
+/* Sideways the bench is the right column. Under the program they would shrink it to a thin strip. */
+.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-hfill {
+  grid-column: 2;
 }
 /* Portrait rows size to their content, so a filler sized by its own rows would shrink a row at a
    time. Give it room for two whole rows and the header (22 + 2 x 76 + 6 + 8: a row is the 128 px
@@ -3700,9 +4029,15 @@ li.m-mini {
 .m-app[data-rail='1'] .m-page {
   left: calc(var(--m-left) + var(--m-rail-w));
 }
+/* The rail is already past the camera cut-out. */
+.m-app[data-rail='1'] .m-page {
+  padding-left: 0;
+}
 .m-app[data-rail='1'] .m-home {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  /* Dense: the headlines take the free rows beside the hero, whatever stands above it. */
+  grid-auto-flow: row dense;
   column-gap: 12px;
 }
 .m-app[data-rail='1'] .m-home .m-tab,
@@ -3725,7 +4060,12 @@ li.m-mini {
 }
 .m-app[data-rail='1'] .m-home [aria-label='Headlines'] {
   grid-column: 2;
-  grid-row: 6 / span 3;
+  grid-row: span 3;
+  align-self: start;
+}
+/* No headlines: the hero has the page to itself. */
+.m-app[data-rail='1'] .m-home:not(:has(> [aria-label='Headlines'])) > :is(.m-hero, .m-cta, .m-story) {
+  grid-column: 1 / -1;
 }
 
 /* Phone marquee: stacked billboard, then a sideways row with the next card peeking. */
@@ -3795,6 +4135,25 @@ li.m-mini {
 .m-tv .thumb-art {
   height: 135px;
 }
+/* League, status and clock on one line above the marks. A long league name gives way first (down
+   to three letters), then a long clock ("2nd intermission"). */
+.m-tv .mq-top > * {
+  flex: none;
+  padding-inline: 6px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.m-tv .mq-top > .mq-lg,
+.m-tv .mq-top > .mq-clk {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-tv .mq-top > .mq-lg {
+  flex-shrink: 1000;
+  min-width: 34px;
+}
 .m-tv-names {
   display: flex;
   gap: 8px;
@@ -3807,12 +4166,25 @@ li.m-mini {
 .m-tv-start {
   margin-top: 6px;
 }
+/* The select box, both stars, Details and the action fit one line of the 240 px card, so every
+   card in a row is the same height. */
 .m-tv-f {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
   align-items: center;
   min-height: 44px;
+}
+.m-tv-f .m-sel,
+.m-tv-f .m-star {
+  width: 42px;
+}
+.m-tv-f .m-btn {
+  padding: 0 6px;
+}
+.m-tv-f .m-gact {
+  width: 48px;
+  min-height: 44px;
+  margin-left: auto;
 }
 .m-off .offsz {
   margin: 0 var(--m-pad) 12px;

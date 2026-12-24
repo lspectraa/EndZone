@@ -30,7 +30,7 @@ const page = (games: GameView[], { now = NOW, ...over }: Partial<HomeProps> & { 
     settings={DEFAULT_SETTINGS}
     shown={[]}
     sourceCount={0}
-    pendingId={null}
+    finding={new Set()}
     onWatch={noop}
     onMultiview={noop}
     onSources={noop}

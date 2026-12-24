@@ -1625,11 +1625,14 @@
   place-items: start stretch;
 }
 
-/* Landscape: the wall keeps the full stage height, so the panel lies over it. */
+/* Landscape: the wall keeps the full stage height, so the panel lies over it. The control bar
+   comes up over its bottom edge, so that strip stays free. */
 .nogames.landscape {
   position: absolute;
   inset: 0;
   z-index: 2;
+  box-sizing: border-box;
+  padding-bottom: calc(var(--m-dock-h, 0px) + var(--m-bot, 0px));
   overflow-y: auto;
   place-items: center start;
   background: var(--bg);
@@ -1644,7 +1647,8 @@
 
 .nogames.landscape .nogames-c {
   gap: 10px;
-  padding: 16px var(--m-pad, 16px) 16px max(var(--m-left, 0px), 24px);
+  padding: 16px calc(var(--m-right, 0px) + var(--m-pad, 16px)) 16px
+    calc(var(--m-left, 0px) + var(--m-pad, 16px));
 }
 
 .nogames.phone .eh-h {

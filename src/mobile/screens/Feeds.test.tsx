@@ -1,8 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS } from '../../bridge';
+import { DEFAULT_SETTINGS, type Bridge } from '../../bridge';
 import { mockBridge } from '../../test/fixtures';
+import type { Settings } from '../../types';
 import { Feeds } from './Feeds';
 
 describe('mobile Feeds', () => {
@@ -135,5 +137,80 @@ describe('mobile Feeds', () => {
     await waitFor(() => expect(live).toHaveTextContent('Settings could not be saved'));
     expect(pictures).toHaveAttribute('aria-checked', 'false');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  /** Feeds with its settings kept by a parent, as in the app. */
+  function Page({ bridge, onMessage }: { bridge: Bridge; onMessage?: (text: string) => void }) {
+    const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+    return (
+      <Feeds
+        bridge={bridge}
+        settings={settings}
+        now={1_000}
+        onChange={setSettings}
+        onBack={() => undefined}
+        onMessage={onMessage}
+      />
+    );
+  }
+  const savedFeeds = (bridge: Bridge) =>
+    vi.mocked(bridge.saveSettings).mock.calls.map(([patch]) => patch.newsFeeds ?? []);
+
+  it('two quick changes both stay (ez-025)', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    const replies: (() => void)[] = [];
+    vi.mocked(bridge.saveSettings).mockImplementation(
+      (patch) => new Promise((r) => replies.push(() => r({ ...DEFAULT_SETTINGS, ...patch }))),
+    );
+    render(<Page bridge={bridge} />);
+    const [first, second, third] = DEFAULT_SETTINGS.newsFeeds;
+    const row = (label: string) => screen.getByRole('switch', { name: new RegExp(`: ${label}$`) });
+    // Both pressed before the first save has answered.
+    await user.click(row(first!.label));
+    await user.click(row(second!.label));
+    await act(async () => replies[0]?.());
+    await act(async () => replies[1]?.());
+    expect(row(first!.label)).toHaveAttribute('aria-checked', 'false');
+    expect(row(second!.label)).toHaveAttribute('aria-checked', 'false');
+    // The same for Move up pressed twice: two places, not one.
+    await user.click(screen.getByRole('button', { name: `Actions for ${third!.label}` }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await act(async () => replies[2]?.());
+    await act(async () => replies[3]?.());
+    expect(
+      savedFeeds(bridge)
+        .at(-1)
+        ?.map((f) => f.id),
+    ).toEqual([third!, first!, second!, ...DEFAULT_SETTINGS.newsFeeds.slice(3)].map((f) => f.id));
+  });
+
+  it('a refused change or check shows why, and the next change starts from the saved list (ez-025)', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    const onMessage = vi.fn();
+    vi.mocked(bridge.saveSettings).mockRejectedValueOnce(new Error('Settings could not be saved'));
+    vi.mocked(bridge.refreshNews).mockRejectedValue(new Error('That feed is not in the list'));
+    render(<Page bridge={bridge} onMessage={onMessage} />);
+    const [first, second] = DEFAULT_SETTINGS.newsFeeds;
+    const row = (label: string) => screen.getByRole('switch', { name: new RegExp(`: ${label}$`) });
+    await user.click(row(first!.label));
+    expect(onMessage).toHaveBeenLastCalledWith('Settings could not be saved');
+    expect(row(first!.label)).toHaveAttribute('aria-checked', 'true');
+    await user.click(row(second!.label));
+    expect(savedFeeds(bridge).at(-1)?.slice(0, 2)).toEqual([first, { ...second, enabled: false }]);
+    expect(row(second!.label)).toHaveAttribute('aria-checked', 'false');
+    for (const press of [
+      () => user.click(screen.getByRole('button', { name: 'Check all' })),
+      async () => {
+        await user.click(screen.getByRole('button', { name: `Actions for ${first!.label}` }));
+        await user.click(screen.getByRole('menuitem', { name: 'Check now' }));
+      },
+    ]) {
+      onMessage.mockClear();
+      await press();
+      expect(onMessage).toHaveBeenCalledWith('That feed is not in the list');
+    }
   });
 });

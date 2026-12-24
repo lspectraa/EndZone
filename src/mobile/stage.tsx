@@ -306,6 +306,7 @@ export function Dock({
   onMute,
   onVolume,
   onControls,
+  onUse,
   hidden,
 }: {
   volume: number;
@@ -313,10 +314,20 @@ export function Dock({
   onMute: () => void;
   onVolume: (v: number) => void;
   onControls: () => void;
+  /** Any touch or key on the bar: it stays while it is used. */
+  onUse: () => void;
   hidden: boolean;
 }) {
   return (
-    <div className="m-dock" data-hidden={hidden ? '1' : undefined} inert={hidden ? true : undefined}>
+    <div
+      className="m-dock"
+      data-hidden={hidden ? '1' : undefined}
+      inert={hidden ? true : undefined}
+      onPointerDown={onUse}
+      onPointerMove={onUse}
+      onPointerUp={onUse}
+      onKeyDown={onUse}
+    >
       <button
         type="button"
         className={`m-ib${muted ? ' on' : ''}`}
@@ -392,11 +403,17 @@ export interface LaneToast {
 
 /**
  * The toast lane: a reserved band above the dock (or the nav). The stage ends above it while a
- * toast shows, so a toast never covers a tile, a final card or the dock.
+ * toast shows, so a toast never covers a tile, a final card or the dock. `over`: a sheet, a menu
+ * or Settings is open, and the lane sits on top of it.
  */
-export function ToastLane({ toast }: { toast: LaneToast | null }) {
+export function ToastLane({ toast, over }: { toast: LaneToast | null; over: boolean }) {
   return (
-    <div className="m-lane" aria-live="polite" data-on={toast ? '1' : undefined}>
+    <div
+      className="m-lane"
+      aria-live="polite"
+      data-on={toast ? '1' : undefined}
+      data-over={over ? '1' : undefined}
+    >
       {toast && (
         <div className={`m-toast ${toast.kind}`} key={toast.id}>
           <span>{toast.text}</span>

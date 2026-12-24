@@ -34,11 +34,11 @@ export interface LiveActions {
   onToggleTeam: (team: FavoriteTeam) => void;
 }
 
-/** The phone's own Live context: what is on screen and which game is being looked up. */
+/** The phone's own Live context: what is on screen and which games are being looked up. */
 export interface LiveCtx {
   snap: UiSnapshot;
   shown: number[];
-  pendingId: string | null;
+  finding: ReadonlySet<string>;
   selected: ReadonlySet<string>;
   /** The selection already fills every free screen, so no other game can be picked. */
   full?: boolean;
@@ -110,7 +110,7 @@ export function GameAction({ g, c }: { g: GameView; c: LiveCtx }) {
       </button>
     );
   }
-  const pending = c.pendingId === g.id;
+  const pending = c.finding.has(g.id);
   return (
     <button
       type="button"
@@ -256,7 +256,7 @@ export function PhoneChannels({
   rows,
   pinned,
   pinnedOnly,
-  pendingId,
+  finding,
   onPin,
   onPinnedOnly,
   onWatch,
@@ -267,7 +267,7 @@ export function PhoneChannels({
   rows: readonly ChannelRow[];
   pinned: readonly string[];
   pinnedOnly: boolean;
-  pendingId: string | null;
+  finding: ReadonlySet<string>;
   onPin: (key: string) => void;
   onPinnedOnly: (on: boolean) => void;
   onWatch: (ch: LinearChannel) => void;
@@ -307,7 +307,7 @@ export function PhoneChannels({
             {rows.map((row) => {
               const ch = row.channel;
               const pin = pinned.includes(row.key);
-              const pending = pendingId === row.key;
+              const pending = finding.has(row.key);
               const game = row.now ?? row.next;
               return (
                 <li key={row.key} className={pin ? 'pin' : undefined}>
@@ -337,7 +337,7 @@ export function PhoneChannels({
                   <button
                     type="button"
                     className="m-btn xs pri"
-                    disabled={pending || pendingId != null}
+                    disabled={finding.size > 0}
                     aria-label={pending ? `Finding ${ch.name}` : `Watch ${ch.name}`}
                     onClick={() => onWatch(ch)}
                   >
@@ -641,7 +641,10 @@ export function PhoneAllGames({
   /** The "N on screen · Open" tray, sticky at the bottom of this section. */
   tray?: ReactNode;
 }) {
-  const groups = groupBy(games, view.group, {
+  // As on the desktop: without conferences in the games, that choice would only repeat League.
+  const conferences = groupControlLabel(games) === 'Conference';
+  const group: GroupMode = view.group === 'conf' && !conferences ? 'league' : view.group;
+  const groups = groupBy(games, group, {
     mineFirst: view.mineFirst,
     sport,
     favorites: c.favorites,
@@ -652,7 +655,7 @@ export function PhoneAllGames({
   const modes: { id: GroupMode; label: string }[] = [
     { id: 'league', label: 'League' },
     { id: 'status', label: 'Status' },
-    { id: 'conf', label: groupControlLabel(games) },
+    ...(conferences ? [{ id: 'conf' as const, label: 'Conference' }] : []),
     { id: 'time', label: 'Start time' },
   ];
   return (
@@ -666,7 +669,7 @@ export function PhoneAllGames({
             <button
               key={m.id}
               type="button"
-              aria-pressed={view.group === m.id}
+              aria-pressed={group === m.id}
               onClick={() => onView({ ...view, group: m.id })}
             >
               {m.label}

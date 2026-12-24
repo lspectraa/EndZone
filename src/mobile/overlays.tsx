@@ -398,7 +398,12 @@ export function SwapSheet({
       !snap.tiles.some((t) => t.gameId === g.id && t.source) &&
       (g.status === 'in_progress' || g.status === 'halftime' || (!liveOnly && g.status === 'scheduled')),
   );
-  const row = (t: TileView, tag: string, run: () => void) => {
+  /** Play is on. Halftime, a delay, a commercial or a final is in the row's own line. */
+  const live = (t: TileView) => {
+    const g = gameFor(snap, t);
+    return t.brk.state === 'live' && (!g || g.status === 'in_progress');
+  };
+  const row = (t: TileView, tag: string | null, run: () => void) => {
     const g = gameFor(snap, t);
     return (
       <li key={t.index}>
@@ -415,7 +420,7 @@ export function SwapSheet({
               {statusLine(g, t, snap.now)} · tile {t.index + 1}
             </small>
           </span>
-          <span className="m-tag ghost">{tag}</span>
+          {tag && <span className="m-tag ghost">{tag}</span>}
         </button>
       </li>
     );
@@ -442,12 +447,12 @@ export function SwapSheet({
         <>
           <h3 className="m-picks-h">Off screen</h3>
           {required && tile != null && (
-            <p className="m-hint">
+            <p className="m-hint m-listhint">
               Tile {tile + 1} has the audio or is the program. The game you pick takes that over.
             </p>
           )}
           <ul className="m-picks" aria-label="Streams off screen">
-            {off.map((t) => row(t, 'Live', () => onPick(t.index)))}
+            {off.map((t) => row(t, live(t) ? 'Live' : null, () => onPick(t.index)))}
           </ul>
         </>
       )}
@@ -527,7 +532,7 @@ export function PictureSheet({
           </button>
         ))}
       </div>
-      <p className="m-hint">Remembered for this stream, and used for the next one you open.</p>
+      <p className="m-hint m-listhint">Remembered for this stream, and used for the next one you open.</p>
     </Sheet>
   );
 }

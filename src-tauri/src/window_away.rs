@@ -3,6 +3,9 @@
 //! the page as well (the `window-away` event, `true` while away). Picture samples pause while
 //! either says so. Desktop only: the phone pauses on `document.hidden`.
 
+// The phone keeps the shared parts but has no window to use them on.
+#![cfg_attr(not(desktop), allow(dead_code))]
+
 /// `window-away` payload: true while the main window is minimized or hidden.
 pub const AWAY_EVENT: &str = "window-away";
 

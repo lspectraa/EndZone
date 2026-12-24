@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -9,8 +9,8 @@ import {
   type NativeMedia,
 } from '../bridge/mobileNative';
 import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
-import { type Bridge } from '../bridge';
-import type { SlotsView, TileScore, UiSnapshot } from '../types';
+import { DEFAULT_SETTINGS, type Bridge } from '../bridge';
+import type { NewsPage, NewsView, SlotsView, TileScore, UiSnapshot } from '../types';
 import { hintAnchor } from './lib/hintAnchor';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
@@ -1339,6 +1339,23 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
     expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('the player says so too when its last game leaves, and Go to Home leaves the player (ez-025)', async () => {
+    const { user, nav, push } = await setup(five(T0, [100], { order: [0] }));
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    screen.getByRole('button', { name: /^Tile 1:/ }).focus();
+    await user.keyboard('{Enter}{Enter}');
+    const player = await screen.findByRole('main', { name: 'Player' });
+    expect(within(player).queryByRole('heading', { name: /No games/ })).toBeNull();
+    push(five(T0 + 1_000, [100], { order: [] }));
+    expect(within(player).getByRole('heading', { name: /No games on right now/i })).toBeInTheDocument();
+    expect(player.querySelector('.m-ptab-t small')).toHaveTextContent(/^director on$/);
+    await user.click(within(player).getByRole('button', { name: 'Go to Home' }));
+    expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /Live/ }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
   it('TapHint › portrait pill sits below the wall', async () => {
     const previous = `${window.location.pathname}${window.location.search}`;
     window.history.replaceState({}, '', `${window.location.pathname}?tab=multiview&hint=1`);
@@ -1466,5 +1483,456 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
       window.history.replaceState({}, '', previous);
       void listeners;
     }
+  });
+});
+
+describe('MobileApp phone audit (ez-025)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(PREFS_KEY);
+    failPlayback.tile = null;
+  });
+  afterEach(cleanupAll);
+
+  const dock = () => document.querySelector('.m-dock');
+
+  it('a button on a game only does its own job: the controls neither slide in nor go away', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    s.tiles[1] = { ...s.tiles[1]!, brk: { ...s.tiles[1]!.brk, state: 'break', muted: true } };
+    const { user, nav, bridge } = await setup(s);
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const back = screen.getByRole('button', { name: 'It’s back, tile 2' });
+    // The controls are away. Sideways they would slide over the button under the finger.
+    expect(dock()).toHaveAttribute('data-hidden', '1');
+    await user.click(back);
+    expect(commands(bridge)).toContainEqual({ type: 'its_back', tile: 1 });
+    expect(dock()).toHaveAttribute('data-hidden', '1');
+    // With the controls up, the same press leaves them up.
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(dock()).not.toHaveAttribute('data-hidden');
+    await user.click(back);
+    expect(commands(bridge).filter((c) => c.type === 'its_back')).toHaveLength(2);
+    expect(dock()).not.toHaveAttribute('data-hidden');
+  });
+
+  const app = () => document.querySelector('.m-app');
+  const lane = () => document.querySelector('.m-lane');
+  /** The core promoted tile 5 over tile 4: the Keep message. */
+  const promoted = (over: Partial<UiSnapshot> = {}): UiSnapshot => ({
+    ...five(T0 + 25_000, [100, 70, 50, 40, 80], {
+      order: [0, 1, 2, 4],
+      last: { id: 7, at: T0 + 25_000, kind: 'margin', incoming: 4, outgoing: 3 },
+    }),
+    ...over,
+  });
+  const engineSays = (id: number, text: string) => ({
+    toasts: [{ id, at: T0, kind: 'info' as const, text }],
+  });
+
+  it('a refused command shows its message on top of the open Controls sheet, not under it', async () => {
+    const { user, nav, bridge } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    vi.mocked(bridge.command).mockRejectedValue(new Error('The engine is busy'));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Controls' })).getByRole('switch', { name: /Director/ }),
+    );
+    expect(await screen.findByText('The engine is busy')).toBeInTheDocument();
+    expect(lane()).toHaveAttribute('data-over', '1');
+    // The band under the sheet stays closed, so the games do not move.
+    expect(app()).not.toHaveAttribute('data-toast');
+    await user.click(screen.getByRole('button', { name: 'Close controls' }));
+    expect(lane()).not.toHaveAttribute('data-over');
+    expect(app()).toHaveAttribute('data-toast', '1');
+  });
+
+  it('messages show over Settings and a story too', async () => {
+    const { user, nav, push } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    push({ ...five(T0 + 1_000, [100, 70, 50, 40, 10]), ...engineSays(1, 'Tile 2 is back') });
+    expect(within(lane() as HTMLElement).getByText('Tile 2 is back')).toBeInTheDocument();
+    expect(lane()).toHaveAttribute('data-over', '1');
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect(lane()).not.toHaveAttribute('data-over');
+    await user.click(within(nav).getByRole('button', { name: /Live/ }));
+    await user.click(
+      within(screen.getByRole('region', { name: 'Headlines' })).getByRole('button', { name: /walk-on QB/ }),
+    );
+    expect(await screen.findByRole('dialog', { name: 'Story' })).toBeInTheDocument();
+    expect(lane()).toHaveAttribute('data-over', '1');
+  });
+
+  it('the Keep message stays under a sheet, where its button can’t be hit by mistake', async () => {
+    const { user, nav, push } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    push(promoted());
+    expect(screen.getByRole('button', { name: 'Keep DDD' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    expect(screen.queryByRole('button', { name: 'Keep DDD' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close controls' }));
+    expect(screen.getByRole('button', { name: 'Keep DDD' })).toBeInTheDocument();
+  });
+
+  it('a short message that arrives during a Keep message shows after it, once', async () => {
+    const { user, nav, push } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // In steps, as time passes: in one jump the next message's own time would only start at its end.
+    const pass = (ms: number) => {
+      for (let t = 0; t < ms; t += 500) act(() => vi.advanceTimersByTime(500));
+    };
+    try {
+      // On screen before the Keep message comes: seen, so it does not come back later.
+      push({ ...five(T0 + 24_000, [100, 70, 50, 40, 10]), ...engineSays(1, 'Tile 2 is back') });
+      expect(screen.getByText('Tile 2 is back')).toBeInTheDocument();
+      push(promoted(engineSays(2, 'Tile 3 is back')));
+      expect(screen.getByText(/^Director: EEE–HOM in/)).toBeInTheDocument();
+      expect(screen.queryByText('Tile 3 is back')).toBeNull();
+      pass(7_500);
+      expect(screen.getByText(/^Director: EEE–HOM in/)).toBeInTheDocument();
+      pass(500);
+      expect(screen.queryByText(/^Director:/)).toBeNull();
+      expect(screen.queryByText('Tile 2 is back')).toBeNull();
+      expect(screen.getByText('Tile 3 is back')).toBeInTheDocument();
+      pass(3_000);
+      expect(screen.getByText('Tile 3 is back')).toBeInTheDocument();
+      pass(500);
+      expect(screen.queryByText('Tile 3 is back')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** A phone that answers, with its events. `session()` is the last session the app asked for. */
+  async function onPhone() {
+    const sent: MediaCommand[] = [];
+    let emit: (e: NativeEvent) => void = () => undefined;
+    const media: NativeMedia = {
+      available: true,
+      lastError: null,
+      command: vi.fn(async (c: MediaCommand) => {
+        sent.push(c);
+        return parseNativeState({ pipSupported: true, systemVolume: 7, systemMax: 15 });
+      }),
+      subscribe: (f) => {
+        emit = f;
+        return () => undefined;
+      },
+    };
+    const { bridge, push } = pushBridge(five(T0, [100, 70, 50, 40, 10]));
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={media} />);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    const session = () => sent.filter((c) => c.type === 'set_session').at(-1);
+    await waitFor(() => expect(session()).toMatchObject({ active: true, muted: false }));
+    const phone = async (...events: NativeEvent[]) => {
+      for (const e of events) await act(async () => emit(e));
+    };
+    return { bridge, push, user, nav, session, phone };
+  }
+  const CALL: NativeEvent = { type: 'focus', state: 'loss_transient' };
+  const CALL_OVER: NativeEvent = { type: 'focus', state: 'gain' };
+
+  it('the sound comes back after a call, unless the user muted meanwhile', async () => {
+    const { session, phone } = await onPhone();
+    await phone(CALL);
+    expect(session()).toMatchObject({ muted: true });
+    await phone(CALL_OVER);
+    expect(session()).toMatchObject({ muted: false });
+    // Mute in the notification during the call.
+    await phone(CALL, { type: 'media_action', action: 'mute' }, CALL_OVER);
+    expect(session()).toMatchObject({ active: true, muted: true });
+    await phone({ type: 'media_action', action: 'unmute' });
+    expect(session()).toMatchObject({ muted: false });
+    // Headphones pulled out during the call: the speaker stays quiet.
+    await phone(CALL, { type: 'noisy' }, CALL_OVER);
+    expect(session()).toMatchObject({ muted: true });
+  });
+
+  it('Stop ends the phone’s session, also during a call; the sound back on starts it again', async () => {
+    const { user, nav, session, phone } = await onPhone();
+    await phone(CALL, { type: 'media_action', action: 'stop' }, CALL_OVER);
+    expect(session()).toMatchObject({ active: false, muted: true });
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Unmute all streams' }));
+    expect(session()).toMatchObject({ active: true, muted: false });
+    // Mute alone keeps the session, so the notification can unmute.
+    await user.click(screen.getByRole('button', { name: 'Mute all streams' }));
+    expect(session()).toMatchObject({ active: true, muted: true });
+  });
+
+  it('a tile menu, Picture or Swap whose tile goes away closes, so Back and the controls work', async () => {
+    const { user, nav, push } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const menu = async () => {
+      screen.getByRole('button', { name: /^Tile 4:/ }).focus();
+      await user.keyboard('{ContextMenu}');
+      return screen.getByRole('dialog', { name: /Tile 4/ });
+    };
+    const without4 = (now: number) => {
+      const s = five(now, [100, 70, 50, 40, 10], { order: [0, 1, 2] });
+      return { ...s, tiles: s.tiles.filter((t) => t.index !== 3) };
+    };
+    let at = T0;
+    for (const item of [null, /Picture/, /Swap game/]) {
+      at += 1_000;
+      push(five(at, [100, 70, 50, 40, 10]));
+      const open = await menu();
+      if (item) await user.click(within(open).getByRole('button', { name: item }));
+      await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+      at += 1_000;
+      push(without4(at));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+    // The first Back leaves the multiview; it used to close the menu nobody could see.
+    expect(backGesture()).toBe(true);
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('the tap hint shows once, for 4 seconds or until the controls are up', async () => {
+    const hint = () => document.querySelector('.m-hintbar');
+    const { user, nav } = await setup();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const go = (name: RegExp) => act(() => within(nav).getByRole('button', { name }).click());
+      go(/Multiview/);
+      expect(hint()).toHaveTextContent('Tap the screen for controls');
+      act(() => vi.advanceTimersByTime(4_000));
+      expect(hint()).toBeNull();
+      go(/Live/);
+      go(/Multiview/);
+      expect(hint()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    cleanupAll();
+    localStorage.removeItem(PREFS_KEY);
+    const again = await setup();
+    await again.user.click(within(again.nav).getByRole('button', { name: /Multiview/ }));
+    expect(hint()).not.toBeNull();
+    await again.user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(dock()).not.toHaveAttribute('data-hidden');
+    expect(hint()).toBeNull();
+    void user;
+  });
+
+  /** A story whose article can't be opened. */
+  const story = (over: Partial<NewsView> = {}): NewsView => ({
+    id: 'n1',
+    feedId: 'espn-ncf',
+    source: 'ESPN',
+    builtin: true,
+    headline: 'A saved headline',
+    teaser: null,
+    author: null,
+    categories: [],
+    via: null,
+    at: 1,
+    atFromFeed: true,
+    firstSeen: 1,
+    url: 'https://news.example.org/a',
+    image: null,
+    sport: 'college_football',
+    teams: [],
+    gameId: null,
+    alsoIn: [],
+    yourTeam: false,
+    onTile: null,
+    ...over,
+  });
+  const newsPage = (items: NewsView[]): NewsPage => ({
+    items,
+    rev: 1,
+    counts: { stories: items.length, feedsOn: 1, forYourTeams: 0 },
+    updatedAt: 1,
+    failing: 0,
+    stale: false,
+  });
+
+  it('an article that can’t be opened says why', async () => {
+    const { bridge, user } = await setup();
+    vi.mocked(bridge.getNews).mockResolvedValue(newsPage([story()]));
+    vi.mocked(bridge.openNews).mockRejectedValue(new Error('No app can open this link'));
+    await user.click(
+      within(screen.getByRole('region', { name: 'Headlines' })).getByRole('button', { name: /walk-on QB/ }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Open article' }));
+    expect(await screen.findByText('No app can open this link')).toBeInTheDocument();
+  });
+
+  it('a refused Keep watching shows only the reason, and moves no sound', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    s.tiles[0] = { ...s.tiles[0]!, hadAudio: true, brk: { ...s.tiles[0]!.brk, state: 'final' } };
+    const { bridge, user, nav } = await setup(s);
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    vi.mocked(bridge.command).mockImplementation(async (c) =>
+      c.type === 'keep_stream'
+        ? { ok: false, message: 'That stream has ended' }
+        : { ok: true, message: null },
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => screen.getByRole('button', { name: /^Keep watching/ }).click());
+      expect(screen.getByText('That stream has ended')).toBeInTheDocument();
+      // One message shows at a time: the next one would come up when this one's time is over.
+      act(() => vi.advanceTimersByTime(3_500));
+      expect(document.querySelector('.m-toast')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(commands(bridge)).toContainEqual({ type: 'keep_stream', tile: 0 });
+    expect(commands(bridge).some((c) => c.type === 'set_audio_tile')).toBe(false);
+  });
+
+  it('Manage feeds from Settings opened over the player leaves the player', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.dblClick(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(app()).toHaveAttribute('data-view', 'player');
+    screen.getByRole('button', { name: /^Tile 1:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^\d*Sources/ }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Sources' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /News & clips/ }));
+    await user.click(await screen.findByRole('button', { name: 'Manage feeds' }));
+    expect(app()).toHaveAttribute('data-view', 'mv');
+    expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
+  });
+
+  it('two games being looked for are both marked until their own search ends', async () => {
+    const base = five(T0, [100, 70, 50, 40, 10]);
+    const off = ['NEW', 'OTH'].map((abbr) =>
+      game(abbr, {
+        away: { id: abbr, abbr, name: `${abbr} away`, color: '#123456', rank: null },
+        home: { id: `${abbr}-h`, abbr: 'HOM', name: `${abbr} home`, color: '#654321', rank: null },
+      }),
+    );
+    const { bridge, user } = await setup({ ...base, games: [...base.games.slice(0, 4), ...off] });
+    const done = new Map<string, (tile: number) => void>();
+    vi.mocked(bridge.watchGame).mockImplementation((id) => new Promise((r) => done.set(id, r)));
+    const games = within(screen.getByRole('region', { name: /All games/ }));
+    await user.click(games.getByRole('button', { name: 'Rows' }));
+    const find = (abbr: string) => games.getByRole('button', { name: `Find a stream for ${abbr}–HOM` });
+    await user.click(find('NEW'));
+    await user.click(find('OTH'));
+    expect(find('NEW')).toBeDisabled();
+    expect(find('OTH')).toBeDisabled();
+    await act(async () => done.get('NEW')?.(5));
+    expect(find('NEW')).toBeEnabled();
+    expect(find('OTH')).toBeDisabled();
+    await act(async () => done.get('OTH')?.(6));
+    expect(find('OTH')).toBeEnabled();
+  });
+
+  it('a save’s late reply never puts older settings back', async () => {
+    const { bridge, user, nav } = await setup();
+    const replies: (() => void)[] = [];
+    vi.mocked(bridge.saveSettings).mockImplementation(
+      (patch) => new Promise((r) => replies.push(() => r({ ...DEFAULT_SETTINGS, ...patch }))),
+    );
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: /Director/ }));
+    const margin = within(screen.getByRole('group', { name: 'Switch margin' }));
+    const larger = margin.getByRole('button', { name: 'Larger switch margin' });
+    await user.click(larger);
+    await user.click(larger);
+    expect(margin.getByText('16')).toBeInTheDocument();
+    // The first save's reply still says 14.
+    await act(async () => replies[0]?.());
+    expect(margin.getByText('16')).toBeInTheDocument();
+    await act(async () => replies[1]?.());
+    expect(margin.getByText('16')).toBeInTheDocument();
+    // A mute during a save: the mute is saved a moment later, so the reply still has the sound on.
+    await user.click(larger);
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Mute all streams' }));
+    await act(async () => replies[2]?.());
+    expect(screen.getByRole('button', { name: 'Unmute all streams' })).toBeInTheDocument();
+  });
+
+  it('a team can be starred only once the saved list has loaded', async () => {
+    const { bridge } = pushBridge(five(T0, [100, 70, 50, 40, 10]));
+    let loaded: () => void = () => undefined;
+    const saved = [{ id: 'x', name: 'Saved team', abbr: 'SVD', sport: 'college_football' }];
+    vi.mocked(bridge.getSettings).mockReturnValue(
+      new Promise((r) => (loaded = () => r({ ...DEFAULT_SETTINGS, favoriteTeams: saved }))),
+    );
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    const star = () => screen.getAllByRole('button', { name: 'Favorite Away 1' })[0]!;
+    await user.click(star());
+    expect(bridge.saveSettings).not.toHaveBeenCalled();
+    await act(async () => loaded());
+    await user.click(star());
+    // The saved team stays in the list.
+    expect(bridge.saveSettings).toHaveBeenCalledWith({
+      favoriteTeams: [saved[0], expect.objectContaining({ id: 'a1' })],
+    });
+  });
+
+  it('Manage feeds opens at its own top, and Back finds News where it was', async () => {
+    const { bridge, user, nav } = await setup();
+    vi.mocked(bridge.getNews).mockResolvedValue(newsPage([story()]));
+    await user.click(within(nav).getByRole('button', { name: 'News' }));
+    expect(await screen.findByText('A saved headline')).toBeInTheDocument();
+    const news = document.querySelector('.m-page') as HTMLElement;
+    news.scrollTop = 500;
+    await user.click(screen.getByRole('button', { name: 'Feeds' }));
+    const feeds = (await screen.findByRole('heading', { name: 'Feeds' })).closest('.m-page') as HTMLElement;
+    expect(feeds).not.toBe(news);
+    expect(feeds.scrollTop).toBe(0);
+    // News waits underneath, out of reach.
+    expect(news).toHaveAttribute('inert');
+    expect(news).toHaveAttribute('aria-hidden', 'true');
+    expect(backGesture()).toBe(true);
+    expect(feeds).not.toBeInTheDocument();
+    expect(document.querySelector('.m-page')).toBe(news);
+    expect(news).not.toHaveAttribute('inert');
+    expect(news.scrollTop).toBe(500);
+  });
+
+  it('a refused change in Manage feeds shows its reason on screen', async () => {
+    const { bridge, user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: 'News' }));
+    await user.click(screen.getByRole('button', { name: 'Feeds' }));
+    vi.mocked(bridge.saveSettings).mockRejectedValue(new Error('Settings could not be saved'));
+    await user.click(screen.getAllByRole('switch', { name: /^On: / })[0]!);
+    expect(lane()).toHaveTextContent('Settings could not be saved');
+  });
+
+  it('the control bar stays while it is used: 4 s run from the last touch on it', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const away = () => dock()?.getAttribute('data-hidden') === '1';
+      const mute = screen.getByRole('button', { name: 'Mute all streams' });
+      act(() => void fireEvent.pointerDown(mute));
+      act(() => vi.advanceTimersByTime(3_000));
+      // A volume drag: the finger is still on the bar.
+      act(() => void fireEvent.pointerMove(screen.getByRole('slider', { name: /EndZone volume/ })));
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(away()).toBe(false);
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(away()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Settings › Stream delay can be set by touch', async () => {
+    const { user, bridge } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Stream delay/ }),
+    );
+    const steps = await screen.findByRole('group', { name: 'Change the delay for tile 1' });
+    const later = within(steps).getByRole('button', { name: '+5 s' });
+    // The delay follows the picture until the switch hands it over. The dial itself answers keys only.
+    expect(later).toBeDisabled();
+    await user.click(screen.getByRole('switch', { name: 'Follow picture (auto)' }));
+    await user.click(later);
+    expect(commands(bridge)).toContainEqual({ type: 'nudge_delay', tile: 0, delta_ms: 5_000 });
   });
 });

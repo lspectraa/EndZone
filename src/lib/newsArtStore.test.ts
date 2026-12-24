@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { game } from '../test/fixtures';
-import { markFor, newsArtFrom, teamsFor } from './newsArtStore';
+import { markFor, newsArtFrom, teamsFor, teamText } from './newsArtStore';
 
 describe('news art store', () => {
   const board = {
@@ -43,6 +43,14 @@ describe('news art store', () => {
     expect(teamsFor(data, ['nope'], 'hockey')).toEqual([]);
     // A story with no sport takes the first team seen with that id.
     expect(teamsFor(data, ['8'], null).map((t) => t.abbr)).toEqual(['EMB']);
+  });
+
+  it('names a team by its abbreviation; a number it cannot find has no name (ez-025)', () => {
+    const data = newsArtFrom(board);
+    expect(teamText(data, '7', 'hockey')).toBe('LKS');
+    expect(teamText(data, '7', 'college_football')).toBe('RMC');
+    expect(teamText(data, '7', 'baseball')).toBeNull();
+    expect(teamText(data, 'Cedar', 'baseball')).toBe('Cedar');
   });
 
   it('gives each sport its league mark', () => {

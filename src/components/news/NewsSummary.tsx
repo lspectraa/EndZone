@@ -1,6 +1,7 @@
 import type { Bridge } from '../../bridge';
 import { sportLabel } from '../../lib/format';
 import { attribution } from '../../lib/newsFormat';
+import { teamText, useNewsArt } from '../../lib/newsArtStore';
 import { useNewsItem } from '../../lib/useNews';
 import { Dialog } from '../Dialog';
 import { BACK } from '../../lib/backStack';
@@ -19,13 +20,15 @@ interface Props {
 
 /** Summary of one headline. Text only; the article opens in the browser by id. */
 export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded = false }: Props) {
-  const item = useNewsItem(bridge, id);
+  const { item, problem } = useNewsItem(bridge, id);
+  const art = useNewsArt();
   const categories = item?.categories.slice(0, 3) ?? [];
+  const teams = (item?.teams ?? []).flatMap((team) => teamText(art, team, item?.sport ?? null) ?? []);
   const body = (
     <>
       <h2 id="news-summary-title">{item?.headline ?? 'Story'}</h2>
       {item == null ? (
-        <p role="status">Loading story</p>
+        <p role="status">{problem ?? 'Loading story'}</p>
       ) : (
         <>
           <FillNewsThumb story={item} width={SUMMARY_THUMB} className="news-hero" />
@@ -40,9 +43,9 @@ export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded =
           </div>
           {item.teaser && <p className="news-teaser">{item.teaser}</p>}
           {item.author && <p className="news-by">By {item.author}</p>}
-          {item.teams.length > 0 && (
+          {teams.length > 0 && (
             <ul className="news-teams" role="list">
-              {item.teams.map((team) => (
+              {teams.map((team) => (
                 <li key={team}>
                   {team.startsWith('ezlogo:') ? <img src={team} alt="" /> : null}
                   <span>{team.startsWith('ezlogo:') ? '' : team}</span>

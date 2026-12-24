@@ -58,7 +58,7 @@ export function Home({
   settings,
   shown,
   sourceCount,
-  pendingId,
+  finding,
   onWatch,
   onMultiview,
   onSources,
@@ -91,7 +91,8 @@ export function Home({
   settings: Settings;
   shown: number[];
   sourceCount: number;
-  pendingId: string | null;
+  /** Games and channels whose stream is being found. */
+  finding: ReadonlySet<string>;
   onWatch: () => void;
   onMultiview: () => void;
   onSources: () => void;
@@ -198,7 +199,7 @@ export function Home({
   const ctx: LiveCtx = {
     snap,
     shown,
-    pendingId,
+    finding,
     selected: new Set(picked),
     full,
     favorites,
@@ -322,7 +323,8 @@ export function Home({
           onAll={() => onAllNews?.()}
         />
       )}
-      {hero && <StoryRotator game={hero} />}
+      {/* No score yet, no story: a game that has not started is not "Tied". Its card has the start. */}
+      {hero && hero.status !== 'scheduled' && hero.status !== 'postponed' && <StoryRotator game={hero} />}
       {sourceCount === 0 && snap.mode !== 'demo' && (
         <div className="m-empty-card">
           <b>No streams yet</b>
@@ -430,7 +432,7 @@ export function Home({
         }
         onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
         tray={
-          chosen.length > 0 ? null : (
+          chosen.length > 0 || shown.length === 0 ? null : (
             <div className="m-tray">
               <span>
                 <b>{shown.length}</b> on screen
@@ -454,7 +456,7 @@ export function Home({
         rows={rows}
         pinned={pinned}
         pinnedOnly={pinnedOnly}
-        pendingId={pendingId}
+        finding={finding}
         onPin={(key) =>
           setPinned((cur) => {
             const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
@@ -478,7 +480,7 @@ export function Home({
           <button
             type="button"
             className="m-btn pri sm"
-            disabled={pendingId != null}
+            disabled={finding.size > 0}
             onClick={() => {
               onAddMany?.(chosen);
               setPicked([]);

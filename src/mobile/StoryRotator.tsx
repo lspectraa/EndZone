@@ -27,6 +27,8 @@ export function StoryRotator({ game }: { game: GameView }) {
       onBlur={() => setHeld(false)}
       onPointerDown={() => setHeld(true)}
       onPointerUp={() => setHeld(false)}
+      // A scroll that starts here ends the press without a release.
+      onPointerCancel={() => setHeld(false)}
     >
       <p>{bodies[face]}</p>
       <div role="tablist" aria-label="Story faces">

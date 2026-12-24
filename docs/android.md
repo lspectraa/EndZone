@@ -17,7 +17,7 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Tiles | Up to 4 playing (fewer on mobile data, see Settings › Phone) | Up to 8 |
 | Layouts | 1 + 3 (program + bench) and 2 × 2 | Eight named layouts |
 | Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Director), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. Every director change shows a toast with **Keep** (puts the old game back and holds that choice) | Director picks the featured tile |
-| Live page | The desktop's Live page in one column: sport tabs, status and league/conference chips (Top 25, My teams) and jump links (hidden sideways, as decided in S10), Catch me up, On the multiview with Show and Remove, the director's queue, Channels from a saved add-on (pin, Watch), Worth a look, Your teams, Recommended today (the best games for each part of the day), Clips (play in a sheet; paused in the background, closed by picture-in-picture), All games (group by status, conference or start time; cards or rows; your teams first; Clear filters), the game page (matchup before the start, numbers once it is on), stars on game cards and on the game page, and select several games to add them together | Same |
+| Live page | The desktop's Live page in one column: sport tabs, status and league/conference chips (Top 25, My teams) and jump links (hidden sideways, as decided in S10), Catch me up, On the multiview with Show and Remove, the director's queue, Channels from a saved add-on (pin, Watch), Worth a look, Your teams, Recommended today (the best games for each part of the day), Clips (play in a sheet; paused in the background, closed by picture-in-picture), All games (group by league, status, conference when a game has one, or start time; cards or rows; your teams first; Clear filters), the game page (matchup before the start, numbers once it is on), stars on game cards and on the game page, and select several games to add them together | Same |
 | News and feeds | The desktop's News page in one column: counts, sport tabs, publisher chips, favourite-team pills and an Any team list, Show more past the first 60 stories, the stale and all-off notices, a Feed status sheet (the desktop's Your feeds aside) and "N feeds need attention" opening Manage feeds. Manage feeds has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Live, Fill spare multiview tiles, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
 | Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
 | Background | Keeps playing with the screen off or in another app (media notification with Mute/Unmute and Stop) — **needs a device test** | n/a |
@@ -27,8 +27,11 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Raw MPEG-TS / tuner `.ts` URLs | "Needs mpv on the desktop" (the WebView can't play them, same as desktop without mpv) | mpv backend |
 | Streams | Every stream the desktop's built-in player plays: HLS and progressive over **http or https**, tuners with HLS, M3U, add-on results. No source rules; cleartext is allowed in debug and release | Same |
 
-Controls on the multiview hide about 4 s after your last touch. A tap on hidden controls only
-brings them back. Double-tap a tile for the Player; long-press for its menu, which has the
+Controls on the multiview hide about 4 s after your last touch, on the control bar too. A tap on
+hidden controls only brings them back. A button on a game (It's back, Keep watching, Close now, Not a
+break) only does its own job: it neither shows nor hides them.
+
+Double-tap a tile for the Player; long-press for its menu, which has the
 desktop tile menu's actions under the same conditions: Listen or Mute, Watch full screen, Pin,
 Not a break, It's back, Keep watching and Swap in a live game (finals), Swap game (trade places
 with a tile on screen, or pick a game off screen), Picture (Fit, Fill, Stretch, Zoom, 4:3, 16:9),
@@ -36,6 +39,10 @@ Score sync for that tile, Reset scorebug, commercial detection off/on, Find anot
 Remove tile and Sources. Remove and Swap work on the audio or program tile too: its audio moves
 to the next best game (or the one you picked) first. With the director off, the tile's audio chip
 mutes it or listens to it.
+
+Messages show above the controls. With a sheet, a menu or Settings open they show on top of it, at
+the bottom of the screen; a Director message with Keep waits underneath. Settings › Stream delay
+has buttons for the steps of its dial.
 
 ## Prerequisites (once)
 
@@ -217,8 +224,11 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   - `MainActivity`: side keys on `STREAM_MUSIC`; keeps the WebView running past `onPause` /
     `onStop` while background audio is on or in PiP (wry pauses it otherwise); PiP params
     (16:9, auto-enter on 12+, `onUserLeaveHint` before that); PiP changes switch the UI to the
-    PiP layout; closing the PiP window mutes.
-  - Focus: a call mutes and restores; another media app mutes; headphones out mutes.
+    PiP layout; closing the PiP window mutes and ends the session, as Stop does.
+  - Stop (notification) mutes and ends the session: the notification, the locks and background
+    playback go. Turning the sound back on in the app starts a new session. Mute keeps it.
+  - Focus: a call mutes and restores, unless you muted, pressed Stop or pulled the headphones
+    during it; another media app mutes; headphones out mutes.
 - **Scorebug OCR** (`ScorebugOcrPlugin.kt`, `src-tauri/src/ocr.rs`): the same bands as the
   desktop readers, read by ML Kit on a worker thread with a 3 s limit; a failed read falls back
   to the core reader; five failures rest the system read for a minute. ML Kit's words reach the
@@ -262,13 +272,16 @@ Run these on the phone before relying on the app; none of them has been run on a
 6. Background audio: with a game playing, (a) screen off and (b) switch to another app with
    Auto picture-in-picture off. Audio keeps going in both cases.
 7. Notification and media session: the notification shows the game and score; Mute / Unmute
-   and Stop work; the lock-screen controls and a headset's play/pause button mute and unmute.
+   work; the lock-screen controls and a headset's play/pause button mute and unmute. Stop mutes
+   and the notification goes away; Unmute in the app brings it back.
 8. Picture-in-picture: Home or swipe up with a game playing → a 16:9 window opens on its own;
-   Mute in PiP works; expanding returns to the Player; closing the PiP window mutes.
+   Mute in PiP works; expanding returns to the Player; closing the PiP window mutes and the
+   notification goes away. With Controls or Settings open, PiP still shows only the game.
 9. Volume: the side keys change the media volume (also in the background); Settings › Phone
    shows the phone level; EndZone volume and mute stay on top.
 10. Bluetooth: connecting a headset moves the sound to it; its buttons work (item 7);
-    disconnecting it or pulling wired headphones mutes. A phone call mutes, then sound comes back.
+    disconnecting it or pulling wired headphones mutes. A phone call mutes, then sound comes back
+    (it stays muted if you pressed Mute or Stop during the call).
 11. Scorebug OCR: real broadcasts' scorebugs are read (score sync follows the game; logcat
     shows no repeated ML Kit errors).
 12. Release build: `npm run android:build` (with your keystore) or `npm run

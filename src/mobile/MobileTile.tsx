@@ -68,6 +68,26 @@ interface Props extends TileHandlers {
 }
 
 const LONG_PRESS_MS = 500;
+
+/**
+ * The hold that opened the menu ends with the finger on top of it. A phone set to a longer hold than
+ * ours still sends a click then, which would press the menu or close it: swallow that one. The next
+ * press ends the wait, whether or not a click came.
+ */
+function swallowRelease(): void {
+  const end = () => {
+    window.removeEventListener('click', swallow, true);
+    window.removeEventListener('pointerdown', end, true);
+  };
+  const swallow = (e: MouseEvent) => {
+    if (e.detail === 0) return; // a key on a button
+    e.preventDefault();
+    e.stopPropagation();
+    end();
+  };
+  window.addEventListener('click', swallow, true);
+  window.addEventListener('pointerdown', end, true);
+}
 const GIVE_UP_MS = 20_000;
 
 function sourceKey(t: TileView): string {
@@ -190,6 +210,7 @@ export function MobileTile(p: Props) {
     if ((e.target as HTMLElement).closest('button, a')) return;
     const timer = window.setTimeout(() => {
       if (press.current) press.current.fired = true;
+      swallowRelease();
       cb.current.onLongPress(t.index);
     }, LONG_PRESS_MS);
     press.current = { timer, fired: false, x: e.clientX, y: e.clientY };
@@ -197,6 +218,7 @@ export function MobileTile(p: Props) {
   const cancelPress = () => {
     if (press.current) window.clearTimeout(press.current.timer);
   };
+  useEffect(() => () => void (press.current && window.clearTimeout(press.current.timer)), []);
   const move = (e: PointerEvent) => {
     const s = press.current;
     if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 12) {

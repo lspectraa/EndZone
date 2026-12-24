@@ -1,8 +1,9 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { NewsFeedPref, NewsPage } from '../../types';
-import { mockBridge } from '../../test/fixtures';
+import { publishNewsArt } from '../../lib/newsArtStore';
+import { game, mockBridge, snapshot } from '../../test/fixtures';
 import type { NewsView } from '../../types';
 import { News } from './News';
 
@@ -210,6 +211,55 @@ describe('mobile News', () => {
     expect(screen.getByText(/No stories match/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await screen.findByText('Only hockey')).toBeInTheDocument();
+  });
+
+  it('headlines that can’t be read say why and can be tried again (ez-025)', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    vi.mocked(bridge.getNews).mockRejectedValueOnce(new Error('The news file could not be read'));
+    vi.mocked(bridge.getNews).mockResolvedValue(page([item()], { updatedAt: 1_000 }));
+    render(<News bridge={bridge} now={61_000} games={[]} onOpen={() => undefined} onFeeds={vi.fn()} />);
+    const note = await screen.findByText(/^Can't read the headlines\. The news file could not be read/);
+    expect(screen.queryByText('Getting headlines…')).toBeNull();
+    // Nothing has been read yet, so there is no time to show.
+    expect(screen.queryByText(/^Updated/)).toBeNull();
+    await user.click(within(note).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Walk-on throws for three scores')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText('Updated 1 min ago')).toBeInTheDocument();
+    // A later failure keeps the stories, and never says that none match.
+    vi.mocked(bridge.getNews).mockRejectedValue(new Error('The news file could not be read'));
+    await user.click(screen.getByRole('tab', { name: 'NFL' }));
+    expect(await screen.findByText(/^Can't read the headlines/)).toBeInTheDocument();
+    expect(screen.queryByText(/No stories match/)).toBeNull();
+  });
+
+  it('shows team names, never the numbers live scores use as ids (ez-025)', async () => {
+    const bridge = mockBridge();
+    const board = snapshot({
+      games: [
+        game('g1', {
+          sport: 'pro_football',
+          home: { id: '10', abbr: 'LKS', name: 'Lakeshire', color: '#123456', rank: null },
+          away: { id: '20', abbr: 'EMB', name: 'Ember', color: '#654321', rank: null },
+        }),
+      ],
+    });
+    publishNewsArt(board);
+    vi.mocked(bridge.getNews).mockResolvedValue(
+      page([item({ sport: 'pro_football', teams: ['10', '99'], headline: 'Lakeshire wins' })]),
+    );
+    render(<News bridge={bridge} now={61_000} games={[]} onOpen={() => undefined} onFeeds={vi.fn()} />);
+    const card = (await screen.findByText('Lakeshire wins')).closest('button') as HTMLElement;
+    expect(card.querySelector('.m-ncard-s')).toHaveTextContent('LKS');
+    // Team 99 is not on the board and not starred: it has no name, so it is left out.
+    expect(card.querySelector('.m-ncard-s')?.textContent).not.toMatch(/\d{2}/);
+    const options = within(screen.getByRole('combobox', { name: 'Any team' })).getAllByRole('option');
+    expect(options.map((o) => [o.getAttribute('value'), o.textContent])).toEqual([
+      ['any', 'Any team'],
+      ['10', 'LKS'],
+    ]);
+    act(() => publishNewsArt(null));
   });
 });
 

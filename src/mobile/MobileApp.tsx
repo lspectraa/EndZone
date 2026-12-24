@@ -121,6 +121,16 @@ function fitText(room: number): string {
   return room === 1 ? 'Only 1 game fits on screen' : `Only ${room} games fit on screen`;
 }
 
+/** The phone draws this tile's picture, so the Picture menu can scale it. */
+function hasPicture(t: TileView): boolean {
+  const k = t.source?.kind;
+  return (
+    k?.kind === 'demo' ||
+    k?.kind === 'video_embed' ||
+    ((k?.kind === 'stream_url' || k?.kind === 'tuner') && webPlayable(k.url))
+  );
+}
+
 const TABS: Tab[] = ['home', 'multiview', 'news'];
 const PROMO_TOAST_MS = 8_000;
 /** How long a found stream may take to come up before its add lapses (2026-12-12 E4). */
@@ -128,6 +138,8 @@ const PENDING_ADD_MS = 10_000;
 const INFO_TOAST_MS = 3_500;
 const DOUBLE_TAP_MS = 350;
 const STAMP_MS = 3_000;
+/** How long "Tap the screen for controls" stays, as its fade in mobile.css. */
+const HINT_MS = 4_000;
 
 /** Browser-preview switches (`?mobile=1&tab=multiview&player=1…`) for screenshots and dev. */
 interface MobilePreview {
@@ -230,7 +242,8 @@ export function MobileApp({
   const [infos, setInfos] = useState<LaneToast[]>([]);
   const [promoId, setPromoId] = useState<number | null>(null);
   const [sourceCount, setSourceCount] = useState(0);
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  /** Games and channels whose stream is being found. There can be several at once. */
+  const [finding, setFinding] = useState<ReadonlySet<string>>(() => new Set());
   const [hint, setHint] = useState(preview.hint);
   const [hintBox, setHintBox] = useState<HintAnchor | null>(null);
   const [feedsOpen, setFeedsOpen] = useState(preview.feeds);
@@ -421,6 +434,17 @@ export function MobileApp({
   }, [shownOrder]);
   const order = useMemo(() => displayOrder(shownOrder ?? [], program, layout), [shownOrder, program, layout]);
 
+  // A tile menu, Picture or Swap whose tile has gone (its game ended, the stream was taken off) has
+  // nothing left to show: close it, or it keeps the controls away and takes the next Back.
+  const overlayLost =
+    snap != null &&
+    (overlay?.kind === 'slab' || overlay?.kind === 'picture' || overlay?.kind === 'swap') &&
+    overlay.tile != null &&
+    !snap.tiles.some((t) => t.index === overlay.tile && (overlay.kind !== 'picture' || hasPicture(t)));
+  useEffect(() => {
+    if (overlayLost) setOverlay(null);
+  }, [overlayLost]);
+
   // Preview: open a sheet once the tiles are up.
   const sheetDone = useRef(false);
   useEffect(() => {
@@ -436,7 +460,16 @@ export function MobileApp({
   const lt = snap?.tiles.find((t) => t.index === listening);
   const lg = snap ? gameFor(snap, lt) : undefined;
   const onScreen = !!lt && !!shownOrder?.includes(lt.index);
-  const sessionUp = onScreen && prefs.backgroundAudio;
+  /**
+   * Stop (the notification, or the picture-in-picture window closed) ends the phone's session until
+   * the sound is back on. Mute alone keeps it, so the notification can unmute.
+   */
+  const [stopped, setStopped] = useState(false);
+  useEffect(() => {
+    if (!settings.masterMuted) setStopped(false);
+  }, [settings.masterMuted]);
+  const background = prefs.backgroundAudio && !stopped;
+  const sessionUp = onScreen && background;
   // A session start or an audio move is our own doing: a focus loss right after it is the WebView.
   useEffect(() => {
     if (sessionUp) focusMemo.current = ownChange(focusMemo.current, performance.now());
@@ -455,10 +488,18 @@ export function MobileApp({
       subtitle: lt ? sessionLine(lg, lt) : '',
       muted: settings.masterMuted || !!lt?.brk.muted,
     },
-    background: prefs.backgroundAudio,
+    background,
     pipAllowed: prefs.autoPip,
-    onMute: (m) => setMaster({ masterMuted: m }),
-    onStop: () => setMaster({ masterMuted: true }),
+    // Muted by hand (or by pulling the headphones) during a call: the call's end must not undo it.
+    onMute: (m) => {
+      focusMemo.current = userMuteChanged(focusMemo.current);
+      setMaster({ masterMuted: m });
+    },
+    onStop: () => {
+      focusMemo.current = userMuteChanged(focusMemo.current);
+      setStopped(true);
+      setMaster({ masterMuted: true });
+    },
     onFocus: (state: FocusState) => {
       // A clip starts whenever its video has loaded, and the WebView takes the speaker for it then.
       if (clipSounds) focusMemo.current = ownChange(focusMemo.current, performance.now());
@@ -500,6 +541,7 @@ export function MobileApp({
     if (view === 'pip') setClip(null);
   }, [view]);
   // Only over News: leaving the tab (nav, rail, a story's Watch) drops it.
+  const feedsPage = tab === 'news' && feedsOpen;
   const feedStatusShown = feedStatus && tab === 'news' && !feedsOpen;
   useBackLayer(feedStatusShown, () => setFeedStatus(false), BACK.gameSheet);
   useEffect(() => {
@@ -578,9 +620,18 @@ export function MobileApp({
     hintShown.current = true;
     setHint(true);
     setPrefs({ hintSeen: true });
-    const id = window.setTimeout(() => setHint(false), 4_000);
-    return () => window.clearTimeout(id);
   }, [chromeUp, prefs.hintSeen, view, tab, setPrefs]);
+  // Its time runs on its own: saving `hintSeen` above used to cancel it, and the hint stayed. It
+  // has done its job once the controls are up.
+  useEffect(() => {
+    if (!hint || preview.hint) return;
+    if (chromeUp) {
+      setHint(false);
+      return;
+    }
+    const id = window.setTimeout(() => setHint(false), HINT_MS);
+    return () => window.clearTimeout(id);
+  }, [hint, chromeUp, preview.hint]);
 
   // ---- actions ----
   const listen = useCallback(
@@ -633,7 +684,7 @@ export function MobileApp({
       const s = snapRef.current;
       const t = s?.tiles.find((x) => x.index === tile);
       if (!t || t.brk.state !== 'final') return;
-      await send({ type: 'keep_stream', tile });
+      if (!(await send({ type: 'keep_stream', tile }))) return;
       if (t.hadAudio && !s?.directorOn) await send({ type: 'set_audio_tile', tile });
       toast(`Tile ${tile + 1} keeps playing`);
     },
@@ -805,25 +856,41 @@ export function MobileApp({
       return next;
     });
   }, []);
-  const setMargin = useCallback(
-    (v: number) => {
-      const next = { ...settingsRef.current, directorMargin: v };
-      settingsRef.current = next;
-      setSettings(next);
-      void bridge.saveSettings({ directorMargin: v }).then(
+  /** Show one setting's value now. */
+  const showSetting = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
+    settingsRef.current = { ...settingsRef.current, [key]: value };
+    setSettings(settingsRef.current);
+  }, []);
+  /**
+   * Save one setting, and show it at once. The reply holds every setting as it was at that save, and
+   * the user may have gone on since (the next margin tap, a volume drag that is saved later): only
+   * this setting is taken from it, and only while it is still the value that was sent.
+   */
+  const saveSetting = useCallback(
+    <K extends keyof Settings>(key: K, value: Settings[K]) => {
+      showSetting(key, value);
+      void bridge.saveSettings({ [key]: value }).then(
         (saved) => {
-          settingsRef.current = saved;
-          setSettings(saved);
+          if (settingsRef.current[key] === value) showSetting(key, saved[key]);
         },
         (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
       );
     },
-    [bridge, toast],
+    [bridge, showSetting, toast],
   );
+  const setMargin = useCallback((v: number) => saveSetting('directorMargin', v), [saveSetting]);
+  const markFinding = useCallback((id: string, on: boolean) => {
+    setFinding((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const opener = useMemo(() => gameOpener(bridge), [bridge]);
   const watchGame = useCallback(
     async (g: GameView, then: (tile: number) => void) => {
-      setPendingId(g.id);
+      markFinding(g.id, true);
       try {
         const { tile, mapped } = await opener.open(g.id);
         if (!mapped.ok) toast(mapped.message ?? `Could not open ${matchup(g)}`);
@@ -831,10 +898,10 @@ export function MobileApp({
       } catch (e) {
         toast(e instanceof Error ? e.message : `No stream for ${matchup(g)}`);
       } finally {
-        setPendingId(null);
+        markFinding(g.id, false);
       }
     },
-    [opener, toast],
+    [opener, toast, markFinding],
   );
   // Found streams go on screen once the engine shows them (several after a batch add). One goes
   // on only while its tile still carries the game it was found for; it lapses after
@@ -943,7 +1010,8 @@ export function MobileApp({
   /** A linear channel from a saved add-on; it becomes the program, as on the desktop. */
   const watchChannel = useCallback(
     async (ch: LinearChannel) => {
-      setPendingId(`ch:${ch.manifestUrl}:${ch.id}`);
+      const id = `ch:${ch.manifestUrl}:${ch.id}`;
+      markFinding(id, true);
       try {
         const tile = await bridge.watchChannel(ch.manifestUrl, ch.id, ch.type, ch.name);
         await send({ type: 'feature', tile });
@@ -951,10 +1019,10 @@ export function MobileApp({
       } catch (e) {
         toast(e instanceof Error ? e.message : `No stream for ${ch.name}`);
       } finally {
-        setPendingId(null);
+        markFinding(id, false);
       }
     },
-    [bridge, send, toast],
+    [bridge, send, toast, markFinding],
   );
   /** Star a team on Live (the desktop's rule: at most 40). */
   const toggleTeam = useCallback(
@@ -966,19 +1034,12 @@ export function MobileApp({
         toast('You can star up to 40 teams');
         return;
       }
-      const favoriteTeams = has ? cur.filter((t) => favoriteKey(t.sport, t.id) !== key) : [...cur, team];
-      const next = { ...settingsRef.current, favoriteTeams };
-      settingsRef.current = next;
-      setSettings(next);
-      void bridge.saveSettings({ favoriteTeams }).then(
-        (saved) => {
-          settingsRef.current = saved;
-          setSettings(saved);
-        },
-        (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+      saveSetting(
+        'favoriteTeams',
+        has ? cur.filter((t) => favoriteKey(t.sport, t.id) !== key) : [...cur, team],
       );
     },
-    [bridge, toast],
+    [saveSetting, toast],
   );
   // Live (and its Channels list) shows only on the Home tab over the wall; off it, in the
   // player, in PiP or in the background nothing pulls the catalog (2026-12-12 audit E5).
@@ -1035,12 +1096,20 @@ export function MobileApp({
         })()
       : null;
   const info = infos[0] ?? null;
+  // Under a sheet, a menu or Settings a message can't be seen, so the lane moves on top of it. The
+  // Keep message stays underneath: its button must not land where a sheet's own controls are.
+  const sheetUp = overlay != null || settingsOpen || storyId != null || clip != null || feedStatusShown;
+  const lanePromo = view === 'pip' || sheetUp ? null : promoToast;
+  const laneToast = view === 'pip' ? null : (lanePromo ?? info);
+  // A message that arrives during a Keep message waits for it; its time runs once it is on screen.
+  const infoWaits = lanePromo != null;
+  const infoSeen = useRef<string | null>(null);
   useEffect(() => {
-    if (!info) return;
+    if (!info || (infoWaits && infoSeen.current !== info.id)) return;
+    infoSeen.current = info.id;
     const id = window.setTimeout(() => setInfos((xs) => xs.filter((x) => x.id !== info.id)), INFO_TOAST_MS);
     return () => window.clearTimeout(id);
-  }, [info]);
-  const laneToast = view === 'pip' ? null : (promoToast ?? info);
+  }, [info, infoWaits]);
   const noGamesCause = useNoGamesCause(
     snap && shownOrder ? shownOrder.length === 0 : null,
     !!snap?.tiles.some((t) => t.closesAt != null),
@@ -1066,14 +1135,6 @@ export function MobileApp({
     if (layout === 'grid') return 'grid';
     if (layout === 'single') return pos === 0 ? 'main' : 'hidden';
     return pos === 0 ? 'main' : 'bench';
-  };
-  const hasPicture = (t: TileView) => {
-    const k = t.source?.kind;
-    return (
-      k?.kind === 'demo' ||
-      k?.kind === 'video_embed' ||
-      ((k?.kind === 'stream_url' || k?.kind === 'tuner') && webPlayable(k.url))
-    );
   };
   // The phone shows the whole picture until the user picks a crop (the desktop fills). As on the
   // desktop tile, a wall tile reads its crop when its stream comes on and keeps it, so a pick on
@@ -1325,19 +1386,24 @@ export function MobileApp({
       data-covered={covered ? '1' : undefined}
       data-nav={navHidden ? undefined : '1'}
       data-dock={dockShown ? '1' : undefined}
-      data-toast={laneToast ? '1' : undefined}
+      data-toast={laneToast && !sheetUp ? '1' : undefined}
       data-landscape={landscapeWatch ? '1' : undefined}
       data-rail={showRail ? '1' : undefined}
       style={appStyle}
     >
       <main
         className="m-stage"
-        data-follow={view === 'mv' && !landscapeWatch && follow.followed ? '1' : undefined}
         aria-label={view === 'player' ? 'Player' : 'Multiview'}
         aria-hidden={covered ? true : undefined}
         inert={covered ? true : undefined}
-        onPointerDown={() => {
+        onPointerDown={(e) => {
           if (view !== 'mv' && view !== 'player') return;
+          // A button on a game (It's back, Keep watching, Not a break) only does its own job. The
+          // controls stay as they are: sideways they would slide over it under the finger.
+          if ((e.target as HTMLElement).closest('button, a')) {
+            if (chromeRef.current) showChrome();
+            return;
+          }
           // The volume bar sits outside the stage, so a press here is anywhere but the control.
           if (chromeRef.current && hideChrome()) pressHides.current = true;
           else {
@@ -1361,8 +1427,8 @@ export function MobileApp({
             <div className="m-ptab-t">
               <h1>{pt ? tileName(pt, gameFor(snap, pt)) : 'Player'}</h1>
               <small>
-                {pt ? `Tile ${pt.index + 1}` : ''}
-                {pt?.featured ? ' · program' : ''} · director {snap.directorOn ? 'on' : 'off'}
+                {pt ? `Tile ${pt.index + 1}${pt.featured ? ' · program' : ''} · ` : ''}
+                director {snap.directorOn ? 'on' : 'off'}
               </small>
             </div>
             {native.available && native.pipSupported && (
@@ -1447,12 +1513,15 @@ export function MobileApp({
             <GridRows order={order} snap={snap} listening={listening} a={rowActions} />
           )}
         </Wall>
-        {view === 'mv' && shown.length === 0 && (
+        {view !== 'pip' && shown.length === 0 && (
           <NoGamesOn
             variant={landscape ? 'landscape' : 'phone'}
             parked={snap.games.filter((g) => g.status === 'halftime').length}
             firstRun={sourceCount === 0}
-            onHome={() => setTab('home')}
+            onHome={() => {
+              setPlayer(false);
+              setTab('home');
+            }}
             cause={noGamesCause}
           />
         )}
@@ -1519,14 +1588,19 @@ export function MobileApp({
       )}
 
       {covered && (
-        <div className="m-page" key={tab}>
+        <div
+          className="m-page"
+          key={tab}
+          aria-hidden={feedsPage ? true : undefined}
+          inert={feedsPage ? true : undefined}
+        >
           {tab === 'home' && (
             <Home
               snap={snap}
               settings={settings}
               shown={shown}
               sourceCount={sourceCount}
-              pendingId={pendingId}
+              finding={finding}
               onWatch={() => playerTile != null && openPlayer(playerTile)}
               onMultiview={() => setTab('multiview')}
               onSources={() => {
@@ -1557,7 +1631,8 @@ export function MobileApp({
               onAddMany={(games) => void addMany(games)}
               room={batchRoom(slots, snap.audioTile, snap.featured)}
               onFull={(room) => toast(fitText(room))}
-              onToggleTeam={toggleTeam}
+              // As on the desktop: a star before the settings have loaded would replace the saved list.
+              onToggleTeam={settingsReady ? toggleTeam : undefined}
               startAdds={startAdds}
               follow={{
                 list: follow,
@@ -1583,7 +1658,7 @@ export function MobileApp({
               }}
             />
           )}
-          {tab === 'news' && !feedsOpen && (
+          {tab === 'news' && (
             <News
               bridge={bridge}
               now={snap.now}
@@ -1598,16 +1673,20 @@ export function MobileApp({
               onFeedStatus={() => setFeedStatus(true)}
             />
           )}
-          {tab === 'news' && feedsOpen && (
-            <Feeds
-              bridge={bridge}
-              settings={settings}
-              now={snap.now}
-              newsRev={snap.newsRev}
-              onChange={setSettings}
-              onBack={() => setFeedsOpen(false)}
-            />
-          )}
+        </div>
+      )}
+      {/* Its own page over News: it opens at its top, and Back finds News where it was. */}
+      {covered && feedsPage && (
+        <div className="m-page">
+          <Feeds
+            bridge={bridge}
+            settings={settings}
+            now={snap.now}
+            newsRev={snap.newsRev}
+            onChange={setSettings}
+            onBack={() => setFeedsOpen(false)}
+            onMessage={toast}
+          />
         </div>
       )}
       {storyId && (
@@ -1620,7 +1699,9 @@ export function MobileApp({
             if (game) void watchGame(game, (tile) => setPendingAdd(tile, game.id, null));
             setStoryId(null);
           }}
-          openNews={(id) => void bridge.openNews(id)}
+          openNews={(id) =>
+            void bridge.openNews(id).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)))
+          }
         />
       )}
 
@@ -1656,7 +1737,7 @@ export function MobileApp({
           }}
         />
       )}
-      <ToastLane toast={laneToast} />
+      <ToastLane toast={laneToast} over={sheetUp} />
       {view !== 'pip' && (
         <Dock
           volume={settings.masterVolume}
@@ -1664,6 +1745,7 @@ export function MobileApp({
           onMute={toggleMute}
           onVolume={setVolume}
           onControls={() => setOverlay({ kind: 'controls' })}
+          onUse={showChrome}
           hidden={!dockShown || overlay != null}
         />
       )}
@@ -1842,9 +1924,10 @@ export function MobileApp({
                 net={net}
                 onPrefs={setPrefs}
                 onNewsImages={(newsImagesOnMetered) =>
-                  void bridge
-                    .saveSettings({ newsImagesOnMetered })
-                    .then(setSettings, (e: unknown) => toast(e instanceof Error ? e.message : String(e)))
+                  void bridge.saveSettings({ newsImagesOnMetered }).then(
+                    (saved) => showSetting('newsImagesOnMetered', saved.newsImagesOnMetered),
+                    (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+                  )
                 }
                 onVolume={setVolume}
                 onMute={toggleMute}
@@ -1863,6 +1946,7 @@ export function MobileApp({
           tiles={snap.tiles}
           initialTab={settingsSection}
           closeLabel="Settings"
+          touch
           onChange={(s) => {
             settingsRef.current = s;
             setSettings(s);
@@ -1880,6 +1964,8 @@ export function MobileApp({
             setPage(null);
             setSettingsOpen(false);
             setStoryId(null);
+            // Settings can be open over the player; the News page is under it.
+            setPlayer(false);
             setTab('news');
             setFeedsOpen(true);
           }}

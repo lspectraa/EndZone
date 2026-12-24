@@ -98,4 +98,26 @@ describe('NewsSummary', () => {
     await user.click(button);
     expect(openNews).not.toHaveBeenCalled();
   });
+
+  it('a story that is gone, or can’t be read, says so instead of loading for ever (ez-025)', async () => {
+    const gone = mockBridge();
+    const { unmount } = render(
+      <NewsSummary id="n1" bridge={gone} onClose={vi.fn()} onWatch={vi.fn()} openNews={vi.fn()} />,
+    );
+    expect(await screen.findByText('This story is no longer in your feeds.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading story')).toBeNull();
+    unmount();
+    const broken = mockBridge();
+    vi.mocked(broken.getNews).mockRejectedValue(new Error('The news file could not be read'));
+    render(<NewsSummary id="n1" bridge={broken} onClose={vi.fn()} onWatch={vi.fn()} openNews={vi.fn()} />);
+    expect(await screen.findByText('The news file could not be read')).toBeInTheDocument();
+  });
+
+  it('names the story’s teams and leaves out ids that are only numbers (ez-025)', async () => {
+    const bridge = mockBridge();
+    vi.mocked(bridge.getNews).mockResolvedValue(page(view({ teams: ['Cedar', '333'] })));
+    render(<NewsSummary id="n1" bridge={bridge} onClose={vi.fn()} onWatch={vi.fn()} openNews={vi.fn()} />);
+    expect(await screen.findByText('Cedar')).toBeInTheDocument();
+    expect(screen.queryByText('333')).toBeNull();
+  });
 });

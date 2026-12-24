@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { game } from '../test/fixtures';
@@ -27,5 +27,20 @@ describe('StoryRotator', () => {
     const set = vi.spyOn(window, 'setInterval');
     render(<StoryRotator game={game('g')} />);
     expect(set).not.toHaveBeenCalled();
+  });
+
+  it('goes on after a scroll that starts on it (ez-025)', () => {
+    vi.useFakeTimers();
+    render(<StoryRotator game={game('g')} />);
+    const card = screen.getByRole('region', { name: 'The story right now' });
+    const face = () =>
+      screen.getAllByRole('tab').findIndex((t) => t.getAttribute('aria-selected') === 'true');
+    fireEvent.pointerDown(card);
+    act(() => vi.advanceTimersByTime(12_000));
+    expect(face()).toBe(0);
+    // The page takes the touch to scroll: a cancel, never a release.
+    fireEvent.pointerCancel(card);
+    act(() => vi.advanceTimersByTime(6_000));
+    expect(face()).toBe(1);
   });
 });

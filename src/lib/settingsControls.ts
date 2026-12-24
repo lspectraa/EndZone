@@ -17,7 +17,10 @@ export interface MeterSpec {
   ticks: number[];
   /** Short noun for the −/+ step buttons ("margin" → "+1 margin"). */
   noun: string;
-  hint: string;
+  /** What the keys do. The phone leaves it out. */
+  keys: string;
+  /** What else to know. */
+  hint?: string;
   /** Unit in words for screen readers ("seconds"). Defaults by `unit`. */
   spoken?: string;
 }
@@ -37,7 +40,7 @@ export const MARGIN_METER: MeterSpec = {
   unit: 'pts',
   ticks: [0, 10, 20, 30, 40],
   noun: 'margin',
-  hint: '←/→ step 1, PgUp/PgDn 5.',
+  keys: '←/→ step 1, PgUp/PgDn 5.',
 };
 
 /** Stickiness: bonus points the featured game keeps (SPEC §4.4, 5–15). */
@@ -50,7 +53,7 @@ export const STICKINESS_METER: MeterSpec = {
   unit: 'pts',
   ticks: [0, 5, 10, 15, 20],
   noun: 'stickiness',
-  hint: '←/→ step 1, PgUp/PgDn 5.',
+  keys: '←/→ step 1, PgUp/PgDn 5.',
 };
 
 /** ContentTypeMultiplier for a highlight or replay (SPEC §3.8; 1 turns the discount off). */
@@ -63,7 +66,8 @@ export const HIGHLIGHT_METER: MeterSpec = {
   unit: '×',
   ticks: [0.1, 0.4, 0.7, 1],
   noun: 'discount',
-  hint: '←/→ step 0.05, PgUp/PgDn 0.25. 1× scores a highlight like live play.',
+  keys: '←/→ step 0.05, PgUp/PgDn 0.25.',
+  hint: '1× scores a highlight like live play.',
 };
 
 /**
@@ -80,7 +84,8 @@ export const WATERMARK_METER: MeterSpec = {
   unit: '',
   ticks: [0.5, 0.65, 0.8, 0.95],
   noun: 'confidence',
-  hint: '←/→ step 0.05, PgUp/PgDn 0.15. Higher waits for a clearer tag or mark; lower reacts sooner.',
+  keys: '←/→ step 0.05, PgUp/PgDn 0.15.',
+  hint: 'Higher waits for a clearer tag or mark; lower reacts sooner.',
   spoken: 'confidence',
 };
 
@@ -116,7 +121,7 @@ export const COMMERCIAL_CHECK_METER: TimingSpec = {
   ...seconds,
   ticks: [0.25, 1.5, 2.75, 4, 5],
   noun: 'commercial check',
-  hint: '←/→ step 0.25 s, PgUp/PgDn 1 s.',
+  keys: '←/→ step 0.25 s, PgUp/PgDn 1 s.',
   defaultMs: 1_000,
 };
 
@@ -130,7 +135,7 @@ export const SCOREBOARD_POLL_METER: TimingSpec = {
   ...seconds,
   ticks: [5, 30, 60, 90, 120],
   noun: 'scoreboard poll',
-  hint: '←/→ step 1 s, PgUp/PgDn 5 s.',
+  keys: '←/→ step 1 s, PgUp/PgDn 5 s.',
   defaultMs: 15_000,
 };
 
@@ -152,7 +157,8 @@ export const BIG_MOMENT_HOLD_METER: TimingSpec = {
   ...seconds,
   ticks: [0, 30, 60, 90, 120],
   noun: 'hold',
-  hint: '←/→ step 1 s, PgUp/PgDn 5 s. 0 cuts without holding.',
+  keys: '←/→ step 1 s, PgUp/PgDn 5 s.',
+  hint: '0 cuts without holding.',
   defaultMs: 15_000,
 };
 
@@ -166,7 +172,7 @@ export const DEFAULT_DELAY_METER: TimingSpec = {
   ...seconds,
   ticks: [0, 45, 90, 135, 180],
   noun: 'default delay',
-  hint: '←/→ step 1 s, PgUp/PgDn 5 s.',
+  keys: '←/→ step 1 s, PgUp/PgDn 5 s.',
   defaultMs: 0,
 };
 
@@ -181,7 +187,8 @@ export const AUTO_LAYOUT_SETTLE_METER: TimingSpec = {
   ...seconds,
   ticks: [0, 15, 30, 45, 60],
   noun: 'layout wait',
-  hint: '←/→ step 1 s, PgUp/PgDn 5 s. 0 changes as soon as the scores say so.',
+  keys: '←/→ step 1 s, PgUp/PgDn 5 s.',
+  hint: '0 changes as soon as the scores say so.',
   defaultMs: 8_000,
 };
 

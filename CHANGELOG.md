@@ -2,6 +2,36 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Phone bug audit and polish (ez-025, 2026-12-24)
+
+The whole phone app was checked, upright and sideways. Nothing here was tried on a real phone yet.
+
+- **Buttons on a game work sideways.** It's back, Keep watching, Close now and Not a break were under the
+  control bar, or it slid over them as you pressed. They now sit above it, and pressing one no longer
+  shows or hides the controls.
+- **Messages can be seen.** With Controls, Swap, a tile menu, a story or Settings open, messages were hidden
+  behind it, so a refused change looked like nothing had happened. They now show on top.
+- **"No games on right now" shows** in Auto, in Single and in the Player. It was a blank page.
+- **Sound and the notification.** Muting or pressing Stop during a call is kept when the call ends. Stop
+  ends the background session instead of only muting. Turn the sound on in the app to start it again.
+- **Picture-in-picture shows only the game,** whatever was open.
+- **News and Manage feeds say what went wrong** instead of loading for ever, and can be tried again. Two
+  quick changes to feeds both stay. Teams the app can't name are left out: with live scores they
+  were numbers.
+- **Settings fits the phone.** No page scrolls sideways, no line runs through the text, and Stream delay has
+  buttons, because its dial only answered a keyboard.
+- **Easier to use by touch.** Small buttons take presses over about 44 px, a little past their edges. A scroll
+  that starts on the volume bar scrolls, and leaves the volume alone. The control bar stays while you use it.
+- **Live.** Game cards are one height, with nothing over the logos. No "Tied 0–0" before a game starts, and
+  no tray that says 0 on screen. Sideways, the headlines are beside the top game.
+- **Multiview.** The final plate on a small tile no longer covers the score or gets cut off. Sideways, a
+  1 + 3 with fewer than four games keeps its big game big.
+- **Smaller fixes:** a tile menu closes when its game leaves, the tap hint goes away, Swap says Live only for a
+  game in play, two searches for a stream at once are both marked, and quick changes to the switch margin
+  count up as pressed.
+- **On the desktop too:** a story that can't be read says why, and its teams have names. A read of the feeds
+  that fails no longer leaves an unhandled error.
+
 ## [Unreleased] — The followed list moves off the multiview (ez-031, 2026-12-23)
 
 - **Full height for the games.** While the multiview follows a recommended list, nothing sits over the grid

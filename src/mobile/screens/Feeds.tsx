@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Bridge } from '../../bridge';
 import { AddFeed } from '../../components/news/AddFeed';
 import { FeedRow } from '../../components/news/FeedRow';
@@ -22,6 +22,7 @@ export function Feeds({
   newsRev = 0,
   onChange,
   onBack,
+  onMessage,
 }: {
   bridge: Bridge;
   settings: Settings;
@@ -29,45 +30,66 @@ export function Feeds({
   newsRev?: number;
   onChange: (s: Settings) => void;
   onBack: () => void;
+  /** Shows a message on screen (the app's message lane, which is also read out). */
+  onMessage?: (text: string) => void;
 }) {
   const [notice, setNotice] = useState('');
   const feeds = settings.newsFeeds;
   const statuses = useFeedStatuses(bridge, feeds, newsRev);
+  const say = onMessage ?? setNotice;
+  const refused = (e: unknown) => say(e instanceof Error ? e.message : String(e));
 
-  const save = async (newsFeeds: NewsFeedPref[]) => {
-    onChange(await bridge.saveSettings({ newsFeeds }));
+  // One change at a time, each made to the list as the last save left it: a second quick press
+  // used to start from the list still on screen, and took the first one back.
+  const saved = useRef(feeds);
+  saved.current = feeds;
+  const queue = useRef(Promise.resolve());
+  const save = (edit: (list: NewsFeedPref[]) => NewsFeedPref[] | null) => {
+    queue.current = queue.current.then(async () => {
+      const newsFeeds = edit(saved.current);
+      if (!newsFeeds) return;
+      try {
+        const next = await bridge.saveSettings({ newsFeeds });
+        saved.current = next.newsFeeds;
+        onChange(next);
+      } catch (e) {
+        refused(e);
+      }
+    });
+    return queue.current;
   };
 
   // A feed already in the list (same address) is not added twice. Add feed says so first; this
   // catches a save that races a settings change.
-  const add = (feed: NewsFeedPref) => {
-    const twin = feedAtAddress(feeds, feed.url);
-    if (twin) {
-      setNotice(`${twin.label} is already in your feeds`);
-      return;
-    }
-    void save([...feeds, feed]);
-  };
+  const add = (feed: NewsFeedPref) =>
+    void save((list) => {
+      const twin = feedAtAddress(list, feed.url);
+      if (!twin) return [...list, feed];
+      say(`${twin.label} is already in your feeds`);
+      return null;
+    });
 
-  const move = (index: number, dir: -1 | 1) => {
-    const next = index + dir;
-    if (next < 0 || next >= feeds.length) return;
-    const copy = feeds.slice();
-    const row = copy[index];
-    if (!row) return;
-    copy.splice(index, 1);
-    copy.splice(next, 0, row);
-    setNotice(`Moved to ${next + 1} of ${copy.length}`);
-    void save(copy);
-  };
+  const move = (id: string, dir: -1 | 1) =>
+    void save((list) => {
+      const from = list.findIndex((row) => row.id === id);
+      const to = from + dir;
+      const row = list[from];
+      if (!row || to < 0 || to >= list.length) return null;
+      const copy = list.filter((other) => other !== row);
+      copy.splice(to, 0, row);
+      setNotice(`Moved to ${to + 1} of ${copy.length}`);
+      return copy;
+    });
+
+  const change = (id: string, patch: Partial<NewsFeedPref>) =>
+    save((list) => list.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+
+  const check = (id?: string) => void (id ? bridge.refreshNews(id) : bridge.refreshNews()).catch(refused);
 
   const failing = statuses.find((row) => row.state === 'failing');
   const on = feeds.filter((feed) => feed.enabled).length;
   // A refused save leaves the switch where it was and says why (2026-12-12 audit E6).
-  const toggle = (patch: Partial<Settings>) =>
-    void bridge
-      .saveSettings(patch)
-      .then(onChange, (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)));
+  const toggle = (patch: Partial<Settings>) => void bridge.saveSettings(patch).then(onChange, refused);
 
   return (
     <div className="m-page-in m-feeds">
@@ -101,7 +123,7 @@ export function Feeds({
         <small>
           {feeds.length} · {on} on
         </small>
-        <button type="button" className="m-btn sm" onClick={() => void bridge.refreshNews()}>
+        <button type="button" className="m-btn sm" onClick={() => check()}>
           Check all
         </button>
       </div>
@@ -114,16 +136,14 @@ export function Feeds({
             now={now}
             index={index}
             total={feeds.length}
-            onToggle={(enabled) => save(feeds.map((row) => (row.id === feed.id ? { ...row, enabled } : row)))}
-            onMove={(dir) => move(index, dir)}
-            onEdit={(patch) =>
-              void save(feeds.map((row) => (row.id === feed.id ? { ...row, ...patch } : row)))
-            }
+            onToggle={(enabled) => change(feed.id, { enabled })}
+            onMove={(dir) => move(feed.id, dir)}
+            onEdit={(patch) => void change(feed.id, patch)}
             onRemove={() => {
               if (feed.builtin) return Promise.resolve();
-              return save(feeds.filter((row) => row.id !== feed.id));
+              return save((list) => list.filter((row) => row.id !== feed.id));
             }}
-            onCheck={() => void bridge.refreshNews(feed.id)}
+            onCheck={() => check(feed.id)}
           />
         ))}
       </ul>
