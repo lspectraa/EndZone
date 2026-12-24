@@ -205,8 +205,8 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
 
 - **News and data use.** On mobile data, feeds refresh every 30 minutes and no new pictures
   download unless "Pictures on mobile data" is on (Settings › Phone, or Manage feeds › Where
-  stories show; off by default). With the app in the background, news polling
-  pauses. Game numbers for basketball and hockey load only while the stats panel is open.
+  stories show; off by default). With the app in the background, news and clip
+  polling pause. Game numbers for basketball and hockey load only while the stats panel is open.
 - **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says
   so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is untouched.
 - **The 4-tile layer** runs in the core (`crates/endzone-core/src/director/slots.rs`) on the

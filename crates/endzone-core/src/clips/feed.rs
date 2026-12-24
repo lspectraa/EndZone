@@ -54,7 +54,7 @@ fn clip(item: &RawItem, at: Millis) -> Option<Clip> {
 
 /// Clips in feed order, or `None` when the body is not a feed. `at` is the poll time, used for
 /// an entry with no usable date. Shorts (upright clips) are left out while the feed has full
-/// videos too: most sports channels post several an hour, and they would push out everything else.
+/// videos too: leagues post them all day, and they would push out everything else.
 pub fn parse_feed(body: &[u8], at: Millis) -> Option<ClipFeed> {
     let raw = parse_with_refs(body).ok()?;
     let is_short = |i: &RawItem| i.link.contains("/shorts/");

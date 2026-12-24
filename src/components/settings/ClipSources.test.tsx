@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS } from '../../bridge';
 import { goBack } from '../../lib/backStack';
 import { MAX_CLIP_SOURCES } from '../../lib/clipSources';
 import { mockBridge, snapshot } from '../../test/fixtures';
-import type { ClipSourceCheck, ClipSourcePref, Settings } from '../../types';
+import type { ClipSourceCheck, ClipSourcePref, ClipSourceStatus, Settings } from '../../types';
 import { SettingsPanel } from '../SettingsPanel';
 
 const reel: ClipSourcePref = { id: 'PLfictional-one', label: 'Placeholder reel', enabled: true };
@@ -146,6 +146,7 @@ describe.each([
         plays,
       ]),
     );
+    await waitFor(() => expect(button('Edit Fictional Highlights')).toHaveFocus());
   });
 });
 
@@ -201,6 +202,36 @@ describe('clip channels in Settings, when something is off', () => {
     expect(screen.queryByRole('form', { name: /^Edit/ })).toBeNull();
     expect(button('Edit Placeholder reel')).toHaveFocus();
     expect(bridge.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('a title that arrives while its form is open is not saved as the user’s name', async () => {
+    const { bridge, user, list } = setup();
+    let answer: (rows: ClipSourceStatus[]) => void = () => undefined;
+    vi.mocked(bridge.getClipSources).mockReturnValue(new Promise((r) => (answer = r)));
+    await user.click(screen.getByRole('switch', { name: 'Placeholder reel' }));
+    await waitFor(() => expect(list()[0]!.enabled).toBe(false));
+    await user.click(button(/^Edit (UCfictional-two|Fictional Plays)$/));
+    await act(async () =>
+      answer([
+        { id: plays.id, title: 'Another title', state: 'working', reason: null, lastOkAt: 1, clips: 1 },
+      ]),
+    );
+    await screen.findByText('Another title');
+    await user.click(button('Save'));
+    await waitFor(() => expect(bridge.saveSettings).toHaveBeenCalledTimes(2));
+    expect(list()[1]).toEqual(plays);
+  });
+
+  it('what is typed during a lookup stays', async () => {
+    const { bridge, user, list } = setup();
+    let answer: (check: ClipSourceCheck) => void = () => undefined;
+    vi.mocked(bridge.checkClipSource).mockReturnValue(new Promise((r) => (answer = r)));
+    await user.type(field(), '@one{Enter}');
+    expect(button('Checking…')).toBeInTheDocument();
+    await user.type(field(), 'more');
+    await act(async () => answer(found()));
+    await waitFor(() => expect(list()).toHaveLength(3));
+    expect(field()).toHaveValue('@onemore');
   });
 
   it('two quick changes both stay', async () => {

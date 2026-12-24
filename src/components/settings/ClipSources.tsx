@@ -87,6 +87,8 @@ function ClipSourceEdit({
   onClose: () => void;
 }) {
   const first = clipSourceUrl(source.id);
+  // As it was when the form opened: a read can bring the channel's own title meanwhile.
+  const [shown] = useState(name);
   const [label, setLabel] = useState(name);
   const [link, setLink] = useState(first);
   const [busy, setBusy] = useState(false);
@@ -106,7 +108,7 @@ function ClipSourceEdit({
   // A name left as it was stays with the old address; a new address brings its own.
   const finish = (id: string, title: string) => {
     const kept = id === source.id ? source.label : title;
-    onSave({ id, label: (label === name ? kept : label).trim().slice(0, CLIP_NAME_MAX) });
+    onSave({ id, label: (label === shown ? kept : label).trim().slice(0, CLIP_NAME_MAX) });
   };
   const save = async () => {
     if (busy) return;
@@ -260,13 +262,22 @@ export function ClipSources({
     setBusy(false);
     if ('error' in got) setError(got.error);
     else if ('doubt' in got) setDoubt(got.doubt);
-    else if (add(got.found.id, got.found.title)) setText('');
+    // Something typed during the lookup stays.
+    else if (add(got.found.id, got.found.title)) setText((t) => (t === text ? '' : t));
   };
 
   /** The control that was pressed is about to leave, so focus goes to `next` first. */
   const focusOr = (next: Element | null | undefined) =>
     (next instanceof HTMLElement ? next : field.current)?.focus();
   const rowOf = (id: string) => root.current?.querySelector(`[data-clip-source="${CSS.escape(id)}"]`);
+  // A source with a new address is a new row, so its Edit button gets the focus when it is there.
+  const goTo = useRef<string | null>(null);
+  useEffect(() => {
+    const edit = goTo.current && rowOf(goTo.current)?.querySelector('[data-edit]');
+    if (!edit) return;
+    goTo.current = null;
+    focusOr(edit);
+  }, [sources]);
   const closeEdit = (id: string) => {
     setEditing(null);
     // The Edit button stays in place while the form is open.
@@ -347,6 +358,7 @@ export function ClipSources({
                     onClose={() => closeEdit(s.id)}
                     onSave={(next) => {
                       closeEdit(s.id);
+                      if (next.id !== s.id) goTo.current = next.id;
                       setNotice(`${next.label || name} saved`);
                       save((list) => list.map((x) => (x.id === s.id ? { ...x, ...next } : x)));
                     }}
