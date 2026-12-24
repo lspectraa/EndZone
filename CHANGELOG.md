@@ -2,6 +2,14 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — The followed list moves off the multiview (ez-031, 2026-12-23)
+
+- **Full height for the games.** While the multiview follows a recommended list, nothing sits over the grid
+  any more, on desktop or on the phone.
+- **Desktop:** the list's name, how many of its games are on, Switch list and Stop are at the top of the
+  side panel. With the panel hidden, the control bar's List button and `L` still switch and stop.
+- **Phone:** they are in Controls, as the first card.
+
 ## [Unreleased] — Pregame matchup and the game page (ez-023, 2026-12-23)
 
 - **The top event before it starts.** With nothing on, Live leads with the next day's best game: its start

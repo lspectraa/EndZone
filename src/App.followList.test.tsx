@@ -5,6 +5,7 @@ import { App } from './App';
 import type { Bridge } from './bridge';
 import { NoNativeMedia } from './bridge/mobileNative';
 import { MobileApp } from './mobile/MobileApp';
+import type { PadSnapshot } from './lib/input/gamepad';
 import { game, mockBridge, slotsView, snapshot, tile } from './test/fixtures';
 import type { Command, GameView, UiSnapshot } from './types';
 
@@ -122,7 +123,9 @@ class Shell {
 
 const today = () => screen.getByRole('region', { name: /^Recommended today/ });
 const row = (name: string) => within(today()).getByRole('region', { name: new RegExp(`^${name}`) });
+/** The followed list in the desktop's side panel. */
 const followed = () => screen.queryByRole('region', { name: 'Recommended list' });
+const panel = () => document.querySelector<HTMLElement>('.rail');
 const words = (el: HTMLElement | null) => el?.textContent.replace(/\u202f/g, ' ');
 
 async function desktop(shell: Shell) {
@@ -137,6 +140,12 @@ async function phone(shell: Shell) {
   await screen.findByRole('navigation', { name: 'Main' });
   return { user, view };
 }
+/** Open the phone's Controls: its Recommended list card. */
+async function controls(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Controls' }));
+  const sheet = screen.getByRole('dialog', { name: 'Controls' });
+  return within(sheet).getByText('Recommended list').closest<HTMLElement>('.m-card')!;
+}
 const onMultiview = () => screen.queryByRole('main', { name: 'Multiview grid' }) != null;
 const phoneTab = (name: RegExp) =>
   within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name });
@@ -150,7 +159,7 @@ afterEach(() => vi.useRealTimers());
 const DAY = [live('a', 1), live('b', 2), later('c', 3), live('nba', 4, { sport: 'basketball' })];
 
 describe('Watch a list on the desktop', () => {
-  it('from On now: opens its games in rank order, shows the bar, and adds a game as it starts', async () => {
+  it('from On now: opens its games in rank order, says so in the panel, and adds a game as it starts', async () => {
     const shell = new Shell(DAY);
     const { user } = await desktop(shell);
     await user.click(within(row('On now')).getByRole('button', { name: 'Watch in multiview: On now' }));
@@ -158,6 +167,7 @@ describe('Watch a list on the desktop', () => {
     expect(onMultiview()).toBe(true);
     expect(shell.on()).toEqual(['a', 'b', 'nba']);
     expect(words(followed())).toContain('FollowingOn now3 games on');
+    expect(panel()).toContainElement(followed());
     // It opens streams and maps them. Nothing is featured, pinned or heard.
     expect(new Set(shell.commands())).toEqual(new Set(['map_tile']));
 
@@ -210,13 +220,15 @@ describe('Watch a list on the desktop', () => {
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
-  it('switches and stops from the bar', async () => {
+  it('switches and stops from the side panel', async () => {
     const shell = new Shell(DAY);
     const { user } = await desktop(shell);
     await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
     await shell.push();
+    expect(panel()).toContainElement(followed());
     await user.click(within(followed()!).getByRole('button', { name: 'Switch list' }));
-    const menu = screen.getByRole('dialog', { name: 'Recommended list' });
+    // The picker is in the panel too, not over the video.
+    const menu = within(followed()!).getByRole('dialog', { name: 'Recommended list' });
     expect(
       within(menu)
         .getAllByRole('radio')
@@ -283,15 +295,17 @@ describe('Watch a list on the desktop', () => {
     expect(shell.bridge.removeSource).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the bar in game fullscreen, with the rest of the app’s chrome', async () => {
+  it('goes with the panel in game fullscreen, where L opens the picker from the control bar', async () => {
     const shell = new Shell(DAY);
     const { user } = await desktop(shell);
     await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
     await shell.push();
     await user.keyboard('f');
-    expect(followed()).toBeNull();
-    // L still opens the picker, from the control bar.
+    // The rest of the app's chrome is hidden there, the panel with it.
+    expect(document.querySelector('.app')).toHaveAttribute('data-fullscreen', '1');
+    expect(panel()).toContainElement(followed());
     await user.keyboard('l');
+    expect(within(followed()!).queryByRole('dialog')).toBeNull();
     const bar = screen.getByRole('region', { name: 'Player controls' });
     expect(within(bar).getByRole('radio', { name: /^On now/ })).toBeChecked();
     await user.keyboard('{Escape}');
@@ -312,6 +326,161 @@ describe('Watch a list on the desktop', () => {
     expect(again.on()).toEqual(['a', 'b', 'nba', 'c']);
   });
 
+  it('puts nothing over the grid: the stage is what it is with no list', async () => {
+    const shell = new Shell(DAY, { on: ['a', 'b', 'nba'] });
+    const { user } = await desktop(shell);
+    await user.click(screen.getByRole('button', { name: 'Multiview' }));
+    const app = document.querySelector('.app')!;
+    const stage = () => screen.getByRole('main', { name: 'Multiview grid' });
+    /** The app's classes, and all it draws up to and including the stage. */
+    const drawn = () => {
+      const parts = [...app.children].map((el) => `${el.tagName}.${el.className}`);
+      return [app.className, ...parts.slice(0, [...app.children].indexOf(stage()) + 1)];
+    };
+    expect(followed()).toBeNull();
+    const before = drawn();
+    await user.click(screen.getByRole('button', { name: 'Live' }));
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    expect(panel()).toContainElement(followed());
+    expect(drawn()).toEqual(before);
+    expect(stage()).not.toContainElement(followed());
+    // Only the multiview's panel has it. On Live the list's own row does.
+    await user.click(screen.getByRole('button', { name: 'Live' }));
+    expect(panel()).not.toBeNull();
+    expect(followed()).toBeNull();
+  });
+
+  it('with the panel hidden, switches and stops from the control bar', async () => {
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    expect(panel()).toBeNull();
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    await user.keyboard('l');
+    expect(panel()).toBeNull();
+    expect(within(bar).getByRole('radio', { name: /^On now/ })).toHaveFocus();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toMatchObject({ list: 'evening' });
+    await user.click(within(bar).getByRole('button', { name: 'Recommended list: This evening' }));
+    await user.click(within(bar).getByRole('radio', { name: /^Off/ }));
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(shell.on()).toEqual(['a', 'b', 'nba']);
+    expect(localStorage.getItem('endzone.rail')).toBe('0');
+  });
+
+  it('with the panel hidden and no control bar, L shows the panel while the picker is open', async () => {
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(within(row('This evening')).getByRole('button', { name: /^Watch in multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    expect(panel()).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Player controls' })).toBeNull();
+    await user.keyboard('l');
+    expect(words(followed())).toContain('This eveningNone on yet');
+    expect(within(panel()!).getByRole('radio', { name: /^This evening/ })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(panel()).toBeNull();
+    await user.keyboard('l{Home}{Enter}');
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(panel()).toBeNull();
+    // The choice to hide it is as it was.
+    expect(localStorage.getItem('endzone.rail')).toBe('0');
+  });
+
+  it('keeps focus in the panel after Stop, and after Off', async () => {
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    act(() => within(followed()!).getByRole('button', { name: 'Stop following On now' }).focus());
+    await user.keyboard('{Enter}');
+    expect(followed()).toBeNull();
+    expect(within(panel()!).getByRole('button', { name: 'Show A–HOM' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Live' }));
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    act(() => within(followed()!).getByRole('button', { name: 'Switch list' }).focus());
+    await user.keyboard('{Enter}{Home}{Enter}');
+    expect(followed()).toBeNull();
+    expect(within(panel()!).getByRole('button', { name: 'Show A–HOM' })).toHaveFocus();
+  });
+
+  it('is reached, switched and stopped with a controller', async () => {
+    const shell = new Shell(DAY);
+    let send: (pads: PadSnapshot[]) => void = () => undefined;
+    shell.bridge.onPads = (cb) => {
+      send = cb;
+      return () => undefined;
+    };
+    const press = (button: number) => {
+      const pad = (on: boolean): PadSnapshot => ({
+        id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)',
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, (_, i) => ({
+          pressed: on && i === button,
+          value: on && i === button ? 1 : 0,
+        })),
+      });
+      act(() => send([pad(true)]));
+      act(() => send([pad(false)]));
+    };
+    const [A, VIEW, UP, DOWN, RIGHT] = [0, 8, 12, 13, 15] as const;
+    // jsdom has no layout. These are the boxes Chrome gives at 1440x900; the rest have no size.
+    const boxes: [string, number, number, number, number][] = [
+      ['[data-tile="1"]', 767, 98, 373, 209],
+      ['.rail-list .rl-a button:first-child', 1161, 197, 103, 30],
+      ['.rail-list .rl-a button:last-child', 1274, 197, 56, 30],
+      ['.rail-streams li:first-child button:first-child', 1157, 325, 46, 21],
+    ];
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const [, x, y, w, h] = boxes.find(([sel]) => this.matches(sel)) ?? ['', 0, 0, 0, 0];
+      return new DOMRect(x, y, w, h);
+    });
+    try {
+      const { user } = await desktop(shell);
+      await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+      await shell.push();
+      const button = (name: string) => within(followed()!).getByRole('button', { name });
+      act(() => document.querySelector<HTMLElement>('[data-tile="1"]')!.focus());
+      press(RIGHT);
+      expect(button('Switch list')).toHaveFocus();
+      press(RIGHT);
+      expect(button('Stop following On now')).toHaveFocus();
+      // From the first stream under it, Up comes back, though the tile is nearer.
+      act(() => within(panel()!).getByRole('button', { name: 'Show A–HOM' }).focus());
+      press(UP);
+      expect(button('Switch list')).toHaveFocus();
+
+      press(A);
+      expect(within(followed()!).getByRole('radio', { name: /^On now/ })).toHaveFocus();
+      press(DOWN);
+      press(A);
+      expect(words(followed())).toContain('FollowingThis evening');
+      expect(button('Switch list')).toHaveFocus();
+      // View hides the panel, and a picker open in it.
+      press(A);
+      press(VIEW);
+      expect(panel()).toBeNull();
+      press(VIEW);
+      expect(within(followed()!).queryByRole('dialog')).toBeNull();
+
+      act(() => button('Stop following This evening').focus());
+      press(A);
+      expect(localStorage.getItem(KEY)).toBeNull();
+      expect(shell.on()).toEqual(['a', 'b', 'nba']);
+    } finally {
+      rects.mockRestore();
+    }
+  });
+
   it('changes nothing until a list is picked', async () => {
     const shell = new Shell(DAY, { on: ['a'] });
     const { user } = await desktop(shell);
@@ -324,7 +493,7 @@ describe('Watch a list on the desktop', () => {
 });
 
 describe('Watch a list on the phone', () => {
-  it('from On now: fills the free screens in rank order, with the strip over the wall', async () => {
+  it('from On now: fills the free screens in rank order, and Controls says where it stands', async () => {
     const games = [...DAY, live('d', 5), live('e', 6)];
     const shell = new Shell(games, { phone: true, on: ['mine'] });
     const { user } = await phone(shell);
@@ -335,7 +504,7 @@ describe('Watch a list on the phone', () => {
     // The row shows four games; three screens are free. "mine" is not touched.
     expect(shell.onScreen()).toEqual(['mine', 'a', 'b', 'nba']);
     await shell.push();
-    expect(words(followed())).toContain('Following On now3 of 4 games on · 1 waiting for a tile');
+    expect(words(await controls(user))).toContain('FollowingOn now3 of 4 games on · 1 waiting for a tile');
     expect(shell.commands().filter((c) => c !== 'map_tile')).toEqual(['add_slot', 'add_slot', 'add_slot']);
   });
 
@@ -381,19 +550,56 @@ describe('Watch a list on the phone', () => {
     expect(shell.onScreen()).toEqual(['a', 'b', 'd', 'f']);
   });
 
-  it('switches from the strip and stops from Controls, with the games left on', async () => {
+  it('switches and stops from Controls, with the games left on', async () => {
     const shell = new Shell(DAY, { phone: true });
     const { user } = await phone(shell);
     await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
     for (let i = 0; i < 3; i += 1) await shell.push();
-    await user.click(within(followed()!).getByRole('button', { name: 'Switch list' }));
+    await user.click(within(await controls(user)).getByRole('button', { name: 'Switch list' }));
     const sheet = screen.getByRole('dialog', { name: 'Recommended list' });
     expect(within(sheet).getByRole('radio', { name: /^On now/ })).toBeChecked();
     await user.click(within(sheet).getByRole('radio', { name: /^This evening/ }));
-    expect(words(followed())).toContain('This evening');
-    await user.click(within(followed()!).getByRole('button', { name: /^Stop/ }));
-    expect(followed()).toBeNull();
+    const card = await controls(user);
+    expect(words(card)).toContain('FollowingThis evening');
+    await user.click(within(card).getByRole('button', { name: 'Stop following This evening' }));
+    expect(localStorage.getItem(KEY)).toBeNull();
     expect(shell.onScreen()).toEqual(['a', 'b', 'nba']);
+    // The sheet stays open, and focus stays on the card.
+    expect(words(card)).toContain('No list followed');
+    expect(within(card).queryByRole('button', { name: /^Stop/ })).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Choose a list' })).toHaveFocus();
+  });
+
+  it('puts nothing over the wall: the stage is what it is with no list', async () => {
+    const shell = new Shell(DAY, { phone: true, on: ['a', 'b', 'nba'] });
+    const { user } = await phone(shell);
+    await user.click(phoneTab(/Multiview/));
+    const stage = screen.getByRole('main', { name: 'Multiview' });
+    const drawn = () => [...stage.children].map((el) => `${el.tagName}.${el.className}`);
+    const before = drawn();
+    await user.click(phoneTab(/Live/));
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    expect(localStorage.getItem(KEY)).not.toBeNull();
+    expect(drawn()).toEqual(before);
+    expect(within(stage).queryByText(/Following/)).toBeNull();
+    expect(within(stage).queryByRole('button', { name: /^(Switch list|Stop)/ })).toBeNull();
+  });
+
+  it('has one place in Controls, first, with a list followed or not', async () => {
+    const shell = new Shell(DAY, { phone: true, on: ['a'] });
+    const { user } = await phone(shell);
+    await user.click(phoneTab(/Multiview/));
+    const first = () => screen.getByRole('dialog', { name: 'Controls' }).querySelector('.m-card');
+    let card = await controls(user);
+    expect(first()).toBe(card);
+    expect(within(card).queryByRole('button', { name: /^Stop/ })).toBeNull();
+    await user.click(within(card).getByRole('button', { name: 'Choose a list' }));
+    await user.click(screen.getByRole('radio', { name: /^This evening/ }));
+    card = await controls(user);
+    expect(first()).toBe(card);
+    expect(words(card)).toContain('FollowingThis eveningNone on yet · next 7:00 PM');
+    expect(screen.getAllByRole('button', { name: 'Switch list' })).toHaveLength(1);
   });
 
   it('the row says it is being watched; a list is picked from Controls too', async () => {

@@ -192,10 +192,15 @@ leave them.
 ## Following a list on the multiview
 
 Watch in multiview, Watching and Stop on each Recommended today list are ordinary stops. On the
-multiview, Up from the top row of tiles reaches the bar over the grid (Switch list, Stop) while a list
-is followed. **L** opens the list picker there, or from the control bar's List button when nothing is
-followed. Focus starts on the current choice, Up and Down move, Enter or A picks, and Esc or B closes it
-and puts focus back. Off is the first choice. A controller has no button of its own for it.
+multiview, Switch list and Stop are first in the side panel while a list is followed. Right from the
+tiles reaches the panel, and Up from the first stream in it goes to Switch list, even when a tile is
+nearer. After Stop, focus goes to the next control in the panel.
+
+**L** opens the list picker in the panel, or from the control bar's List button when nothing is followed
+or the panel is hidden. With no games on there is no control bar, so a hidden panel shows while the
+picker is open. Focus starts on the current choice, Up and Down move, Enter or A picks, and Esc or B
+closes it and puts focus back. Off is the first choice. View shows and hides the panel, and closes a
+picker open in it. A controller has no button of its own for the picker.
 
 ## Clips on the Live page
 
