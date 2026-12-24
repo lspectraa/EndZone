@@ -267,6 +267,52 @@ describe('Clips on the phone', () => {
     expect(playerFrame('Clip a')).toBe(frame);
   });
 
+  it('stay paused when the app was already in the background before the player was ready', async () => {
+    const { user } = await phone();
+    await user.click(play('Clip a'));
+    const frame = playerFrame('Clip a');
+    const sent = heard(frame);
+    const pauses = () => sent().filter((m) => m === 'pauseVideo()').length;
+    // Nothing is there to take a pause yet, and the game is heard again.
+    setHidden(true);
+    expect(pauses()).toBe(0);
+    expect(muted.get(0)).toBe(false);
+
+    fireEvent.load(frame);
+    say(frame, { event: 'onReady' });
+    expect(pauses()).toBe(1);
+    // That pause can be too early to stop the autoplay, so every sign of playing gets one.
+    say(frame, { event: 'infoDelivery', info: { playerState: 3 } });
+    expect(pauses()).toBe(2);
+    say(frame, { event: 'infoDelivery', info: { playerState: 1 } });
+    expect(pauses()).toBe(3);
+    say(frame, { event: 'infoDelivery', info: { playerState: 2 } });
+    expect(pauses()).toBe(3);
+
+    // Back in the app the clip waits for Play, as after any other pause, and is left alone.
+    setHidden(false);
+    expect(muted.get(0)).toBe(true);
+    await user.click(button('Play'));
+    expect(sent().at(-1)).toBe('playVideo()');
+    say(frame, { event: 'infoDelivery', info: { playerState: 1 } });
+    expect(pauses()).toBe(3);
+    expect(playerFrame('Clip a')).toBe(frame);
+  });
+
+  it('start as usual when the app is back before the player is ready', async () => {
+    const { user } = await phone();
+    await user.click(play('Clip a'));
+    const frame = playerFrame('Clip a');
+    const sent = heard(frame);
+    setHidden(true);
+    setHidden(false);
+    fireEvent.load(frame);
+    say(frame, { event: 'onReady' });
+    say(frame, { event: 'infoDelivery', info: { playerState: 1 } });
+    expect(sent()).not.toContain('pauseVideo()');
+    expect(button('Pause')).toBeInTheDocument();
+  });
+
   it('do not mute the app when the clip takes the speaker, but a call still does', async () => {
     const media = new FakeMedia();
     const { bridge, user } = await phone(board(), withClips(), media);

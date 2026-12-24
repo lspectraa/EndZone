@@ -117,7 +117,7 @@ export function useClipPlayer({
   active: boolean;
   volume: number;
   muted: boolean;
-  /** The phone: no clip sound from the background. */
+  /** The phone: no clip sound from the background. Fixed for as long as the player is up. */
   pauseWhenHidden: boolean;
 }): {
   frame: RefObject<HTMLIFrameElement | null>;
@@ -165,6 +165,10 @@ export function useClipPlayer({
       if (event.kind === 'error') update({ alive: true, playing: false, failure: event.failure });
       else if (event.kind === 'state') update({ alive: true, ready: true, playing: event.playing });
       else update(event.kind === 'ready' ? { alive: true, ready: true } : { alive: true });
+      // Hidden before the player could take a pause: it would start by itself in the background.
+      // Every such report gets a pause, because one sent this early may not hold.
+      const starting = event.kind === 'ready' || (event.kind === 'state' && event.playing);
+      if (starting && pauseWhenHidden && document.hidden) send(playerCommand('pauseVideo'));
     };
     window.addEventListener('message', onMessage);
     return () => {
@@ -172,7 +176,7 @@ export function useClipPlayer({
       window.clearTimeout(wait);
       window.removeEventListener('message', onMessage);
     };
-  }, [active, playKey, send]);
+  }, [active, playKey, pauseWhenHidden, send]);
 
   useEffect(() => {
     if (!report.ready) return;

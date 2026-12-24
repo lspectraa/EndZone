@@ -90,6 +90,18 @@ describe('ClipPlayer', () => {
     expect(frame.src).toBe(src);
   });
 
+  it('plays on in a hidden desktop window', () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    open();
+    const frame = playerFrame('Clip a');
+    const sent = heard(frame);
+    fireEvent.load(frame);
+    say(frame, { event: 'onReady' });
+    say(frame, { event: 'infoDelivery', info: { playerState: 1 } });
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(sent()).toEqual(['listening', 'setVolume(80)', 'unMute()']);
+  });
+
   it('starts muted when the app is muted', () => {
     open({ muted: true });
     expect(new URL(playerFrame('Clip a').src).searchParams.get('mute')).toBe('1');
