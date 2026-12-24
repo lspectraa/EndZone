@@ -323,7 +323,8 @@ export function Home({
           onAll={() => onAllNews?.()}
         />
       )}
-      {hero && <StoryRotator game={hero} />}
+      {/* No score yet, no story: a game that has not started is not "Tied". Its card has the start. */}
+      {hero && hero.status !== 'scheduled' && hero.status !== 'postponed' && <StoryRotator game={hero} />}
       {sourceCount === 0 && snap.mode !== 'demo' && (
         <div className="m-empty-card">
           <b>No streams yet</b>
@@ -431,7 +432,7 @@ export function Home({
         }
         onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
         tray={
-          chosen.length > 0 ? null : (
+          chosen.length > 0 || shown.length === 0 ? null : (
             <div className="m-tray">
               <span>
                 <b>{shown.length}</b> on screen

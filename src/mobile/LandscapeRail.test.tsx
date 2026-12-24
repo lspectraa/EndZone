@@ -16,4 +16,12 @@ describe('LandscapeRail', () => {
     await user.click(screen.getByRole('button', { name: 'News' }));
     expect(onTab).toHaveBeenCalledWith('news');
   });
+
+  it('says what the number on Multiview is (ez-025)', () => {
+    // It was read out as "Multiview2".
+    const { rerender } = render(<LandscapeRail tab="home" onTab={vi.fn()} badge={2} />);
+    expect(screen.getByRole('button', { name: 'Multiview, 2 playing' })).toHaveTextContent('Multiview2');
+    rerender(<LandscapeRail tab="home" onTab={vi.fn()} badge={0} />);
+    expect(screen.getByRole('button', { name: 'Multiview' })).toBeInTheDocument();
+  });
 });

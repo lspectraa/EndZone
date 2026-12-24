@@ -23,6 +23,7 @@ export function LandscapeRail({
           key={item.id}
           type="button"
           aria-current={current === item.id ? 'page' : undefined}
+          aria-label={item.id === 'multiview' && badge > 0 ? `${item.label}, ${badge} playing` : undefined}
           onClick={() => onTab(item.id)}
         >
           {item.label}

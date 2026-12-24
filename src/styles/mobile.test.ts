@@ -8,6 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string) => readFileSync(join(here, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const phone = read('mobile.css');
 const news = read('news.css');
+const floodlight = read('floodlight.css');
 
 const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -203,5 +204,59 @@ describe('phone stylesheet: touch areas (ez-025)', () => {
   it('the plate around Close now does not clip it either', () => {
     expect(rule(phone, '.m-finplate')['clip-path']).toBeUndefined();
     expect(rule(phone, '.m-finplate::before')['clip-path']).toBe('var(--shard)');
+  });
+});
+
+describe('phone stylesheet: Live (ez-025)', () => {
+  const RAIL = ".m-app[data-rail='1']";
+
+  it('a game card keeps its buttons on one line, so every card in a row is the same height', () => {
+    const px = (selector: string, name: string) => parseFloat(rule(phone, selector)[name] ?? '0');
+    const card = px('.m-tv', 'width');
+    const icons = 3 * px('.m-tv-f .m-star', 'width') + px('.m-tv-f .m-gact', 'width');
+    // What is left holds "Details": 48 px of text and its padding.
+    expect(card - icons).toBeGreaterThanOrEqual(48 + 2 * 6);
+    expect(rule(phone, '.m-tv-f .m-btn').padding).toBe('0 6px');
+    expect(rule(phone, '.m-tv-f').gap).toBeUndefined();
+  });
+
+  it('its league, status and clock stay on one line above the marks', () => {
+    expect(rule(phone, '.m-tv .mq-top > *')['white-space']).toBe('nowrap');
+    const league = rule(phone, '.m-tv .mq-top > .mq-lg');
+    expect(league).toMatchObject({ overflow: 'hidden', 'text-overflow': 'ellipsis' });
+    // The league gives way first, then the clock.
+    expect(Number(league['flex-shrink'])).toBeGreaterThan(1);
+  });
+
+  it('the filter bar and the trays cover the artwork labels that scroll under them', () => {
+    const art = [
+      ...['.nthumb .nword', '.nthumb .nglyph', '.nthumb .nsport'].map((s) => rule(news, s)['z-index']),
+      rule(floodlight, '.mq-ov')['z-index'],
+    ].map(Number);
+    expect(Math.min(...art)).toBeGreaterThan(0);
+    const tray = Number(rule(phone, '.m-tray')['z-index']);
+    expect(tray).toBeGreaterThan(Math.max(...art));
+    expect(Number(rule(phone, '.m-fbar')['z-index'])).toBeGreaterThan(tray);
+  });
+
+  it('the first game on the multiview lines up with the page, not the screen edge', () => {
+    expect(rule(phone, '.m-hsc')).toMatchObject({
+      'scroll-snap-type': 'x mandatory',
+      'scroll-padding-inline': 'var(--m-pad)',
+    });
+  });
+
+  it('sideways, the page starts at the rail and the headlines are beside the hero', () => {
+    // The rail is past the camera cut-out already.
+    expect(rule(phone, `${RAIL} .m-page`)).toMatchObject({
+      left: 'calc(var(--m-left) + var(--m-rail-w))',
+      'padding-left': '0',
+    });
+    // A fixed row put them below the hero as soon as a row above it was missing.
+    expect(rule(phone, `${RAIL} .m-home`)['grid-auto-flow']).toBe('row dense');
+    expect(rule(phone, `${RAIL} .m-home [aria-label='Headlines']`)).toMatchObject({
+      'grid-column': '2',
+      'grid-row': 'span 3',
+    });
   });
 });

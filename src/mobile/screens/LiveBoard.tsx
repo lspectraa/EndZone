@@ -641,7 +641,10 @@ export function PhoneAllGames({
   /** The "N on screen · Open" tray, sticky at the bottom of this section. */
   tray?: ReactNode;
 }) {
-  const groups = groupBy(games, view.group, {
+  // As on the desktop: without conferences in the games, that choice would only repeat League.
+  const conferences = groupControlLabel(games) === 'Conference';
+  const group: GroupMode = view.group === 'conf' && !conferences ? 'league' : view.group;
+  const groups = groupBy(games, group, {
     mineFirst: view.mineFirst,
     sport,
     favorites: c.favorites,
@@ -652,7 +655,7 @@ export function PhoneAllGames({
   const modes: { id: GroupMode; label: string }[] = [
     { id: 'league', label: 'League' },
     { id: 'status', label: 'Status' },
-    { id: 'conf', label: groupControlLabel(games) },
+    ...(conferences ? [{ id: 'conf' as const, label: 'Conference' }] : []),
     { id: 'time', label: 'Start time' },
   ];
   return (
@@ -666,7 +669,7 @@ export function PhoneAllGames({
             <button
               key={m.id}
               type="button"
-              aria-pressed={view.group === m.id}
+              aria-pressed={group === m.id}
               onClick={() => onView({ ...view, group: m.id })}
             >
               {m.label}

@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Bridge } from '../../bridge';
@@ -18,13 +18,13 @@ const at = (id: string, abbr: string, over: Partial<GameView>): GameView =>
     ...over,
   });
 
-function show(snap: UiSnapshot, bridge: Bridge | null = null) {
+function show(snap: UiSnapshot, bridge: Bridge | null = null, shown: number[] = []) {
   render(
     <Home
       snap={snap}
       bridge={bridge}
       settings={DEFAULT_SETTINGS}
-      shown={[]}
+      shown={shown}
       sourceCount={0}
       finding={new Set()}
       onWatch={noop}
@@ -126,5 +126,55 @@ describe('phone Home: the top event before it starts (ez-023)', () => {
     expect(within(sheet).getByRole('region', { name: 'Recent results' })).toBeInTheDocument();
     expect(within(sheet).getByRole('button', { name: 'Find a stream for DDD–HOM' })).toBeEnabled();
     expect(gameDetail).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('phone Home: what the page shows and when (ez-025)', () => {
+  beforeEach(() => localStorage.clear());
+  const story = () => screen.queryByRole('region', { name: 'The story right now' });
+
+  it.each(['scheduled', 'postponed'] as const)('no score story for a %s game', (status) => {
+    // It said "Tied 0–0" about a game that had not been played.
+    const g = at('soon', 'DDD', { status, startsAt: 1_600_000, awayScore: 0, homeScore: 0, clockLabel: '' });
+    show(snapshot({ games: [g], tiles: [] }));
+    expect(story()).toBeNull();
+    expect(document.body).not.toHaveTextContent('Tied');
+  });
+
+  it('tells the story once a game is on, a real tie included', () => {
+    show(snapshot({ games: [at('on', 'EEE', { awayScore: 0, homeScore: 0 })], tiles: [] }));
+    expect(story()).toHaveTextContent('Tied 0–0');
+  });
+
+  it('offers the multiview from the list only when something is on it', () => {
+    const games = [at('g1', 'AAA', {})];
+    const tray = () => document.querySelector('.m-tray');
+    show(snapshot({ games, tiles: [] }));
+    expect(tray()).toBeNull();
+    cleanup();
+    show(snapshot({ games, tiles: [tile(0, 'g1', { featured: true })] }), null, [0]);
+    expect(tray()).toHaveTextContent('1 on screen');
+  });
+
+  it('groups by League, and by Conference only when a game has one', async () => {
+    const groups = () =>
+      within(screen.getByRole('group', { name: 'Group by' }))
+        .getAllByRole('button')
+        .map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? ' (on)' : ''}`);
+    const plain = at('g1', 'AAA', {});
+    show(snapshot({ games: [plain], tiles: [] }));
+    // It read "League · Status · League · Start time".
+    expect(groups()).toEqual(['League', 'Status (on)', 'Start time']);
+    cleanup();
+
+    const named = { ...plain, away: { ...plain.away, conference: 'North' } };
+    show(snapshot({ games: [named], tiles: [] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Conference' }));
+    expect(groups()).toEqual(['League', 'Status', 'Conference (on)', 'Start time']);
+    cleanup();
+
+    // Kept from a day with conferences: the list is by league, and the page says so.
+    show(snapshot({ games: [plain], tiles: [] }));
+    expect(groups()).toEqual(['League (on)', 'Status', 'Start time']);
   });
 });

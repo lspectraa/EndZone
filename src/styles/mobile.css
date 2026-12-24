@@ -2058,6 +2058,8 @@ button.m-chip2::after {
   margin: 0;
   padding: 2px var(--m-pad) 8px;
   scroll-snap-type: x mandatory;
+  /* As the card rows: a snapped card lines up with the page gutter, not the screen edge. */
+  scroll-padding-inline: var(--m-pad);
   scrollbar-width: none;
 }
 .m-mini {
@@ -2269,6 +2271,8 @@ li.m-mini {
 .m-tray {
   position: sticky;
   bottom: 0;
+  /* Above the labels on the artwork that scrolls under it (up to 4). */
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2290,7 +2294,6 @@ li.m-mini {
   box-shadow: none;
 }
 .m-tray.pick {
-  z-index: 5;
   margin-bottom: 4px;
 }
 .m-tray .m-btn.ghost {
@@ -2306,7 +2309,7 @@ li.m-mini {
   /* Sticks under the status-bar scrim: the page's top padding is that inset. */
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 6;
   display: grid;
   gap: 6px;
   margin: 8px 0 4px;
@@ -3881,9 +3884,15 @@ li.m-mini {
 .m-app[data-rail='1'] .m-page {
   left: calc(var(--m-left) + var(--m-rail-w));
 }
+/* The rail is already past the camera cut-out. */
+.m-app[data-rail='1'] .m-page {
+  padding-left: 0;
+}
 .m-app[data-rail='1'] .m-home {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  /* Dense: the headlines take the free rows beside the hero, whatever stands above it. */
+  grid-auto-flow: row dense;
   column-gap: 12px;
 }
 .m-app[data-rail='1'] .m-home .m-tab,
@@ -3906,7 +3915,12 @@ li.m-mini {
 }
 .m-app[data-rail='1'] .m-home [aria-label='Headlines'] {
   grid-column: 2;
-  grid-row: 6 / span 3;
+  grid-row: span 3;
+  align-self: start;
+}
+/* No headlines: the hero has the page to itself. */
+.m-app[data-rail='1'] .m-home:not(:has(> [aria-label='Headlines'])) > :is(.m-hero, .m-cta, .m-story) {
+  grid-column: 1 / -1;
 }
 
 /* Phone marquee: stacked billboard, then a sideways row with the next card peeking. */
@@ -3976,6 +3990,25 @@ li.m-mini {
 .m-tv .thumb-art {
   height: 135px;
 }
+/* League, status and clock on one line above the marks. A long league name gives way first (down
+   to three letters), then a long clock ("2nd intermission"). */
+.m-tv .mq-top > * {
+  flex: none;
+  padding-inline: 6px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.m-tv .mq-top > .mq-lg,
+.m-tv .mq-top > .mq-clk {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-tv .mq-top > .mq-lg {
+  flex-shrink: 1000;
+  min-width: 34px;
+}
 .m-tv-names {
   display: flex;
   gap: 8px;
@@ -3988,12 +4021,25 @@ li.m-mini {
 .m-tv-start {
   margin-top: 6px;
 }
+/* The select box, both stars, Details and the action fit one line of the 240 px card, so every
+   card in a row is the same height. */
 .m-tv-f {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
   align-items: center;
   min-height: 44px;
+}
+.m-tv-f .m-sel,
+.m-tv-f .m-star {
+  width: 42px;
+}
+.m-tv-f .m-btn {
+  padding: 0 6px;
+}
+.m-tv-f .m-gact {
+  width: 48px;
+  min-height: 44px;
+  margin-left: auto;
 }
 .m-off .offsz {
   margin: 0 var(--m-pad) 12px;
