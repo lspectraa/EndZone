@@ -158,7 +158,7 @@ describe('Clips on the desktop', () => {
     // A stream found while the clip plays moves the page to Multiview under it.
     let found: (index: number) => void = () => undefined;
     vi.mocked(bridge.watchGame).mockReturnValue(new Promise((ok) => (found = ok)));
-    await user.click(screen.getAllByRole('button', { name: /^Watch / })[0]!);
+    await user.click(screen.getAllByRole('button', { name: /^Watch Coldwater Tech/ })[0]!);
     await user.click(play('Clip a'));
     await act(async () => found(0));
     await waitFor(() => expect(screen.queryByRole('main', { name: 'Scoreboard' })).toBeNull());
