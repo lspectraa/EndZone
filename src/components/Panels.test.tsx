@@ -375,6 +375,24 @@ describe('SettingsPanel', () => {
     expect(bridge.saveSettings).toHaveBeenCalledWith({ useMpvForTuners: true });
   });
 
+  it('turns the dynamic background off and on (ez-026)', async () => {
+    const { bridge, onChange, user } = open();
+    await user.click(tab('Breaks & display'));
+    const sw = screen.getByRole('switch', { name: 'Dynamic background' });
+    expect(sw).toBeChecked();
+    expect(sw).toHaveAccessibleDescription('Live page · follows the sport and the teams as you scroll');
+    await user.click(sw);
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ dynamicBackground: false });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ dynamicBackground: false }));
+    cleanup();
+    const off = open({ ...DEFAULT_SETTINGS, dynamicBackground: false });
+    await off.user.click(tab('Breaks & display'));
+    const again = screen.getByRole('switch', { name: 'Dynamic background' });
+    expect(again).not.toBeChecked();
+    await off.user.click(again);
+    expect(off.bridge.saveSettings).toHaveBeenLastCalledWith({ dynamicBackground: true });
+  });
+
   it('checks a scoreboard team into favorites, grouped by sport, with its logo', async () => {
     const logo = `ezlogo://localhost/${'ab12'.repeat(8)}`;
     const { bridge, user } = open(DEFAULT_SETTINGS, {

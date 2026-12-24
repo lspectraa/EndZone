@@ -1,9 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { kickoffLabel } from '../lib/format';
 import { GAME_LIST_CAP, LIVE_SECTION_ORDER } from '../lib/liveConfig';
 import { baseballGame, breakdown, game } from '../test/fixtures';
+import { stubObserver } from '../test/observer';
 import type { GameView, LinearChannel, NewsCard } from '../types';
 import { Home } from './Home';
 
@@ -1122,6 +1123,74 @@ describe('Home', () => {
       expect(kebab).toHaveAttribute('aria-haspopup', 'menu');
       await user.click(kebab);
       expect(screen.getByRole('menu')).toBeInTheDocument();
+    });
+  });
+
+  describe('dynamic background (ez-026)', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const rose = { id: 'eru', abbr: 'ERU', name: 'Ember Ridge', color: '#e05a7a', rank: null };
+    const blue = { id: 'lks', abbr: 'LKS', name: 'Lakeshire', color: '#5aa0e0', rank: null };
+    const games = [
+      game('cfb', { sport: 'college_football', topRank: 1, away: rose, home: blue }),
+      game('nba', { sport: 'basketball', topRank: 2, away: blue, home: rose }),
+      game('nhl', { sport: 'hockey', topRank: 3, status: 'final' }),
+    ];
+    const lit = () => document.querySelector('.bgd-layer[data-on]');
+    const said = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-bg-sport]')].map(
+        (el) => `${el.className || el.getAttribute('role')}: ${el.dataset.bgSport}, ${el.dataset.bgState}`,
+      );
+
+    it('starts on the top event, and every league below says what it is about', () => {
+      render(<Home games={games} onPlay={noop} onWatch={noop} />);
+      expect(lit()).toHaveAttribute('data-sport', 'football');
+      expect(lit()).toHaveAttribute('data-state', 'live');
+      const top = document.querySelector<HTMLElement>('.st-top');
+      expect(top?.dataset).toMatchObject({ bgSport: 'football', bgAway: '#e05a7a', bgHome: '#5aa0e0' });
+      expect(said()).toEqual([
+        'st-top: football, live',
+        'home-league: hoops, live',
+        'home-league: hockey, quiet',
+        'home-league: football, live',
+      ]);
+    });
+
+    it('says the same with the games as rows', () => {
+      localStorage.setItem('endzone.live.view', JSON.stringify({ density: 'rows' }));
+      render(<Home games={games} onPlay={noop} onWatch={noop} />);
+      expect(said()).toEqual([
+        'st-top: football, live',
+        'rowgroup: hoops, live',
+        'rowgroup: hockey, quiet',
+        'rowgroup: football, live',
+      ]);
+    });
+
+    it('keeps to one league while it is picked, and watches the page for the rest', async () => {
+      const made = stubObserver();
+      const user = userEvent.setup();
+      render(<Home games={games} onPlay={noop} onWatch={noop} />);
+      expect(made).toHaveLength(1);
+      expect(made[0]?.seen.size).toBe(4);
+      await user.click(screen.getByRole('button', { name: /^NBA, / }));
+      expect(made[0]?.stopped).toBe(true);
+      expect(made).toHaveLength(1);
+      expect(lit()).toHaveAttribute('data-sport', 'hoops');
+      await user.click(screen.getByRole('button', { name: /^NHL, / }));
+      expect(lit()).toHaveAttribute('data-sport', 'hockey');
+      expect(lit()).toHaveAttribute('data-state', 'quiet');
+      await user.click(screen.getByRole('button', { name: /^All, / }));
+      expect(made).toHaveLength(2);
+      expect(made[1]?.seen.size).toBe(4);
+    });
+
+    it('is a quiet field with no games, and is not there at all when turned off', () => {
+      const { rerender } = render(<Home games={[]} onPlay={noop} onWatch={noop} />);
+      expect(lit()).toHaveAttribute('data-sport', 'football');
+      expect(lit()).toHaveAttribute('data-state', 'quiet');
+      rerender(<Home games={games} onPlay={noop} onWatch={noop} dynamicBackground={false} />);
+      expect(document.querySelector('.bgd')).toBeNull();
+      expect(screen.getByRole('region', { name: 'All games' })).toBeInTheDocument();
     });
   });
 });

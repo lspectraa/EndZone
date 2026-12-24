@@ -1,10 +1,11 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Bridge } from '../../bridge';
 import { playedDetail, pregameDetail } from '../../test/details';
 import { game, snapshot, tile } from '../../test/fixtures';
-import type { GameView, UiSnapshot } from '../../types';
+import { stubObserver } from '../../test/observer';
+import type { GameView, Settings, UiSnapshot } from '../../types';
 import { Home } from './Home';
 
 const noop = () => undefined;
@@ -18,12 +19,17 @@ const at = (id: string, abbr: string, over: Partial<GameView>): GameView =>
     ...over,
   });
 
-function show(snap: UiSnapshot, bridge: Bridge | null = null, shown: number[] = []) {
+function show(
+  snap: UiSnapshot,
+  bridge: Bridge | null = null,
+  shown: number[] = [],
+  settings: Settings = DEFAULT_SETTINGS,
+) {
   render(
     <Home
       snap={snap}
       bridge={bridge}
-      settings={DEFAULT_SETTINGS}
+      settings={settings}
       shown={shown}
       sourceCount={0}
       finding={new Set()}
@@ -176,5 +182,60 @@ describe('phone Home: what the page shows and when (ez-025)', () => {
     // Kept from a day with conferences: the list is by league, and the page says so.
     show(snapshot({ games: [plain], tiles: [] }));
     expect(groups()).toEqual(['League (on)', 'Status', 'Start time']);
+  });
+});
+
+describe('phone Home: dynamic background (ez-026)', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.unstubAllGlobals());
+  const games = [
+    at('g1', 'AAA', { sport: 'college_football', topRank: 1 }),
+    at('g2', 'BBB', { sport: 'basketball', topRank: 2 }),
+    at('g3', 'CCC', { sport: 'hockey', topRank: 3, status: 'final' }),
+  ];
+  const lit = () => document.querySelector('.bgd-layer[data-on]');
+  const said = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-bg-sport]')].map(
+      (el) => `${el.getAttribute('aria-label')}: ${el.dataset.bgSport}, ${el.dataset.bgState}`,
+    );
+
+  it('starts on the featured game, and every group below says what it is about', () => {
+    const made = stubObserver();
+    show(snapshot({ games, tiles: [] }));
+    expect(lit()).toHaveAttribute('data-sport', 'football');
+    // The phone opens by status: each group stands for its own top game.
+    expect(said()).toEqual([
+      'Featured: AAA–HOM: football, live',
+      'Live now: football, live',
+      'Final: hockey, quiet',
+    ]);
+    expect(made).toHaveLength(1);
+    expect(made[0]?.seen.size).toBe(3);
+  });
+
+  it('goes league by league when the games are grouped by league', async () => {
+    show(snapshot({ games, tiles: [] }));
+    await userEvent.click(screen.getByRole('button', { name: 'League' }));
+    expect(said().slice(1)).toEqual([
+      'NBA: hoops, live',
+      'NHL: hockey, quiet',
+      'NCAA Football: football, live',
+    ]);
+  });
+
+  it('keeps to one league while it is picked', async () => {
+    const made = stubObserver();
+    show(snapshot({ games, tiles: [] }));
+    const sports = screen.getByRole('group', { name: 'Sport' });
+    await userEvent.click(within(sports).getByRole('button', { name: 'NHL' }));
+    expect(made[0]?.stopped).toBe(true);
+    expect(made).toHaveLength(1);
+    expect(lit()).toHaveAttribute('data-sport', 'hockey');
+    expect(lit()).toHaveAttribute('data-state', 'quiet');
+  });
+
+  it('is not there at all when it is turned off', () => {
+    show(snapshot({ games, tiles: [] }), null, [], { ...DEFAULT_SETTINGS, dynamicBackground: false });
+    expect(document.querySelector('.bgd')).toBeNull();
   });
 });
