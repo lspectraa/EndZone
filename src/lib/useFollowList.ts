@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge/types';
-import type { UiSnapshot } from '../types';
+import type { TileView, UiSnapshot } from '../types';
 import { freeTiles, isOpen, startPhase } from './addAtStart';
 import { dayEnd } from './dayLists';
 import type { FavoriteTeam } from './favorites';
 import {
+  canGiveUp,
   followList,
   followStatus,
   isUp,
@@ -99,12 +100,19 @@ export function useFollowList({
   const failed = useRef(new Map<string, number>());
   /** Opened by the list; its tile has not shown it yet. */
   const asked = useRef(new Set<string>());
+  /** On a full board another game closed for these, and they had no stream. It does not close again. */
+  const inVain = useRef(new Set<string>());
   /** Engine time the list gave up each game's tile. */
   const dropped = useRef(new Map<string, number>());
   const mode = useRef<UiSnapshot['mode'] | null>(null);
   const running = useRef(false);
   /** The list's own search is running. */
   const searching = useRef(false);
+  /**
+   * Whose the game being opened is. Finding a stream takes seconds, and a switch in that time makes it
+   * the list before's, and Stop the user's. No tile closes for it then, and nothing is said.
+   */
+  const owner = useRef<'list' | 'before' | 'user'>('list');
 
   const write = useCallback((next: FollowedList | null) => {
     if (next === followRef.current) return;
@@ -113,7 +121,8 @@ export function useFollowList({
     saveFollowList(next);
   }, []);
   const forget = useCallback(() => {
-    for (const x of [seen, early, started, told, failed, asked, dropped]) x.current.clear();
+    for (const x of [seen, early, started, told, failed, asked, inVain, dropped]) x.current.clear();
+    owner.current = 'user';
     setNoStream([]);
   }, []);
 
@@ -177,34 +186,52 @@ export function useFollowList({
     [write],
   );
 
-  const input = useCallback((s: UiSnapshot, f: FollowedList): MoveInput => {
-    const { opener: o, free: room, startAdds: adds, cap: n } = latest.current;
-    return {
-      follow: f,
-      snap: s,
-      free: room,
-      landed: o.landed((id) => isUp(s, id)),
-      dropped: new Set(dropped.current.keys()),
-      started: started.current,
-      failed: new Set(failed.current.keys()),
-      marked: (g) => adds.option(g, false)?.on === true,
-      cap: n,
-    };
+  /** All eight tiles are in use, so a game has to close before another can open. */
+  const isFull = useCallback((s: UiSnapshot) => {
+    const landed = latest.current.opener.landed((id) => isUp(s, id));
+    return freeTiles(s.tiles, new Set(landed.values()), MAX_DESKTOP_TILES) === 0;
   }, []);
 
-  /** Open a game for the list followed as `scope`. Throws when there is no stream for it. */
+  const input = useCallback(
+    (s: UiSnapshot, f: FollowedList): MoveInput => {
+      const { opener: o, free: room, startAdds: adds, cap: n } = latest.current;
+      return {
+        follow: f,
+        snap: s,
+        free: room,
+        landed: o.landed((id) => isUp(s, id)),
+        dropped: new Set(dropped.current.keys()),
+        started: started.current,
+        failed: new Set([...failed.current.keys(), ...(isFull(s) ? inVain.current : [])]),
+        marked: (g) => adds.option(g, false)?.on === true,
+        cap: n,
+      };
+    },
+    [isFull],
+  );
+
+  /** After a search, the tile chosen before it: the user may have pinned, closed or refilled it. */
+  const stillGivesUp = useCallback((drop: TileView): boolean => {
+    const f = followRef.current;
+    const s = latest.current.snap;
+    const t = s?.tiles.find((x) => x.index === drop.index);
+    return f != null && s != null && t?.gameId === drop.gameId && canGiveUp(f, s, t);
+  }, []);
+
+  /** Open a game for the list, as one of its own or the list before's. Throws when it has no stream. */
   const open = useCallback(
-    async (gameId: string, scope: ListScope): Promise<number> => {
+    async (gameId: string, as: 'opened' | 'left' = 'opened'): Promise<number> => {
       searching.current = true;
       try {
         const { tile, mapped } = await latest.current.opener.open(gameId);
         if (!mapped.ok) throw new Error(mapped.message ?? 'No stream found');
-        asked.current.add(gameId);
         dropped.current.delete(gameId);
         const f = followRef.current;
-        // Stopped meanwhile: the tile is the user's.
-        if (f && sameScope(f, scope)) write({ ...f, opened: [...f.opened, gameId] });
-        else if (f) write({ ...f, left: [...f.left, gameId] });
+        if (f && owner.current !== 'user') {
+          const to = owner.current === 'list' ? as : 'left';
+          asked.current.add(gameId);
+          write({ ...f, [to]: [...f[to], gameId] });
+        }
         return tile;
       } finally {
         searching.current = false;
@@ -223,11 +250,13 @@ export function useFollowList({
       // Offline, every search fails. A search something else started takes its tile first.
       if (!s || !f || s.dataStatus?.kind === 'offline' || o.searching()) return null;
       const move = nextMove(input(s, f));
-      return move && { ...move, snap: s, scope: f };
+      return move && { ...move, snap: s, follow: f };
     };
+    const active = () => owner.current === 'list';
     try {
       for (let m = next(); m; m = next()) {
-        const { add, drop, snap: s, scope } = m;
+        owner.current = 'list';
+        const { add, drop, snap: s, follow: f } = m;
         const old = drop?.gameId ?? null;
         const giveUp = async () => {
           if (drop && old != null) await release(drop.index, old);
@@ -239,35 +268,50 @@ export function useFollowList({
         setOpening(true);
         const justStarted = started.current.has(add.id);
         // Open first, so a game with no stream costs nothing. A full board has to close first.
-        const full = freeTiles(s.tiles, new Set(input(s, scope).landed.values()), MAX_DESKTOP_TILES) === 0;
-        try {
-          if (full) await giveUp();
-          const tile = await open(add.id, scope);
-          started.current.delete(add.id);
-          if (!full) await giveUp();
-          latest.current.onAdded?.(add.id, tile);
-          const instead = s.games.find((g) => g.id === old) ?? null;
-          if (justStarted) latest.current.toast(startedText(add, tile, instead));
-        } catch (e) {
-          failed.current.set(add.id, latest.current.snap?.now ?? 0);
-          const why = e instanceof Error ? e.message : 'No stream found';
-          if (justStarted && !told.current.has(add.id)) latest.current.toast(noStreamText(add, why));
-          told.current.add(add.id);
-          if (full && old != null && followRef.current) {
-            // The game that made way for nothing goes back on, and does not make way again.
-            started.current.delete(add.id);
-            await open(old, scope).then(
-              (tile) => latest.current.onAdded?.(old, tile),
-              () => undefined,
-            );
+        const full = isFull(s);
+        /** The game that closed for nothing goes back on, as what it was. After Stop too. */
+        const putBack = async () => {
+          if (!full || old == null) return;
+          await open(old, f.left.includes(old) ? 'left' : 'opened').then(
+            (tile) => latest.current.onAdded?.(old, tile),
+            () => undefined,
+          );
+        };
+        if (full) {
+          await giveUp();
+          if (!active()) {
+            await putBack();
+            continue;
           }
         }
+        let tile: number;
+        try {
+          tile = await open(add.id);
+        } catch (e) {
+          failed.current.set(add.id, latest.current.snap?.now ?? 0);
+          if (full) inVain.current.add(add.id);
+          if (active()) {
+            const why = e instanceof Error ? e.message : 'No stream found';
+            if (justStarted && !told.current.has(add.id)) latest.current.toast(noStreamText(add, why));
+            told.current.add(add.id);
+          }
+          await putBack();
+          continue;
+        }
+        if (active()) refresh();
+        if (!active()) continue;
+        started.current.delete(add.id);
+        const replaces = drop != null && (full || stillGivesUp(drop));
+        const instead = replaces ? (s.games.find((g) => g.id === old) ?? null) : null;
+        latest.current.onAdded?.(add.id, tile);
+        if (justStarted) latest.current.toast(startedText(add, tile, instead));
+        if (replaces && !full) await giveUp();
       }
     } finally {
       running.current = false;
       setOpening(false);
     }
-  }, [input, open, refresh, release]);
+  }, [input, isFull, open, refresh, release, stillGivesUp]);
 
   useEffect(() => {
     if (snap && follow) void run();
@@ -279,7 +323,8 @@ export function useFollowList({
       const before = followRef.current;
       if (!s || (before && sameScope(before, scope))) return;
       const now = at(s);
-      for (const x of [early, started, told, failed]) x.current.clear();
+      for (const x of [early, started, told, failed, inVain]) x.current.clear();
+      if (owner.current === 'list') owner.current = 'before';
       write(followList(scope, listNow(scope, s.games, favs, now, n)?.games ?? [], now, before));
       say(`Following ${listLabel(scope)}`);
     },

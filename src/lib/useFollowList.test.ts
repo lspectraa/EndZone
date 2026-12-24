@@ -381,6 +381,188 @@ describe('useFollowList: stop and switch', () => {
   });
 });
 
+describe('useFollowList: while a stream is being found for a game that replaces another', () => {
+  type Setup = ReturnType<typeof setup>;
+  const STOPPED = 'Stopped following On now · its games stay on';
+  const others = [live('a', 1), live('b', 3), live('c', 4)];
+  const soon = later('e', 9, { startsAt: at(20) });
+
+  /** The next search waits for the returned call, which also brings the next snapshot. */
+  function hold(t: Setup) {
+    const search = vi.mocked(t.bridge.watchGame).getMockImplementation()!;
+    let go: () => void = () => undefined;
+    const answer = new Promise<void>((r) => (go = r));
+    vi.mocked(t.bridge.watchGame).mockImplementationOnce(async (id) => {
+      await answer;
+      return search(id);
+    });
+    return async () => {
+      go();
+      await t.push();
+    };
+  }
+
+  /** Four tiles in use of the layout's four. "d" starts, outranks "c", and its search is running. */
+  async function four() {
+    const t = setup([...others, later('d', 5), soon], { most: 4, mine: ['u'] });
+    await t.start(ON_NOW);
+    await t.push();
+    expect(t.on()).toEqual(['u', 'a', 'b', 'c']);
+    const answer = hold(t);
+    await t.push({ games: [...others, live('d', 2), soon] });
+    expect(t.asked().at(-1)).toBe('d');
+    t.onAdded.mockClear();
+    return { t, answer };
+  }
+
+  /** The same on a full board of eight, where "h" has closed before the search for "new". */
+  async function eight() {
+    const seven = ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id, i) => live(id, i + 10));
+    const t = setup([...seven, later('new', 99)], { mine: ['u'], cap: 7 });
+    await t.start(ON_NOW);
+    await t.push();
+    const answer = hold(t);
+    await t.push({ games: [live('new', 1), ...seven] });
+    expect(t.on()).toEqual(['u', 'b', 'c', 'd', 'e', 'f', 'g']);
+    t.onAdded.mockClear();
+    return { t, answer };
+  }
+
+  it.each([
+    ['found', true],
+    ['not found', false],
+  ])('Stop, stream %s: no tile closes, and nothing goes on screen or is said', async (_, found) => {
+    const { t, answer } = await four();
+    if (!found) t.none.add('d');
+    t.stop();
+    await answer();
+    await t.push();
+    expect(t.freed()).toEqual([]);
+    expect(t.on()).toEqual(found ? ['u', 'a', 'b', 'c', 'd'] : ['u', 'a', 'b', 'c']);
+    expect(t.onAdded).not.toHaveBeenCalled();
+    expect(t.toast).toHaveBeenLastCalledWith(STOPPED);
+    expect(loadFollowList()).toBeNull();
+  });
+
+  it('Stop, then the same list again: the old game is the user’s now, and stays', async () => {
+    const { t, answer } = await four();
+    t.stop();
+    await t.start(ON_NOW);
+    await answer();
+    await t.push();
+    expect(t.freed()).toEqual([]);
+    expect(t.on()).toEqual(['u', 'a', 'b', 'c', 'd']);
+    expect(t.onAdded).not.toHaveBeenCalled();
+    expect(loadFollowList()?.opened).toEqual([]);
+  });
+
+  it.each([
+    ['found', true],
+    ['not found', false],
+  ])('Switch list, stream %s: the first list closes nothing and says nothing', async (_, found) => {
+    const { t, answer } = await four();
+    if (!found) t.none.add('d');
+    await t.start(EVENING);
+    await answer();
+    await t.push();
+    expect(t.freed()).toEqual([]);
+    expect(t.onAdded).not.toHaveBeenCalled();
+    expect(t.toast).toHaveBeenLastCalledWith('Following This evening');
+    expect(loadFollowList()).toMatchObject({
+      list: 'evening',
+      opened: [],
+      left: found ? ['a', 'b', 'c', 'd'] : ['a', 'b', 'c'],
+    });
+    // The new list still gets its tile, also with one game more on than the layout has tiles.
+    await t.push({ games: [...others, live('d', 2), live('e', 9)] });
+    await t.push();
+    expect(t.on().sort()).toEqual(found ? ['a', 'd', 'e', 'u'] : ['a', 'b', 'e', 'u']);
+    expect(t.onAdded).toHaveBeenLastCalledWith('e', expect.any(Number));
+  });
+
+  it('a game the user pins meanwhile stays, and so does one put on the old tile', async () => {
+    const pinned = await four();
+    await pinned.t.push({ look: { 3: { pinned: true } } });
+    await pinned.answer();
+    expect(pinned.t.freed()).toEqual([]);
+    expect(pinned.t.toast).toHaveBeenLastCalledWith('D–X started · tile 5');
+    pinned.t.hook.unmount();
+    localStorage.clear();
+
+    const refilled = await four();
+    refilled.t.close('c');
+    refilled.t.put('mine');
+    await refilled.t.push();
+    await refilled.answer();
+    expect(refilled.t.freed()).toEqual([]);
+    expect(refilled.t.on()).toEqual(['u', 'a', 'b', 'mine', 'd']);
+  });
+
+  it('a full board, Stop, no stream: the game that closed goes back on, and is the user’s', async () => {
+    const { t, answer } = await eight();
+    t.none.add('new');
+    t.stop();
+    await answer();
+    await t.push();
+    expect(t.on()).toEqual(['u', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    expect(t.freed()).toHaveLength(1);
+    expect(t.onAdded.mock.calls).toEqual([['h', 7]]);
+    expect(t.toast).toHaveBeenLastCalledWith(STOPPED);
+    expect(loadFollowList()).toBeNull();
+    // Nothing of it is left for the next list: every game that is on is the user's.
+    await t.start(ON_NOW);
+    await t.push();
+    expect(t.freed()).toHaveLength(1);
+    expect(loadFollowList()).toMatchObject({ opened: [], left: [] });
+  });
+
+  it('a full board, Stop, stream found: it keeps the tile, and nothing else changes', async () => {
+    const { t, answer } = await eight();
+    t.stop();
+    await answer();
+    expect(t.on()).toEqual(['u', 'b', 'c', 'd', 'e', 'f', 'g', 'new']);
+    expect(t.freed()).toHaveLength(1);
+    expect(t.onAdded).not.toHaveBeenCalled();
+    expect(t.toast).toHaveBeenLastCalledWith(STOPPED);
+  });
+
+  it('a full board, Stop before the tile has closed: nothing is looked for', async () => {
+    const seven = ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id, i) => live(id, i + 10));
+    const t = setup([...seven, later('new', 99)], { mine: ['u'], cap: 7 });
+    await t.start(ON_NOW);
+    await t.push();
+    const close = vi.mocked(t.bridge.assignSource).getMockImplementation()!;
+    let go: () => void = () => undefined;
+    vi.mocked(t.bridge.assignSource).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((r) => (go = r));
+      return close(...args);
+    });
+    await t.push({ games: [live('new', 1), ...seven] });
+    t.stop();
+    go();
+    await t.push();
+    expect(t.asked()).not.toContain('new');
+    expect(t.on()).toEqual(['u', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  });
+
+  it('a full board, no stream: a game of the list before stays one, and closes once at most', async () => {
+    const seven = ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id, i) => live(id, i + 10));
+    const t = setup([...seven, live('n', 1, { sport: 'baseball' })], { mine: ['u'], cap: 7 });
+    await t.start({ ...ON_NOW, sport: 'hockey' });
+    await t.push();
+    expect(t.on()).toHaveLength(8);
+    t.none.add('n');
+    await t.start({ ...ON_NOW, sport: 'baseball' });
+    await t.push();
+    expect(t.on()).toHaveLength(8);
+    expect(t.freed()).toHaveLength(1);
+    expect(loadFollowList()?.opened).toEqual([]);
+    expect(loadFollowList()?.left).toHaveLength(7);
+    await t.push({ now: NOW + RETRY_MS + 1 });
+    expect(t.freed()).toHaveLength(1);
+  });
+});
+
 describe('useFollowList: across a reload', () => {
   it('goes on with the saved list: a missing game is opened again, one closed by the user is not', async () => {
     const t = setup([live('a', 1), live('b', 2), live('c', 3)]);

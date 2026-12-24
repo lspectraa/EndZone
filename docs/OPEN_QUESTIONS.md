@@ -304,6 +304,8 @@ and the words are in `FOLLOW_TEXT` there.
 | How is it shown? | A bar over the desktop grid and a strip over the phone's: Following, the list's name, how many games are on, why others are not, and the next start. The row on Live says Watching. The bar hides in game fullscreen; the strip hides sideways |
 | Stop | The bar, the strip, the row on Live, Off in the picker, or Controls on the phone. Every tile stays on |
 | Switch to another list | The old list's games stay until the new one needs their tiles, then go first |
+| Stop or a switch while a stream is being found | No tile closes for that game, and nothing is said about it. If it is found it stays on: as the user's after Stop, as the old list's after a switch |
+| A full board of eight, and no stream for the new game | The game that closed for it goes back on, after Stop too. It does not close for that game again |
 | How long does it last? | Across restarts, until 06:00 local time, when the day's lists start over. The tiles stay on |
 | A game with no stream | It is passed over and tried again every five minutes. The bar counts it; a message shows only for a game that has just started |
 | No data connection | Nothing is opened or closed until it is back |

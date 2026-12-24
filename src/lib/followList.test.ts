@@ -207,6 +207,18 @@ describe('nextMove', () => {
       const free: MoveInput['free'] = (x, placed) => freeTiles(x.tiles, placed, 3);
       expect(nextMove(input({ follow: f, snap: s, started, free }))).toBeNull();
     });
+
+    it('with more games on than the layout has tiles, those of the list before go until there is room', () => {
+      const free: MoveInput['free'] = (x, placed) => freeTiles(x.tiles, placed, 3);
+      const next = followed({ games: ['new'], left: ['b', 'c', 'd'] });
+      expect(move(input({ follow: next, snap: full(9), free }))).toEqual({ add: null, drop: 'd' });
+      // Then the board is just full, and the new game takes a tile as usual.
+      const then = input({ follow: next, snap: full(9), free, dropped: new Set(['d']) });
+      expect(move(then)).toEqual({ add: 'new', drop: 'c' });
+      // Not when that would free nothing, nor with no game to open.
+      expect(nextMove(input({ follow: { ...next, left: ['d'] }, snap: full(9), free }))).toBeNull();
+      expect(nextMove(input({ follow: { ...next, games: [] }, snap: full(9), free }))).toBeNull();
+    });
   });
 
   describe('beside Add at game start (ez-020)', () => {

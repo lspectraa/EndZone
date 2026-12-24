@@ -184,6 +184,20 @@ function without(snap: UiSnapshot, gone: (t: TileView) => boolean): UiSnapshot {
   return { ...snap, tiles, slots: snap.slots && { ...snap.slots, order: snap.slots.order.filter(shown) } };
 }
 
+/** The list may close this tile: it opened it, and it is not the main game, the one heard or a final. */
+export function canGiveUp(
+  f: FollowedList,
+  snap: Pick<UiSnapshot, 'games' | 'featured' | 'audioTile'>,
+  tile: TileView,
+): boolean {
+  const id = tile.gameId;
+  if (tile.source == null || id == null) return false;
+  if (!f.opened.includes(id) && !f.left.includes(id)) return false;
+  if (tile.index === snap.featured || tile.index === (snap.audioTile ?? snap.featured)) return false;
+  // A final has its own countdown (ADR-016).
+  return tile.brk.state !== 'final' && snap.games.find((g) => g.id === id)?.status !== 'final';
+}
+
 /** What the board allows: free tiles, tiles owed to marked games, and the list's tiles that can go. */
 function survey(m: MoveInput) {
   const { follow: f, landed } = m;
@@ -192,30 +206,30 @@ function survey(m: MoveInput) {
   const byId = new Map(snap.games.map((g) => [g.id, g]));
   const phase = (g: GameView | undefined) => (g ? startPhase(g, snap.now) : null);
   const on = (id: string) => isOpen(snap.tiles, id) || landed.has(id);
-  const heard = snap.audioTile ?? snap.featured;
   /** From the list before, or a game that will not be played: any game may have its tile. */
   const spent = (gameId: string) => f.left.includes(gameId) || phase(byId.get(gameId)) === 'over';
-  const givesUp = snap.tiles
+  const makes = (gone: readonly TileView[]) =>
+    (m.free(
+      without(snap, (t) => gone.includes(t)),
+      placed,
+    ) ?? 0) > 0;
+  const closable = snap.tiles
     .flatMap((tile) => {
       const id = tile.gameId;
-      if (tile.source == null || id == null) return [];
-      if (!f.opened.includes(id) && !f.left.includes(id)) return [];
-      if (tile.index === snap.featured || tile.index === heard) return [];
-      // A final has its own countdown (ADR-016).
-      if (tile.brk.state === 'final' || byId.get(id)?.status === 'final') return [];
-      const room = m.free(
-        without(snap, (t) => t.index === tile.index),
-        placed,
-      );
-      if (room == null || room <= 0) return [];
+      if (id == null || !canGiveUp(f, snap, tile)) return [];
       return [{ tile, spent: spent(id), place: place(byId.get(id)) }];
     })
     .sort((a, b) => Number(b.spent) - Number(a.spent) || b.place - a.place);
+  const givesUp = closable.filter((t) => makes([t.tile]));
+  // More games are on than the layout has tiles, as after a switch while one was replacing another.
+  // Closing one frees nothing then, so the spent ones go one by one until there is room.
+  const spentTiles = closable.filter((t) => t.spent).map((t) => t.tile);
+  const extra = givesUp.length === 0 && makes(spentTiles) ? (spentTiles[0] ?? null) : null;
   const owed = snap.games.filter((g) => {
     const at = phase(g);
     return m.marked(g) && (at === 'on' || at === 'due') && !on(g.id);
   }).length;
-  return { snap, free: m.free(snap, placed), owed, givesUp, byId, phase, on };
+  return { snap, free: m.free(snap, placed), owed, givesUp, extra, byId, phase, on };
 }
 
 /**
@@ -227,10 +241,13 @@ function survey(m: MoveInput) {
  * main game, the one being heard, a final, or a tile the list did not open.
  */
 export function nextMove(m: MoveInput): ListMove | null {
-  const { snap, free, owed, givesUp, byId, phase, on } = survey(m);
+  const { snap, free, owed, givesUp, extra, byId, phase, on } = survey(m);
   const f = m.follow;
   if (free == null) return null;
-  if (owed > free) return givesUp[0] ? { add: null, drop: givesUp[0].tile } : null;
+  if (owed > free) {
+    const drop = givesUp[0]?.tile ?? extra;
+    return drop && { add: null, drop };
+  }
 
   const held = f.opened.filter(
     (id) => (isUp(snap, id) || m.landed.has(id)) && phase(byId.get(id)) === 'on',
@@ -252,6 +269,7 @@ export function nextMove(m: MoveInput): ListMove | null {
     if (free > owed && (justStarted || held < m.cap)) return { add: g, drop: null };
     const drop = givesUp.find((t) => t.spent || (justStarted && place(g) < t.place));
     if (drop) return { add: g, drop: drop.tile };
+    if (free <= owed && extra) return { add: null, drop: extra };
   }
   return null;
 }
@@ -261,8 +279,8 @@ export function nextMove(m: MoveInput): ListMove | null {
  * can. That game waits for it.
  */
 export function makesRoom(m: MoveInput): boolean {
-  const { free, owed, givesUp } = survey(m);
-  return owed > 0 && ((free ?? 0) > 0 || givesUp.length > 0);
+  const { free, owed, givesUp, extra } = survey(m);
+  return owed > 0 && ((free ?? 0) > 0 || givesUp.length > 0 || extra != null);
 }
 
 /** What the feature says. */
