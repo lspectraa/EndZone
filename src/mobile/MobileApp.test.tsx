@@ -1861,4 +1861,34 @@ describe('MobileApp phone audit (ez-025)', () => {
       favoriteTeams: [saved[0], expect.objectContaining({ id: 'a1' })],
     });
   });
+
+  it('Manage feeds opens at its own top, and Back finds News where it was', async () => {
+    const { bridge, user, nav } = await setup();
+    vi.mocked(bridge.getNews).mockResolvedValue(newsPage([story()]));
+    await user.click(within(nav).getByRole('button', { name: 'News' }));
+    expect(await screen.findByText('A saved headline')).toBeInTheDocument();
+    const news = document.querySelector('.m-page') as HTMLElement;
+    news.scrollTop = 500;
+    await user.click(screen.getByRole('button', { name: 'Feeds' }));
+    const feeds = (await screen.findByRole('heading', { name: 'Feeds' })).closest('.m-page') as HTMLElement;
+    expect(feeds).not.toBe(news);
+    expect(feeds.scrollTop).toBe(0);
+    // News waits underneath, out of reach.
+    expect(news).toHaveAttribute('inert');
+    expect(news).toHaveAttribute('aria-hidden', 'true');
+    expect(backGesture()).toBe(true);
+    expect(feeds).not.toBeInTheDocument();
+    expect(document.querySelector('.m-page')).toBe(news);
+    expect(news).not.toHaveAttribute('inert');
+    expect(news.scrollTop).toBe(500);
+  });
+
+  it('a refused change in Manage feeds shows its reason on screen', async () => {
+    const { bridge, user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: 'News' }));
+    await user.click(screen.getByRole('button', { name: 'Feeds' }));
+    vi.mocked(bridge.saveSettings).mockRejectedValue(new Error('Settings could not be saved'));
+    await user.click(screen.getAllByRole('switch', { name: /^On: / })[0]!);
+    expect(lane()).toHaveTextContent('Settings could not be saved');
+  });
 });

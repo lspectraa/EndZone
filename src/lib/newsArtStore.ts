@@ -110,6 +110,15 @@ export function teamsFor(data: NewsArtData, ids: readonly string[], sport: Sport
   return out;
 }
 
+/**
+ * A story's team in words: its abbreviation, or null. With live scores a team id is only a number,
+ * so a team the app cannot find has nothing to show.
+ */
+export function teamText(data: NewsArtData, id: string, sport: Sport | null): string | null {
+  const [side] = teamsFor(data, [id], sport);
+  return side?.abbr || (/^\d+$/.test(id) ? null : id);
+}
+
 /** The league mark for a sport, when its scoreboard sent one. */
 export function markFor(data: NewsArtData, sport: Sport | null): LeagueMark | null {
   if (sport == null) return null;

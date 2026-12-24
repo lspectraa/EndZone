@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Bridge } from '../bridge';
 import type { FeedStatusView, NewsFeedPref, NewsPage, NewsQuery, NewsView } from '../types';
 import { afterCursor } from './newsFormat';
@@ -15,7 +15,13 @@ export interface PagedNews {
   canMore: boolean;
   /** Ask for the stories older than the last one loaded. */
   more: () => void;
+  /** Why the last read failed; null once one has worked. The stories already read stay. */
+  error: string | null;
+  /** Read again after an error. */
+  retry: () => void;
 }
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * The News page's stories with "Show more" paging, shared by the desktop and the phone. Only a
@@ -44,7 +50,7 @@ export function usePagedNews(
     }),
     [cursor, queryKey],
   );
-  const page = useNewsPage(bridge, query, newsRev);
+  const { page, error, retry } = useNewsPage(bridge, query, newsRev);
 
   useEffect(() => {
     setCursor(null);
@@ -75,39 +81,70 @@ export function usePagedNews(
     more: () => {
       const oldest = all[all.length - 1];
       if (oldest) setCursor(oldest);
+      // The same cursor again reads nothing by itself.
+      if (error) retry();
     },
+    error,
+    retry,
   };
 }
 
 /** Headlines for the News page. Refetches when the query or the snapshot news revision changes. */
-export function useNewsPage(bridge: Bridge, query: NewsQuery, newsRev = 0): NewsPage | null {
+export function useNewsPage(
+  bridge: Bridge,
+  query: NewsQuery,
+  newsRev = 0,
+): { page: NewsPage | null; error: string | null; retry: () => void } {
   const key = JSON.stringify(query);
   const [page, setPage] = useState<NewsPage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let live = true;
-    void bridge.getNews(JSON.parse(key) as NewsQuery).then((next) => {
-      if (live) setPage(next);
-    });
+    void bridge.getNews(JSON.parse(key) as NewsQuery).then(
+      (next) => {
+        if (!live) return;
+        setPage(next);
+        setError(null);
+      },
+      (e: unknown) => {
+        if (live) setError(errText(e));
+      },
+    );
     return () => {
       live = false;
     };
-  }, [bridge, key, newsRev]);
-  return page;
+  }, [bridge, key, newsRev, tries]);
+  const retry = useCallback(() => setTries((n) => n + 1), []);
+  return { page, error, retry };
 }
 
-/** One stored headline for the summary card. Null until the bridge answers. */
-export function useNewsItem(bridge: Bridge, id: string): NewsView | null {
+/**
+ * One stored headline for the summary card. `item` is null until the bridge answers; `problem` says
+ * why it stays that way: the read failed, or the story has left the store with its feed.
+ */
+export function useNewsItem(bridge: Bridge, id: string): { item: NewsView | null; problem: string | null } {
   const [item, setItem] = useState<NewsView | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void bridge.getNews({ ids: [id], limit: 1 }).then((page) => {
-      if (live) setItem(page.items.find((row) => row.id === id) ?? page.items[0] ?? null);
-    });
+    setProblem(null);
+    void bridge.getNews({ ids: [id], limit: 1 }).then(
+      (page) => {
+        if (!live) return;
+        const found = page.items.find((row) => row.id === id) ?? page.items[0] ?? null;
+        setItem(found);
+        if (!found) setProblem('This story is no longer in your feeds.');
+      },
+      (e: unknown) => {
+        if (live) setProblem(errText(e));
+      },
+    );
     return () => {
       live = false;
     };
   }, [bridge, id]);
-  return item;
+  return { item, problem };
 }
 
 /**
@@ -118,9 +155,12 @@ export function useFeedStatuses(bridge: Bridge, feeds: NewsFeedPref[] | null, ne
   const [rows, setRows] = useState<FeedStatusView[]>([]);
   useEffect(() => {
     let live = true;
-    void bridge.getFeeds().then((next) => {
-      if (live) setRows(next);
-    });
+    void bridge
+      .getFeeds()
+      .then((next) => {
+        if (live) setRows(next);
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
     };

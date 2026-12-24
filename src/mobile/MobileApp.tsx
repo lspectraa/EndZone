@@ -541,6 +541,7 @@ export function MobileApp({
     if (view === 'pip') setClip(null);
   }, [view]);
   // Only over News: leaving the tab (nav, rail, a story's Watch) drops it.
+  const feedsPage = tab === 'news' && feedsOpen;
   const feedStatusShown = feedStatus && tab === 'news' && !feedsOpen;
   useBackLayer(feedStatusShown, () => setFeedStatus(false), BACK.gameSheet);
   useEffect(() => {
@@ -1587,7 +1588,12 @@ export function MobileApp({
       )}
 
       {covered && (
-        <div className="m-page" key={tab}>
+        <div
+          className="m-page"
+          key={tab}
+          aria-hidden={feedsPage ? true : undefined}
+          inert={feedsPage ? true : undefined}
+        >
           {tab === 'home' && (
             <Home
               snap={snap}
@@ -1652,7 +1658,7 @@ export function MobileApp({
               }}
             />
           )}
-          {tab === 'news' && !feedsOpen && (
+          {tab === 'news' && (
             <News
               bridge={bridge}
               now={snap.now}
@@ -1667,16 +1673,20 @@ export function MobileApp({
               onFeedStatus={() => setFeedStatus(true)}
             />
           )}
-          {tab === 'news' && feedsOpen && (
-            <Feeds
-              bridge={bridge}
-              settings={settings}
-              now={snap.now}
-              newsRev={snap.newsRev}
-              onChange={setSettings}
-              onBack={() => setFeedsOpen(false)}
-            />
-          )}
+        </div>
+      )}
+      {/* Its own page over News: it opens at its top, and Back finds News where it was. */}
+      {covered && feedsPage && (
+        <div className="m-page">
+          <Feeds
+            bridge={bridge}
+            settings={settings}
+            now={snap.now}
+            newsRev={snap.newsRev}
+            onChange={setSettings}
+            onBack={() => setFeedsOpen(false)}
+            onMessage={toast}
+          />
         </div>
       )}
       {storyId && (

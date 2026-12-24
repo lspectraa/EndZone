@@ -4,6 +4,7 @@ import type { FavoriteTeam } from '../../lib/favorites';
 import { sportLabel } from '../../lib/format';
 import { ageFrom, dayGroup, type DayGroup } from '../../lib/newsFormat';
 import { SPORT_TAB_LABELS } from '../../lib/liveConfig';
+import { teamText, useNewsArt } from '../../lib/newsArtStore';
 import type { SportTab } from '../../lib/sportTabs';
 import { usePagedNews } from '../../lib/useNews';
 import { listLooks } from '../../lib/thumb/looks';
@@ -96,7 +97,7 @@ export function News({
     onFilters?.(next);
   };
   const { sport, chip, team } = filters;
-  const { page, all, canMore, more } = usePagedNews(
+  const { page, all, canMore, more, error, retry } = usePagedNews(
     bridge,
     {
       sport: sportOf(sport),
@@ -127,8 +128,18 @@ export function News({
   const picked = listLooks(order.map((item) => item.id));
   const looks = new Map(order.map((item, i) => [item.id, picked[i]]));
   const favs = favorites.slice(0, 4);
-  const teams = [...new Set(all.flatMap((item) => item.teams))].slice(0, 40);
-  if (team !== 'any' && !favs.some((t) => t.id === team) && !teams.includes(team)) teams.unshift(team);
+  // Team id → its name. A team the app can't name is left out: with live scores its id is a number.
+  const art = useNewsArt();
+  const named = new Map<string, string>();
+  for (const item of all) {
+    for (const id of item.teams) {
+      const name = named.has(id) ? null : teamText(art, id, item.sport);
+      if (name) named.set(id, name);
+    }
+  }
+  const teams = [...named].slice(0, 40);
+  if (team !== 'any' && !favs.some((t) => t.id === team) && !teams.some(([id]) => id === team))
+    teams.unshift([team, named.get(team) ?? teamText(art, team, null) ?? team]);
   const feedsOn = feeds.filter((feed) => feed.enabled).length;
   const filtered = sport !== 'all' || chip !== 'all' || team !== 'any';
   const stories = page?.counts.stories ?? items.length;
@@ -138,6 +149,7 @@ export function News({
 
   let empty: string | null = null;
   if (feeds.length > 0 && feedsOn === 0) empty = 'All feeds are off. Turn one on in Manage feeds.';
+  else if (error) empty = null;
   else if (page == null) empty = 'Getting headlines…';
   else if (items.length === 0) empty = filtered ? 'No stories match.' : 'No stories yet.';
 
@@ -156,7 +168,7 @@ export function News({
         </span>
       </p>
       <div className="m-news-bar">
-        <p>{updated ? `Updated ${updated}` : 'Updated just now'}</p>
+        <p>{updated ? `Updated ${updated}` : ''}</p>
         <button type="button" className="m-btn sm ghost" aria-haspopup="dialog" onClick={onFeedStatus}>
           Feed status
         </button>
@@ -226,9 +238,9 @@ export function News({
               onChange={(e) => setFilters({ ...filters, team: e.target.value })}
             >
               <option value="any">Any team</option>
-              {teams.map((id) => (
+              {teams.map(([id, name]) => (
                 <option key={id} value={id}>
-                  {id}
+                  {name}
                 </option>
               ))}
             </select>
@@ -238,6 +250,14 @@ export function News({
       {page?.stale && (
         <p role="status" className="m-news-stale">
           Can't reach the feeds right now · showing what was saved {updated ?? 'earlier'}
+        </p>
+      )}
+      {error && (
+        <p role="status" className="m-news-empty">
+          Can't read the headlines. {error}
+          <button type="button" className="m-btn sm" onClick={retry}>
+            Try again
+          </button>
         </p>
       )}
       {empty ? (
@@ -267,6 +287,7 @@ export function News({
                     game={games.find((g) => g.id === item.gameId)}
                     onOpen={onOpen}
                     look={looks.get(item.id)}
+                    teams={item.teams.flatMap((id) => teamText(art, id, item.sport) ?? [])}
                   />
                 </li>
               ))}
@@ -289,12 +310,15 @@ function PhoneCard({
   game,
   onOpen,
   look,
+  teams,
 }: {
   item: NewsView;
   now: number;
   game?: GameView;
   onOpen: (id: string) => void;
   look?: number;
+  /** The names of the story's teams. */
+  teams: string[];
 }) {
   const onNow = item.onTile != null || game?.status === 'in_progress';
   const extra = item.alsoIn.length;
@@ -312,7 +336,7 @@ function PhoneCard({
         <span className="m-ncard-h">{item.headline}</span>
         <span className="m-ncard-s">
           {item.sport && <span>{sportLabel(item.sport)}</span>}
-          {item.teams.map((team) => (
+          {teams.map((team) => (
             <span key={team}>{team}</span>
           ))}
           {extra > 0 && (
