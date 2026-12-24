@@ -3538,10 +3538,11 @@ mod tests {
         let jobs = clip_jobs(&mut r, NOW);
         assert!(!jobs.is_empty());
         for j in &jobs {
-            assert!(j
-                .request
-                .url
-                .starts_with("https://www.youtube.com/feeds/videos.xml?channel_id=UC"));
+            let JobKind::Clips { source_id, keyed } = &j.kind else {
+                unreachable!()
+            };
+            assert!(!keyed && source_id.starts_with("UC"));
+            assert_eq!(j.request, endzone_core::clips::feed_request(source_id));
             assert!(!j.request.headers.iter().any(|h| h.is_sensitive()));
         }
         r.ingest(NOW, &jobs[0], Ok(CLIP_FEED.into()));
