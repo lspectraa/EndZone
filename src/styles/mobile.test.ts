@@ -106,4 +106,30 @@ describe('phone stylesheet: messages and sheets (ez-025)', () => {
   it('picture-in-picture shows the game only, whatever is open', () => {
     expect(rule(phone, ".m-app[data-view='pip'] > :not(.m-stage)").display).toBe('none');
   });
+
+  it('hints, the story and the tile menu keep the sheet’s margins, and clear the cut-out sideways', () => {
+    expect(rule(phone, '.m-listhint').margin).toBe('12px var(--m-pad)');
+    expect(rule(phone, '.m-nsheet .news-summary').padding).toBe('4px var(--m-pad) 8px');
+    expect(rule(phone, '.m-nsheet .news-summary .fbtn')['min-height']).toBe('44px');
+    expect(rule(phone, '.m-slab-body').padding).toBe(
+      '12px calc(var(--m-right) + var(--m-pad)) calc(var(--m-bot) + 16px) calc(var(--m-left) + var(--m-pad))',
+    );
+  });
+});
+
+describe('phone stylesheet: News (ez-025)', () => {
+  it('notes and Show more keep the page’s margins', () => {
+    for (const note of ['.m-news-stale', '.m-news-empty'])
+      expect(rule(phone, note).margin, note).toBe('10px var(--m-pad)');
+    expect(rule(phone, '.m-news-more').margin).toBe('14px var(--m-pad) 6px');
+  });
+
+  it('nothing of the list shows under the Add feed bar', () => {
+    // A sticky bar stops at the page's own bottom padding: it has to reach over it.
+    const pad = /^var\(--m-top\) var\(--m-right\) (\d+px) var\(--m-left\)$/.exec(
+      rule(phone, '.m-page').padding ?? '',
+    )?.[1];
+    expect(pad).toBeDefined();
+    expect(rule(phone, '.m-feedadd').bottom).toBe(`-${pad}`);
+  });
 });
