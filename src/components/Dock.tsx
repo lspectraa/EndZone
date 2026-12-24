@@ -9,7 +9,7 @@ import { KickerLine } from './Heading';
 import { ListMenu } from './ListMenu';
 import { CaptionsIcon, ChevronIcon, FullscreenIcon, MuteIcon, PopOutIcon, SpeakerIcon } from './icons';
 
-/** `list` opens over the control bar's List button; `follow` is the same picker under the follow bar. */
+/** `list` opens over the control bar's List button; `follow` is the same picker in the side panel. */
 export type DockMenu = 'layout' | 'quality' | 'list' | 'follow' | null;
 
 /** Which tile is heard, for the collapsed tab's status. */

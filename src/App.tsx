@@ -3,7 +3,7 @@ import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { previewParams } from './bridge/browser';
 import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
 import { FeedStatus } from './components/FeedStatus';
-import { FollowBar } from './components/FollowBar';
+import { FollowPanel } from './components/FollowPanel';
 import type { Quality } from './lib/multiview';
 import { Home } from './components/Home';
 import { Rail } from './components/Rail';
@@ -857,12 +857,25 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   );
 
   const board = multiviewState(snap?.tiles ?? [], sourceCount);
+  /**
+   * Where L opens the list picker: beside the followed list in the side panel, or over the control
+   * bar's List button when the panel is hidden. With no games on there is no control bar, so the panel
+   * shows for as long as the picker is open. The saved choice to hide it does not change.
+   */
   const listMenuAt = useRef<'list' | 'follow'>('list');
-  listMenuAt.current = !gameFullscreen && (follow.followed || board.kind === 'noGames') ? 'follow' : 'list';
-  // The bar hides in game fullscreen, and its picker with it.
+  listMenuAt.current =
+    !gameFullscreen && (board.kind === 'noGames' || (follow.followed != null && railOpen))
+      ? 'follow'
+      : 'list';
+  // The panel hides in game fullscreen, and its picker with it.
   useEffect(() => {
     if (gameFullscreen) setMenu((m) => (m === 'follow' ? null : m));
   }, [gameFullscreen]);
+  /** The Panel button and a controller's View. A list picker open in the panel closes with it. */
+  const toggleRail = () => {
+    setMenu((m) => (m === 'follow' ? null : m));
+    setRailOpen((on) => !on);
+  };
 
   const syncIndex = selected ?? snap?.featured ?? null;
   const syncTile = snap?.tiles.find((t) => t.index === syncIndex) ?? null;
@@ -952,7 +965,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         const tile = document.activeElement?.closest<HTMLElement>('[data-tile]');
         if (screen === 'watch' && tile) sendKey('ContextMenu', tile);
         else if (screen === 'watch' && gameLayout) toast('The side panel shows outside fullscreen');
-        else setRailOpen((on) => !on);
+        else toggleRail();
         return;
       }
       case 'volumeDown':
@@ -1071,7 +1084,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       else if (k === 'q') openMenu(menu === 'quality' ? null : 'quality');
       else if (k === 'l') {
         if (screen !== 'watch') return;
-        // Under the follow bar while it shows. With no games on there is no control bar either.
         const at = listMenuAt.current;
         openMenu(menu === at ? null : at);
       } else if (k === 'c') setCc((on) => !on);
@@ -1216,9 +1228,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   useEffect(() => {
     document.documentElement.classList.toggle('ez-pad', input.active === 'pad');
   }, [input.active]);
-  /** Hidden in game fullscreen, with the rest of the app's chrome. */
-  const followBar =
-    screen === 'watch' && snap != null && !gameFullscreen && (follow.followed != null || menu === 'follow');
+  /** The list picker is open in the side panel, which shows for it even when it is hidden. */
+  const pickingInPanel = screen === 'watch' && snap != null && !gameFullscreen && menu === 'follow';
+  const railShown = railOpen || pickingInPanel;
+  const listInPanel = pickingInPanel || (screen === 'watch' && follow.followed != null);
   const toasts: ToastItem[] = [
     ...localToasts,
     ...(snap?.toasts ?? []).map((t) => ({ id: `e-${t.id}`, text: t.text })),
@@ -1226,9 +1239,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   return (
     <div
-      className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}${
+      className={`app${rm ? ' rm' : ''}${railShown ? '' : ' rail-off'}${
         screen === 'watch' && !liveBanner ? ' ticker-off' : ''
-      }${followBar ? ' has-follow' : ''}${input.active === 'pad' ? ' nav-pad' : ''}${hintsOn ? ' hints-on' : ''}`}
+      }${input.active === 'pad' ? ' nav-pad' : ''}${hintsOn ? ' hints-on' : ''}`}
       data-theme="floodlight"
       data-fullscreen={gameFullscreen ? '1' : undefined}
       data-app-fullscreen={appFullscreen ? '1' : undefined}
@@ -1243,7 +1256,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         onNews={() => setScreen('news')}
         screen={screen}
         railOpen={railOpen}
-        onToggleRail={() => setRailOpen((on) => !on)}
+        onToggleRail={toggleRail}
         titlebar={titlebar}
         maximized={chrome.maximized}
         windowFocused={chrome.focused}
@@ -1258,14 +1271,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           games={games.filter((g) => showsOnHome(g))}
           featuredGame={featuredTile?.gameId ?? null}
           reducedMotion={rm}
-        />
-      )}
-      {followBar && (
-        <FollowBar
-          follow={follow}
-          open={menu === 'follow'}
-          onMenu={(on) => openMenu(on ? 'follow' : null)}
-          onPick={pickList}
         />
       )}
       {screen === 'feeds' ? (
@@ -1474,7 +1479,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           </div>
         </main>
       )}
-      {railOpen && (
+      {railShown && (
         <Rail
           now={snap?.now ?? 0}
           scores={snap?.scores ?? []}
@@ -1483,6 +1488,16 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           news={snap?.news ?? []}
           tiles={snap?.tiles ?? []}
           games={games}
+          list={
+            listInPanel && (
+              <FollowPanel
+                follow={follow}
+                open={pickingInPanel}
+                onMenu={(on) => openMenu(on ? 'follow' : null)}
+                onPick={pickList}
+              />
+            )
+          }
           onShow={(tile) => {
             void send({ type: 'feature', tile });
             setScreen('watch');

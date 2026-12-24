@@ -1,3 +1,4 @@
+import type { KeyboardEvent, ReactNode } from 'react';
 import { matchup } from '../lib/format';
 import { directorLine, reasonFamily } from '../lib/reasons';
 import { gameLeagueName } from '../lib/sportTabs';
@@ -13,6 +14,8 @@ interface Props {
   news: NewsCard[];
   tiles: TileView[];
   games: GameView[];
+  /** The followed Recommended today list, first in the panel (ez-031). Multiview only. */
+  list?: ReactNode;
   onShow: (tile: number) => void;
   onRemove: (tile: number) => void;
   onOpen: (id: string) => void;
@@ -81,7 +84,7 @@ function scoreLabel(n: number): string {
   return n.toFixed(1);
 }
 
-/** Right rail: open tiles, the director list, and headlines that open a summary. */
+/** Right rail: the followed list, open tiles, the director list, and headlines that open a summary. */
 export function Rail({
   now,
   scores,
@@ -90,6 +93,7 @@ export function Rail({
   news,
   tiles,
   games,
+  list,
   onShow,
   onRemove,
   onOpen,
@@ -100,9 +104,20 @@ export function Rail({
     .sort((a, b) => a.index - b.index);
   // Scores are unbounded (playoff and sport multipliers), so bars scale to the top score.
   const top = Math.max(100, ...scores.map((r) => r.score));
+  /** Up from the first stream goes to the followed list above it. A tile beside it can be nearer. */
+  const upToList = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'ArrowUp' || !(e.target instanceof Element && e.target.closest('li:first-child'))) return;
+    const panel = e.currentTarget.closest('.rail');
+    const to = panel?.querySelector<HTMLElement>('.rail-list button');
+    if (!panel || !to) return;
+    e.preventDefault();
+    to.focus();
+    panel.scrollTop = 0;
+  };
   return (
     <aside className="rail" aria-label="Director and news">
-      <section className="rail-streams" aria-labelledby="streams-h">
+      {list}
+      <section className="rail-streams" aria-labelledby="streams-h" onKeyDown={upToList}>
         <h2 id="streams-h">
           <b>On the grid</b> <span>{open.length === 0 ? 'none' : `${open.length} open`}</span>
         </h2>

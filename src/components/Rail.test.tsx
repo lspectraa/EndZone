@@ -120,3 +120,41 @@ describe('Rail director list', () => {
     expect(onOpen).toHaveBeenCalledWith('n1');
   });
 });
+
+describe('Rail with a followed list (ez-031)', () => {
+  const list = (
+    <section className="rail-list">
+      <button type="button">Switch list</button>
+    </section>
+  );
+  const streams = () => screen.getByRole('heading', { name: /On the grid/ }).parentElement!;
+
+  it('puts it first in the panel', () => {
+    const { container } = show({ list });
+    expect(container.querySelector('.rail')!.firstElementChild).toHaveClass('rail-list');
+  });
+
+  it('Up goes to it from the first stream only', async () => {
+    const user = userEvent.setup();
+    show({ list });
+    const rows = within(streams()).getAllByRole('listitem');
+    const second = within(rows[1]!).getByRole('button', { name: /^Remove/ });
+    second.focus();
+    await user.keyboard('{ArrowUp}');
+    expect(second).toHaveFocus();
+    within(rows[0]!)
+      .getByRole('button', { name: /^Remove/ })
+      .focus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('button', { name: 'Switch list' })).toHaveFocus();
+  });
+
+  it('leaves Up alone with no list', async () => {
+    const user = userEvent.setup();
+    show();
+    const first = within(streams()).getAllByRole('button')[0]!;
+    first.focus();
+    await user.keyboard('{ArrowUp}');
+    expect(first).toHaveFocus();
+  });
+});

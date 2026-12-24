@@ -292,7 +292,7 @@ export const FOLLOW_TEXT = {
   stop: 'Stop',
   switch: 'Switch list',
   choose: 'Choose a list',
-  /** The bar over the multiview. */
+  /** Where the multiview's side panel and the phone's Controls name the list. */
   kicker: 'Following',
   title: 'Recommended list',
   short: 'List',

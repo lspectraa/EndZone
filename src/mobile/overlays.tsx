@@ -10,7 +10,10 @@ import type { NativeView } from './lib/useNativeMedia';
 import { MAX_MOBILE_TILES, type LayoutChoice } from './lib/tileSlots';
 import { gameFor, playableHere, scoreLine, statusLine, tileName } from './lib/view';
 
-/** Control deck: EndZone volume (over the phone's media volume), audio, score sync, director, layout, view. */
+/**
+ * Control deck: the followed list, EndZone volume (over the phone's media volume), audio, score sync,
+ * director, layout, view.
+ */
 export function ControlsSheet({
   snap,
   settings,
@@ -50,10 +53,14 @@ export function ControlsSheet({
   onLayout: (l: LayoutChoice) => void;
   onQuality: (q: Quality) => void;
   onCaptions: (on: boolean) => void;
-  /** Watch a Recommended today list (ez-027). `onList` opens the picker. */
+  /**
+   * Watch a Recommended today list (ez-027). `onList` opens the picker. The multiview shows nothing
+   * else for it, so this card comes first (ez-031).
+   */
   follow?: ListFollow | null;
   onList?: () => void;
 }) {
+  const pickList = useRef<HTMLButtonElement>(null);
   const lt = snap.tiles.find((t) => t.index === listening);
   const lg = gameFor(snap, lt);
   // After Mute (`clear_audio`) the listening tile is silent but not auto-muted: nothing is heard.
@@ -97,6 +104,7 @@ export function ControlsSheet({
       </div>
     </div>
   ) : null;
+  const followed = follow?.followed ?? null;
   const sys =
     native.systemVolume != null && native.systemMax
       ? Math.round((native.systemVolume / native.systemMax) * 100)
@@ -109,6 +117,39 @@ export function ControlsSheet({
       onClose={onClose}
     >
       {syncTile != null && sync}
+      {follow && (
+        <div className="m-card" data-card="list">
+          <div className="m-card-h">
+            <b>{FOLLOW_TEXT.title}</b>
+            <small>{followed ? FOLLOW_TEXT.kicker : FOLLOW_TEXT.none}</small>
+          </div>
+          {followed && (
+            <>
+              <p className="m-listname">{followed.label}</p>
+              <p className="m-liststat">{followed.status}</p>
+            </>
+          )}
+          <div className="m-row2">
+            <button ref={pickList} type="button" className="m-btn sm" onClick={onList}>
+              {followed ? FOLLOW_TEXT.switch : FOLLOW_TEXT.choose}
+            </button>
+            {followed && (
+              <button
+                type="button"
+                className="m-btn sm"
+                aria-label={`${FOLLOW_TEXT.stop} following ${followed.label}`}
+                onClick={() => {
+                  // Stop goes away with the list, so focus moves to the button that stays.
+                  pickList.current?.focus();
+                  follow.stop();
+                }}
+              >
+                {FOLLOW_TEXT.stop}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div className="m-card">
         <div className="m-card-h">
           <b>EndZone volume</b>
@@ -167,30 +208,6 @@ export function ControlsSheet({
         />
       </div>
       {syncTile == null && sync}
-      {follow && (
-        <div className="m-card" data-card="list">
-          <div className="m-card-h">
-            <b>{FOLLOW_TEXT.title}</b>
-            <small>{follow.followed ? follow.followed.status : FOLLOW_TEXT.none}</small>
-          </div>
-          {follow.followed && <p className="m-listname">{follow.followed.label}</p>}
-          <div className="m-row2">
-            <button type="button" className="m-btn sm" onClick={onList}>
-              {follow.followed ? FOLLOW_TEXT.switch : FOLLOW_TEXT.choose}
-            </button>
-            {follow.followed && (
-              <button
-                type="button"
-                className="m-btn sm"
-                aria-label={`${FOLLOW_TEXT.stop} following ${follow.followed.label}`}
-                onClick={follow.stop}
-              >
-                {FOLLOW_TEXT.stop}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
       <div className="m-card">
         <div className="m-card-h">
           <b>Layout</b>

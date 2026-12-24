@@ -66,7 +66,6 @@ import { autoPresence } from '../lib/slots';
 import { ClipSheet } from './ClipSheet';
 import { FeedStatusSheet, NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
-import { FollowStrip } from './FollowStrip';
 import { Feeds } from './screens/Feeds';
 import { News, type PhoneNewsFilters } from './screens/News';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
@@ -1317,8 +1316,6 @@ export function MobileApp({
   const dockShown = (view === 'player' || (view === 'mv' && tab === 'multiview')) && chromeUp;
   const appStyle = {} as CSSProperties;
 
-  /** Over the upright wall. Sideways the games fill the screen, and the controls sheet has it. */
-  const followShown = view === 'mv' && !landscapeWatch && follow.followed != null;
   return (
     <div
       className="m-app"
@@ -1335,7 +1332,7 @@ export function MobileApp({
     >
       <main
         className="m-stage"
-        data-follow={followShown ? '1' : undefined}
+        data-follow={view === 'mv' && !landscapeWatch && follow.followed ? '1' : undefined}
         aria-label={view === 'player' ? 'Player' : 'Multiview'}
         aria-hidden={covered ? true : undefined}
         inert={covered ? true : undefined}
@@ -1380,14 +1377,6 @@ export function MobileApp({
             )}
           </div>
         ) : null}
-        {followShown && follow.followed && (
-          <FollowStrip
-            label={follow.followed.label}
-            status={follow.followed.status}
-            onSwitch={() => setOverlay({ kind: 'list' })}
-            onStop={follow.stop}
-          />
-        )}
         <Wall
           key="wall"
           view={view === 'mv' ? wallView(layout) : view}
