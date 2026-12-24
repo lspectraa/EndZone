@@ -1524,7 +1524,9 @@ describe('MobileApp phone audit (ez-025)', () => {
     }),
     ...over,
   });
-  const engineSays = (id: number, text: string) => ({ toasts: [{ id, kind: 'info' as const, text }] });
+  const engineSays = (id: number, text: string) => ({
+    toasts: [{ id, at: T0, kind: 'info' as const, text }],
+  });
 
   it('a refused command shows its message on top of the open Controls sheet, not under it', async () => {
     const { user, nav, bridge } = await setup();
@@ -1648,5 +1650,60 @@ describe('MobileApp phone audit (ez-025)', () => {
     // Mute alone keeps the session, so the notification can unmute.
     await user.click(screen.getByRole('button', { name: 'Mute all streams' }));
     expect(session()).toMatchObject({ active: true, muted: true });
+  });
+
+  it('a tile menu, Picture or Swap whose tile goes away closes, so Back and the controls work', async () => {
+    const { user, nav, push } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const menu = async () => {
+      screen.getByRole('button', { name: /^Tile 4:/ }).focus();
+      await user.keyboard('{ContextMenu}');
+      return screen.getByRole('dialog', { name: /Tile 4/ });
+    };
+    const without4 = (now: number) => {
+      const s = five(now, [100, 70, 50, 40, 10], { order: [0, 1, 2] });
+      return { ...s, tiles: s.tiles.filter((t) => t.index !== 3) };
+    };
+    let at = T0;
+    for (const item of [null, /Picture/, /Swap game/]) {
+      at += 1_000;
+      push(five(at, [100, 70, 50, 40, 10]));
+      const open = await menu();
+      if (item) await user.click(within(open).getByRole('button', { name: item }));
+      await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+      at += 1_000;
+      push(without4(at));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+    // The first Back leaves the multiview; it used to close the menu nobody could see.
+    expect(backGesture()).toBe(true);
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('the tap hint shows once, for 4 seconds or until the controls are up', async () => {
+    const hint = () => document.querySelector('.m-hintbar');
+    const { user, nav } = await setup();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const go = (name: RegExp) => act(() => within(nav).getByRole('button', { name }).click());
+      go(/Multiview/);
+      expect(hint()).toHaveTextContent('Tap the screen for controls');
+      act(() => vi.advanceTimersByTime(4_000));
+      expect(hint()).toBeNull();
+      go(/Live/);
+      go(/Multiview/);
+      expect(hint()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    cleanupAll();
+    localStorage.removeItem(PREFS_KEY);
+    const again = await setup();
+    await again.user.click(within(again.nav).getByRole('button', { name: /Multiview/ }));
+    expect(hint()).not.toBeNull();
+    await again.user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(dock()).not.toHaveAttribute('data-hidden');
+    expect(hint()).toBeNull();
+    void user;
   });
 });

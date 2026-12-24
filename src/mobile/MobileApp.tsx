@@ -121,6 +121,16 @@ function fitText(room: number): string {
   return room === 1 ? 'Only 1 game fits on screen' : `Only ${room} games fit on screen`;
 }
 
+/** The phone draws this tile's picture, so the Picture menu can scale it. */
+function hasPicture(t: TileView): boolean {
+  const k = t.source?.kind;
+  return (
+    k?.kind === 'demo' ||
+    k?.kind === 'video_embed' ||
+    ((k?.kind === 'stream_url' || k?.kind === 'tuner') && webPlayable(k.url))
+  );
+}
+
 const TABS: Tab[] = ['home', 'multiview', 'news'];
 const PROMO_TOAST_MS = 8_000;
 /** How long a found stream may take to come up before its add lapses (2026-12-12 E4). */
@@ -128,6 +138,8 @@ const PENDING_ADD_MS = 10_000;
 const INFO_TOAST_MS = 3_500;
 const DOUBLE_TAP_MS = 350;
 const STAMP_MS = 3_000;
+/** How long "Tap the screen for controls" stays, as its fade in mobile.css. */
+const HINT_MS = 4_000;
 
 /** Browser-preview switches (`?mobile=1&tab=multiview&player=1…`) for screenshots and dev. */
 interface MobilePreview {
@@ -421,6 +433,17 @@ export function MobileApp({
   }, [shownOrder]);
   const order = useMemo(() => displayOrder(shownOrder ?? [], program, layout), [shownOrder, program, layout]);
 
+  // A tile menu, Picture or Swap whose tile has gone (its game ended, the stream was taken off) has
+  // nothing left to show: close it, or it keeps the controls away and takes the next Back.
+  const overlayLost =
+    snap != null &&
+    (overlay?.kind === 'slab' || overlay?.kind === 'picture' || overlay?.kind === 'swap') &&
+    overlay.tile != null &&
+    !snap.tiles.some((t) => t.index === overlay.tile && (overlay.kind !== 'picture' || hasPicture(t)));
+  useEffect(() => {
+    if (overlayLost) setOverlay(null);
+  }, [overlayLost]);
+
   // Preview: open a sheet once the tiles are up.
   const sheetDone = useRef(false);
   useEffect(() => {
@@ -595,9 +618,18 @@ export function MobileApp({
     hintShown.current = true;
     setHint(true);
     setPrefs({ hintSeen: true });
-    const id = window.setTimeout(() => setHint(false), 4_000);
-    return () => window.clearTimeout(id);
   }, [chromeUp, prefs.hintSeen, view, tab, setPrefs]);
+  // Its time runs on its own: saving `hintSeen` above used to cancel it, and the hint stayed. It
+  // has done its job once the controls are up.
+  useEffect(() => {
+    if (!hint || preview.hint) return;
+    if (chromeUp) {
+      setHint(false);
+      return;
+    }
+    const id = window.setTimeout(() => setHint(false), HINT_MS);
+    return () => window.clearTimeout(id);
+  }, [hint, chromeUp, preview.hint]);
 
   // ---- actions ----
   const listen = useCallback(
@@ -1091,14 +1123,6 @@ export function MobileApp({
     if (layout === 'grid') return 'grid';
     if (layout === 'single') return pos === 0 ? 'main' : 'hidden';
     return pos === 0 ? 'main' : 'bench';
-  };
-  const hasPicture = (t: TileView) => {
-    const k = t.source?.kind;
-    return (
-      k?.kind === 'demo' ||
-      k?.kind === 'video_embed' ||
-      ((k?.kind === 'stream_url' || k?.kind === 'tuner') && webPlayable(k.url))
-    );
   };
   // The phone shows the whole picture until the user picks a crop (the desktop fills). As on the
   // desktop tile, a wall tile reads its crop when its stream comes on and keeps it, so a pick on
