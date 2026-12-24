@@ -21,13 +21,14 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **46 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **48 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
 Settings › Sources v2 (ADR-014) replaced `add_stream_url`, `read_channel_streams`, `read_tuner`,
 `import_m3u` and `add_channel` with twelve source-entry commands. The Dec 6 audit (E7) added
 `save_state_now`, which the desktop updater calls before an install or relaunch exits the app.
+Keyless clips (ez-028) added `get_clip_sources` and `check_clip_source`.
 Steam Deck / controller support (ez-002, 2026-12-13) added the desktop-only `get_display_mode`.
 Native controller reading (2026-12-14) added no command: a desktop-only shell thread reads
 controllers with gilrs (Windows.Gaming.Input on Windows, evdev under `/dev/input` on Linux, IOKit
@@ -133,6 +134,8 @@ Input checks on the commands:
 | `team_catalog` | no arguments; returns league teams already learned, with logos rewritten to the local cache |
 | `get_feeds` | no arguments |
 | `check_feed` | URL through `parse_http_url`; bounded probe (2 MiB, same redirect rules); nothing saved |
+| `get_clip_sources` | no arguments; ids, titles, counts and the reason a read failed. No key |
+| `check_clip_source` | the text is only read for a YouTube channel or playlist id (`clips/address.rs`); any other host is refused before a request. The shell then builds the address itself, always `https://www.youtube.com/`: the channel's page for an `@name`, and the public feed. Normal client limits, never with the video key; nothing saved |
 | `refresh_news` | optional feed id must exist |
 | `open_news` | an id only; opens the **stored** http(s) URL; the webview never passes a URL |
 | `game_detail` | the game id must be on the board; ESPN acknowledgement and adapter checked; renews a 150 s lease |

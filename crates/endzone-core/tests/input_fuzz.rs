@@ -456,6 +456,7 @@ fn settings_patches_from_the_ui_are_clamped() {
         "newsFillTiles",
         "newsImagesOnMetered",
         "clipPlaylists",
+        "clipSources",
         "youtubeKeyHint",
         "unknownKey",
     ];
@@ -496,8 +497,11 @@ fn settings_patches_from_the_ui_are_clamped() {
             assert!(
                 users <= 20
                     && p.news_feeds.len() <= 20 + BUILTIN_FEEDS.len()
-                    && p.clip_playlists.len() <= 10
+                    && p.clip_sources.len() <= 20
             );
+            for c in &p.clip_sources {
+                assert!(addon::video_id_ok(&c.id) && c.label.chars().count() <= 40);
+            }
             for f in &p.news_feeds {
                 url::parse_http_url(&f.url).unwrap();
                 assert!(!f.label.is_empty() && f.label.chars().count() <= 40);

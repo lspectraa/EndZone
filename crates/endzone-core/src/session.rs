@@ -5,6 +5,7 @@
 //! it can be unit-tested without a webview or a network.
 
 use crate::breaks::BreakConfig;
+use crate::clips::ClipSourcePref;
 use crate::data::budget::{BudgetConfig, PollPlanner};
 use crate::data::{AdapterKind, DataAdapter, DataError, SlateQuery};
 use crate::director::config::{
@@ -181,7 +182,12 @@ pub struct Prefs {
     pub news_fill_tiles: bool,
     /// Download feed pictures on a metered connection (phone). Off until the user asks.
     pub news_images_on_metered: bool,
-    pub clip_playlists: Vec<String>,
+    /// YouTube channels and playlists for the Clips section (ez-028). A new install starts with
+    /// [`crate::clips::default_sources`]; a list the user emptied stays empty.
+    pub clip_sources: Vec<ClipSourcePref>,
+    /// Read only: bare ids from a settings file saved before ez-028. They become `clip_sources`.
+    #[serde(rename = "clipPlaylists", skip_serializing)]
+    pub old_clip_playlists: Vec<String>,
     pub use_mpv_for_tuners: bool,
     /// The Live page's background follows the games on it (ez-026). Off is the still one.
     pub dynamic_background: bool,
@@ -285,7 +291,8 @@ impl Default for Prefs {
             news_on_live: true,
             news_fill_tiles: true,
             news_images_on_metered: false,
-            clip_playlists: vec![],
+            clip_sources: crate::clips::default_sources(),
+            old_clip_playlists: vec![],
             use_mpv_for_tuners: false,
             dynamic_background: true,
             saved_addons: vec![],
@@ -330,10 +337,10 @@ const MAX_FEEDS: usize = 20;
 /// The shell loop (polls due, engine tick, snapshot) runs at least this often. A slower
 /// commercial check only spaces out the picture samples.
 pub const MAX_LOOP_MS: u64 = 1_000;
-const MAX_PLAYLISTS: usize = 10;
+const MAX_CLIP_SOURCES: usize = 20;
 const MAX_ADDONS: usize = 20;
 /// Keys the UI may send that are display-only (computed by the shell).
-const READ_ONLY_KEYS: [&str; 1] = ["youtubeKeyHint"];
+const READ_ONLY_KEYS: [&str; 2] = ["youtubeKeyHint", "clipPresets"];
 
 /// Strip control characters before trimming, so a leading control cannot leave a space.
 fn clean_label(raw: &str, max: usize) -> String {
@@ -433,6 +440,26 @@ fn normalize_feeds(raw: Vec<NewsFeedPref>) -> Vec<NewsFeedPref> {
     out
 }
 
+/// Usable ids only, once each, in the user's order.
+fn normalize_clips(raw: Vec<ClipSourcePref>) -> Vec<ClipSourcePref> {
+    let mut out: Vec<ClipSourcePref> = Vec::new();
+    for c in raw {
+        let id = crate::clips::source_id(c.id.trim());
+        if !sources::addon::video_id_ok(&id) || out.iter().any(|e| e.id == id) {
+            continue;
+        }
+        out.push(ClipSourcePref {
+            id,
+            label: clean_label(&c.label, 40),
+            enabled: c.enabled,
+        });
+        if out.len() == MAX_CLIP_SOURCES {
+            break;
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PrefsError {
     #[error("Acknowledge the personal-use notice before turning on the ESPN adapter")]
@@ -442,7 +469,7 @@ pub enum PrefsError {
 }
 
 impl Prefs {
-    /// Clamp ranges and drop feeds/playlists that aren't usable.
+    /// Clamp ranges and drop feeds/clip sources that aren't usable.
     pub fn sanitize(&mut self) {
         let finite = |x: f32, d: f32| if x.is_finite() { x } else { d };
         let d = DirectorConfig::default();
@@ -519,18 +546,16 @@ impl Prefs {
             }
         }
         self.favorite_teams = teams;
-        self.clip_playlists = self
-            .clip_playlists
-            .iter()
-            .map(|p| p.trim().to_string())
-            .filter(|p| {
-                !p.is_empty()
-                    && p.len() <= 64
-                    && p.chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            })
-            .take(MAX_PLAYLISTS)
-            .collect();
+        // Before ez-028 the list could only grow, so an old empty one was never set up: it gets the
+        // default channels. One with ids in it is the user's and is carried over as it is.
+        let old = std::mem::take(&mut self.old_clip_playlists);
+        if !old.is_empty() {
+            self.clip_sources = old
+                .iter()
+                .map(|id| ClipSourcePref::from_id(id.trim()))
+                .collect();
+        }
+        self.clip_sources = normalize_clips(std::mem::take(&mut self.clip_sources));
         if !self.espn_personal_use_ack && self.data_adapter == DataAdapterId::Espn {
             self.data_adapter = DataAdapterId::Demo;
         }
@@ -1662,7 +1687,8 @@ mod tests {
                 "youtubeKeyHint": "set (…zzzz)", "unknownKey": true,
                 "newsFeeds": [{"label": "Mine", "url": "https://news.example.org/rss"},
                               {"label": "Bad", "url": "file:///etc/passwd"}],
-                "clipPlaylists": ["PLabc_123", "bad id!"],
+                "clipSources": [{"id": "PLabc_123", "label": " Mine\n"}, {"id": "bad id!"},
+                                {"id": "PLabc_123", "enabled": false}],
                 "savedAddons": [
                     {"name": " Example Events ", "url": "https://addons.example.net/events/manifest.json"},
                     {"name": "Again", "url": "https://addons.example.net/events/manifest.json"},
@@ -1680,13 +1706,58 @@ mod tests {
         assert_eq!(p.master_volume, 100, "volume clamps to 0-100");
         assert!(p.master_muted);
         assert_eq!(p.news_feeds.iter().filter(|f| !f.builtin).count(), 1);
-        assert_eq!(p.clip_playlists, vec!["PLabc_123".to_string()]);
+        assert_eq!(p.clip_sources.len(), 1, "usable ids only, once each");
+        assert_eq!(p.clip_sources[0].id, "PLabc_123");
+        assert_eq!(p.clip_sources[0].label, "Mine");
+        assert!(p.clip_sources[0].enabled, "on unless it says otherwise");
         assert_eq!(p.saved_addons.len(), 1);
         assert_eq!(p.saved_addons[0].name, "Example Events");
         assert_eq!(
             p.saved_addons[0].url,
             "https://addons.example.net/events/manifest.json"
         );
+    }
+
+    fn loaded(v: serde_json::Value) -> Prefs {
+        let mut p: Prefs = serde_json::from_value(v).unwrap();
+        p.sanitize();
+        p
+    }
+
+    #[test]
+    fn a_new_install_and_an_old_empty_list_start_with_the_default_clip_channels() {
+        let defaults = crate::clips::default_sources();
+        assert_eq!(Prefs::default().clip_sources, defaults);
+        // What every settings file saved before ez-028 holds when no playlist was added.
+        let p = loaded(serde_json::json!({"clipPlaylists": [], "masterVolume": 40}));
+        assert_eq!(p.clip_sources, defaults);
+        assert!(p.clip_sources.iter().all(|c| !c.label.is_empty()));
+    }
+
+    #[test]
+    fn old_clip_playlists_are_carried_over_alone_and_an_emptied_list_stays_empty() {
+        let p = loaded(serde_json::json!({
+            "clipPlaylists": [" PLfictional-one ", "UUWJ2lWNubArHWmf3FIHbfcQ", "bad id!"]
+        }));
+        let rows: Vec<(&str, &str)> = p
+            .clip_sources
+            .iter()
+            .map(|c| (c.id.as_str(), c.label.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [("PLfictional-one", ""), ("UCWJ2lWNubArHWmf3FIHbfcQ", "NBA")]
+        );
+        // The next save has the new key only, and reads back the same.
+        let v = serde_json::to_value(&p).unwrap();
+        assert!(v.get("clipPlaylists").is_none());
+        assert_eq!(loaded(v), p);
+
+        let none = p.patched(&serde_json::json!({"clipSources": []})).unwrap();
+        assert!(none.clip_sources.is_empty());
+        assert!(loaded(serde_json::to_value(&none).unwrap())
+            .clip_sources
+            .is_empty());
     }
 
     #[test]

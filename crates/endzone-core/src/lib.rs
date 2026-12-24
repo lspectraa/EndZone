@@ -5,6 +5,7 @@
 //! budget) lives here so it can be unit tested and replayed deterministically.
 
 pub mod breaks;
+pub mod clips;
 pub mod data;
 pub mod demo;
 pub mod detail;

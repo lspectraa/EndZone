@@ -38,6 +38,8 @@
     "allow-team-catalog",
     "allow-get-feeds",
     "allow-check-feed",
+    "allow-get-clip-sources",
+    "allow-check-clip-source",
     "allow-refresh-news",
     "allow-open-news",
     "allow-game-detail",

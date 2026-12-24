@@ -158,6 +158,17 @@ impl Item {
 }
 
 pub fn parse(input: &[u8]) -> Result<RawFeed, ParseError> {
+    read(input, false)
+}
+
+/// [`parse`], keeping character references: `Q&amp;A` reads `Q&A`. The XML reader reports them as
+/// events of their own, which [`parse`] passes over, so its text loses them. Clip feeds use this
+/// one (ez-028); news keeps the reading its stored stories were made with.
+pub fn parse_with_refs(input: &[u8]) -> Result<RawFeed, ParseError> {
+    read(input, true)
+}
+
+fn read(input: &[u8], refs: bool) -> Result<RawFeed, ParseError> {
     if input.len() > MAX_FEED_BYTES {
         return Err(ParseError::NotAFeed { kind: "too_big" });
     }
@@ -368,6 +379,9 @@ pub fn parse(input: &[u8]) -> Result<RawFeed, ParseError> {
             }
             Event::Text(t) => append_text(&mut buf, cap, skip_at, t.as_ref(), true),
             Event::CData(t) => append_text(&mut buf, cap, skip_at, t.as_ref(), false),
+            Event::GeneralRef(r) if refs => {
+                append_text(&mut buf, cap, skip_at, &format!("&{};", r.as_ref()), true)
+            }
             _ => {}
         }
     }

@@ -29,7 +29,8 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  engine.rs  one tick: data → breaks → director → UiSnapshot                   │
 │  session.rs prefs → EngineConfig, sources ↔ tiles, LivePoller, civil date    │
 │  sources/   URL rules, add-on client, tuner/M3U, auto-match, mpv args         │
-│  media.rs   playlist clips (embed / link-out)                                 │
+│  media.rs   clip rows from the video API (embed / link-out)                   │
+│  clips/     clip channels: presets, addresses, public feeds, schedule, mix    │
 │  news/      feeds: parse, sanitize, dedup, rank, store, schedule; built-ins   │
 │  detail.rs  ESPN summary → box score, leaders, scoring timeline               │
 │  matchup.rs records, results, line, weather, injuries before a game           │
@@ -242,6 +243,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     `refresh_source`, `find_streams`, `test_stream`, `pin_stream`, `addon_details`
   - `watch_game`, `list_linear_channels`, `watch_channel`
   - `get_news`, `get_feeds`, `check_feed`, `refresh_news`, `open_news`, `game_detail`
+  - `get_clip_sources`, `check_clip_source` (Settings › News & clips › Clip channels)
   - `team_catalog` (league teams for Favorites, including ones with no game on this date)
   - `open_external`, `open_provider_window` (desktop only)
   - `save_state_now` (desktop only; the updater saves the learned state before an install or
@@ -302,10 +304,18 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   at 06:00 local, as the core's midnight carry-over does. Finals, postponed games and `offBoard`
   games are left out, and an empty part is hidden. With no start time, a game is under Time TBD,
   except football: its board is a week, so the game may be on another day and is not listed.
-- **Clips (ez-022).** The shell polls the clip playlists every 15 minutes in live mode, with the video
-  API key in a header. `media.rs` keeps rows with a valid video id, and `Engine::add_clip` keeps the
-  12 newest. `clipStrip` (`src/lib/clips.ts`) decides what Live shows: cards, a note that the key is
-  missing, a note that nothing came yet, or no section. `ClipPlayer` (`src/components/clips/`, a dialog
+- **Clip channels (ez-028).** `clips/` in the core reads YouTube channels and playlists without a key,
+  from their public feeds (`youtube.com/feeds/videos.xml`). `presets.rs` has the channels a new install
+  starts with and the ones Settings suggests. `ClipBook` reads each one every 15 minutes in live mode, at
+  most four per pass, and not while the phone app is in the background. A failed read waits 1 minute,
+  doubling to 15, or as long as the server asks. With the user's video API key it asks the API instead,
+  key in a header, and `media.rs` reads the answer; if the API refuses, the public feed is read right
+  away and a message says so. Live gets up to 12 clips: the 3 newest of each channel first, so one busy
+  channel doesn't fill the list, then the newest of the rest. Shorts in a channel's public feed are left
+  out when it has full videos. Settings › News & clips (`src/components/settings/ClipSources.tsx`, the
+  same on both apps) lists, renames, switches, edits and removes them.
+- **Clips (ez-022).** Only rows with a valid video id are kept. `clipStrip` (`src/lib/clips.ts`) decides
+  what Live shows: cards, a note that nothing came yet, or no section. `ClipPlayer` (`src/components/clips/`, a dialog
   on the desktop, `ClipSheet` on the phone) plays one clip in the privacy-enhanced YouTube embed. The
   content policy does not allow YouTube's own player script, so `src/lib/clipPlayer.ts` exchanges the
   same `postMessage` messages with the frame: state, errors, play, pause and volume. No answer for 20 s

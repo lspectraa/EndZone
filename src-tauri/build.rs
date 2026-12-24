@@ -40,6 +40,8 @@ const COMMANDS: &[&str] = &[
     "team_catalog",
     "get_feeds",
     "check_feed",
+    "get_clip_sources",
+    "check_clip_source",
     "refresh_news",
     "open_news",
     "game_detail",

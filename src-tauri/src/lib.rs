@@ -16,8 +16,10 @@ mod runtime;
 mod settings;
 mod window_away;
 
+use endzone_core::clips::{self, ClipAddress, ClipSourceCheck, ClipSourceStatus};
 use endzone_core::display::{self, DisplayMode, GameModeInfo, LaunchFlags};
 use endzone_core::engine::{Command, CommandResult, UiSnapshot};
+use endzone_core::health::FetchFailure;
 use endzone_core::http::{CallKind, Header, HttpRequest};
 use endzone_core::model::Millis;
 use endzone_core::session::SourcesState;
@@ -26,7 +28,7 @@ use endzone_core::sources::check;
 use endzone_core::sources::detect;
 use endzone_core::sources::entries::{ChannelView, EntryKind, FoundStream};
 use endzone_core::sources::lineup::{self, Channel};
-use endzone_core::sources::url::parse_http_url;
+use endzone_core::sources::url::{parse_http_url, MAX_URL_LEN};
 use fullscreen_win::window_mode;
 use runtime::Runtime;
 use serde::Serialize;
@@ -1936,6 +1938,52 @@ async fn check_feed(url: String) -> Result<endzone_core::news::FeedCheck, String
     .await
 }
 
+/// How each saved clip channel or playlist was last read.
+#[tauri::command]
+fn get_clip_sources(state: State<'_, AppState>) -> Vec<ClipSourceStatus> {
+    state.lock().clip_sources()
+}
+
+/// What a pasted YouTube link, `@handle` or id leads to. Nothing is saved.
+#[tauri::command]
+async fn check_clip_source(text: String) -> Result<ClipSourceCheck, String> {
+    if text.len() > MAX_URL_LEN {
+        return Err("That's too long to be a link".into());
+    }
+    blocking(move || Ok(look_up_clip_source(&text, now_ms(), net::fetch_classified))).await
+}
+
+/// Read the address, then YouTube's page for it when it names a channel by handle, then the
+/// public feed. `get` is the HTTP client, or canned answers in tests.
+fn look_up_clip_source(
+    text: &str,
+    now: Millis,
+    get: impl Fn(&HttpRequest) -> Result<String, FetchFailure>,
+) -> ClipSourceCheck {
+    let id = match clips::read_address(text) {
+        Err(why) => return ClipSourceCheck::problem(None, why),
+        Ok(ClipAddress::Source(id)) => id,
+        Ok(ClipAddress::Page(url)) => match get(&clips::page_request(&url)) {
+            Ok(html) => match clips::channel_in_page(&html) {
+                Some(id) => id,
+                None => {
+                    return ClipSourceCheck::problem(
+                        None,
+                        "YouTube didn't say which channel that is. Paste a link with \
+                         /channel/ in it, or a playlist link.",
+                    )
+                }
+            },
+            Err(FetchFailure::Http { status: 404, .. }) => {
+                return ClipSourceCheck::problem(None, "YouTube has no channel by that name.")
+            }
+            Err(e) => return ClipSourceCheck::problem(None, e.to_string()),
+        },
+    };
+    let body = get(&clips::feed_request(&id));
+    ClipSourceCheck::of_feed(id, body.as_deref(), now)
+}
+
 /// Mark one feed, or every enabled feed, due now.
 #[tauri::command]
 fn refresh_news(state: State<'_, AppState>, feed_id: Option<String>) -> Result<(), String> {
@@ -2287,6 +2335,8 @@ pub fn run() {
             team_catalog,
             get_feeds,
             check_feed,
+            get_clip_sources,
+            check_clip_source,
             refresh_news,
             open_news,
             game_detail,
@@ -2304,6 +2354,74 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running EndZone");
+}
+
+#[cfg(test)]
+mod clip_lookup_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    const FEED: &str = include_str!("../../crates/endzone-core/fixtures/clips/channel.xml");
+    const NBA: &str = "UCWJ2lWNubArHWmf3FIHbfcQ";
+
+    /// Looks `text` up against canned answers. Returns the result and the addresses asked for.
+    fn look_up(
+        text: &str,
+        answer: impl Fn(&str) -> Result<String, FetchFailure>,
+    ) -> (ClipSourceCheck, Vec<String>) {
+        let asked = RefCell::new(Vec::new());
+        let check = look_up_clip_source(text, 1_794_679_200_000, |req| {
+            assert!(!req.headers.iter().any(|h| h.is_sensitive()));
+            asked.borrow_mut().push(req.url.clone());
+            answer(&req.url)
+        });
+        (check, asked.into_inner())
+    }
+
+    #[test]
+    fn a_handle_is_read_from_its_page_and_then_its_feed() {
+        let page = format!(
+            r#"<link rel="alternate" type="application/rss+xml" href="https://www.youtube.com/feeds/?channel_id={NBA}">"#
+        );
+        let (check, asked) = look_up("youtube.com/@NBA", |url| {
+            Ok(if url.contains("/@") {
+                page.clone()
+            } else {
+                FEED.into()
+            })
+        });
+        assert_eq!(check.id.as_deref(), Some(NBA));
+        assert_eq!(check.title, "Placeholder Sports");
+        assert_eq!(check.problem, None);
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0], "https://www.youtube.com/@NBA");
+        assert!(asked[1].ends_with(&format!("?channel_id={NBA}")));
+    }
+
+    #[test]
+    fn nothing_is_fetched_for_a_bad_address_and_every_failure_says_why() {
+        let (check, asked) = look_up("https://example.org/@NBA", |_| panic!("no request"));
+        assert!(asked.is_empty() && check.id.is_none());
+        assert!(check.problem.unwrap().contains("YouTube link"));
+
+        let status = |status| {
+            move |_: &str| {
+                Err(FetchFailure::Http {
+                    host: "www.youtube.com".into(),
+                    status,
+                })
+            }
+        };
+        let (check, _) = look_up("@nobody", status(404));
+        assert_eq!(check.id, None);
+        assert!(check.problem.unwrap().contains("no channel by that name"));
+        let (check, _) = look_up("@NBA", |_| Ok("<html>a consent page</html>".into()));
+        assert!(check.problem.unwrap().contains("/channel/"));
+        // The id is known, so it can still be saved.
+        let (check, _) = look_up("PLfictional-one", status(404));
+        assert_eq!(check.id.as_deref(), Some("PLfictional-one"));
+        assert!(check.problem.unwrap().contains("no public feed"));
+    }
 }
 
 #[cfg(test)]
