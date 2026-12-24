@@ -183,7 +183,7 @@ export function sectionInBand(
     return mine > 0 && most - mine <= TIE ? current : shares.indexOf(most);
   }
   // A section that is not laid out (collapsed) has no height and is nowhere.
-  return sections.findLastIndex((s) => s.bottom > s.top && s.bottom <= from);
+  return sections.map((s) => s.bottom > s.top && s.bottom <= from).lastIndexOf(true);
 }
 
 // ---- one picture into the next ----
