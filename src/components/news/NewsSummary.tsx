@@ -1,8 +1,10 @@
 import type { Bridge } from '../../bridge';
+import { beforeStart, startsText } from '../../lib/beforeStart';
 import { sportLabel } from '../../lib/format';
 import { attribution } from '../../lib/newsFormat';
 import { teamText, useNewsArt } from '../../lib/newsArtStore';
 import { useNewsItem } from '../../lib/useNews';
+import type { GameView } from '../../types';
 import { Dialog } from '../Dialog';
 import { BACK } from '../../lib/backStack';
 import { SUMMARY_THUMB } from '../../lib/thumb/newsSizes';
@@ -11,6 +13,9 @@ import { FillNewsThumb } from './NewsThumb';
 interface Props {
   id: string;
   bridge: Bridge;
+  /** The board: a story's game can't be watched before its scheduled start (ez-035). */
+  games?: readonly GameView[];
+  now?: number;
   onClose: () => void;
   onWatch: (gameId: string) => void;
   openNews: (id: string) => void;
@@ -19,11 +24,22 @@ interface Props {
 }
 
 /** Summary of one headline. Text only; the article opens in the browser by id. */
-export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded = false }: Props) {
+export function NewsSummary({
+  id,
+  bridge,
+  games = [],
+  now = Date.now(),
+  onClose,
+  onWatch,
+  openNews,
+  embedded = false,
+}: Props) {
   const { item, problem } = useNewsItem(bridge, id);
   const art = useNewsArt();
   const categories = item?.categories.slice(0, 3) ?? [];
   const teams = (item?.teams ?? []).flatMap((team) => teamText(art, team, item?.sport ?? null) ?? []);
+  const game = games.find((g) => g.id === item?.gameId);
+  const early = game != null && beforeStart(game, now) ? startsText(game, now) : null;
   const body = (
     <>
       <h2 id="news-summary-title">{item?.headline ?? 'Story'}</h2>
@@ -59,8 +75,13 @@ export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded =
               {item.onTile != null ? (
                 <span>✓ Tile {item.onTile + 1}</span>
               ) : (
-                <button type="button" className="fbtn sm" onClick={() => onWatch(item.gameId as string)}>
-                  Watch
+                <button
+                  type="button"
+                  className="fbtn sm"
+                  disabled={early != null}
+                  onClick={() => onWatch(item.gameId as string)}
+                >
+                  {early ?? 'Watch'}
                 </button>
               )}
             </p>

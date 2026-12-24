@@ -730,6 +730,22 @@ pub struct Game {
 }
 
 impl Game {
+    /// The scheduled start is still ahead and play has not begun, so no stream may be opened for
+    /// this game yet (ez-035). A game the feed already has in play is never held back. No start
+    /// time (the demo, or a feed that lists the game as TBD): there is nothing to compare, so
+    /// `false`.
+    pub fn before_start(&self, now: Millis) -> bool {
+        let waiting = match self.status {
+            GameStatus::Scheduled | GameStatus::Postponed => true,
+            GameStatus::Delayed => self.period == 0,
+            GameStatus::InProgress
+            | GameStatus::Halftime
+            | GameStatus::Intermission
+            | GameStatus::Final => false,
+        };
+        waiting && self.starts_at.is_some_and(|at| at > now)
+    }
+
     /// Soccer extras, only for a soccer game.
     pub fn pitch(&self) -> Option<&SoccerState> {
         self.soccer.as_ref().filter(|_| self.sport == Sport::Soccer)
@@ -1172,6 +1188,42 @@ mod tests {
             ..Default::default()
         };
         assert!(flagged.in_red_zone());
+    }
+
+    /// ez-035: a stream opens from the scheduled start, never before it.
+    #[test]
+    fn before_start_only_while_the_scheduled_start_is_ahead() {
+        const START: Millis = 1_000_000;
+        let mut g = game("g1");
+        g.starts_at = Some(START);
+        g.period = 0;
+        for status in [
+            GameStatus::Scheduled,
+            GameStatus::Postponed,
+            GameStatus::Delayed,
+        ] {
+            g.status = status;
+            assert!(g.before_start(START - 1), "{status:?} before");
+            assert!(!g.before_start(START), "{status:?} at the start");
+            assert!(!g.before_start(START + 1), "{status:?} after");
+        }
+        // In play early, over, or stopped after play began: the feed says so, whatever the clock.
+        g.period = 1;
+        for status in [
+            GameStatus::InProgress,
+            GameStatus::Halftime,
+            GameStatus::Intermission,
+            GameStatus::Delayed,
+            GameStatus::Final,
+        ] {
+            g.status = status;
+            assert!(!g.before_start(START - 1), "{status:?}");
+        }
+        // TBD: no start time, so nothing says it is too early.
+        g.status = GameStatus::Scheduled;
+        g.period = 0;
+        g.starts_at = None;
+        assert!(!g.before_start(START));
     }
 
     #[test]

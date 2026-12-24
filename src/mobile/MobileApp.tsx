@@ -10,6 +10,7 @@ import { SettingsPanel } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
 import { useConnectQuiet } from '../lib/connectQuiet';
 import { busyText } from '../lib/addAtStart';
+import { tooEarly } from '../lib/beforeStart';
 import { matchup } from '../lib/format';
 import { gameOpener } from '../lib/gameOpener';
 import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
@@ -887,7 +888,14 @@ export function MobileApp({
       return next;
     });
   }, []);
-  const opener = useMemo(() => gameOpener(bridge), [bridge]);
+  const opener = useMemo(
+    () =>
+      gameOpener(bridge, (id) => {
+        const s = snapRef.current;
+        return s ? tooEarly(s.games, id, s.now) : null;
+      }),
+    [bridge],
+  );
   const watchGame = useCallback(
     async (g: GameView, then: (tile: number) => void) => {
       markFinding(g.id, true);
@@ -1693,6 +1701,8 @@ export function MobileApp({
         <NewsSheet
           id={storyId}
           bridge={bridge}
+          games={snap.games}
+          now={snap.now}
           onClose={() => setStoryId(null)}
           onWatch={(gameId) => {
             const game = snap.games.find((g) => g.id === gameId);

@@ -2,6 +2,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bridge } from '../bridge/types';
+import { kickoffLabel } from '../lib/format';
 import { matchup, playedDetail, pregameDetail } from '../test/details';
 import { game } from '../test/fixtures';
 import type { GameDetail, GameView, NewsCard } from '../types';
@@ -91,15 +92,18 @@ describe('the top event before it starts (ez-023)', () => {
     expect(screen.getByRole('heading', { name: 'Headlines' })).toBeInTheDocument();
   });
 
-  it('keeps its actions: watch, select, add at the start, the menu and the game page', async () => {
+  it('keeps its actions: add at the start, the menu and the game page; it can’t be watched yet (ez-035)', async () => {
     const toggle = vi.fn();
     const startAdds = { option: () => ({ on: false, toggle }), note: () => null };
     const { user, props } = await show([soon()], pregameDetail(), { startAdds: startAdds as never });
     const hero = within(screen.getByRole('article', { name: `Up next: ${NAME}` }));
-    await user.click(hero.getByRole('button', { name: `Watch ${NAME}` }));
-    expect(props.onPlay).toHaveBeenCalledWith([props.games[0]]);
-    await user.click(hero.getByRole('checkbox', { name: `Select ${NAME}` }));
-    expect(screen.getByRole('region', { name: 'Selected games' })).toBeInTheDocument();
+    const starts = hero.getByRole('button', { name: /^Starts .*: Coldwater Tech at Ironwood State$/ });
+    expect(starts).toBeDisabled();
+    expect(starts).toHaveTextContent(`Starts ${kickoffLabel(props.games[0]!.startsAt)}`);
+    await user.click(starts);
+    expect(props.onPlay).not.toHaveBeenCalled();
+    expect(hero.queryByRole('button', { name: `Watch ${NAME}` })).toBeNull();
+    expect(hero.queryByRole('checkbox')).toBeNull();
     await user.click(hero.getByRole('button', { name: 'Add at game start' }));
     expect(toggle).toHaveBeenCalled();
     await user.pointer({ keys: '[MouseRight]', target: document.querySelector('.feat.billboard')! });
@@ -109,6 +113,18 @@ describe('the top event before it starts (ez-023)', () => {
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: `Full matchup: ${NAME}` }));
     expect(screen.getByRole('dialog', { name: NAME })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['at its start, before the feed says it is on', { startsAt: Date.now() - 1000 }],
+    ['with no start time in the feed', { startsAt: undefined }],
+  ])('can be watched and selected %s', async (_, over) => {
+    const { user, props } = await show([soon(over)]);
+    const hero = within(screen.getByRole('article', { name: `Up next: ${NAME}` }));
+    await user.click(hero.getByRole('button', { name: `Watch ${NAME}` }));
+    expect(props.onPlay).toHaveBeenCalledWith([props.games[0]]);
+    await user.click(hero.getByRole('checkbox', { name: `Select ${NAME}` }));
+    expect(screen.getByRole('region', { name: 'Selected games' })).toBeInTheDocument();
   });
 
   it('stays compact and quiet without matchup info', async () => {

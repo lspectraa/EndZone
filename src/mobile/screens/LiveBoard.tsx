@@ -6,6 +6,7 @@ import type { ChannelRow } from '../../components/live/ChannelGrid';
 import { ClipArt } from '../../components/clips/ClipArt';
 import { ADD_AT_START } from '../../lib/addAtStart';
 import { listAttrs } from '../../lib/backdrop';
+import { beforeStart, BEFORE_START, startsShort, startsText } from '../../lib/beforeStart';
 import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
 import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
@@ -70,7 +71,10 @@ function SelectBox({ g, c }: { g: GameView; c: LiveCtx }) {
   );
 }
 
-/** On screen · Add · Find · can't play here. The same rule as the game rows had. */
+/**
+ * On screen · Add · Find · can't play here. The same rule as the game rows had. Find waits for the
+ * game's scheduled start and shows it until then (ez-035).
+ */
 export function GameAction({ g, c }: { g: GameView; c: LiveCtx }) {
   const tile = tileOf(c.snap, g);
   const on = tile ? c.shown.includes(tile.index) : false;
@@ -107,6 +111,14 @@ export function GameAction({ g, c }: { g: GameView; c: LiveCtx }) {
       >
         <Icon name="plus" />
         <small>Add</small>
+      </button>
+    );
+  }
+  if (beforeStart(g, c.snap.now)) {
+    return (
+      <button type="button" className="m-gact" disabled aria-label={`${startsText(g, c.snap.now)}: ${name}`}>
+        <small>{BEFORE_START.starts}</small>
+        <small>{startsShort(g, c.snap.now)}</small>
       </button>
     );
   }

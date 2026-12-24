@@ -1269,6 +1269,26 @@ pub fn channel_to_open(
     )
 }
 
+/// The game on the board that a network listing really is: its nested label or full text is a
+/// matchup, so opening it opens that game (ez-035). None for a network, even one that a game on
+/// the board names as its broadcast, and for a matchup that is not on the board.
+pub fn listing_game<'a>(label: &str, match_text: &str, games: &'a [Game]) -> Option<&'a Game> {
+    let text = [match_text, label]
+        .into_iter()
+        .find(|t| super::addon::catalog_role(t) == super::addon::CatalogRole::Game)?;
+    let source = Source {
+        id: String::new(),
+        label: text.to_string(),
+        kind: SourceKind::Demo,
+        broadcast_hint: Some(text.to_string()),
+        match_text: text.to_string(),
+        origin: String::new(),
+        linear: false,
+        breaks_off: false,
+    };
+    best_matched(&source, games.iter().filter(|g| is_matchable(g)), games)
+}
+
 /// A catalog title to watch on its own: not a matchup, and not a broadcast name already
 /// attached to a game that is still on the board.
 ///
@@ -2181,6 +2201,24 @@ mod tests {
             ),
             ("Lakeshore Sports".to_string(), false)
         );
+    }
+
+    /// ez-035: a listing under a network's name can be a game's own stream. The shell checks
+    /// that game's start. A network stays a network, even one a game on the board names.
+    #[test]
+    fn a_listing_whose_own_text_is_a_matchup_is_that_game() {
+        let mut games = vec![g("1", "Harbor Network")];
+        games[0].status = GameStatus::Scheduled;
+        let id = |label: &str, text: &str| listing_game(label, text, &games).map(|g| g.id.as_str());
+        assert_eq!(
+            id("Harbor Network", "Coldwater Tech vs Ironwood State"),
+            Some("1")
+        );
+        assert_eq!(id("Coldwater Tech at Ironwood State", ""), Some("1"));
+        assert_eq!(id("Harbor Network HD", ""), None);
+        assert_eq!(id("Harbor Network", "Pine Valley at Granite Bay"), None);
+        games[0].status = GameStatus::Final;
+        assert!(listing_game("", "Coldwater Tech vs Ironwood State", &games).is_none());
     }
 
     #[test]

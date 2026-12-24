@@ -352,8 +352,8 @@ a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the word
 | Which game is the top event when nothing is on? | The best-ranked game (ez-019) of the next day that has games. A bigger game later in the week waits its turn. The phone keeps its rule: the best of today's games |
 | And while anything is on? | As before: a game that is on leads. A final never leads |
 | What does the top event show before the start? | "Up next", the start day and time where the score goes, records, the channel, then a short matchup: recent results, season stats (5 on desktop, 3 on the phone), the betting line, the weather, and injuries (2 names a team, then a count) or the season series |
-| Its actions | The same as a live hero's, plus Add at game start, and Full matchup, which opens the page |
-| Which click opens the page? | A card's title, a row, Details in a game's menu, and Full matchup on an upcoming top event. A click on a card's picture still plays the game, as before. On the phone, Catch me up under the top event opens its page |
+| Its actions | Add at game start, and Full matchup, which opens the page. **Since ez-035 Watch and Select wait for the scheduled start** |
+| Which click opens the page? | A card's title, a row, Details in a game's menu, and Full matchup on an upcoming top event. A click on a card's picture still plays the game, as before (**since ez-035 it opens the page until the scheduled start**). On the phone, Catch me up under the top event opens its page |
 | Tabs or sections on the page? | Sections on one scrolling page, two columns on desktop. The phone keeps its BOX, LEADERS and SCORING tabs for the numbers |
 | The page before the start | Recent results, season stats, season leaders; beside them the line, weather, injuries, series and the director score |
 | The page once the game is on | The score, the situation, win probability, the line score, team stats, leaders and scoring first. Under them the matchup without the season leaders |
@@ -370,7 +370,7 @@ a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the word
 | Loading, errors and offline | Quiet. The page opens with what the scoreboard has (records, line, weather) and keeps the last answer if a later read fails |
 | How often is it fetched? | One game at a time: the open page, or the top event when no page is open. Every 10 minutes before the start, then as before: 60 s on desktop, 120 s on the phone, 180 s on mobile data. A final is fetched once. A football game the plays poll already covers is not fetched twice |
 | The demo | A made-up matchup for every game, from an "Example Sportsbook" with placeholder players |
-| Moving around the page | Focus starts on Watch. Each section is a stop, so the arrows and a D-pad walk and scroll the page. Esc, B, Back and Close leave it |
+| Moving around the page | Focus starts on Watch, or on the first button that can be used while Watch is off. Each section is a stop, so the arrows and a D-pad walk and scroll the page. Esc, B, Back and Close leave it |
 
 What each sport's feed has (probed 2026-12-23, `docs/ESPN_DATA.md`):
 
@@ -495,3 +495,24 @@ Open:
   the lines be fainter there?
 - **Not tried on a phone:** how smooth it is, what it costs in battery and heat, and whether the phone's power
   saving also asks for reduced motion (`docs/android.md`, items 39 to 42).
+
+## No stream before the scheduled start: defaults to confirm (ez-035, 2026-12-24)
+
+Spectra asked: "make it so the user cannot watch a stream before a game is scheduled to start". The rule is
+`Game::before_start` in the core and `src/lib/beforeStart.ts` in the UI. Spectra has not decided any of these.
+
+| Question | Shipped default |
+|---|---|
+| A game with no start time in the feed ("Time TBD", and every game in the demo) | Not blocked. There is no time to compare, and none is made up. Watch and Find work as before |
+| Exactly when does it open? | At the scheduled start in the feed, to the second. If the feed still says "scheduled" then, it opens anyway. There is no early window for pregame shows |
+| A game that is on ahead of its listed time | Not blocked: the feed says it is being played |
+| A delay before the first play, and a postponed game with a new date | Blocked until the listed start |
+| What do the controls show? | A button that is off and says "Starts 7:00 PM", with the date on another day. Select is hidden. A click or Enter on a desktop card opens the game page |
+| Add at game start (ez-020) | Still offered, on the page and in the menus. It opens the stream when the time comes |
+| Channels | Not blocked. A network is on all day and is not one game's stream. A listing under Channels whose own text is a matchup is that game, and is blocked |
+| A stream that is already on a tile | Left on, for example when the feed moves the start later, or a channel is matched to its next game. Only opening one is blocked, and so is Find another stream |
+
+Open:
+
+- **Should there be an early window,** such as 15 minutes for the pregame show?
+- **Should a game with no start time be blocked** until the feed says it is on?

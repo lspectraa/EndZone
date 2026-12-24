@@ -2,26 +2,40 @@ import type { Bridge } from '../bridge';
 import { NewsSummary } from '../components/news/NewsSummary';
 import { feedStatusShort } from '../lib/newsFormat';
 import { useFeedStatuses } from '../lib/useNews';
-import type { NewsFeedPref } from '../types';
+import type { GameView, NewsFeedPref } from '../types';
 import { Sheet } from './parts';
 
 /** Bottom sheet for one headline. Back and the close control both dismiss it. */
 export function NewsSheet({
   id,
   bridge,
+  games,
+  now,
   onClose,
   onWatch,
   openNews,
 }: {
   id: string;
   bridge: Bridge;
+  /** The board, for a game that has not reached its start. */
+  games?: readonly GameView[];
+  now?: number;
   onClose: () => void;
   onWatch: (gameId: string) => void;
   openNews: (id: string) => void;
 }) {
   return (
     <Sheet id="m-news-sheet" title="Story" kicker="News" onClose={onClose} className="m-nsheet">
-      <NewsSummary embedded id={id} bridge={bridge} onClose={onClose} onWatch={onWatch} openNews={openNews} />
+      <NewsSummary
+        embedded
+        id={id}
+        bridge={bridge}
+        games={games}
+        now={now}
+        onClose={onClose}
+        onWatch={onWatch}
+        openNews={openNews}
+      />
     </Sheet>
   );
 }

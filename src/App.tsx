@@ -30,6 +30,7 @@ import { useAppUpdate } from './updater/useAppUpdate';
 import { setReducedMotion } from './players/demoField';
 import type { CapturedFrame } from './players';
 import { freeTiles } from './lib/addAtStart';
+import { tooEarly } from './lib/beforeStart';
 import { showsOnHome } from './lib/boards';
 import { gameOpener } from './lib/gameOpener';
 import type { ListScope } from './lib/followList';
@@ -541,7 +542,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   snapRef.current = snap;
   // News thumbnails read team colours, logos and league marks from the snapshot (ez-012).
   useEffect(() => publishNewsArt(snap), [snap]);
-  const opener = useMemo(() => gameOpener(bridge), [bridge]);
+  // The page's own clock, so a control and the opener agree on when a game may be opened.
+  const opener = useMemo(
+    () => gameOpener(bridge, (id) => tooEarly(snapRef.current?.games ?? [], id, Date.now())),
+    [bridge],
+  );
   const findingRef = useRef(false);
   const queued = useRef<GameView[][]>([]);
   const play = useCallback(
@@ -1520,6 +1525,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         <NewsSummary
           id={summaryId}
           bridge={bridge}
+          games={snap?.games}
+          now={Date.now()}
           onClose={() => setSummaryId(null)}
           onWatch={(gameId) => {
             setSummaryId(null);

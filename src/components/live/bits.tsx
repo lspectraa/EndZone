@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { GameView, LinearChannel } from '../../types';
+import { beforeStart, BEFORE_START, startsShort, startsText } from '../../lib/beforeStart';
 import { boardFor, showsOnBoard } from '../../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../../lib/favorites';
 import { padSkip } from '../../lib/input/focusNav';
@@ -124,6 +125,7 @@ export function WatchButton({
   watching,
   pending,
   label,
+  now = Date.now(),
   onPlay,
   onGoWatch,
 }: {
@@ -132,6 +134,8 @@ export function WatchButton({
   pending: boolean;
   /** Visible text when not watching (defaults to "Watch"). */
   label?: string;
+  /** The page clock. Before the game's scheduled start the button says when it is (ez-035). */
+  now?: number;
   onPlay: (game: GameView) => void;
   onGoWatch: () => void;
 }) {
@@ -140,6 +144,18 @@ export function WatchButton({
     return (
       <button type="button" className="fbtn sm on" aria-label={`Watching ${title}`} onClick={onGoWatch}>
         Watching
+      </button>
+    );
+  }
+  if (beforeStart(game, now)) {
+    return (
+      <button
+        type="button"
+        className="fbtn sm pri"
+        aria-label={`${startsText(game, now)}: ${title}`}
+        disabled
+      >
+        {BEFORE_START.starts} {startsShort(game, now)}
       </button>
     );
   }

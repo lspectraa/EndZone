@@ -426,7 +426,9 @@ describe('Home', () => {
     expect(
       screen.getAllByRole('checkbox', { name: 'Select Ember Ridge at Lakeshire' }).length,
     ).toBeGreaterThan(0);
-    expect(screen.getAllByRole('checkbox', { name: /Coldwater Tech/ }).length).toBeGreaterThan(0);
+    // Not before its start (ez-035).
+    expect(screen.getAllByRole('button', { name: /^Open Coldwater Tech/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('checkbox', { name: /Coldwater Tech/ })).toBeNull();
   });
 
   it('lists a favorited team and the game they are in', async () => {
@@ -522,10 +524,12 @@ describe('Home', () => {
     expect(within(card).getByText('Ironwood State')).toBeInTheDocument();
     expect(within(card).getAllByText(when).length).toBeGreaterThan(0);
     expect(screen.getByText(/None live/)).toHaveTextContent('1 upcoming');
-    expect(within(card).getByRole('button', { name: /Watch Coldwater Tech/ })).toBeInTheDocument();
+    // Not before its start (ez-035).
+    expect(within(card).queryByRole('button', { name: /Watch Coldwater Tech/ })).toBeNull();
+    expect(within(card).getByRole('button', { name: /^Starts .*Coldwater Tech/ })).toBeDisabled();
     const yours = screen.getByRole('region', { name: 'Your teams' });
     expect(within(yours).getAllByText(when).length).toBeGreaterThan(0);
-    expect(within(yours).getByRole('button', { name: /Watch Coldwater Tech/ })).toBeInTheDocument();
+    expect(within(yours).getByRole('button', { name: /^Starts .*Coldwater Tech/ })).toBeDisabled();
   });
 
   it('shows delayed games as paused and postponed games without an open button', () => {

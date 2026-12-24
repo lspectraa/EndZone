@@ -355,6 +355,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   final or postponed, or is missing from a working live feed for 10 minutes.
   `src/lib/gameOpener.ts` keeps one stream search per game, so Watch, Find and this never open the
   same game twice.
+- **No stream before the scheduled start (ez-035).** `Game::before_start` in the core is the rule: the
+  start time is still ahead and play has not begun (scheduled, postponed, or a delay before the first
+  period). A game the feed has in play is never held back, and one with no start time has nothing to
+  compare. The shell checks it in `watch_step` (Watch and Find), `another_search` (Find another stream)
+  and `watch_channel`, when the listing's own text is that game's matchup
+  (`matching::listing_game`). `src/lib/beforeStart.ts` is the same rule for the controls, which say
+  "Starts 7:00 PM" and are off until then. `App` and `MobileApp` also pass it to `gameOpener`, which every
+  way to open a game goes through, so a path without a control of its own is refused with a message.
+  The game page always opens.
 - **Watch a list in the multiview (ez-027).** Each Recommended today list has the action on desktop
   and phone, and the multiview has its own picker (the control bar's List button and `L`; Controls on
   the phone). The rules are pure functions in `src/lib/followList.ts`: `refreshList` keeps the list's

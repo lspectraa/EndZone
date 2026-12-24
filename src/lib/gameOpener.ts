@@ -8,7 +8,10 @@ export interface Opened {
 }
 
 export interface GameOpener {
-  /** Find a stream for the game, put it on a tile and map the game to it. */
+  /**
+   * Find a stream for the game, put it on a tile and map the game to it. Rejects with the reason,
+   * and looks nothing up, when the game may not be opened yet.
+   */
   open: (gameId: string) => Promise<Opened>;
   /** A search for this game is running. */
   busy: (gameId: string) => boolean;
@@ -27,8 +30,13 @@ const LANDED_MS = 10_000;
 /**
  * Opens a game on a tile. Watch, the pickers and Add at game start share one, so two of them on the
  * same game at the same moment run one search and use one tile.
+ * `refuse`: why this game may not be opened now, or null. Every way to open a game comes through
+ * here, so this is where one before its scheduled start is stopped (ez-035).
  */
-export function gameOpener(bridge: Pick<Bridge, 'watchGame' | 'command'>): GameOpener {
+export function gameOpener(
+  bridge: Pick<Bridge, 'watchGame' | 'command'>,
+  refuse: (gameId: string) => string | null = () => null,
+): GameOpener {
   const running = new Map<string, Promise<Opened>>();
   const recent = new Map<string, { tile: number; at: number }>();
   const start = async (gameId: string): Promise<Opened> => {
@@ -47,6 +55,8 @@ export function gameOpener(bridge: Pick<Bridge, 'watchGame' | 'command'>): GameO
     open: (gameId) => {
       const joined = running.get(gameId);
       if (joined) return joined;
+      const why = refuse(gameId);
+      if (why) return Promise.reject(new Error(why));
       const search = start(gameId).finally(() => running.delete(gameId));
       running.set(gameId, search);
       return search;

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { Bridge } from '../bridge/types';
 import type { Clip, EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import { pageScene, sceneAttrs, sceneOf } from '../lib/backdrop';
+import { beforeStart } from '../lib/beforeStart';
 import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
@@ -226,7 +227,7 @@ export function Home({
   const gamesFiltered = narrowed || active.status !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
   const selected = new Set(picked);
-  const chosen = games.filter((g) => selected.has(g.id));
+  const chosen = games.filter((g) => selected.has(g.id) && !beforeStart(g, now));
   const play1 = (game: GameView) => onPlay([game]);
   const toggle = (game: GameView) =>
     setPicked((cur) => (cur.includes(game.id) ? cur.filter((id) => id !== game.id) : [...cur, game.id]));
