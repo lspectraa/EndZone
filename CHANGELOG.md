@@ -2,6 +2,22 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Pregame matchup and the game page (ez-023, 2026-12-23)
+
+- **The top event before it starts.** With nothing on, Live leads with the next day's best game: its start
+  time, both records, recent results, season stats, the betting line, the weather and injuries. On the
+  phone the top game of the day has the same.
+- **A full game page.** Clicking a game opens a page for it, in every sport. Before the start it is the
+  matchup. During the game it is the score, the situation, the line score, team stats, leaders and
+  scoring. After it, the final numbers and the results around the game. Watch, Add at game start, the
+  channel, stars and the director score are where they were.
+- **Only what the feed has.** A part the feed doesn't send is left out. Injuries are for the NFL, NBA, NHL
+  and MLB; weather is for outdoor football. The betting line names its sportsbook, and is called the
+  pregame line once the game starts.
+- **No spoilers.** While a stream is behind, its page hides the score and the numbers.
+- **Soccer and baseball have numbers** on the page too, and goals show the running score.
+- **Fixed:** the lead changes count on the numbers panel was always blank.
+
 ## [Unreleased] — Clips play in the app (ez-022, 2026-12-23)
 
 - **Clips on Live.** Highlights from your clip playlists (Settings › News & clips) are on the Live page

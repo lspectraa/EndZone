@@ -32,6 +32,7 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  media.rs   playlist clips (embed / link-out)                                 │
 │  news/      feeds: parse, sanitize, dedup, rank, store, schedule; built-ins   │
 │  detail.rs  ESPN summary → box score, leaders, scoring timeline               │
+│  matchup.rs records, results, line, weather, injuries before a game           │
 │  sim.rs · demo.rs · replay/   deterministic slate, demo driver, eval harness  │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -291,7 +292,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
   channel grid, Worth a look, Your teams, Recommended today, Clips and all games. One filter bar drives
   the hero, the channels, Recommended today and the games. The hero is the featured tile's game
-  while that tile plays a stream, else the core's top game; Worth a look and Recommended today
+  while that tile plays a stream, else the core's top game, else, with nothing on, the best game of
+  the next day that has any, with its matchup (ez-023); Worth a look and Recommended today
   follow the same order (`GameView.topRank`, ADR-017).
   The director's order is not shown as a score.
 - **Recommended today (ez-021).** `dayLists` (`src/lib/dayLists.ts`) splits today's board into On now
@@ -508,12 +510,21 @@ only draws `closesAt`. Deadlines are not saved, and replay never closes a final 
 ## Game detail
 
 Football's plays fetch already downloads the ESPN summary, and that same body fills `GameDetail`
-(box score, leaders, scoring plays, venue). Basketball and hockey are fetched only while the
-stats panel is open: `game_detail` renews a 150 s lease, polled every 60 s on the desktop, 120 s
-on the phone over Wi-Fi, and 180 s on mobile data while the panel is in the foreground. A final
-is fetched once. Soccer and baseball are not leased. The snapshot carries `detail_rev` only.
-The demo, and ESPN before the personal-use notice is acknowledged, return no detail and make no
-request.
+(box score, leaders, scoring plays, venue, matchup). Any other game is fetched only while its page
+or stats panel is open: `game_detail` renews a 150 s lease, polled every 60 s on the desktop, 120 s
+on the phone over Wi-Fi, and 180 s on mobile data while the panel is in the foreground. Before the
+start it is every 10 minutes. A final is fetched once. There is one lease, so Live's hero stops asking
+while a page is open. A summary read in the last interval, by a page or by the plays poll, is not asked
+for again. The snapshot carries `detail_rev` only. ESPN before the personal-use notice is acknowledged
+returns no detail and makes no request. The demo returns a fictional matchup and makes none either.
+
+**The matchup (ez-023).** `matchup.rs` reads the records, recent results, season stats and leaders,
+injuries, betting line, weather and series, each on its own, so one broken part never costs the others.
+The scoreboard's share (`Game.matchup_info`: records, line, weather) fills the gaps, and is the whole
+answer until a summary arrives. The feed drops some of it at the start; the engine keeps what it had. In
+the UI, `src/lib/matchup.ts` decides what a page shows (`PAGE_PARTS`), `MatchHead` and `MatchupSections`
+draw it for both the hero and the page, on desktop (`components/live/GameSheet.tsx`) and phone
+(`mobile/GameSheet.tsx`).
 
 ## Where behavior is checked
 

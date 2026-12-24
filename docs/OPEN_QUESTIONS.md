@@ -318,3 +318,56 @@ Limits:
   before). If the list gives up a tile with one of those, the shell may put it straight back. The list
   then leaves it alone.
 - **A controller button.** Every button is taken, so a controller uses the bar and the List button.
+
+## Pregame matchup and the game page: defaults to confirm (ez-023, 2026-12-23)
+
+Spectra asked for "pregame matchup information on the top event and when clicking on the game to bring up
+its page (flush out the page fully)." There was no design, so Spectra has not decided these. Which sections
+a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the words are in `MATCHUP_TEXT` there.
+
+| Question | Shipped default |
+|---|---|
+| Which game is the top event when nothing is on? | The best-ranked game (ez-019) of the next day that has games. A bigger game later in the week waits its turn. The phone keeps its rule: the best of today's games |
+| And while anything is on? | As before: a game that is on leads. A final never leads |
+| What does the top event show before the start? | "Up next", the start day and time where the score goes, records, the channel, then a short matchup: recent results, season stats (5 on desktop, 3 on the phone), the betting line, the weather, and injuries (2 names a team, then a count) or the season series |
+| Its actions | The same as a live hero's, plus Add at game start, and Full matchup, which opens the page |
+| Tabs or sections on the page? | Sections on one scrolling page, two columns on desktop. The phone keeps its BOX, LEADERS and SCORING tabs for the numbers |
+| The page before the start | Recent results, season stats, season leaders; beside them the line, weather, injuries, series and the director score |
+| The page once the game is on | The score, the situation, win probability, the line score, team stats, leaders and scoring first. Under them the matchup without the season leaders |
+| The page after the final | The final numbers, recent results, the series and the pregame line. No injuries or weather |
+| A stream behind the feed | The page hides the score and every number from the game, and says the score shows once the stream catches up |
+| A postponed game | The matchup, with no start time |
+| How is the line shown? | The favorite and its spread ("CWT −6.5"), the total, and "To win" prices, with the name of the sportsbook the feed gives. "Betting line" before the start. After it "Pregame line", because it is the last line from before the start, not a live one. No links and no advice |
+| Hide betting lines? | No setting yet. They are information the feed already sends |
+| How many recent results? | Five, newest first, and none older than 120 days before the game, so a short list can't reach into an earlier season |
+| How many injuries? | Up to 8 a team, in the feed's order. If only one team has a report the other says "None listed" |
+| When is weather shown? | Only when the scoreboard says the stadium is outdoors. The feed sends a forecast for domes too |
+| Units | °F and mph, as the feed sends them |
+| Something is missing | Its row or section is left out. A game with nothing says "The feed has no matchup info for this game yet." once, on its page. The top event says nothing |
+| Loading, errors and offline | Quiet. The page opens with what the scoreboard has (records, line, weather) and keeps the last answer if a later read fails |
+| How often is it fetched? | One game at a time: the open page, or the top event when no page is open. Every 10 minutes before the start, then as before: 60 s on desktop, 120 s on the phone, 180 s on mobile data. A final is fetched once. A football game the plays poll already covers is not fetched twice |
+| The demo | A made-up matchup for every game, from an "Example Sportsbook" with placeholder players |
+| Moving around the page | Focus starts on Watch. Each section is a stop, so the arrows and a D-pad walk and scroll the page. Esc, B, Back and Close leave it |
+
+What each sport's feed has (probed 2026-12-23, `docs/ESPN_DATA.md`):
+
+| | Records | Results | Season stats | Leaders | Line | Weather | Injuries | Series |
+|---|---|---|---|---|---|---|---|---|
+| NFL | yes | yes | yes | yes | most games | outdoors | yes | no |
+| College football | yes | yes | yes | yes | most games | outdoors | no | no |
+| NBA | yes | yes | yes | yes | most games | no | yes | yes |
+| College basketball | yes | yes | yes | yes | most games | no | no | no |
+| NHL | yes | yes | yes | yes | most games | no | yes | yes |
+| Soccer | W-D-L and points | yes | yes | yes | most games, with the draw | no | no | yes |
+| MLB | in season | yes | no | no | in season | no | yes | yes |
+
+Open or not done:
+
+- **Baseball in season.** December only has preseason entries, so probable pitchers and season stats could
+  not be checked against a real body. They are left out. Look again in spring.
+- **Injuries for college and soccer.** The feed has none. Another source would be a new data adapter.
+- **Career history between two teams, coaches, line movement and lineups.** The feed's summary has no
+  steady field for them.
+- **The live hero's numbers beside a delayed stream.** The hero hides the score then but its stat panel
+  still updates, as it did before ez-023. The page hides both. Should the hero as well?
+- **A page that opens in its own route.** It is still a dialog over Live, so Back returns to the same spot.
