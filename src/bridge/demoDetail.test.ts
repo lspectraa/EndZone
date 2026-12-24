@@ -21,6 +21,10 @@ describe.each(SPORTS)('the preview’s made-up page for %s', (sport) => {
     expect(hasNumbers(d)).toBe(false);
     expect(hasPregame(d.matchup)).toBe(true);
     expect(d.matchup?.line?.source).toBe('Example Sportsbook');
+    d.matchup?.form.forEach((results, i) => {
+      const lost = Number(d.matchup?.records[i]?.overall.split('-').at(-1));
+      expect(results.filter((f) => f.result === 'L').length).toBeLessThanOrEqual(lost);
+    });
   });
 
   it('adds up once it is on', () => {

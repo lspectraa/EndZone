@@ -241,17 +241,21 @@ function matchup(g: GameView, kind: Kind, now: number): Matchup {
   const sport = g.sport ?? 'college_football';
   const draws = sport === 'soccer';
   const teams = [g.away, g.home] as const;
+  const losses = (t: Team) => 1 + pick(t.id, 5);
   const record = (t: Team, at: string) => {
-    const lost = 1 + pick(t.id, 5);
+    const lost = losses(t);
     return {
       overall: draws ? `${12 - lost}-3-${lost}` : `${12 - lost}-${lost}`,
       split: draws ? `${39 - lost * 3} pts` : `${6 - (lost % 3)}-${lost % 3} ${at}`,
     };
   };
-  const form = (t: Team) =>
-    [1, 2, 3, 4, 5].map((n) => {
+  const form = (t: Team) => {
+    // Never more losses than the record has.
+    let left = losses(t);
+    return [1, 2, 3, 4, 5].map((n) => {
       const roll = pick(`${n}${t.name}${n * n}`, 7);
-      const result = roll < 4 ? 'W' : draws && roll === 4 ? 'D' : 'L';
+      const result = draws && roll === 4 ? 'D' : roll >= 4 && left > 0 ? 'L' : 'W';
+      if (result === 'L') left -= 1;
       const small = kind.unit === 1;
       const low = small ? pick(`${t.id}lo${n}`, 3) : kind.unit === 0 ? 94 + roll : 10 + roll;
       const high = low + (small ? 1 + (roll % 2) : 3 + roll);
@@ -262,6 +266,7 @@ function matchup(g: GameView, kind: Kind, now: number): Matchup {
         at: now - n * (kind.unit === 7 ? 7 : 3) * DAY,
       };
     });
+  };
   const [a, h] = teams;
   const favoured = pick(h.id, 2) === 0 ? -1 : 1;
   return {

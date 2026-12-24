@@ -263,7 +263,8 @@
   background: var(--surf);
   border: 1px solid var(--line);
 }
-.mu-sec .dscore {
+.mu-sec .dscore,
+.m-gsheet .dscore {
   margin: 0;
   padding: 0;
   border-top: 0;
@@ -500,6 +501,7 @@
 }
 .feat.billboard .act {
   flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .mu-sum {
   display: grid;
@@ -528,11 +530,8 @@
   font: 800 13px var(--f-ui);
 }
 .mu-strip small {
-  overflow: hidden;
   color: var(--ink-2);
-  font: 600 12px var(--f-num);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font: 600 12px/1.25 var(--f-num);
 }
 .mu-chips {
   display: inline-flex;
