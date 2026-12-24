@@ -243,6 +243,12 @@
   padding: 0 11px;
   font-size: 11px;
 }
+/* A small button takes presses a few pixels past its edges, so it can be hit in 44 px. */
+.m-btn.xs::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
 .m-btn .m-i {
   width: 18px;
   height: 18px;
@@ -626,6 +632,12 @@
 .m-benchk {
   grid-column: 1 / -1;
   margin: 0 0 2px;
+  white-space: nowrap;
+}
+/* On a narrow phone the hash marks give way, not the words. */
+.m-benchk .hash {
+  flex-shrink: 1;
+  min-width: 0;
 }
 .m-binfo {
   display: flex;
@@ -1139,16 +1151,34 @@
   font: 800 15px var(--f-num);
   color: var(--amber);
 }
+/* The slanted shape is drawn behind the label: clipping the button itself would clip its touch
+   area too, which reaches past the shape to 44 px. */
 .m-l3-b {
+  position: relative;
+  isolation: isolate;
   margin-left: auto;
   min-height: 40px;
   padding: 0 12px;
   border: 0;
-  background: var(--amber);
+  background: none;
   color: var(--amber-ink);
   font: 800 11.5px var(--f-ui);
   text-transform: uppercase;
+}
+.m-l3-b::before,
+.m-likely.sm::before,
+.m-finplate::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--amber);
   clip-path: var(--shard);
+}
+.m-l3-b::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 .m-l3.sm {
   gap: 6px;
@@ -1166,6 +1196,9 @@
   padding: 0 8px;
   font-size: 10px;
 }
+.m-l3.sm .m-l3-b::after {
+  inset: -8px -5px -5px;
+}
 .m-l3 {
   flex-wrap: wrap;
 }
@@ -1176,10 +1209,12 @@
   margin-left: 0;
   max-width: 100%;
   overflow: hidden;
-  background: var(--surf-3);
   color: var(--ink);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.m-l3-b.opt::before {
+  background: var(--surf-3);
 }
 .m-l3-b.opt .m-i {
   flex: none;
@@ -1234,12 +1269,19 @@
   min-height: 32px;
   padding: 0 8px;
   border: 0;
-  background: var(--chip-am-bg);
+  background: none;
   color: var(--amber);
   font: 800 10px var(--f-ui);
   text-transform: uppercase;
-  clip-path: var(--shard);
   pointer-events: auto;
+}
+.m-likely.sm::before {
+  background: var(--chip-am-bg);
+}
+.m-likely.sm::after {
+  content: '';
+  position: absolute;
+  inset: -7px -6px -5px -5px;
 }
 .m-likely.sm > i {
   display: inline-block;
@@ -1287,6 +1329,7 @@
   display: flex;
 }
 .m-finplate button {
+  position: relative;
   margin-left: 8px;
   min-height: 32px;
   padding: 0 8px;
@@ -1298,6 +1341,11 @@
   text-transform: uppercase;
   vertical-align: middle;
 }
+.m-finplate button::after {
+  content: '';
+  position: absolute;
+  inset: -6px -4px;
+}
 .m-finplate {
   position: absolute;
   z-index: 9;
@@ -1305,13 +1353,49 @@
   top: calc(55% - var(--m-lift, 0px) / 2);
   transform: translate(-50%, -50%);
   padding: 3px 12px;
-  background: var(--paper);
   color: var(--on-paper);
   font: 900 15px var(--f-disp);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  clip-path: var(--shard);
   white-space: nowrap;
+}
+.m-finplate::before {
+  background: var(--paper);
+}
+/* Two games side by side in portrait are narrower than the plate: there it is a strip along the
+   bottom, clear of the score, with the audio chip above it. */
+@container (max-width: 220px) {
+  .m-tile .m-finplate {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: var(--m-lift, 0px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 24px;
+    padding: 0 0 0 7px;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    transform: none;
+  }
+  .m-tile .m-finplate::before {
+    clip-path: none;
+  }
+  .m-tile .m-finplate button {
+    margin-left: 4px;
+    padding: 0 7px;
+    letter-spacing: 0;
+  }
+  .m-tile .m-finplate button::after {
+    inset: -12px 0 0 -4px;
+  }
+  .m-tile.is-final:not(.r-main) .m-aud {
+    bottom: calc(37px + var(--m-lift, 0px));
+  }
+  .m-tile.is-final:not(.r-main) .m-audb {
+    bottom: calc(32px + var(--m-lift, 0px));
+  }
 }
 .m-final {
   position: absolute;
@@ -1353,6 +1437,11 @@
   min-height: 38px;
   padding: 0 10px;
   font-size: 11px;
+}
+.m-final-a .m-btn::after {
+  content: '';
+  position: absolute;
+  inset: -3px 0;
 }
 
 /* ---------- player ---------- */
@@ -1476,6 +1565,14 @@
 .m-chip2 .m-i {
   width: 16px;
   height: 16px;
+}
+button.m-chip2 {
+  position: relative;
+}
+button.m-chip2::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 .m-queue {
   margin: 12px var(--m-pad) 0;
@@ -2546,6 +2643,7 @@ li.m-mini {
   text-transform: uppercase;
 }
 .m-chgame {
+  position: relative;
   justify-self: start;
   min-height: 32px;
   padding: 0;
@@ -2554,6 +2652,11 @@ li.m-mini {
   color: var(--amber);
   font: 700 12px var(--f-ui);
   text-align: left;
+}
+.m-chgame::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
 }
 .m-gsheet-stars {
   flex-wrap: wrap;
@@ -3562,6 +3665,10 @@ li.m-mini {
 }
 .m-wall[data-view='p13'] .m-hfill {
   grid-column: 1;
+}
+/* Sideways the bench is the right column. Under the program they would shrink it to a thin strip. */
+.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-hfill {
+  grid-column: 2;
 }
 /* Portrait rows size to their content, so a filler sized by its own rows would shrink a row at a
    time. Give it room for two whole rows and the header (22 + 2 x 76 + 6 + 8: a row is the 128 px

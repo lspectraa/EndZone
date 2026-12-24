@@ -42,6 +42,18 @@ function rule(css: string, selector: string): Record<string, string> {
   return out;
 }
 
+/** What is inside the first `@container` or `@media` block with this head. */
+function block(css: string, head: string): string {
+  const from = css.indexOf('{', css.indexOf(head));
+  let depth = 0;
+  for (let i = from; i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') depth -= 1;
+    if (depth === 0) return css.slice(from + 1, i);
+  }
+  return '';
+}
+
 describe('phone stylesheet: nothing is on (ez-025)', () => {
   it('an empty wall takes no room, so the No games page starts at the top and can scroll', () => {
     // It used to collapse only while a list was followed; every other time the page began below
@@ -142,5 +154,54 @@ describe('phone stylesheet: the volume bar (ez-025)', () => {
     // The cut corners belong to the bar: on the box they would cut the touch area too.
     expect(box['clip-path']).toBeUndefined();
     expect(rule(phone, '.m-meter-bar')).toMatchObject({ height: '28px', 'clip-path': 'var(--shard)' });
+  });
+});
+
+describe('phone stylesheet: games on the wall (ez-025)', () => {
+  it('on a tile narrower than the final plate, the plate is a strip along the bottom', () => {
+    const small = block(phone, '@container (max-width: 220px)');
+    // Two games side by side on phones 360 to 460 px wide: gutters of 16 px and an 8 px gap.
+    for (const width of [360, 390, 412, 430, 460]) expect((width - 2 * 16 - 8) / 2).toBeLessThan(220);
+    const plate = rule(small, '.m-tile .m-finplate');
+    expect(plate).toMatchObject({ left: '0', right: '0', top: 'auto', transform: 'none' });
+    expect(plate.bottom).toBe('var(--m-lift, 0px)');
+    // The audio chip sits in the same corner: it goes above the strip.
+    expect(rule(small, '.m-tile.is-final:not(.r-main) .m-aud').bottom).toBe(
+      'calc(37px + var(--m-lift, 0px))',
+    );
+  });
+
+  it('sideways, headlines in 1+3 fill the bench column, not the room of the big game', () => {
+    expect(rule(phone, ".m-wall[data-view='p13'] .m-hfill")['grid-column']).toBe('1');
+    expect(rule(phone, ".m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-hfill")['grid-column']).toBe(
+      '2',
+    );
+    expect(
+      rule(phone, ".m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-main")['grid-column'],
+    ).toBe('1');
+  });
+});
+
+describe('phone stylesheet: touch areas (ez-025)', () => {
+  it.each([
+    ['.m-btn.xs', '.m-btn.xs::after'],
+    ['.m-final-a .m-btn', '.m-final-a .m-btn::after'],
+    ['.m-l3-b', '.m-l3-b::after'],
+    ['.m-l3.sm .m-l3-b', '.m-l3.sm .m-l3-b::after'],
+    ['.m-likely.sm', '.m-likely.sm::after'],
+    ['.m-finplate button', '.m-finplate button::after'],
+    ['.m-chip2', 'button.m-chip2::after'],
+    ['.m-chgame', '.m-chgame::after'],
+  ])('%s takes presses over at least 44 px', (control, area) => {
+    const look = rule(phone, control);
+    const [top = 0, , bottom = top] = (rule(phone, area).inset ?? '').split(' ').map(parseFloat);
+    expect(parseFloat(look['min-height'] ?? '0') - top - bottom).toBeGreaterThanOrEqual(44);
+    // Clipping the control would clip its touch area with it: the shape is drawn behind the label.
+    expect(look['clip-path']).toBeUndefined();
+  });
+
+  it('the plate around Close now does not clip it either', () => {
+    expect(rule(phone, '.m-finplate')['clip-path']).toBeUndefined();
+    expect(rule(phone, '.m-finplate::before')['clip-path']).toBe('var(--shard)');
   });
 });
