@@ -24,7 +24,7 @@ const WINDOWS = Object.keys(DAY_WINDOW_TITLES) as DayWindowId[];
  * When the day `now` is in ends: the next local 06:00 after its evening. Before 06:00 it is still
  * the night before, the same hour the core stops reading last night's boards (ez-024).
  */
-function dayEnd(now: number): number {
+export function dayEnd(now: number): number {
   const d = new Date(now);
   const next = d.getHours() < DAY_WINDOW_STARTS.morning ? 0 : 1;
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + next, DAY_WINDOW_STARTS.morning).getTime();

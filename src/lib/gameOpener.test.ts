@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
-import { mockBridge } from '../test/fixtures';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mockBridge, tile } from '../test/fixtures';
 import { gameOpener } from './gameOpener';
 
 describe('gameOpener', () => {
+  afterEach(() => vi.useRealTimers());
+
   it('finds a stream, then maps the game to its tile', async () => {
     const bridge = mockBridge();
     vi.mocked(bridge.watchGame).mockResolvedValue(3);
@@ -37,5 +39,26 @@ describe('gameOpener', () => {
     await expect(opener.open('g')).rejects.toThrow('No stream');
     expect(opener.busy('g')).toBe(false);
     await expect(opener.open('g')).resolves.toMatchObject({ tile: 1 });
+  });
+
+  it('knows the games that landed until a snapshot shows them, or a few seconds pass', async () => {
+    vi.useFakeTimers();
+    const bridge = mockBridge();
+    vi.mocked(bridge.watchGame).mockResolvedValueOnce(2).mockResolvedValueOnce(3);
+    const opener = gameOpener(bridge);
+    const g = opener.open('g');
+    expect(opener.searching()).toBe(true);
+    await g;
+    await opener.open('h');
+    expect(opener.searching()).toBe(false);
+    expect([...opener.landed([])]).toEqual([
+      ['g', 2],
+      ['h', 3],
+    ]);
+    expect([...opener.landed([tile(2, 'g')])]).toEqual([['h', 3]]);
+    // Closed again: it is not on its way any more.
+    expect([...opener.landed([])]).toEqual([['h', 3]]);
+    vi.advanceTimersByTime(10_001);
+    expect(opener.landed([]).size).toBe(0);
   });
 });
