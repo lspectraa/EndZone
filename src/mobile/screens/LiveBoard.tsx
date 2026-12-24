@@ -116,7 +116,12 @@ export function GameAction({ g, c }: { g: GameView; c: LiveCtx }) {
   }
   if (beforeStart(g, c.snap.now)) {
     return (
-      <button type="button" className="m-gact" disabled aria-label={`${startsText(g, c.snap.now)}: ${name}`}>
+      <button
+        type="button"
+        className="m-gact soon"
+        disabled
+        aria-label={`${startsText(g, c.snap.now)}: ${name}`}
+      >
         <small>{BEFORE_START.starts}</small>
         <small>{startsShort(g, c.snap.now)}</small>
       </button>
