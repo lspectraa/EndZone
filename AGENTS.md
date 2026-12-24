@@ -46,7 +46,9 @@ game's place, never counts toward the layout and never plays sound.
 - The live data adapter is the ESPN site API (the CollegeFootballData adapter was removed
   on 2026-12-16). It needs no key. A video API key the user supplies is stored in the local
   settings file. The core types sensitive values as `Secret`.
-- Clips are YouTube IFrame embeds and link-out (min 200×200, at most one autoplaying player).
+- Clips are YouTube IFrame embeds and link-out (min 200×200, at most one autoplaying player). They come
+  from public channel and playlist feeds, so they need no key; the video API key is optional. The
+  built-in channels live in `crates/endzone-core/src/clips/presets.rs`; the user can edit or remove each.
 - News (owner decision 2026-12-10, ADR-015): the app shows what a feed provides (headline, the
   publisher's teaser or description as plain text, thumbnail, date, author, categories) and
   opens the article in the system browser. The reviewed built-in feeds (ESPN and Yahoo Sports, Tier 1) live in

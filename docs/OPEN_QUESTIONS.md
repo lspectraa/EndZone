@@ -69,7 +69,7 @@ Each entry gives the default and where to change it.
   was the generic-label default; it is superseded).
 - **News in demo mode.** Since 2026-12-10 feeds (built-in and the user's) are polled in every
   mode, so demo mode shows real headlines; the fictional demo headlines show only until the
-  first fetch succeeds. Clip playlists are still polled in live mode only.
+  first fetch succeeds. Clip channels are still read in live mode only.
 
 ## News feeds, game numbers and finals (2026-12-10)
 
@@ -279,6 +279,28 @@ Not possible without a wider change, so not done:
 - **Direct video files.** No clip feed the app reads gives a playable official address, so there is no
   `<video>` path for clips.
 - **Clip lengths.** The playlist request does not include them. A second request per poll would.
+
+## Clips without a key: defaults to confirm (ez-028, 2026-12-24)
+
+Spectra approved keyless clips and managing the channels in Settings: "yeah add that to the queue, make it
+easy for myself and users". These choices are the build's. The channels are in
+`crates/endzone-core/src/clips/presets.rs`, the timing in `clips/book.rs`, the words in
+`src/lib/clipSources.ts`.
+
+| Question | Shipped default |
+|---|---|
+| Which channels are on for a new install? | One per sport: ESPN College Football, NFL on NBC, FOX College Hoops, NBA, NHL, MLB and Premier League. Each can be renamed, turned off or removed |
+| Which are one press away? | NBC Sports, CBS Sports, ESPN, FOX Sports, CBS Sports Golazo and March Madness, plus any default that was removed |
+| Why not the NFL's own channel? | It refuses to play outside YouTube (error 150 for every video tried on 2026-12-24). It can still be added; its clips offer Open in browser instead |
+| What happens to settings from before? | A saved list is kept as it was, without the defaults. An empty one gets the defaults, because it was empty for everyone who never set clips up. Emptying the new list keeps it empty |
+| With a video API key? | The same channels are read through the API. If the API refuses, the public feed is used and a message says so |
+| How many clips from one channel? | The 3 newest of each first, up to 12 in all; space left over goes to the newest of the rest |
+| YouTube Shorts? | Left out of a channel's public feed when it has full videos too |
+| How many channels? | Up to 20 |
+
+Known limits: some NHL videos refuse to play outside YouTube too, and then offer Open in browser. An
+`@name` is found by reading the channel's page; where YouTube shows a cookie consent page first, that
+fails, and Settings asks for a `/channel/` or playlist link instead.
 
 ## Watch a recommended list in multiview: defaults to confirm (ez-027, 2026-12-23)
 
