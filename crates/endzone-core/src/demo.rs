@@ -525,6 +525,7 @@ impl DemoDriver {
                 channel: "Placeholder channel".into(),
                 video_id: None,
                 url: None,
+                image: None,
                 at: self.start,
             });
         }
@@ -588,6 +589,7 @@ impl DemoDriver {
             channel: "Placeholder channel".into(),
             video_id: None,
             url: None,
+            image: None,
             at: t,
         });
     }

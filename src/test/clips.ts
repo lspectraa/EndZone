@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { EMBED_ORIGIN } from '../lib/clips';
 import type { Clip } from '../types';
@@ -18,6 +18,19 @@ export function clip(id: string, over: Partial<Clip> = {}): Clip {
     ...over,
   };
 }
+
+/** A picture as the shell hands it over: its own cached copy. */
+export const PICTURE = `ezimg://localhost/${'c11b'.repeat(8)}`;
+
+/** The video's picture on a card, there while it loads and once it has. */
+export const picture = (card: Element) => card.querySelector<HTMLImageElement>('.clip-pic');
+
+/** Its picture arrives, or can't be loaded or read. */
+export const settle = (card: Element, how: 'load' | 'error') => fireEvent[how](picture(card)!);
+
+/** What a card shows: the video's picture, or the app's own art. */
+export const shows = (card: Element): 'picture' | 'art' =>
+  picture(card) && card.querySelector('.clip-art')?.getAttribute('data-pic') === 'on' ? 'picture' : 'art';
 
 export const playerFrame = (title: string) => screen.getByTitle<HTMLIFrameElement>(`Clip: ${title}`);
 

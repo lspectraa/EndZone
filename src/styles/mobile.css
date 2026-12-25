@@ -3188,7 +3188,7 @@ button.m-mvbar-o::after {
   border: 1px solid var(--m-line);
 }
 .m-clipcard .clip-art {
-  height: 96px;
+  aspect-ratio: 16 / 9;
   clip-path: none;
 }
 .m-clipcard .clip-title {
@@ -4618,9 +4618,6 @@ button.m-mvbar-o::after {
 .m-clipgrid .m-clipcard {
   background: var(--m-card);
   border: 1px solid var(--m-line);
-}
-.m-clipgrid .clip-art {
-  height: auto;
 }
 .m-clipgrid .nthumb {
   width: 100%;

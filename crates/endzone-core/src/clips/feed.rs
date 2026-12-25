@@ -2,9 +2,10 @@
 //! doctype limits). Each entry's id is `yt:video:<video id>`; YouTube sends the newest 15.
 
 use crate::http::{encode_query, CallKind, Header, HttpRequest};
-use crate::media::Clip;
+use crate::media::{feed_picture, video_picture, Clip};
 use crate::model::Millis;
-use crate::news::{date, parse::parse_with_refs, sanitize::to_plain, RawItem};
+use crate::news::parse::{parse_with_refs, ImgHint};
+use crate::news::{date, sanitize::to_plain, RawItem};
 use crate::sources::addon::video_id_ok;
 
 const FEED: &str = "https://www.youtube.com/feeds/videos.xml";
@@ -40,6 +41,13 @@ fn clip(item: &RawItem, at: Millis) -> Option<Clip> {
         .guid
         .strip_prefix(ENTRY_ID)
         .filter(|v| video_id_ok(v))?;
+    // The entry's `media:thumbnail`, else the picture every video has.
+    let image = item
+        .image_urls
+        .iter()
+        .filter(|(_, hint)| *hint == ImgHint::Thumbnail)
+        .find_map(|(url, _)| feed_picture(url, vid))
+        .or_else(|| video_picture(vid));
     Some(Clip {
         id: vid.to_string(),
         title: to_plain(&item.title, TITLE_CHARS),
@@ -48,6 +56,7 @@ fn clip(item: &RawItem, at: Millis) -> Option<Clip> {
         channel: to_plain(&item.author, NAME_CHARS),
         url: Some(format!("https://www.youtube.com/watch?v={vid}")),
         video_id: Some(vid.to_string()),
+        image,
         at: date::resolve(&item.published_raw, at).unwrap_or(at),
     })
 }

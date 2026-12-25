@@ -11,6 +11,29 @@
 .clip-art .nsport:empty {
   display: none;
 }
+/* The video's own picture (ez-036). YouTube's file is 4:3 with a black bar above and below the video;
+   filling the 16:9 frame crops them off, and 1px more all round keeps their soft edge out. */
+.clip-pic {
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  z-index: 3;
+  display: block;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  object-fit: cover;
+  opacity: 0;
+}
+/* Once it has loaded it takes the art's place; the sport tag stays on it. */
+.clip-art[data-pic='on'] .clip-pic {
+  opacity: 1;
+}
+.clip-art[data-pic='on'] .nthumb {
+  visibility: hidden;
+}
+.clip-art[data-pic='on'] .nsport {
+  visibility: visible;
+}
 /* The play mark, then the length when the feed gave one. Bottom left: clear of the team marks. */
 .clip-go {
   position: absolute;

@@ -24,11 +24,12 @@ export function feedAtAddress(feeds: NewsFeedPref[], url: string): NewsFeedPref 
   return feeds.find((feed) => feedAddressKey(feed.url) === key);
 }
 
+/** `ezimg://localhost/<key>` (`http://ezimg.localhost/<key>` on Windows and Android). */
+const CACHED_IMAGE = /^(?:ezimg:\/\/localhost|http:\/\/ezimg\.localhost)\/[0-9a-f]{32}$/;
+
 /** A picture URL only when it is the shell's local `ezimg:` cache; anything else is not loaded. */
 export function localImage(url: string | null | undefined): string | null {
-  if (!url) return null;
-  if (url.startsWith('ezimg:') || url.startsWith('http://ezimg.localhost')) return url;
-  return null;
+  return url && CACHED_IMAGE.test(url) ? url : null;
 }
 
 /** The News page order, as the core sorts it: newest first, then by id. */

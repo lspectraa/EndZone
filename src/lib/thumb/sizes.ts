@@ -6,7 +6,7 @@
 export const DESK_ART = { w: 258, h: 145 } as const;
 export const PHONE_ART = { w: 164, h: 96 } as const;
 /** `grid`: a clip in the two columns of News › Clips. The smaller word stays clear of the length. */
-export const PHONE_CLIP = { w: 176, h: 96, grid: 148 } as const;
+export const PHONE_CLIP = { w: 176, h: 99, grid: 148 } as const;
 /** A game on the phone's bench (ez-033). */
 export const PHONE_BENCH = { w: 118, h: 66 } as const;
 export const BOARD_ART = { w: 749, h: 214 } as const;

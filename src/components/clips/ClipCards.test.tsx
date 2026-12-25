@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { clip } from '../../test/clips';
+import { clip, PICTURE, picture, settle, shows } from '../../test/clips';
 import { game } from '../../test/fixtures';
 import { ClipCards } from './ClipCards';
 
@@ -15,6 +15,63 @@ function cards(over: Partial<ComponentProps<typeof ClipCards>> = {}) {
 }
 
 describe('ClipCards', () => {
+  it('shows the video’s own picture once it has loaded, and the app’s art until then', () => {
+    cards({ clips: [clip('a', { image: PICTURE }), clip('b')] });
+    const [a, b] = screen.getAllByRole('listitem');
+    expect(picture(a!)).toHaveAttribute('src', PICTURE);
+    expect(picture(a!)).toHaveAttribute('alt', '');
+    expect(shows(a!)).toBe('art');
+    settle(a!, 'load');
+    expect(shows(a!)).toBe('picture');
+    // The play mark and the length stay on it.
+    expect(a!.querySelector('.clip-go svg')).not.toBeNull();
+    expect(a).toHaveTextContent('0:48');
+    // No picture: the art alone, with no image that could break.
+    expect(picture(b!)).toBeNull();
+    expect(b!.querySelector('.nthumb')).not.toBeNull();
+  });
+
+  it('goes back to the art, exactly as without a picture, when the picture fails', () => {
+    const plain = cards({ clips: [clip('a')] });
+    const art = plain.container.querySelector('.clip-art')!.outerHTML;
+    plain.unmount();
+
+    const { container } = cards({ clips: [clip('a', { image: PICTURE })] });
+    const card = screen.getByRole('listitem');
+    settle(card, 'error');
+    expect(picture(card)).toBeNull();
+    // The gradient ids differ from one drawing to the next.
+    const ids = (html: string) => html.replace(/(id="|#)\w+sh(?=[")])/g, '$1sh');
+    expect(ids(container.querySelector('.clip-art')!.outerHTML)).toBe(ids(art));
+  });
+
+  it('tries again when another picture comes for the same clip', () => {
+    const on = { onPlay: vi.fn(), onSettings: vi.fn() };
+    const row = (image: string | null) => (
+      <ClipCards strip="list" clips={[clip('a', { image })]} games={[]} now={0} {...on} />
+    );
+    const { rerender } = render(row(null));
+    const card = screen.getByRole('listitem');
+    expect(shows(card)).toBe('art');
+    // It has been downloaded: the next snapshot has its address.
+    rerender(row(PICTURE));
+    settle(card, 'error');
+    rerender(row(`ezimg://localhost/${'d22c'.repeat(8)}`));
+    settle(card, 'load');
+    expect(shows(card)).toBe('picture');
+  });
+
+  it('never loads a picture from the network', () => {
+    const remote = [
+      'https://i.ytimg.com/vi/video-a/hqdefault.jpg',
+      'http://ezimg.localhost.example.org/' + 'c11b'.repeat(8),
+      'ezimg://localhost/../../etc/passwd',
+    ];
+    const { container } = cards({ clips: remote.map((image, i) => clip(`${i}`, { image })) });
+    expect(container.querySelectorAll('.nthumb')).toHaveLength(3);
+    expect(container.querySelector('.clip-pic')).toBeNull();
+  });
+
   it('shows each clip’s title, channel, age and length', () => {
     cards({ clips: [clip('a'), clip('b', { durationSecs: 0 })], now: 60_000 });
     const [a, b] = screen.getAllByRole('listitem');

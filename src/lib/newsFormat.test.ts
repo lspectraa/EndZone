@@ -8,10 +8,32 @@ import {
   dayGroup,
   feedStatusLine,
   feedStatusShort,
+  localImage,
   newestFirst,
 } from './newsFormat';
 
 describe('newsFormat', () => {
+  it('takes a picture only from the local cache', () => {
+    const key = '0123456789abcdef'.repeat(2);
+    for (const ok of [`ezimg://localhost/${key}`, `http://ezimg.localhost/${key}`]) {
+      expect(localImage(ok)).toBe(ok);
+    }
+    for (const bad of [
+      null,
+      undefined,
+      '',
+      'https://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg',
+      `https://ezimg.localhost/${key}`,
+      `http://ezimg.localhost.example.org/${key}`,
+      `ezimg://localhost/${key}0`,
+      `ezimg://localhost/../${key}`,
+      `ezlogo://localhost/${key}`,
+      'data:image/png;base64,AAAA',
+    ]) {
+      expect(localImage(bad)).toBeNull();
+    }
+  });
+
   it('pages past stories that share the cursor time (Dec 10 audit E5)', () => {
     const items = [
       { id: 'b', at: 100 },

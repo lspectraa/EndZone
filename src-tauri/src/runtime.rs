@@ -203,7 +203,7 @@ pub struct Runtime {
     tried_urls: BTreeMap<String, BTreeSet<String>>,
     /// Feed team logos, downloaded once and served locally (see `logos.rs`). `None` in tests.
     logos: Option<Arc<LogoCache>>,
-    /// News pictures. `None` in tests, so cards have no image until a cache is attached.
+    /// News and clip pictures. `None` until a cache is attached, so cards have no image.
     news_images: Option<Arc<NewsImageCache>>,
     news_store: NewsStore,
     news_path: std::path::PathBuf,
@@ -1455,6 +1455,10 @@ impl Runtime {
                 t.logo = None;
             }
         }
+        // Before the news, so the few pictures the cards show are the first ones asked for.
+        for clip in &mut snap.clips {
+            clip.image = self.local_image(clip.image.as_deref(), now);
+        }
         self.apply_news(now, &mut snap);
         if let Some(cache) = &self.news_images {
             cache.pump();
@@ -2572,7 +2576,7 @@ impl Runtime {
         self.write_news_store();
     }
 
-    /// News pictures, served as `ezimg:` URLs. Remote image URLs never reach the webview.
+    /// News and clip pictures, served as `ezimg:` URLs. Remote image URLs never reach the webview.
     pub fn set_news_images(&mut self, cache: Arc<NewsImageCache>) {
         self.news_images = Some(cache);
     }
@@ -3118,6 +3122,8 @@ impl Runtime {
         self.note_meter(now, true, background);
     }
 
+    /// The cached copy of a news or clip picture. A missing one is queued, but on mobile data only
+    /// when "Pictures on mobile data" is on.
     fn local_image(&self, remote: Option<&str>, now: Millis) -> Option<String> {
         let remote = remote?;
         let cache = self.news_images.as_ref()?;
@@ -3592,6 +3598,130 @@ mod tests {
             .unwrap();
         assert!(r.is_demo());
         assert!(!r.tick(NOW + 6_000).clips.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Stands in for YouTube's image host: the same answer to every download, and what was asked.
+    struct Pictures {
+        found: bool,
+        asked: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl crate::imgcache::Fetcher for Pictures {
+        fn fetch(&self, url: &str) -> Result<crate::imgcache::Fetched, String> {
+            self.asked.lock().unwrap().push(url.into());
+            if !self.found {
+                return Err("image download returned 404".into());
+            }
+            Ok(crate::imgcache::Fetched {
+                content_type: Some("image/jpeg".into()),
+                body: b"\xff\xd8\xff\xe0 a picture".to_vec(),
+            })
+        }
+    }
+
+    impl Pictures {
+        fn asked(&self) -> Vec<String> {
+            let mut urls = self.asked.lock().unwrap().clone();
+            urls.sort();
+            urls
+        }
+    }
+
+    /// A live runtime with a picture cache and the two clips of [`CLIP_FEED`], not ticked yet.
+    fn clips_with_pictures(name: &str, found: bool) -> (Runtime, PathBuf, Arc<Pictures>) {
+        let (mut r, d) = rt(name);
+        espn_on(&mut r);
+        let host = Arc::new(Pictures {
+            found,
+            asked: Default::default(),
+        });
+        let cache = NewsImageCache::new(d.join("img"), host.clone());
+        r.set_news_images(Arc::new(cache));
+        let jobs = clip_jobs(&mut r, NOW);
+        r.ingest(NOW, &jobs[0], Ok(CLIP_FEED.into()));
+        (r, d, host)
+    }
+
+    /// Ticks until `done`, since downloads run on their own threads.
+    fn tick_until(r: &mut Runtime, done: impl Fn(&UiSnapshot) -> bool) -> UiSnapshot {
+        for _ in 0..1_000 {
+            let snap = r.tick(NOW + 2_000);
+            if done(&snap) {
+                return snap;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the pictures never came");
+    }
+
+    const CLIP_PICTURES: [&str; 2] = [
+        "https://i1.ytimg.com/vi/full-_00002/hqdefault.jpg",
+        "https://i1.ytimg.com/vi/full0000001/hqdefault.jpg",
+    ];
+
+    #[test]
+    fn clip_pictures_reach_the_webview_only_from_the_local_cache() {
+        let (mut r, d, host) = clips_with_pictures("clips-pictures", true);
+        let snap = r.tick(NOW + 1_000);
+        assert_eq!(snap.clips.len(), 2);
+        assert!(
+            snap.clips.iter().all(|c| c.image.is_none()),
+            "nothing until it is downloaded"
+        );
+        assert!(!serde_json::to_string(&snap).unwrap().contains("ytimg"));
+
+        let snap = tick_until(&mut r, |s| s.clips.iter().all(|c| c.image.is_some()));
+        assert_eq!(host.asked(), CLIP_PICTURES, "each one once");
+        assert_eq!(
+            snap.clips[0].image.as_deref(),
+            Some(
+                crate::imgcache::local_url("ezimg", &crate::imgcache::key(CLIP_PICTURES[1]))
+                    .as_str()
+            )
+        );
+        assert!(!serde_json::to_string(&snap).unwrap().contains("ytimg"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_clip_picture_that_cannot_be_had_is_left_out_and_not_asked_for_again() {
+        let (mut r, d, host) = clips_with_pictures("clips-no-pictures", false);
+        tick_until(&mut r, |_| host.asked().len() == 2);
+        for i in 0..20 {
+            let snap = r.tick(NOW + 3_000 + i);
+            assert_eq!(snap.clips.len(), 2, "the clip itself stays");
+            assert!(snap.clips.iter().all(|c| c.image.is_none()));
+        }
+        assert_eq!(host.asked(), CLIP_PICTURES);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn clip_pictures_follow_the_mobile_data_setting() {
+        let (mut r, d, host) = clips_with_pictures("clips-metered", true);
+        r.note_meter(NOW, true, false);
+        let snap = r.tick(NOW + 1_000);
+        assert_eq!(snap.clips.len(), 2);
+        let cache = r.news_images.clone().unwrap();
+        assert_eq!(cache.cache().queued_len(), 0);
+        assert!(host.asked().is_empty());
+
+        r.save_settings(
+            NOW + 1_500,
+            &serde_json::json!({"newsImagesOnMetered": true}),
+        )
+        .unwrap();
+        tick_until(&mut r, |s| s.clips.iter().all(|c| c.image.is_some()));
+        // Off again: the ones that are here still show.
+        r.save_settings(
+            NOW + 2_500,
+            &serde_json::json!({"newsImagesOnMetered": false}),
+        )
+        .unwrap();
+        let snap = r.tick(NOW + 3_000);
+        assert!(snap.clips.iter().all(|c| c.image.is_some()));
+        assert_eq!(host.asked().len(), 2);
         let _ = std::fs::remove_dir_all(d);
     }
 

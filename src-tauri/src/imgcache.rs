@@ -1,7 +1,7 @@
 //! Local image caches served to the webview through a custom URI scheme.
 //!
-//! Team logos (`ezlogo:`) and news pictures (`ezimg:`) share this cache. The webview never loads
-//! a remote image URL: the shell downloads each file once into the app cache dir and the snapshot
+//! Team logos (`ezlogo:`) and news and clip pictures (`ezimg:`) share this cache. The webview never
+//! loads a remote image URL: the shell downloads each file once into the app cache dir and the snapshot
 //! carries a local `scheme://localhost/<key>` URL (`http://scheme.localhost/<key>` on Windows and
 //! Android). Until a file is cached the UI gets `None`.
 //!
@@ -26,7 +26,7 @@ pub const MAX_REDIRECTS: usize = 3;
 /// Most queued downloads.
 const MAX_QUEUE: usize = 512;
 
-/// News pictures (`ezimg:`).
+/// News pictures, and the clips' pictures from YouTube (ez-036) (`ezimg:`).
 pub const NEWS_SCHEME: &str = "ezimg";
 /// Largest news picture accepted.
 pub const NEWS_MAX_FILE: usize = 1024 * 1024;

@@ -2391,6 +2391,7 @@ mod tests {
             channel: "Placeholder channel".into(),
             video_id: Some(id.into()),
             url: None,
+            image: None,
             at,
         }
     }
