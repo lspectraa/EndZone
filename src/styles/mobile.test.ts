@@ -350,6 +350,37 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
     }
   });
 
+  it('sideways the featured game’s buttons always come into view beside the cards', () => {
+    const RAIL = ".m-app[data-rail='1']";
+    const hero = rule(phone, `${RAIL} .m-lead:has(> .m-today) > .m-hero`);
+    // Held by its lower edge. By its upper one, the buttons of a tall card stayed under the screen.
+    expect(hero).toMatchObject({ position: 'sticky', 'align-self': 'end' });
+    expect(hero.top).toBeUndefined();
+    expect(hero.bottom).toContain('var(--hero-dock) - 4px');
+    // The room it fills is what the two bars leave.
+    const px = (value = '') => value.split(' ').map((n) => parseFloat(n) || 0);
+    const [over = 0, , under = 0] = px(rule(phone, `${RAIL} .m-pagedock`).padding);
+    const dock = over + parseFloat(rule(phone, '.m-mvbar').height ?? '') + under;
+    expect(rule(phone, `${RAIL} .m-home:has(> .m-pagedock)`)['--hero-dock']).toBe(`${dock}px`);
+    const chrome = parseFloat(rule(phone, `${RAIL} .m-chrome`).height ?? '');
+    const gap = px(rule(phone, `${RAIL} .m-lead:has(> .m-today)`).padding)[0] ?? 0;
+    const room = rule(phone, `${RAIL} .m-home`)['--hero-room'];
+    expect(room).toContain('var(--m-top)');
+    expect(room).toContain(`- ${chrome + 2 * gap}px)`);
+    expect(hero['min-height']).toBe('min(var(--hero-room), 300px)');
+  });
+
+  it('the strips behind the phone’s own bars are solid, so nothing that scrolls away shows there', () => {
+    const above = rule(phone, '.m-app::after');
+    expect(above.background).toBe('var(--bg)');
+    expect(above.height).toBe('var(--m-top)');
+    // Upright the tabs cover the gesture bar's strip. Sideways a page ends above it.
+    const below = rule(phone, ".m-app[data-rail='1'][data-covered='1']::before");
+    expect(below).toMatchObject({ display: 'block', background: 'var(--bg)', opacity: '1' });
+    expect(below.height).toBe('var(--m-bot)');
+    expect(Number(below['z-index'])).toBeGreaterThan(Number(rule(phone, '.m-page')['z-index']));
+  });
+
   it('a page with small text on it has a little more scrim over the drawing than Live', () => {
     expect(rule(phone, '.m-steady .bgd-veil')).toEqual({ 'background-color': 'var(--m-scrim)' });
     expect(token('--m-scrim')).toBe('rgba(7, 8, 10, 0.3)');
@@ -369,6 +400,17 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
   it('so do the amber words on a card and on a button that is on', () => {
     for (const on of ['--m-card', '--m-on', '--m-bar'])
       expect(contrast(floodlightToken('--amber'), token(on)), on).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('the words of the button on a game stay on it: under each other in the hero, smaller on a narrow card', () => {
+    expect(rule(phone, '.m-cta').container).toBe('m-cta / inline-size');
+    const hero = block(phone, '@container m-cta (max-width: 330px)');
+    expect(rule(hero, '.m-watch.wide')['flex-direction']).toBe('column');
+    // 131 px sideways, with 75 px for the button: "Add feed" ran under the … beside it.
+    expect(rule(phone, '.m-tv-f').container).toBe('m-foot / inline-size');
+    const card = rule(block(phone, '@container m-foot (max-width: 130px)'), '.m-watch');
+    const size = (font = '') => parseFloat(/([\d.]+)px/.exec(font)?.[1] ?? '');
+    expect(parseFloat(card['font-size'] ?? '')).toBeLessThan(size(rule(phone, '.m-watch').font));
   });
 
   it('Finding… turns only where motion is welcome', () => {

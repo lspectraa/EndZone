@@ -2,6 +2,34 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — The phone, redesigned around one Watch button (ez-033, 2026-12-25)
+
+The desktop looks and works as before. Nothing here was tried on a real phone yet.
+
+- **One button on every game.** Watch plays the game on its tile, or finds a stream and plays it, in one tap.
+  Before the start it is Add feed with the time, and after the end it is Box score. Find, Add, Details and the
+  star no longer sit side by side: the rest is in the `…` menu, with Switch stream, Add to Multiview, Select
+  for Multiview, the two teams to favorite, and the game page.
+- **Less at the top, more games.** Live has two bars instead of five: the top bar, and one row of sports with
+  Filters. All games is a view of its own, with every league, status and grouping in one Filters sheet.
+- **What is on screen, always there.** A bar over the tabs says how many games are playing and which one is the
+  program. A tap opens the multiview.
+- **Sideways** the tabs are a narrow rail with icons and names, and the page has the rest of the width.
+- **Multiview starts with the games.** A tap brings up four large buttons: Layout, Director, Audio and Controls.
+  The games that wait off screen are listed with what they are doing, and one tap swaps one in. Sideways the
+  games move beside the controls, so neither covers the other.
+- **The player** has the score, the director and sound switches and the director's queue under the picture, and
+  the tabs stay. Back returns to the page you came from.
+- **News** leads with one large story, then the clips. Top stories, Clips, My teams and Feeds are one row, and
+  sport, publisher and team are in Filters.
+- **Settings has six groups** instead of ten rows, with your sources on top, and the tabs stay. A new switch,
+  Lower-third scorebug, hides the score and clock on the games. The layout can be picked here too.
+- **The background that follows the games** is behind News, Manage feeds and Settings too, held still. With the
+  phone's battery saver on it does not move anywhere.
+- **Gone from the phone:** the score ticker, the jump links, the line that counted the games, and Catch me up.
+  "Use mpv for MPEG-TS tuner streams" is no longer shown, because it does nothing on Android.
+- Fixed: a team without a short name in the feed had no name on the player.
+
 ## [Unreleased] — A full game page (ez-032, 2026-12-24)
 
 - **A game's page fills the window now,** instead of a drawer on the right. The teams, the score and the

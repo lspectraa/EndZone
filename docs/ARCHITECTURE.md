@@ -339,11 +339,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: favorite
   sports and extra scoreboards, plus the college board while no sport is picked, as that is what
   the ESPN adapter polls) with no games today show an "off" chip and a collapsed strip.
-- **Dynamic background (ez-026).** The picture behind the Live page, on desktop and phone, in
-  inline SVG and CSS. `src/lib/backdrop.ts` has the rules and no DOM: a game gives a scene (sport,
-  slate state, two edge colours), `featuredGame` picks the game a list stands for by the hero's own
-  rule, and `showScene` keeps it to two layers. The hero and every group in All games say what they
-  are about with `data-bg-*` (`sceneAttrs`, `listAttrs`). `src/components/Backdrop.tsx` watches
+- **Dynamic background (ez-026).** The picture behind the Live page, on desktop and phone, and behind
+  the phone's News, Manage feeds and Settings (ez-033), in inline SVG and CSS. `src/lib/backdrop.ts`
+  has the rules and no DOM: a game gives a scene (sport, slate state, two edge colours),
+  `featuredGame` picks the game a list stands for by the hero's own rule, and `showScene` keeps it to
+  two layers. The hero and every group in All games say what they are about with `data-bg-*`
+  (`sceneAttrs`, `listAttrs`). On the phone the lists of Recommended today say it too, because All
+  games is a view of its own there. `src/components/Backdrop.tsx` watches
   them with one IntersectionObserver on the middle fifth of the window: the section with most of it
   wins, and a near tie keeps the current one. The new layer fades in over the old one, which is
   hidden once it is covered. With one league picked there is no observer. `BackdropArt.tsx` draws
@@ -352,8 +354,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (`--scroll`) is on the sport layers only and stops at the planes, because the browser draws
   anything with a gradient or the grain again when it inherits a new one. `glowColor` changes a
   team's colour in two cases: a dark one is brightened until it shows, and white is toned down so
-  small text keeps 4.5:1. `Settings.dynamicBackground` (core `Prefs::dynamic_background`, on by
-  default) turns it off, and then nothing of it is rendered.
+  small text keeps 4.5:1. The phone's other pages have no games to follow, so `steadyScene`
+  (`src/mobile/lib/scene.ts`) gives them the picture at the top of Live, or of the sport picked in News,
+  and they keep it (`PageBackdrop`, with a little more scrim for their small text). The phone's battery
+  saver (`NativeState.powerSave`) keeps it still, as reduced motion does. `Settings.dynamicBackground`
+  (core `Prefs::dynamic_background`, on by default) turns it off, and then nothing of it is rendered.
 - **Add at game start (ez-020).** A scheduled game's sheet (desktop and phone) and its right-click
   menu (desktop) offer it while `WATCH_LATER_AUTO_ADD` is on. The rules are in
   `src/lib/addAtStart.ts`; `src/lib/useAddAtStart.ts` runs them on each snapshot, for `App` and
@@ -398,8 +403,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   manager below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
   Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches,
   and a knob for each tile's real stream delay). Esc closes it and focus
-  returns to the gear. The phone opens the same panel from its own list, with `touch`: buttons for the
-  knob, which answers keys only, and the open section's tab scrolled into view.
+  returns to the gear. `useSections` builds the sections, for this panel and for the phone, which shows
+  one at a time on pages of its own (`SettingsSection`, below), with `touch`: buttons for the knob, which
+  answers keys only.
 - **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
   the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move
   up / Move down, a switch to pause, Check now / Check all, Manage and Remove (10-second Undo). One
@@ -469,22 +475,38 @@ ADR-012; build and run steps in [`android.md`](android.md).
   add / remove are engine commands. The desktop never turns it on, so its snapshot has no
   `slots`. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser preview mirrors the
   commands approximately over the recorded frames (`src/bridge/browserSlots.ts`).
-- **Screens.** `MobileApp.tsx` (orchestrator), `stage.tsx` (one persistent wall ordered with CSS
-  `order`, so streams never remount; dock, nav, toast lane), `MobileTile.tsx` (player lifecycle,
-  overlays), `overlays.tsx` (Controls sheet, slab menu, swap sheet), `screens/` (Live, which
-  includes the game list; Settings, including the Director page with the shared switch margin;
-  and Phone). The gear in the top bar opens Settings; it is not a tab. Tokens in `src/theme/mobile.css`, layout in
+- **Screens (ez-033).** Three tabs, Live, Multiview and News, along the bottom, or on a 60 px rail
+  sideways (`LandscapeRail.tsx`). Settings is not a tab: the gear opens it as a page over any of them, and
+  the tabs stay. `MobileApp.tsx` is the orchestrator. `chrome.tsx` is what every page shares, all of it
+  opaque: the top bar, one rail of chips under it, section heads and the docked "on screen" bar.
+  `stage.tsx` has the one persistent wall, ordered with CSS `order` so streams never remount, the quick
+  controls, the tabs and the toast lane; `MobileTile.tsx` a tile's player and overlays; `Bench.tsx` the
+  games that wait off screen (`lib/bench.ts`); `Player.tsx` the bar, the score and the switches of the
+  player; `overlays.tsx` the Controls sheet, the tile menu and the swap sheet. `screens/` has Live, with All
+  games as a view of its own, News, Manage feeds and Settings. Tokens in `src/theme/mobile.css`, layout in
   `src/styles/mobile.css`. The stage ends above the nav, dock and toast lane, so the toast, the
   final card and the dock never overlap. Sideways the dock lies over the wall, so what a bottom game
-  shows at its lower edge moves up by `--m-lift`. With a sheet, a menu or Settings open the toast lane
-  sits on top of it (`data-over`), and presses go through it.
+  shows at its lower edge moves up by `--m-lift`. With the controls up in 1+3 the rail, the bench and the
+  dock stand beside the games instead (`data-framed`). With a sheet, a menu or Settings open the toast
+  lane sits on top of it (`data-over`), and presses go through it.
+- **One button on a game (ez-033).** `watchState` (`src/mobile/lib/watch.ts`) says what it does, in the lists,
+  on the featured game and on the game's page: play the tile that has the stream, find a stream and play
+  it, mark Add at game start (ez-020), or open the page. `beforeStart` (ez-035) and `unplayable` still
+  decide what is held back. `GameCard.tsx` draws it with the `…` menu, which has everything else: put it on
+  screen and stay on Live, select several, switch its stream, favorite a team. When two games are being
+  found, the last one asked for opens the player.
+- **Settings on the phone (ez-033).** `src/mobile/lib/settingsPages.ts` lists six groups; a group's pages are one
+  rail of chips. `PAGE_SECTION` says which page is one of the desktop's sections, the others are in
+  `screens/Settings.tsx`. A link in a shared section goes through `pageOfSection`. Breaks & display is not
+  there: its mpv switch does nothing on Android, and Dynamic background is under General.
 - **Native media.** `src/bridge/mobileNative.ts` → shell command `mobile_media`
   (`capabilities/mobile.json`, Android only) → inline plugin `endzone-mobile` →
   `EndZoneMediaPlugin.kt`. Kotlin events go through a Rust channel and come back as the
   `mobile-media` app event. `MediaPlaybackService` (foreground, `mediaPlayback`) owns the media
   session, notification, audio focus and wake/Wi-Fi locks; `MainActivity` keeps the WebView
   running in the background/PiP, sets `STREAM_MUSIC` and the PiP params. No Kotlin plugin command
-  is granted to the webview. `src/mobile/lib/focusPolicy.ts` decides mute/restore on focus.
+  is granted to the webview. `src/mobile/lib/focusPolicy.ts` decides mute/restore on focus. The state also
+  has the battery saver (`powerSave`), and a `power_save` event says when it changes.
 - **Scorebug OCR.** `ocr.rs` sends the same bands to `ScorebugOcrPlugin.kt` (ML Kit, bundled
   Latin model) through the inline plugin `endzone-ocr`, with a 3 s limit; on Android a failed
   read falls back to the core reader and five failures rest the reader for 60 s.
@@ -520,7 +542,8 @@ flowchart LR
 ```
 
 - **UI** (`src/updater/`): `useAppUpdate` runs one silent check 1500 ms after settings load (once per launch, no
-  interval) in the installed app, plus manual checks from Settings › Updates (desktop section 09, phone row 10).
+  interval) in the installed app, plus manual checks from Settings › Updates (desktop section 10; on the phone,
+  Settings › About).
   `updater.ts` is TM2's `tauriUpdater.ts`: it picks the desktop plugin or the Android commands by OS (not by UI, so
   `?mobile=1` on the desktop still uses the desktop updater), times checks out after 25 s, and maps download
   progress for `AppUpdateBanner`. `?simulateUpdate=1` fakes an update in a browser.

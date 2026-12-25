@@ -353,7 +353,7 @@ a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the word
 | And while anything is on? | As before: a game that is on leads. A final never leads |
 | What does the top event show before the start? | "Up next", the start day and time where the score goes, records, the channel, then a short matchup: recent results, season stats (5 on desktop, 3 on the phone), the betting line, the weather, and injuries (2 names a team, then a count) or the season series |
 | Its actions | Add at game start, and Full matchup, which opens the page. **Since ez-035 Watch and Select wait for the scheduled start** |
-| Which click opens the page? | A card's title, a row, Details in a game's menu, and Full matchup on an upcoming top event. A click on a card's picture still plays the game, as before (**since ez-035 it opens the page until the scheduled start**). On the phone, Catch me up under the top event opens its page |
+| Which click opens the page? | A card's title, a row, Details in a game's menu, and Full matchup on an upcoming top event. A click on a card's picture still plays the game, as before (**since ez-035 it opens the page until the scheduled start**). On the phone, Catch me up under the top event opens its page (**since ez-033 a tap on the top event does**) |
 | Tabs or sections on the page? | Sections on one scrolling page, in columns on desktop (**laid out again in ez-032**). The phone keeps its BOX, LEADERS and SCORING tabs for the numbers |
 | The page before the start | Recent results, season stats, season leaders; beside them the line, weather, injuries, series and the director score |
 | The page once the game is on | The score, the situation, win probability, the line score, team stats, leaders and scoring first. Under them the matchup without the season leaders |
@@ -450,7 +450,7 @@ answer. A few needed a choice, and Spectra has not decided these.
 Open:
 
 - **"Use mpv for MPEG-TS tuner streams" on the phone** (Settings › Breaks & display) does nothing on Android.
-  Should the phone leave it out? The section itself stays: since ez-026 it also has Dynamic background.
+  Should the phone leave it out? **Since ez-033 it does, as that spec's default** (last section of this page).
 - **The text of Stream delay** says "you can also nudge it on the tile itself". On the phone that is Score sync
   in Controls. Should the phone have its own words?
 - **The desktop has some of the same gaps.** Two quick changes in Manage feeds undo each other and a refused one
@@ -468,13 +468,13 @@ each. The others came up while building. Spectra has not decided any of them.
 
 | Question | Shipped default |
 |---|---|
-| Can it be turned off, or toned down? | On or off, in Settings › Breaks & display › Dynamic background. It starts on. Off is exactly the background from before. There is no intensity slider |
+| Can it be turned off, or toned down? | On or off, in Settings › Breaks & display › Dynamic background (on the phone, Settings › General). It starts on. Off is exactly the background from before. There is no intensity slider |
 | Whose colours are at the edges? | The two teams of the featured game in the section you are looking at. At the top of the page, the top event's |
 | What makes it change? | The section in the middle of the window: the top event, then each group in All games. The sections between those two keep the top event's |
 | Hockey | The cool arena light with rigs overhead, as drawn |
 | The marks on the horizon | Kept as drawn. Yard numbers, HALFWAY and the outfield distances are off-white at 26% and lean. CENTER COURT and CENTER ICE are smaller, upright and in the floor's colour at 18%; the spec's text has one style for all |
-| Battery saver on the phone | Only the system's reduced-motion setting is followed. The app does not read battery saver itself |
-| Multiview, News and Manage feeds | The still background, as before |
+| Battery saver on the phone | Only the system's reduced-motion setting is followed. **Since ez-033 the app reads battery saver too, and keeps the background still** |
+| Multiview, News and Manage feeds | The still background, as before. **Since ez-033 the phone's News, Manage feeds and Settings have the picture from the top of Live, held still** |
 | When exactly does it change? | When the next group fills more of the middle fifth of the window than the one before it, as the spec's text says. In the locked scroll picture for basketball it has already changed 87 px earlier |
 | The phone opens All games by status, not by league | The background follows the top game of each group, so it changes sport less often than on the desktop. Group by League goes league by league |
 | Games that are all over, and a day with none | The quiet look, lamps dimmed to 25%, on the field of the sport that was played. With no games at all it is a football field |
@@ -494,8 +494,8 @@ Open:
   or 3:1 for headings) because of the background. Where one bright line crosses a small label, like the edge
   of the roof behind "DEMO SLATE", the contrast on the line itself is lower, as in the locked pictures. Should
   the lines be fainter there?
-- **Not tried on a phone:** how smooth it is, what it costs in battery and heat, and whether the phone's power
-  saving also asks for reduced motion (`docs/android.md`, items 39 to 42).
+- **Not tried on a phone:** how smooth it is, and what it costs in battery and heat (`docs/android.md`, items 39
+  to 42).
 
 ## No stream before the scheduled start: defaults to confirm (ez-035, 2026-12-24)
 
@@ -539,7 +539,7 @@ decided any of these.
 | A smaller window (under 1376 px, like a Steam Deck) | The same columns. The line's and the director's text may take two lines there |
 | The phone's hero | Keeps the down, the ball, win probability and the home or away record, which the pictures leave out |
 | The phone's recent results | Both teams, as before. The picture shows one |
-| The phone's main button | The same one as in the lists: Find, Add, or the tile it is on. The picture says Watch |
+| The phone's main button | The same one as in the lists: Find, Add, or the tile it is on. The picture says Watch. **Since ez-033 the lists say Watch as well** |
 | Runs in basketball | The team's short name is beside the run. Before, nothing said whose it was |
 
 Open:
@@ -579,3 +579,48 @@ Open:
   with drawn sample logos, not with a real add-on's.
 - **Not tried on a phone or with a real controller.** The hints, R3 and hold A were checked in the browser and
   in tests.
+
+## The phone's redesign: defaults to confirm (ez-033, 2026-12-25)
+
+Spectra locked the pictures and the spec (FINAL-A) and asked that they work with the new background. The spec
+left the first three rows open and gave a default for each. The others came up while building: a picture shows
+something the app has no data for, leaves out a control the app already had, or does not say. Spectra has not
+decided any of them.
+
+| Question | Shipped default |
+|---|---|
+| Watch on a game that has no stream yet | One tap finds a stream and plays it. Switch stream, in the game's `…` menu, looks for another one. The other way would be to show what was found and let you pick |
+| "Use mpv for MPEG-TS tuner streams" on the phone | Not shown. It does nothing on Android |
+| The space above the docked "on screen" bar | Left clear. On the multiview, with Show and Remove, is further down the page |
+| Two Watch taps while both games are being looked up | The player opens for the last one. The first goes on screen without taking over |
+| A game that has not started | Add feed marks Add at game start (ez-020). The button then has a check and the start time |
+| A stream that plays only on the desktop | The button says Desktop, and is off. The pictures have no such state |
+| The words over the featured game | "Game of the hour" while it is on, "Up next" before, "Latest final" after. The pictures show only the first |
+| "All live" in All games | Every game, the ones that are on first, as in the picture. Live only is in the Filters sheet, and becomes a chip while it is on |
+| Worth a look | Not brought back (ez-029 took it off Live). Recommended today has its place under the featured game |
+| Are the controls up when Multiview opens? | No, as before: a tap brings them up for 4 seconds. The pictures have them up |
+| Layout in the quick controls | Goes between 1 + 3 and 2 × 2. Auto and one game are in Controls and in Settings |
+| Audio in the quick controls | Mutes or unmutes everything. The volume is in Controls |
+| The games that wait off screen | Listed beside or under the picture, best first, each with Swap in. One whose break is over says Put back |
+| The player's `…` and `⛶` | `…` opens the tile's menu with Controls in it. `⛶` opens Picture, for the shape and Score sync |
+| Back from the player | The tab it was opened from |
+| Top story on News | The newest one. The feeds don't say which matters most |
+| The Filters button on News | Beside Settings, because its rail is full. Each filter that is on is a chip you can remove |
+| The counts, the last update and Feed status on News | At the end of the page. The pictures leave them out |
+| Settings | A page over the tab you were on, and the tabs stay. A tap on a tab closes it |
+| What the rows of Settings say | What is really in each group. The pictures also name a start screen, game alerts, quality and licenses, which the app does not have |
+| Lower-third scorebug, off | Hides the score and clock on the games. The tile's number and PGM stay |
+| The background behind News and Settings | The one at the top of Live, held still. With a sport picked on News it is that sport's |
+| Battery saver | Keeps the background still on every page, as reduced motion does |
+| The red of the LIVE marks and of the count on Multiview | A little darker than in the pictures, so the white words on it reach 4.5:1 |
+
+Open:
+
+- **"Go to Home"** on the screen for no games leads to the tab that is called Live. The words are shared with
+  the desktop, so they were left alone. Should they say Live?
+- **The text of Stream delay** still says "you can also nudge it on the tile itself" (see ez-025 above).
+- **Small text on a line of the drawing.** News and Settings have more small text on the background than Live, so
+  it is a little darker there. By the average behind it every text is at least 4.5:1. On one bright line a
+  count on Live is 4.45:1.
+- **Not tried on a phone:** the reach of one thumb, TalkBack, the rail beside a camera cut-out, larger system
+  text, and the battery saver (`docs/android.md`, items 41 and 43 to 47).
