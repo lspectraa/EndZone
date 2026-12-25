@@ -58,7 +58,7 @@ fn is_picture_host(host: &str) -> bool {
     host == "img.youtube.com"
         || host
             .strip_suffix(".ytimg.com")
-            .is_some_and(|sub| matches!(sub.as_bytes(), [b'i'] | [b'i', b'0'..=b'9']))
+            .is_some_and(|sub| matches!(sub.as_bytes(), [b'i'] | [b'i', b'1'..=b'9']))
 }
 
 #[derive(Debug, Deserialize)]
@@ -256,6 +256,7 @@ mod tests {
             "https://i.ytimg.com@example.org/vi/abcDEF12345/hqdefault.jpg",
             "https://i.ytimg.com.example.org/vi/abcDEF12345/hqdefault.jpg",
             "https://evil-i.ytimg.com/vi/abcDEF12345/hqdefault.jpg",
+            "https://i0.ytimg.com/vi/abcDEF12345/hqdefault.jpg",
             "https://i10.ytimg.com/vi/abcDEF12345/hqdefault.jpg",
             "https://ytimg.com/vi/abcDEF12345/hqdefault.jpg",
             "https://127.0.0.1/vi/abcDEF12345/hqdefault.jpg",
