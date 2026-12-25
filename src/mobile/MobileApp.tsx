@@ -1066,8 +1066,9 @@ export function MobileApp({
       const tile = s?.tiles.find((t) => t.index === at);
       if (!tile) {
         void findChannel(ch, (found) =>
+          // Pressed again before its tile showed up: still one add.
           setPendingAdds((cur) => [
-            ...cur,
+            ...cur.filter((p) => !(p.channel && p.tile === found)),
             { tile: found, gameId: null, channel: ch, replace: null, at: snapRef.current?.now ?? 0 },
           ]),
         );

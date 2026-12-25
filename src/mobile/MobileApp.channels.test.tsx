@@ -98,6 +98,17 @@ describe('channel cards on the phone (ez-030)', () => {
     expect(sent('add_slot')).toHaveLength(1);
   });
 
+  it('pressed twice before its tile shows up, it is still added once', async () => {
+    const { bridge, user, push, sent, section } = await setup(board([0, 1, 2]));
+    await user.click(section.getByRole('button', { name: ADD }));
+    await user.click(section.getByRole('button', { name: ADD }));
+    expect(bridge.watchChannel).toHaveBeenCalledTimes(2);
+    await push(board([0, 1, 2], [channelTile(4)]));
+    await waitFor(() => expect(sent('add_slot')).not.toEqual([]));
+    await push(board([0, 1, 2], [channelTile(4)]));
+    expect(sent('add_slot')).toEqual([{ type: 'add_slot', tile: 4 }]);
+  });
+
   it('a channel that is on screen comes off, like Remove tile', async () => {
     const { bridge, user, sent, section } = await setup(board([0, 1, 4], [channelTile(4)]));
     await user.click(section.getByRole('button', { name: ON }));
