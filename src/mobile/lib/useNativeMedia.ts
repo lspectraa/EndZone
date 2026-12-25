@@ -12,7 +12,7 @@ export interface MediaSessionInfo {
 interface Options {
   media: NativeMedia;
   session: MediaSessionInfo;
-  /** Background audio is on (Settings › Phone). */
+  /** Background audio is on (Settings › Playback › Phone). */
   background: boolean;
   /** Auto picture-in-picture when leaving the app. */
   pipAllowed: boolean;
@@ -34,6 +34,8 @@ export interface NativeView {
   systemVolume: number | null;
   systemMax: number | null;
   notifications: NativeState['notifications'];
+  /** The phone's battery saver is on. */
+  powerSave: boolean;
   background: boolean;
   setSystemVolume: (level: number) => void;
   enterPip: () => void;
@@ -89,6 +91,9 @@ export function useNativeMedia(o: Options): NativeView {
         case 'volume':
           setState((s) => (s ? { ...s, systemVolume: e.level, systemMax: e.max } : s));
           break;
+        case 'power_save':
+          setState((s) => (s ? { ...s, powerSave: e.on } : s));
+          break;
         case 'media_action':
           if (e.action === 'stop') cb.current.onStop();
           else if (e.action === 'mute') cb.current.onMute(true);
@@ -133,6 +138,7 @@ export function useNativeMedia(o: Options): NativeView {
     systemVolume: state ? state.systemVolume : null,
     systemMax: state ? state.systemMax : null,
     notifications: state?.notifications ?? 'unknown',
+    powerSave: state?.powerSave ?? false,
     background,
     setSystemVolume: useCallback(
       (level: number) => void media.command({ type: 'set_system_volume', level }).then(take),

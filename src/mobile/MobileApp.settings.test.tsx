@@ -249,7 +249,7 @@ describe('the phone’s Settings (ez-033)', () => {
     let state: SourcesState = { sources: [], tiles: [], entries: [] };
     vi.mocked(bridge.listSources).mockImplementation(async () => state);
     const { user } = await open(undefined, bridge);
-    expect(await settings().findByText('None added · EndZone ships with none')).toBeInTheDocument();
+    expect(await settings().findByText('None added yet')).toBeInTheDocument();
     await user.click(row(/Add-on sources/));
     expect(heading()).toHaveTextContent('Sources');
     state = { ...state, entries: [entry] };

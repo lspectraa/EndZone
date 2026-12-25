@@ -52,8 +52,8 @@ describe('the phone’s Sources card (ez-033)', () => {
     expect(line({ enabled: false })).toBe('1 added');
   });
 
-  it('with none, says that EndZone brings none', () => {
-    expect(line()).toBe('None added · EndZone ships with none');
-    expect(sourcesLine({ sources: [] })).toBe('None added · EndZone ships with none');
+  it('says so when there is none', () => {
+    expect(line()).toBe('None added yet');
+    expect(sourcesLine({ sources: [] })).toBe('None added yet');
   });
 });

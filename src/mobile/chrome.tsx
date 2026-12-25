@@ -1,4 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Backdrop } from '../components/Backdrop';
+import type { BackdropScene } from '../lib/backdrop';
 import { useRowScroll } from '../lib/useRowScroll';
 import { Icon } from './parts';
 
@@ -7,6 +9,16 @@ import { Icon } from './parts';
  * docked "on screen" bar over the bottom tabs. All of it is opaque, so neither the dynamic
  * background (ez-026) nor a card that scrolls under it shows through.
  */
+
+/** The dynamic background behind a page that keeps one picture (`steadyScene`). Live has its own. */
+export function PageBackdrop({ scene, still }: { scene: BackdropScene; still?: boolean }) {
+  const at = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={at} className="m-steady">
+      <Backdrop page={at} top={scene} locked still={still} />
+    </div>
+  );
+}
 
 /** Sticks to the top of the page: a top bar, and at most one rail. */
 export function PageChrome({ children }: { children: ReactNode }) {

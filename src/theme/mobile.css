@@ -51,6 +51,8 @@
   --m-live: #d13b31;
   --m-live-ink: #fff;
   --m-live-line: #e5483d;
+  /* over the dynamic background of a page with small text on it */
+  --m-scrim: rgba(7, 8, 10, 0.3);
   /* labels on artwork and video */
   --m-art-plate: rgba(7, 8, 10, 0.78);
   /* the edge around a score on artwork */

@@ -16,7 +16,7 @@ export function sourcesSummary(entries: readonly SourceEntry[]): string {
  */
 export function sourcesLine({ sources, entries = [] }: Pick<SourcesState, 'sources' | 'entries'>): string {
   const added = entries.length || sources.length;
-  if (added === 0) return 'None added · EndZone ships with none';
+  if (added === 0) return 'None added yet';
   const on = entries.filter((e) => e.enabled);
   const working = on.filter((e) => e.status === 'working').length;
   const failing = on.filter((e) => e.status === 'failing').length;

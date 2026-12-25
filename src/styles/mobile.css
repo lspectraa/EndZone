@@ -32,6 +32,10 @@
     radial-gradient(520px 300px at 10% -6%, var(--amber-soft), transparent 62%), var(--grain);
   opacity: 0.6;
 }
+/* A page is see-through and has this band itself (`.m-page::before`). Two would be twice as bright. */
+.m-app[data-covered='1']::before {
+  display: none;
+}
 .m-app[data-nav='1'] {
   --nav-s: calc(var(--m-nav-h) + var(--m-bot));
 }
@@ -79,8 +83,9 @@
   z-index: 1;
   background: var(--bg);
 }
-/* A page is see-through, so the dynamic background (ez-026) shows around and between its cards. The
-   multiview keeps playing under it, unseen, the way a tile that is off screen does. */
+/* A page is see-through, so the dynamic background (ez-026) shows around and between its cards: Live's
+   own, or the one picture of News and Settings. The multiview keeps playing under it, unseen, the way
+   a tile that is off screen does. */
 .m-page {
   bottom: calc(var(--nav-s) + var(--lane-s));
   z-index: 10;
@@ -102,6 +107,11 @@
   background:
     radial-gradient(520px 300px at 10% -6%, var(--amber-soft), transparent 62%),
     linear-gradient(115deg, transparent 0 58%, var(--amber-soft) 58% 66%, transparent 66%);
+}
+/* News and Settings have small text on the page itself. Where a line of the drawing crosses it, it
+   still reads at 4.5:1 with a little more scrim than Live has. */
+.m-steady .bgd-veil {
+  background-color: var(--m-scrim);
 }
 .m-page-in {
   padding-bottom: 8px;

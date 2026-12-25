@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
@@ -57,6 +58,10 @@ class ImmersiveArgs {
 class VolumeArgs {
   var level: Int = 0
 }
+
+/** The phone's battery saver is on. The UI then keeps its dynamic background still. */
+internal fun powerSave(ctx: Context): Boolean =
+  (ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
 
 /**
  * The phone side of `mobile_media` (src-tauri/src/mobile.rs): background audio session,
@@ -158,6 +163,7 @@ class EndZoneMediaPlugin(private val activity: Activity) : Plugin(activity) {
     o.put("insets", insetsJson())
     o.put("notifications", notifications())
     o.put("sessionActive", MediaBus.sessionActive)
+    o.put("powerSave", powerSave(activity))
     return o
   }
 

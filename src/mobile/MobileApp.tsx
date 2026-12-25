@@ -78,6 +78,7 @@ import {
 import { newLivePlace } from './lib/livePlace';
 import { TAB_NAME, type Tab } from './lib/nav';
 import { NEWS_START, type PhoneNewsFilters } from './lib/news';
+import { steadyScene } from './lib/scene';
 import { PAGE_SECTION, pageAbove, pageOfSection, settingsPage, type SettingsPage } from './lib/settingsPages';
 import { BreakNote, PlayerBar, PlayerSwitches, ScoreCard } from './Player';
 import type { TileRole } from './MobileTile';
@@ -103,7 +104,7 @@ import {
   SettingsList,
 } from './screens/Settings';
 import { Bench, OnScreenRows, type RowActions } from './Bench';
-import { PageChrome, TopBar } from './chrome';
+import { PageBackdrop, PageChrome, TopBar } from './chrome';
 import { DirectorQueue, Dock, NavBar, ToastLane, Wall, type LaneToast, type WallTile } from './stage';
 import { publishNewsArt } from '../lib/newsArtStore';
 import { sourcesLine } from '../lib/sourcesText';
@@ -1571,6 +1572,13 @@ export function MobileApp({
       appUpdate={appUpdate}
     />
   );
+  /** Behind News, Manage feeds and Settings. Live has its own, which follows the page. */
+  const backdrop = settings.dynamicBackground && (
+    <PageBackdrop
+      scene={steadyScene(snap, tab === 'news' ? newsFilters.sport : 'all')}
+      still={native.powerSave}
+    />
+  );
   const appStyle = {} as CSSProperties;
 
   return (
@@ -1801,6 +1809,7 @@ export function MobileApp({
                 void bridge.retryData().catch(() => undefined);
               }}
               suppressNotice={!!snap?.dataStatus && connectQuiet.hidden(snap.dataStatus.kind)}
+              still={native.powerSave}
               onTile={openPlayer}
               onPlay={playGame}
               onSwitchStream={findAnother}
@@ -1850,6 +1859,7 @@ export function MobileApp({
               }}
             />
           )}
+          {tab === 'news' && backdrop}
           {tab === 'news' && (
             <News
               bridge={bridge}
@@ -1883,6 +1893,7 @@ export function MobileApp({
           aria-hidden={inSettings ? true : undefined}
           inert={inSettings ? true : undefined}
         >
+          {backdrop}
           <Feeds
             bridge={bridge}
             settings={settings}
@@ -2074,6 +2085,7 @@ export function MobileApp({
           backLayer={BACK.settings}
           onClose={closeSettings}
         >
+          {backdrop}
           <SettingsFrame page={page} onPage={setPage} onClose={closeSettings}>
             {page == null && (
               <SettingsList

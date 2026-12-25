@@ -10,12 +10,11 @@ import { TeamLogo } from '../../components/TeamLogo';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
 import { pageScene, sceneAttrs, sceneOf } from '../../lib/backdrop';
 import { BACK, useBackLayer } from '../../lib/backStack';
-import { showsOnBoard } from '../../lib/boards';
 import { dayLists } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { clipStrip } from '../../lib/clips';
-import { liveSummary, pickHero } from '../../lib/hero';
+import { liveSummary } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
 import { DAY_LIST_CAP, HERO_KICKERS } from '../../lib/liveConfig';
 import {
@@ -27,7 +26,7 @@ import {
   type LiveFilters,
 } from '../../lib/liveFilters';
 import { loadLiveView, loadPinned, PHONE_VIEW_DEFAULTS, saveLiveView, savePinned } from '../../lib/livePrefs';
-import { gameReason, inRankOrder, topGame } from '../../lib/recommend';
+import { gameReason, inRankOrder } from '../../lib/recommend';
 import { startParts } from '../../lib/matchup';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
@@ -42,6 +41,7 @@ import { DirectorQueue } from '../stage';
 import { WinBar } from '../WinBar';
 import { Icon } from '../parts';
 import { newLivePlace, type LivePlace } from '../lib/livePlace';
+import { topEvent } from '../lib/scene';
 import {
   breakClock,
   downLine,
@@ -104,6 +104,7 @@ export function Home({
   onDataSettings,
   startAdds = null,
   follow = null,
+  still = false,
 }: {
   snap: UiSnapshot;
   settings: Settings;
@@ -119,6 +120,8 @@ export function Home({
   onRetry: () => void;
   /** The can't-connect notice is dismissed; other notices still show. */
   suppressNotice?: boolean;
+  /** The phone's battery saver is on: the dynamic background keeps still. */
+  still?: boolean;
   /** Watch this tile full screen. */
   onTile: (tile: number) => void;
   /** Find a stream for the game and watch it. */
@@ -187,13 +190,7 @@ export function Home({
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
   const fg = gameFor(snap, ft);
-  // ADR-017: the featured tile leads while it plays a stream. With scores and no streams the
-  // tiles only hold the first few games of the board, so the top game leads instead: one that is
-  // on, else the best of today's. See docs/adrs/017-top-game-ranking.md.
-  const today = inRankOrder(snap.games.filter((g) => showsOnBoard(g, snap.now)));
-  const top = topGame(today);
-  const hero =
-    (ft?.source ? fg : undefined) ?? pickHero(today, [], top ? [top] : [])?.game ?? today[0] ?? snap.games[0];
+  const hero = topEvent(snap);
   const ds = suppressNotice ? null : snap.dataStatus;
   // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
   const [view, setView] = useState(() => loadLiveView('cards', PHONE_VIEW_DEFAULTS));
@@ -272,6 +269,7 @@ export function Home({
           page={pageRef}
           top={pageScene(allGames ? null : hero, allGames ? listed : sportBoard, sport !== 'all', playing)}
           locked={sport !== 'all'}
+          still={still}
         />
       )}
       <PageChrome>

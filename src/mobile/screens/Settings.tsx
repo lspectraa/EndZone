@@ -178,7 +178,7 @@ export function LookPage({ settings, onDynamic }: { settings: Settings; onDynami
         checked={settings.dynamicBackground}
         onChange={onDynamic}
         label={BACKDROP_TEXT.setting}
-        sub={BACKDROP_TEXT.settingNote}
+        sub={BACKDROP_TEXT.phoneNote}
       />
     </div>
   );

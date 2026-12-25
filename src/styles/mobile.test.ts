@@ -317,12 +317,29 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
 
   it('pages are see-through for the dynamic background, and everything on them is opaque (ez-026)', () => {
     expect(rule(phone, '.m-page').background).toBe('transparent');
-    // The multiview plays on under a page. It must not be what shows through.
+    // The multiview plays on under a page. It must not be what shows through, nor the app's own still
+    // band: the page has that itself, and with the dynamic background off it looks as it always did.
     expect(rule(phone, ".m-app[data-covered='1'] .m-stage").opacity).toBe('0');
+    expect(rule(phone, ".m-app[data-covered='1']::before").display).toBe('none');
     const opaque = /^(#[0-9a-f]{6}|var\(--bg\))$/;
     for (const surface of ['.m-chrome', '.m-pagedock'])
       expect(rule(phone, surface).background, surface).toMatch(opaque);
-    for (const surface of ['.m-mvbar', '.m-nav', '.m-railnav', '.m-tv', '.m-grow', '.m-mini', '.m-lnote']) {
+    const cards = [
+      '.m-tv',
+      '.m-grow',
+      '.m-mini',
+      '.m-lnote',
+      '.m-nlead',
+      '.m-ncard',
+      '.m-feedlist .feed-row',
+    ];
+    const settings = [
+      '.m-srccard',
+      '.m-setlist',
+      '.m-setbody .m-card',
+      "[data-ui='mobile'] .m-app .set-screen .box",
+    ];
+    for (const surface of ['.m-mvbar', '.m-nav', '.m-railnav', ...cards, ...settings]) {
       const name = /^var\((--m-[\w-]+)\)$/.exec(rule(phone, surface).background ?? '')?.[1];
       expect(token(name ?? ''), surface).toMatch(opaque);
     }
@@ -331,6 +348,11 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
       expect(rule(phone, '.m-hero.billboard').background).toContain(`var(${name})`);
       expect(token(name)).toMatch(opaque);
     }
+  });
+
+  it('a page with small text on it has a little more scrim over the drawing than Live', () => {
+    expect(rule(phone, '.m-steady .bgd-veil')).toEqual({ 'background-color': 'var(--m-scrim)' });
+    expect(token('--m-scrim')).toBe('rgba(7, 8, 10, 0.3)');
   });
 
   it.each([
