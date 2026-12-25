@@ -13,10 +13,10 @@ import { Switch } from '../parts';
 import { NewsRail } from './NewsRail';
 
 /**
- * Manage feeds on the phone, the last chip of News's rail (ez-033). Reorder, Rename and Sport and team are in each row's menu (no drag
- * handle: the PF1 frame has none, and touch drag is unreliable in the webview). Add stays at the
- * bottom. As on the desktop: the failing-feed band with Fix it, Check all, and Where stories show
- * (with the phone-only Pictures on mobile data).
+ * Manage feeds on the phone, the last chip of News's rail (ez-033). Reorder, Rename and Sport and
+ * team are in each row's menu (no drag handle: the PF1 frame has none, and touch drag is unreliable
+ * in the webview). Add stays at the bottom. As on the desktop: the failing-feed band with Fix it,
+ * Check all, and Where stories show (with the phone-only Pictures on mobile data).
  */
 export function Feeds({
   bridge,
