@@ -372,11 +372,6 @@ impl Bout {
         let [a, b] = &self.fighters;
         format!("{} vs. {}", a.last_name, b.last_name)
     }
-
-    /// The round that is on counts among the championship rounds.
-    pub fn championship_round(&self) -> bool {
-        self.phase.fighting() && self.round >= CHAMPIONSHIP_ROUND
-    }
 }
 
 /// Rounds in a bout, from `format.regulation.periods`.

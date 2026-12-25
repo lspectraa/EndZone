@@ -523,6 +523,26 @@ mod tests {
     }
 
     #[test]
+    fn a_surname_on_a_fight_card_does_not_tag_a_headline() {
+        let mut card =
+            crate::model::test_support::card_game("card", crate::fight::test_support::six_bouts());
+        card.starts_at = Some(0);
+        card.away.name = "Brendan Allen".into();
+        card.away.short_name = "Allen".into();
+        card.away.abbr = "Allen".into();
+        let story = "Allen throws four touchdowns in the win";
+        let mut item = headline(story);
+        annotate(&mut item, &[card.clone()], &[], 1_000);
+        assert_eq!((item.teams.len(), &item.game_id), (0, &None));
+
+        // The same sides on a football board are found, so it is the sport that keeps them out.
+        card.sport = Sport::ProFootball;
+        let mut item = headline(story);
+        annotate(&mut item, &[card], &[], 1_000);
+        assert_eq!(item.game_id.as_deref(), Some("card"));
+    }
+
+    #[test]
     fn sport_tag_beats_inference() {
         let mut football = game("fb");
         football.sport = Sport::CollegeFootball;

@@ -2234,4 +2234,47 @@ mod tests {
         nfl.status = GameStatus::Scheduled;
         nfl
     }
+
+    #[test]
+    fn a_search_finds_a_card_by_its_name_or_by_anyone_on_it() {
+        use crate::fight::test_support::{fighter, six_bouts};
+        let mut bouts = six_bouts();
+        bouts[0].fighters[1] = fighter("x", "Jiří Procházka");
+        let card = crate::model::test_support::card_game("card", bouts);
+        let games = [dolphins_game(), card];
+        let found = |query: &str| {
+            let words = query_words(query);
+            games
+                .iter()
+                .filter(|g| query_names_game(&words, g, &games))
+                .map(|g| g.id.as_str())
+                .collect::<Vec<_>>()
+        };
+        for query in [
+            "UFC 900",
+            "am2 bm2",
+            "Alan Ap1",
+            "Procházka",
+            "jiri prochazka",
+        ] {
+            assert_eq!(found(query), ["card"], "{query}");
+        }
+        assert_eq!(found("Dolphins"), ["mia-gb"]);
+        for query in ["UFC 901", "Am2 Dolphins"] {
+            assert!(found(query).is_empty(), "{query}");
+        }
+    }
+
+    #[test]
+    fn an_add_on_title_that_names_the_card_says_so() {
+        let bouts = crate::fight::test_support::six_bouts();
+        let card = crate::model::test_support::card_game("card", bouts);
+        let games = [dolphins_game(), card];
+        let hit = |title: &str| catalog_query_hit(&games, "UFC 900", title, "");
+        let (id, label, reason) = hit("UFC 900 Main Card").expect("the card's own name");
+        assert_eq!(id.as_deref(), Some("card"));
+        assert_eq!(label, "UFC 900: Am2 vs. Bm2");
+        assert_eq!(reason, "Title names UFC 900: Am2 vs. Bm2");
+        assert!(hit("UFC 899 Main Card").is_none());
+    }
 }

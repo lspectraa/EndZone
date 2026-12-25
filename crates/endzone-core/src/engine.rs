@@ -5707,6 +5707,147 @@ mod tests {
         assert!(!ht_json.contains("teamStats") && !ht_json.contains("\"detail\""));
     }
 
+    /// Six bouts with the one at `i` in this phase and every bout before it over.
+    fn card_at(i: usize, phase: BoutPhase, round: u8, clock_secs: u32) -> Game {
+        use crate::fight::test_support::{set, six_bouts};
+        let mut bouts = six_bouts();
+        for over in &mut bouts[..i] {
+            set(over, BoutPhase::Over, 3, 0);
+        }
+        set(&mut bouts[i], phase, round, clock_secs);
+        crate::model::test_support::card_game("card", bouts)
+    }
+
+    #[test]
+    fn a_fight_card_says_which_bout_it_is_at_and_where_that_bout_is() {
+        let labels = |g: Game| {
+            let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+            e.set_tiles(vec![tile(0, "card")], BTreeMap::new());
+            e.ingest_scoreboard(0, vec![g]);
+            let view = e.tick(0).games.remove(0);
+            (view.status, view.clock_label, view.situation_label)
+        };
+        let mut judges = card_at(5, BoutPhase::Over, 5, 0);
+        {
+            let card = judges.fight_card.as_mut().unwrap();
+            card.bouts[5].result = None;
+            judges.status = card.roll_up("STATUS_IN_PROGRESS", "in").0;
+        }
+        let prelim = "Ap1 vs. Bp1";
+        for (game, status, clock, bout) in [
+            (
+                card_at(0, BoutPhase::Scheduled, 0, 0),
+                GameStatus::Scheduled,
+                "PRE",
+                "",
+            ),
+            (
+                card_at(2, BoutPhase::Walkouts, 0, 0),
+                GameStatus::InProgress,
+                "Walkouts",
+                prelim,
+            ),
+            (
+                card_at(2, BoutPhase::InRound, 2, 194),
+                GameStatus::InProgress,
+                "R2 3:14",
+                prelim,
+            ),
+            (
+                card_at(2, BoutPhase::BetweenRounds, 2, 0),
+                GameStatus::InProgress,
+                "End R2",
+                prelim,
+            ),
+            (
+                card_at(2, BoutPhase::Over, 3, 0),
+                GameStatus::Intermission,
+                "Up next",
+                "Ap2 vs. Bp2",
+            ),
+            (judges, GameStatus::InProgress, "Fight over", "Am2 vs. Bm2"),
+            (
+                card_at(5, BoutPhase::Over, 5, 0),
+                GameStatus::Final,
+                "FINAL",
+                "",
+            ),
+        ] {
+            assert_eq!(labels(game), (status, clock.into(), bout.into()));
+        }
+    }
+
+    #[test]
+    fn a_card_on_a_delayed_stream_tells_no_result_before_the_stream_does() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut late = tile(0, "card");
+        late.delay_ms = 30_000;
+        e.set_tiles(vec![late], BTreeMap::new());
+        e.ingest_scoreboard(1_000, vec![card_at(2, BoutPhase::InRound, 2, 194)]);
+
+        let early = e.tick(1_000).games.remove(0);
+        assert!(early.score_pending);
+        assert_eq!(
+            (early.clock_label, early.situation_label),
+            Default::default()
+        );
+        let card = early.fight_card.expect("the card as it was announced");
+        assert_eq!(card.bouts.len(), 6);
+        assert_eq!(card.at, None);
+        for bout in &card.bouts {
+            assert_eq!((bout.phase, bout.round), (BoutPhase::Scheduled, 0));
+            assert_eq!(bout.result, None);
+        }
+
+        let shown = e.tick(31_000).games.remove(0);
+        assert!(!shown.score_pending);
+        let card = shown.fight_card.as_ref().unwrap();
+        assert_eq!(card.at, Some(2));
+        assert!(card.bouts[..2].iter().all(|b| b.result.is_some()));
+        let json = serde_json::to_string(&shown).unwrap();
+        assert!(
+            json.contains("\"fightCard\":{\"promotion\":\"ufc\""),
+            "{json}"
+        );
+        assert!(json.contains("\"phase\":\"in_round\",\"round\":2,\"clockSecs\":194"));
+        let football = serde_json::to_string(&engine().tick(0).games[0]).unwrap();
+        assert!(!football.contains("fightCard"));
+    }
+
+    /// The same reads line a football stream up. A fight broadcast also puts up the time of a
+    /// finish, so nothing is taken from its clock: not the delay, not the label.
+    #[test]
+    fn a_clock_on_a_fight_broadcast_sets_no_delay_and_no_label() {
+        let watch = |feed: &dyn Fn(u32) -> Game| {
+            let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+            let id = feed(0).id;
+            e.set_tiles(vec![tile(0, "a"), tile(1, &id)], BTreeMap::new());
+            for i in 0..=6 {
+                let left = 300 - i * 10;
+                e.ingest_scoreboard(u64::from(i) * 10_000, vec![game("a"), feed(left)]);
+            }
+            let mut last = None;
+            for n in 1..=12u32 {
+                // What the feed had forty seconds ago.
+                let left = 280 - n;
+                let clock = format!("{}:{:02}", left / 60, left % 60);
+                let words = ["1ST", &clock, "CWT", "0", "IWS", "0"];
+                let shown = send_words(&mut e, 60_000 + u64::from(n) * 1_000, &words);
+                last = shown.tiles[1].screen_clock.clone();
+            }
+            (e.tiles[1].delay_ms, last)
+        };
+        let (delay, clock) = watch(&|left| Game {
+            period: 1,
+            clock_secs: left,
+            ..game("foot")
+        });
+        assert!((38_000..=42_000).contains(&delay), "{delay}");
+        assert!(clock.is_some());
+        let round_one = |left| card_at(0, BoutPhase::InRound, 1, left);
+        assert_eq!(watch(&round_one), (0, None));
+    }
+
     #[test]
     fn game_view_lists_the_feed_broadcasts() {
         use crate::model::Broadcast;

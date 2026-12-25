@@ -320,6 +320,39 @@ mod tests {
     }
 
     #[test]
+    fn a_fight_card_is_as_far_along_as_its_bouts_and_lists_everyone_on_it() {
+        use crate::fight::test_support::{set, six_bouts};
+        use crate::fight::BoutPhase;
+        use crate::ranking::UserProfile;
+        let mut bouts = six_bouts();
+        for over in &mut bouts[..3] {
+            set(over, BoutPhase::Over, 3, 0);
+        }
+        set(&mut bouts[3], BoutPhase::InRound, 2, 194);
+        let g = input(&crate::model::test_support::card_game("card", bouts));
+
+        assert_eq!((g.sport, g.league_id.as_str()), (SportId::Other, "mma"));
+        // Three of six bouts, whatever the round. The spec's row for a sport like this is 0 to 1.
+        let progress = g.progress.as_ref().expect("the round is on screen");
+        assert_eq!((progress.elapsed, progress.is_overtime), (0.5, false));
+        let cfg = RankingConfig::default();
+        assert_eq!(cfg.sports.of(g.sport).total_regulation, Some(1.0));
+
+        // The main event's two are the sides, and the other ten count as favorites too.
+        assert_eq!((&*g.away_team_id, &*g.home_team_id), ("mma:m2a", "mma:m2b"));
+        assert_eq!(g.undercard_ids.len(), 10);
+        let starred = |id: &str| UserProfile {
+            favorite_team_ids: std::iter::once(id.to_string()).collect(),
+            ..UserProfile::default()
+        };
+        for on_the_card in ["mma:m2b", "mma:m1a", "mma:e1b"] {
+            assert!(starred(on_the_card).has_favorite_in(&g), "{on_the_card}");
+        }
+        assert!(!starred("mma:somebody").has_favorite_in(&g));
+        assert!(!starred("pro_football:e1b").has_favorite_in(&g));
+    }
+
+    #[test]
     fn progress_is_minutes_on_a_clock_and_outs_in_baseball() {
         let minutes = |sport, period, clock| elapsed(&of_sport(sport, period, clock));
         assert_eq!(minutes(Sport::ProFootball, 1, 900), 0.0);
