@@ -234,7 +234,7 @@ export function Home({
   };
   const onChange = (next: LiveFilters) => writeView({ ...view, ...next });
   const onClear = () => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' });
-  // A pick that went on screen (or stopped being in play) leaves the tray.
+  // A pick that went on screen (or stopped being in play) leaves the selection.
   const chosen = snap.games.filter((g) => picked.includes(g.id) && selectable(g, { snap, shown }));
   // No more picks than free screens: a later pick would replace an earlier one (2026-12-12 E3).
   const full = chosen.length >= room;
