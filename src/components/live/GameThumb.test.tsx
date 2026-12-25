@@ -57,6 +57,27 @@ describe('GameThumb', () => {
     expect(container.querySelector('svg.tsvg')).toHaveAttribute('preserveAspectRatio', 'none');
   });
 
+  it('stands the marks at the sides, and smaller, on the phone’s half-width card (ez-033)', () => {
+    const at = (corners?: boolean) => {
+      const { container, unmount } = render(
+        <GameThumb paint={paint({ width: 164, height: 96 })} corners={corners} />,
+      );
+      const marks = ['CWT', 'IWS'].map((abbr) => {
+        const { left, top, width } = (container.querySelector(`[data-team="${abbr}"]`) as HTMLElement).style;
+        return { left: parseFloat(left), top, width: Number(width.match(/min\(([\d.]+)cqw/)?.[1]) };
+      });
+      unmount();
+      return marks;
+    };
+    const [away, home] = at(true);
+    const [mid] = at();
+    // Mirrored about the middle, level, and out of the way of the scores and the clock.
+    expect(away!.left + home!.left).toBe(100);
+    expect(away!.left).toBeLessThan(mid!.left);
+    expect(away!.top).toBe(home!.top);
+    expect(away!.width).toBeLessThan(mid!.width);
+  });
+
   it('draws the art for a look and a monogram when there is no logo', () => {
     const { container } = render(<GameThumb paint={paint()} />);
     expect(container.querySelector('svg.tsvg')).toBeTruthy();

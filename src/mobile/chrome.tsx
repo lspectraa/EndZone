@@ -1,0 +1,158 @@
+import { useRef, type ReactNode } from 'react';
+import { useRowScroll } from '../lib/useRowScroll';
+import { Icon } from './parts';
+
+/**
+ * The phone's own chrome around a page (ez-033): the top bar, one rail of chips under it, and the
+ * docked "on screen" bar over the bottom tabs. All of it is opaque, so neither the dynamic
+ * background (ez-026) nor a card that scrolls under it shows through.
+ */
+
+/** Sticks to the top of the page: a top bar, and at most one rail. */
+export function PageChrome({ children }: { children: ReactNode }) {
+  return <div className="m-chrome">{children}</div>;
+}
+
+/** The wordmark, then the page's own buttons. */
+export function TopBar({ children }: { children?: ReactNode }) {
+  return (
+    <div className="m-tab">
+      <span className="m-wm" role="img" aria-label="EndZone">
+        <Icon name="goal" />
+        End<i>Zone</i>
+      </span>
+      <span className="m-sp" />
+      {children}
+    </div>
+  );
+}
+
+/** "13 live", with the red mark. */
+export function LivePill({ count }: { count: number }) {
+  return (
+    <span className="m-chipn">
+      <span className="m-dot" aria-hidden="true" /> {count} live
+    </span>
+  );
+}
+
+export function SettingsButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="m-ib sq" aria-label="Settings" onClick={onClick}>
+      <Icon name="gear" />
+    </button>
+  );
+}
+
+/** One row of slanted chips that scrolls sideways. A page has one at the most. */
+export function ChipRail({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useRowScroll(ref);
+  return (
+    <section className="m-chiprail" aria-label={label} ref={ref}>
+      {children}
+    </section>
+  );
+}
+
+/** A chip on the rail. `tone`: paper is the picked sport, amber the picked list or an active filter. */
+export function RailChip({
+  on,
+  tone = 'paper',
+  name,
+  menu = false,
+  onClick,
+  children,
+}: {
+  /** Pressed or not. Omitted for a chip that is a plain button (Back, Filters). */
+  on?: boolean;
+  tone?: 'paper' | 'amber';
+  /** The accessible name, when the words on the chip are not enough. */
+  name?: string;
+  /** Opens a sheet. */
+  menu?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={`m-fchip ${tone}`}
+      aria-pressed={on}
+      aria-label={name}
+      aria-haspopup={menu ? 'dialog' : undefined}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * The docked bar at the end of a page. It is in the page's own flow and sticks to its bottom, so the
+ * last row can always scroll clear of it.
+ */
+export function PageDock({ children, label }: { children: ReactNode; label?: string }) {
+  return (
+    <div className="m-pagedock" role={label ? 'region' : undefined} aria-label={label}>
+      {children}
+    </div>
+  );
+}
+
+/** "4 on screen · MVU–GBU PGM · Open MV ›": the whole bar opens the multiview. */
+export function OnScreenBar({
+  count,
+  program,
+  onOpen,
+}: {
+  count: number;
+  /** The program tile's game or stream. */
+  program: string | null;
+  onOpen: () => void;
+}) {
+  return (
+    <PageDock>
+      <button type="button" className="m-mvbar" onClick={onOpen}>
+        <span className="m-mvbar-t">
+          <b>{count}</b>
+          <span>
+            on screen
+            {program ? ` · ${program} PGM` : ''}
+          </span>
+        </span>
+        <span className="m-mvbar-o">
+          Open MV<span aria-hidden="true"> ›</span>
+        </span>
+      </button>
+    </PageDock>
+  );
+}
+
+/** A section's title row: small amber words, and one link at the right. */
+export function SectionHead({
+  id,
+  title,
+  note,
+  action,
+}: {
+  id?: string;
+  title: string;
+  note?: ReactNode;
+  action?: { label: string; name?: string; onClick: () => void } | null;
+}) {
+  return (
+    <div className="m-shead">
+      <h2 id={id}>
+        {title}
+        {note ? <small> {note}</small> : null}
+      </h2>
+      {action ? (
+        <button type="button" className="m-shead-a" aria-label={action.name} onClick={action.onClick}>
+          {action.label}
+          <span aria-hidden="true"> ›</span>
+        </button>
+      ) : null}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import type { GameView } from '../../types';
 import { kickoffLabel } from '../../lib/format';
-import { dayPill, finalExtra, leagueTag } from '../../lib/thumb/copy';
+import { clockParts, dayPill, finalExtra, leagueTag } from '../../lib/thumb/copy';
 import { paintGame, type ThumbPaint } from '../../lib/thumb/paint';
 import { statusClass, statusWord } from './bits';
 import { GameThumb } from './GameThumb';
@@ -8,6 +8,11 @@ import { GameThumb } from './GameThumb';
 type MarqueeArtProps = {
   game: GameView;
   chrome?: boolean;
+  /**
+   * The phone's half-width card (ez-033): the marks stand over the scores at the sides, the period is
+   * beside the status and the running clock is on its own between the scores.
+   */
+  phone?: boolean;
   /** The page clock (the day pill, the start time). Omitted: the wall clock. */
   now?: number;
 } & (
@@ -28,7 +33,7 @@ type MarqueeArtProps = {
  * `chrome` is off on the billboard, where the scores are set in type beside the art.
  */
 export function MarqueeArt(props: MarqueeArtProps) {
-  const { game, chrome = true, now = Date.now() } = props;
+  const { game, chrome = true, phone = false, now = Date.now() } = props;
   const paint = 'paint' in props ? props.paint : paintGame(game, props.width, props.height, props.look);
   const upcoming = game.status === 'scheduled';
   const over = game.status === 'final';
@@ -37,19 +42,28 @@ export function MarqueeArt(props: MarqueeArtProps) {
   const dh = game.baseball?.doubleheaderGame;
   // A finished game already wears a Final chip. The clock would only repeat it,
   // unless the game went long ("Final / OT") or is one game of a doubleheader.
-  const clock = over ? extra : upcoming ? '' : game.clockLabel;
+  const label = over ? extra : upcoming ? '' : game.clockLabel;
+  // On the phone a paused game's status says it all, and a long game wears one pill ("Final / OT").
+  const quiet = phone && game.status !== 'in_progress';
+  const { period: clock, time } = quiet
+    ? { period: '', time: null }
+    : phone
+      ? clockParts(label)
+      : { period: label, time: null };
   const showClock = dh != null || clock !== '';
   return (
     <div className="mq-frame">
-      <GameThumb paint={paint} />
+      <GameThumb paint={paint} corners={phone} />
       {chrome ? (
         <div className="mq-ov">
           <div className="mq-top">
-            <span className="mq-lg">{leagueTag(game)}</span>
+            <span className="mq-lg">{leagueTag(game, phone)}</span>
             {upcoming ? (
               <span className="mq-pill is-soon">{dayPill(game.startsAt, now)}</span>
             ) : (
-              <span className={`mq-pill ${statusClass(game.status)}`}>{statusWord(game.status)}</span>
+              <span className={`mq-pill ${statusClass(game.status)}`}>
+                {(phone && extra) || statusWord(game.status)}
+              </span>
             )}
             {showClock ? (
               <span className="mq-clk">
@@ -70,6 +84,7 @@ export function MarqueeArt(props: MarqueeArtProps) {
             <>
               <Score side="l" n={game.awayScore} other={game.homeScore} hide={hide} lose={over && !hide} />
               <Score side="r" n={game.homeScore} other={game.awayScore} hide={hide} lose={over && !hide} />
+              {time ? <span className="mq-time">{time}</span> : null}
             </>
           )}
         </div>

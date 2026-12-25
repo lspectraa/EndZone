@@ -10,17 +10,17 @@
   --m-left: max(env(safe-area-inset-left, 0px), var(--m-native-left, 0px));
   --m-right: max(env(safe-area-inset-right, 0px), var(--m-native-right, 0px));
   /* chrome */
-  --m-pad: 16px;
-  --m-nav-h: 76px;
-  --m-dock-h: 68px;
+  --m-pad: 14px;
+  --m-nav-h: 62px;
+  --m-dock-h: 64px;
   --m-lane-h: 64px;
-  --m-tab-h: 56px;
+  --m-tab-h: 52px;
   /* Material 3 touch target */
   --m-hit: 48px;
   /* bench thumbnail column (1 + 3) */
   --m-bench-w: 46%;
-  /* landscape side navigation */
-  --m-rail-w: 84px;
+  /* landscape side navigation: an icon over a label */
+  --m-rail-w: 60px;
   /* phone headline rows */
   --hl-row-title-lines: 3;
   --m-gap: 8px;
@@ -31,8 +31,34 @@
   --m-state-press: rgba(255, 255, 255, 0.14);
   --m-chrome-bg: var(--dock-1);
   --m-chrome-bg-2: var(--dock-2);
-  --m-nav-bg: var(--bg-2);
   --m-tile-line: var(--tile-line);
+  /* the locked surfaces of the phone redesign (ez-033, FINAL-A). All opaque, so the dynamic
+     background and a card that scrolls under a bar never show through. */
+  --m-card: #0e0f13;
+  --m-chip: #14161b;
+  --m-btn: #1b1e25;
+  --m-bar: #12141a;
+  --m-bar-line: rgba(255, 181, 71, 0.6);
+  --m-nav-bg: #09090b;
+  --m-nav-line: rgba(255, 181, 71, 0.35);
+  --m-line: rgba(243, 239, 230, 0.12);
+  --m-line-2: rgba(243, 239, 230, 0.2);
+  --m-mut: #b9b4aa;
+  /* a button that is on, over the amber line */
+  --m-on: #221a0b;
+  /* a stream is being found */
+  --m-find: #15243a;
+  --m-find-line: #4c82c8;
+  --m-find-ink: #bbd6f7;
+  /* LIVE, the program and the count on the tab. A step darker than the board's red, so the white on
+     it reads at 4.5:1 in 9 px. */
+  --m-live: #d13b31;
+  --m-live-ink: #fff;
+  --m-live-line: #e5483d;
+  /* labels on artwork and video */
+  --m-art-plate: rgba(7, 8, 10, 0.78);
+  /* the edge around a score on artwork */
+  --m-art-ink: rgba(7, 8, 10, 0.88);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,35 +1,53 @@
-import type { Tab } from './stage';
+import { NAV, type Tab } from './lib/nav';
+import { Icon } from './parts';
 
-/** Side navigation for landscape Home, News, Feeds and the game sheet. */
+/**
+ * Side navigation in landscape (ez-033): 60 px, an icon over a label for each tab, and Settings at
+ * the bottom. It takes the place of the bottom tabs.
+ */
 export function LandscapeRail({
   tab,
+  settings = false,
   onTab,
+  onSettings,
   badge,
 }: {
-  tab: 'home' | 'news' | 'feeds';
+  tab: Tab;
+  /** Settings is open: it is the current page. */
+  settings?: boolean;
   onTab: (tab: Tab) => void;
+  onSettings: () => void;
+  /** Games on screen. */
   badge: number;
 }) {
-  const current = tab === 'feeds' ? 'news' : tab;
-  const items: { id: Tab; label: string }[] = [
-    { id: 'home', label: 'Live' },
-    { id: 'multiview', label: 'Multiview' },
-    { id: 'news', label: 'News' },
-  ];
   return (
     <nav className="m-railnav" aria-label="Sections">
-      {items.map((item) => (
+      <span className="m-railnav-mark" aria-hidden="true">
+        <Icon name="goal" />
+      </span>
+      {NAV.map((item) => (
         <button
           key={item.id}
           type="button"
-          aria-current={current === item.id ? 'page' : undefined}
+          aria-current={!settings && tab === item.id ? 'page' : undefined}
           aria-label={item.id === 'multiview' && badge > 0 ? `${item.label}, ${badge} playing` : undefined}
           onClick={() => onTab(item.id)}
         >
-          {item.label}
-          {item.id === 'multiview' && badge > 0 ? <span className="m-railbadge">{badge}</span> : null}
+          <Icon name={item.icon} />
+          <span>{item.label}</span>
+          {item.id === 'multiview' && badge > 0 ? <em aria-hidden="true">{badge}</em> : null}
         </button>
       ))}
+      <button
+        type="button"
+        className="set"
+        aria-current={settings ? 'page' : undefined}
+        aria-haspopup="dialog"
+        onClick={onSettings}
+      >
+        <Icon name="gear" />
+        <span>Settings</span>
+      </button>
     </nav>
   );
 }

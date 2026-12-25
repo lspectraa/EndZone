@@ -100,7 +100,7 @@ describe('Add at game start from Recommended today', () => {
     const user = userEvent.setup();
     render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
     await screen.findByRole('navigation', { name: 'Main' });
-    await user.click(within(list('This afternoon')!).getByRole('button', { name: 'Details for NFK–SFK' }));
+    await user.click(within(list('This afternoon')!).getByRole('button', { name: /^Details for NFK–SFK/ }));
     const sheet = screen.getByRole('dialog', { name: NAME });
     await user.click(within(sheet).getByRole('button', { name: 'Add at game start' }));
     await user.keyboard('{Escape}');
@@ -109,6 +109,6 @@ describe('Add at game start from Recommended today', () => {
     await push(board(next({ status: 'in_progress', period: 1 }), START));
     expect(bridge.watchGame).toHaveBeenCalledExactlyOnceWith('next');
     expect(list('This afternoon')).toBeNull();
-    expect(within(list('On now')!).getByRole('button', { name: 'Details for NFK–SFK' })).toBeInTheDocument();
+    expect(within(list('On now')!).getByRole('button', { name: /^Details for NFK–SFK/ })).toBeInTheDocument();
   });
 });

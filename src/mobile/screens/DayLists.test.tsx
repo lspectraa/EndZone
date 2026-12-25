@@ -31,7 +31,7 @@ const page = (games: GameView[], { now = NOW, ...over }: Partial<HomeProps> & { 
     shown={[]}
     sourceCount={0}
     finding={new Set()}
-    onWatch={noop}
+    onPlay={noop}
     onMultiview={noop}
     onSources={noop}
     onSettings={noop}
@@ -52,7 +52,7 @@ const shown = () =>
       within(r).getByRole('heading', { level: 3 }).textContent,
       within(r)
         .getAllByRole('button', { name: /^Details for / })
-        .map((b) => b.getAttribute('aria-label')!.replace(/^Details for (.*)–HOM$/, '$1')),
+        .map((b) => b.textContent!.replace(/^Details for (.*)–HOM: .*$/, '$1')),
     ]);
 const pick = async (user: ReturnType<typeof userEvent.setup>, group: string, name: RegExp) =>
   user.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name }));
@@ -80,10 +80,13 @@ describe('Recommended today on the phone', () => {
       ['Late night 1 game', ['NINE']],
       ['Time TBD 1 game', ['TBD']],
     ]);
-    const after = (id: string) =>
-      section()!.compareDocumentPosition(document.getElementById(id)!) & Node.DOCUMENT_POSITION_FOLLOWING;
-    expect(after('m-sec-teams')).toBeFalsy();
-    expect(after('m-sec-games')).toBeTruthy();
+    // Right under the hero (ez-033), and the rest of the page below it.
+    const after = (el: Element) => section()!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(after(screen.getByRole('article', { name: /^Featured: / }))).toBeFalsy();
+    expect(after(document.getElementById('m-sec-teams')!)).toBeTruthy();
+    // All games is its own view, one tap away.
+    expect(document.getElementById('m-sec-games')).toBeNull();
+    expect(within(section()!).getByRole('button', { name: 'All games' })).toBeInTheDocument();
   });
 
   it('leaves the featured game as it was, and there is no Worth a look (ez-029)', () => {
@@ -109,15 +112,18 @@ describe('Recommended today on the phone', () => {
     expect(shown()).toEqual([['This afternoon 1 game', ['NOON']]]);
   });
 
-  it('is not there, nor its jump link, when nothing is on or still to come', () => {
-    const jump = () => screen.queryByRole('button', { name: 'Recommended today' });
+  it('gives its place to the first of all games when nothing is on or still to come', async () => {
+    const user = userEvent.setup();
     const { rerender } = render(page([]));
     expect(section()).toBeNull();
-    expect(jump()).toBeNull();
-    rerender(page([named('over', { status: 'final', topRank: 1 })]));
+    expect(screen.queryByRole('region', { name: /^All games/ })).toBeNull();
+    const over = Array.from({ length: 6 }, (_, i) => named(`f${i}`, { status: 'final', topRank: i }));
+    rerender(page(over));
     expect(section()).toBeNull();
-    rerender(page(DAY));
-    expect(jump()).toBeInTheDocument();
+    const some = screen.getByRole('region', { name: /^All games ?6$/ });
+    expect(within(some).getAllByRole('button', { name: /^Box score for / })).toHaveLength(4);
+    await user.click(within(some).getByRole('button', { name: 'See all games' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'All games' })).toBeInTheDocument();
   });
 
   it('caps a list, and orders by start time when the snapshot has no places', () => {
@@ -127,20 +133,20 @@ describe('Recommended today on the phone', () => {
     expect(shown()).toEqual([[`This evening ${DAY_LIST_CAP.phone} of ${n} games`, first]]);
   });
 
-  it('follows the sport and status chips', async () => {
+  it('follows the sport chips; the status list belongs to All games', async () => {
     const user = userEvent.setup();
     render(page(DAY));
-    await pick(user, 'Status', /^Live/);
-    expect(shown()).toEqual([['On now 2 games', ['LIVE1', 'LIVE2']]]);
-    await pick(user, 'Status', /^Final/);
-    expect(section()).toBeNull();
-    await pick(user, 'Status', /^All/);
+    await user.click(screen.getByRole('button', { name: 'All games' }));
+    await pick(user, 'Status', /^Final$/);
+    await user.click(screen.getByRole('button', { name: 'Back to Live' }));
+    expect(shown()).toHaveLength(4);
     await pick(user, 'Sport', /^NHL$/);
     expect(shown()).toEqual([['This evening 1 game', ['SEVEN']]]);
   });
 
-  it('a card finds a stream, selects, stars and opens the sheet like the other cards', async () => {
+  it('a card has one button; its menu selects and stars, and a tap on it opens the game page (ez-033)', async () => {
     const user = userEvent.setup();
+    const onPlay = vi.fn();
     const onFind = vi.fn();
     const onToggleTeam = vi.fn();
     const option = { on: false, toggle: vi.fn() };
@@ -148,18 +154,27 @@ describe('Recommended today on the phone', () => {
       option: (g: GameView) => (g.status === 'scheduled' ? option : null),
       note: () => null,
     };
-    render(page(DAY, { onFind, onToggleTeam, startAdds }));
+    render(page(DAY, { onPlay, onFind, onToggleTeam, startAdds }));
     const live = within(list('On now'));
-    await user.click(live.getByRole('button', { name: 'Find a stream for LIVE2–HOM' }));
-    expect(onFind).toHaveBeenCalledWith(expect.objectContaining({ id: 'live2' }));
-    await user.click(live.getByRole('checkbox', { name: 'Select live2 away at live2 home' }));
-    expect(screen.getByRole('region', { name: 'Selected games' })).toHaveTextContent('1 selected');
-    await user.click(live.getByRole('button', { name: 'Favorite live2 home' }));
+    await user.click(live.getByRole('button', { name: 'Watch LIVE2–HOM, auto-find a stream' }));
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'live2' }));
+    expect(onFind).not.toHaveBeenCalled();
+    const menu = async (name: RegExp) => {
+      await user.click(live.getByRole('button', { name: 'More for LIVE2–HOM' }));
+      return within(screen.getByRole('dialog', { name: 'More for LIVE2–HOM' })).getByRole('button', { name });
+    };
+    await user.click(await menu(/^Select for Multiview/));
+    expect(screen.getByRole('region', { name: 'Selected games' })).toHaveTextContent('1selected');
+    await user.click(await menu(/^Favorite live2 home/));
     expect(onToggleTeam).toHaveBeenCalledWith(expect.objectContaining({ id: 'live2-h' }));
-    await user.click(within(list('This evening')).getByRole('button', { name: 'Details for SIX–HOM' }));
+    await user.keyboard('{Escape}');
+    const six = within(list('This evening'));
+    await user.click(six.getByRole('button', { name: /^Add feed at game start: SIX–HOM, / }));
+    expect(option.toggle).toHaveBeenCalledOnce();
+    await user.click(six.getByRole('button', { name: /^Details for SIX–HOM: ?six away at six home$/ }));
     const sheet = screen.getByRole('dialog', { name: 'six away at six home' });
     await user.click(within(sheet).getByRole('button', { name: 'Add at game start' }));
-    expect(option.toggle).toHaveBeenCalledOnce();
+    expect(option.toggle).toHaveBeenCalledTimes(2);
   });
 
   it('shows Adds at start on a marked game', () => {

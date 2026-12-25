@@ -179,7 +179,20 @@ describe('every button on the desktop has a hover effect (ez-034)', () => {
 describe('every button on the phone has a hover effect for a mouse (ez-034)', () => {
   it.each<Screen>([
     ['Live', HOME],
-    ['Live in rows', HOME, () => press('Rows')],
+    ['the filters of Live', HOME, () => press('Filters')],
+    ['a game’s menu', HOME, () => press(/^More for/)],
+    ['All games', HOME, () => press('All games')],
+    [
+      'All games in rows, one league',
+      HOME,
+      async () => {
+        await press('All games');
+        await press('Filters');
+        await press('Rows');
+        await press('NFL');
+        await press('Done');
+      },
+    ],
     ['a game page', HOME, () => press(/^Details for/)],
     ['Multiview', 'tab=multiview&layout=1p3&t3=likely&t4=likely'],
     ['Multiview, a final', 'tab=multiview&layout=1p3&main=2&t2=final&t4=final'],

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string) => readFileSync(join(here, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const phone = read('mobile.css');
+const theme = read('../theme/mobile.css');
 const news = read('news.css');
 const floodlight = read('floodlight.css');
 
@@ -192,7 +193,6 @@ describe('phone stylesheet: touch areas (ez-025)', () => {
     ['.m-likely.sm', '.m-likely.sm::after'],
     ['.m-finplate button', '.m-finplate button::after'],
     ['.m-chip2', 'button.m-chip2::after'],
-    ['.m-chips button', '.m-chips button::after'],
   ])('%s takes presses over at least 44 px', (control, area) => {
     const look = rule(phone, control);
     const [top = 0, , bottom = top] = (rule(phone, area).inset ?? '').split(' ').map(parseFloat);
@@ -210,14 +210,14 @@ describe('phone stylesheet: touch areas (ez-025)', () => {
 describe('phone stylesheet: Live (ez-025)', () => {
   const RAIL = ".m-app[data-rail='1']";
 
-  it('a game card keeps its buttons on one line, so every card in a row is the same height', () => {
-    const px = (selector: string, name: string) => parseFloat(rule(phone, selector)[name] ?? '0');
-    const card = px('.m-tv', 'width');
-    const icons = 3 * px('.m-tv-f .m-star', 'width') + px('.m-tv-f .m-gact', 'width');
-    // What is left holds "Details": 48 px of text and its padding.
-    expect(card - icons).toBeGreaterThanOrEqual(48 + 2 * 6);
-    expect(rule(phone, '.m-tv-f .m-btn').padding).toBe('0 6px');
-    expect(rule(phone, '.m-tv-f').gap).toBeUndefined();
+  it('a game card keeps its buttons on one line at its foot, so every card in a row matches', () => {
+    // Watch takes what `…` leaves, and the pair sits at the foot of a card that has a shorter name.
+    expect(rule(phone, '.m-tv')).toMatchObject({ display: 'flex', 'flex-direction': 'column' });
+    const foot = rule(phone, '.m-tv-f');
+    expect(foot).toMatchObject({ display: 'flex', 'margin-top': 'auto' });
+    expect(foot['flex-wrap']).toBeUndefined();
+    expect(rule(phone, '.m-watch')).toMatchObject({ flex: '1', 'min-width': '0', height: '44px' });
+    expect(rule(phone, '.m-more')).toMatchObject({ flex: 'none', height: '44px' });
   });
 
   it('its league, status and clock stay on one line above the marks', () => {
@@ -228,15 +228,19 @@ describe('phone stylesheet: Live (ez-025)', () => {
     expect(Number(league['flex-shrink'])).toBeGreaterThan(1);
   });
 
-  it('the filter bar and the trays cover the artwork labels that scroll under them', () => {
-    const art = [
-      ...['.nthumb .nword', '.nthumb .nglyph', '.nthumb .nsport'].map((s) => rule(news, s)['z-index']),
+  it('the top bar and the docked bar cover the cards that scroll under them', () => {
+    const under = [
+      ...['.nthumb .nword', '.nthumb .nglyph', '.nthumb .nsport'].map((x) => rule(news, x)['z-index']),
       rule(floodlight, '.mq-ov')['z-index'],
+      // The card's own tap area and its buttons.
+      rule(phone, '.m-tv-open::after')['z-index'],
+      rule(phone, '.m-tv-f')['z-index'],
     ].map(Number);
-    expect(Math.min(...art)).toBeGreaterThan(0);
-    const tray = Number(rule(phone, '.m-tray')['z-index']);
-    expect(tray).toBeGreaterThan(Math.max(...art));
-    expect(Number(rule(phone, '.m-fbar')['z-index'])).toBeGreaterThan(tray);
+    expect(Math.min(...under)).toBeGreaterThan(0);
+    for (const bar of ['.m-chrome', '.m-pagedock']) {
+      expect(rule(phone, bar).position, bar).toBe('sticky');
+      expect(Number(rule(phone, bar)['z-index']), bar).toBeGreaterThan(Math.max(...under));
+    }
   });
 
   it('the first game on the multiview lines up with the page, not the screen edge', () => {
@@ -246,18 +250,145 @@ describe('phone stylesheet: Live (ez-025)', () => {
     });
   });
 
-  it('sideways, the page starts at the rail and the headlines are beside the hero', () => {
+  it('sideways, the page and its messages start at the rail, with the cards beside the hero', () => {
     // The rail is past the camera cut-out already.
     expect(rule(phone, `${RAIL} .m-page`)).toMatchObject({
       left: 'calc(var(--m-left) + var(--m-rail-w))',
       'padding-left': '0',
     });
-    // A fixed row put them below the hero as soon as a row above it was missing.
-    expect(rule(phone, `${RAIL} .m-home`)['grid-auto-flow']).toBe('row dense');
-    expect(rule(phone, `${RAIL} .m-home [aria-label='Headlines']`)).toMatchObject({
-      'grid-column': '2',
-      'grid-row': 'span 3',
+    // The rail covered the start of a message.
+    expect(rule(phone, `${RAIL} .m-lane`).left).toBe('calc(var(--m-left) + var(--m-rail-w))');
+    expect(rule(phone, `${RAIL} .m-lead:has(> .m-today)`)).toMatchObject({
+      display: 'grid',
+      'grid-template-columns': '330px minmax(0, 1fr)',
     });
+  });
+});
+
+describe('phone stylesheet: the redesign (ez-033)', () => {
+  /** A phone token, through any alias. */
+  const token = (name: string): string => {
+    const v = new RegExp(`${name}:\\s*([^;]+);`).exec(theme)?.[1]?.trim() ?? '';
+    const alias = /^var\((--m-[\w-]+)\)$/.exec(v)?.[1];
+    return alias ? token(alias) : v;
+  };
+  const floodlightToken = (name: string) => {
+    const tokens = read('../theme/tokens.css');
+    const block = tokens.slice(tokens.indexOf("[data-theme='floodlight']"));
+    return new RegExp(`${name}:\\s*(#[0-9a-f]{6})`).exec(block)?.[1] ?? '';
+  };
+  const luminance = (hex: string) => {
+    const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi = 0, lo = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it('has the locked heights: a 52 px top bar, a 46 px rail and docked bar, 62 px tabs, a 60 px side rail', () => {
+    expect(token('--m-tab-h')).toBe('52px');
+    expect(rule(phone, '.m-chiprail').height).toBe('46px');
+    expect(rule(phone, '.m-mvbar').height).toBe('46px');
+    expect(token('--m-nav-h')).toBe('62px');
+    expect(token('--m-rail-w')).toBe('60px');
+  });
+
+  it.each([
+    ['.m-fchip', 44],
+    ['.m-watch', 44],
+    ['.m-more', 44],
+    ['.m-watch.wide', 46],
+    ['.m-cta .m-more', 46],
+    ['.m-railnav button', 50],
+  ])('%s is at least 44 px high', (control, height) => {
+    expect(parseFloat(rule(phone, control).height ?? '')).toBe(height);
+    // Its slant is drawn behind the label: clipping the button would clip its touch area with it.
+    expect(rule(phone, control)['clip-path']).toBeUndefined();
+  });
+
+  it('`…` is 36 px wide and hit in 44, the small links in 45', () => {
+    const [, right = 0, , left = 0] = (rule(phone, '.m-more::after').inset ?? '').split(' ').map(parseFloat);
+    expect(parseFloat(rule(phone, '.m-more').width ?? '') - left - right).toBe(44);
+    for (const link of ['.m-shead-a', '.m-linkb']) {
+      const [, size = 0, line = 0] =
+        /([\d.]+)px\/([\d.]+)/.exec(rule(phone, link).font ?? '')?.map(Number) ?? [];
+      const over = parseFloat(rule(phone, `${link}::after`).inset ?? '');
+      expect(size * line - 2 * over, link).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it('pages are see-through for the dynamic background, and everything on them is opaque (ez-026)', () => {
+    expect(rule(phone, '.m-page').background).toBe('transparent');
+    // The multiview plays on under a page. It must not be what shows through.
+    expect(rule(phone, ".m-app[data-covered='1'] .m-stage").opacity).toBe('0');
+    const opaque = /^(#[0-9a-f]{6}|var\(--bg\))$/;
+    for (const surface of ['.m-chrome', '.m-pagedock'])
+      expect(rule(phone, surface).background, surface).toMatch(opaque);
+    for (const surface of ['.m-mvbar', '.m-nav', '.m-railnav', '.m-tv', '.m-grow', '.m-mini', '.m-lnote']) {
+      const name = /^var\((--m-[\w-]+)\)$/.exec(rule(phone, surface).background ?? '')?.[1];
+      expect(token(name ?? ''), surface).toMatch(opaque);
+    }
+    // The hero is a gradient between two of them.
+    for (const name of ['--m-bar', '--m-card']) {
+      expect(rule(phone, '.m-hero.billboard').background).toContain(`var(${name})`);
+      expect(token(name)).toMatch(opaque);
+    }
+  });
+
+  it.each([
+    ['quiet words on a card', '--m-mut', '--m-card'],
+    ['quiet words on the top bar', '--m-mut', '--m-nav-bg'],
+    ['LIVE, and the count on a tab', '--m-live-ink', '--m-live'],
+    ['Finding…', '--m-find-ink', '--m-find'],
+    ['a game that waits for its start', '--m-mut', '--m-chip'],
+  ])('%s reads at 4.5:1 or better', (_, ink, on) => {
+    const long = (hex: string) => (/^#[0-9a-f]{3}$/i.test(hex) ? hex.replace(/\w/g, '$&$&') : hex);
+    expect(contrast(long(token(ink)), token(on))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('so do the amber words on a card and on a button that is on', () => {
+    for (const on of ['--m-card', '--m-on', '--m-bar'])
+      expect(contrast(floodlightToken('--amber'), token(on)), on).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('Finding… turns only where motion is welcome', () => {
+    expect(rule(phone, ".m-watch[data-state='finding'] .m-i").animation).toContain('m-spin');
+    const still = block(phone, '@media (prefers-reduced-motion: reduce)');
+    expect(rule(still, '.m-app *')['animation-duration']).toBe('0s !important');
+  });
+
+  it('a game on one line: the status has a line of its own under the scores, never over them', () => {
+    expect(rule(phone, '.m-grow-teams')['flex-wrap']).toBe('wrap');
+    expect(rule(phone, '.m-grow-st')).toMatchObject({
+      flex: '1 0 100%',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+    });
+    // The scores are one column from row to row.
+    expect(rule(phone, '.m-grow-tms').flex).toBe('0 1 112px');
+  });
+
+  it('a 320 px phone has room for the live count and Settings beside the name', () => {
+    const small = block(phone, '@media (max-width: 345px)');
+    expect(rule(small, '.m-wm .m-i').display).toBe('none');
+    expect(parseFloat(rule(small, '.m-wm')['font-size'] ?? '')).toBeLessThan(23);
+  });
+
+  it('a tap anywhere on a card or the hero, but on its buttons, opens the game page', () => {
+    expect(rule(phone, '.m-tv-open::after')).toMatchObject({ position: 'absolute', inset: '0' });
+    expect(Number(rule(phone, '.m-tv-f')['z-index'])).toBeGreaterThan(
+      Number(rule(phone, '.m-tv-open::after')['z-index']),
+    );
+    // On the hero it covers the words; its buttons are outside them.
+    expect(rule(phone, '.m-hero.billboard .bb-match::after')).toMatchObject({
+      position: 'absolute',
+      inset: '0',
+    });
+    expect(rule(phone, '.m-hero.billboard .bb-copy').position).toBe('relative');
   });
 });
 

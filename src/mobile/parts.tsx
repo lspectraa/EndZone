@@ -37,6 +37,19 @@ const ICONS = {
       <rect x="10.5" y="17" width="3" height="3" fill="currentColor" />
     </>
   ),
+  more: (
+    <>
+      <rect x="4" y="10.5" width="3.2" height="3.2" fill="currentColor" />
+      <rect x="10.4" y="10.5" width="3.2" height="3.2" fill="currentColor" />
+      <rect x="16.8" y="10.5" width="3.2" height="3.2" fill="currentColor" />
+    </>
+  ),
+  live: (
+    <>
+      <circle cx="12" cy="12" r="8.6" {...S} />
+      <circle cx="12" cy="12" r="4" fill="currentColor" />
+    </>
+  ),
   speaker: (
     <>
       <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />

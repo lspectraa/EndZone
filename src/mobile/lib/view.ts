@@ -1,4 +1,5 @@
 import { beforeStart } from '../../lib/beforeStart';
+import { liveDown } from '../../lib/field';
 import { matchup, mmss } from '../../lib/format';
 import { directorLine } from '../../lib/reasons';
 import { statusOf } from '../../lib/liveFilters';
@@ -95,6 +96,17 @@ export function statusLine(g: GameView | undefined, t: TileView | undefined, now
     default:
       return [g.clockLabel, g.scorePending ? '' : g.situationLabel].filter(Boolean).join(' · ');
   }
+}
+
+/**
+ * "4th & 2 · LKS ball": the down and who has it, for a small pill (ez-033). Without a team in
+ * possession it is the feed's own line. Null for a kickoff, a try and every other sport.
+ */
+export function downLine(g: GameView): string | null {
+  const down = g.scorePending || g.status !== 'in_progress' ? null : liveDown(g.situationLabel);
+  if (!down) return null;
+  const team = g.possession === 'home' ? g.home : g.possession === 'away' ? g.away : null;
+  return team ? `${down.down} & ${down.distance} · ${team.abbr} ball` : g.situationLabel;
 }
 
 /** Toast copy for a promotion: "Director: UTAH–ARIZ in, MICH–ORE out" and "Keep MICH". */

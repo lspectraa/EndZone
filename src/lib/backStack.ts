@@ -21,6 +21,8 @@ export const BACK = {
   player: 50,
   gameSheet: 40,
   feeds: 35,
+  /** The phone's All games, over Live (ez-033). */
+  allGames: 20,
   tab: 10,
 } as const;
 

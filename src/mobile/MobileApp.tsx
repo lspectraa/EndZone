@@ -58,6 +58,8 @@ import {
   unplayable as whyUnplayable,
   UNPLAYABLE_TEXT,
 } from './lib/view';
+import { newLivePlace } from './lib/livePlace';
+import type { Tab } from './lib/nav';
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, ListSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
@@ -83,7 +85,6 @@ import {
   Wall,
   type LaneToast,
   type RowActions,
-  type Tab,
   type WallTile,
 } from './stage';
 import { publishNewsArt } from '../lib/newsArtStore';
@@ -122,6 +123,8 @@ interface PendingAdd {
   freeOnly?: boolean;
   /** The followed list (ez-027): another of its games is leaving the screen this one takes. */
   waits?: boolean;
+  /** Watch on a game with no stream (ez-033): it plays full screen as soon as it is up. */
+  play?: boolean;
   /** Engine time the stream was found. */
   at: number;
 }
@@ -245,6 +248,9 @@ export function MobileApp({
   });
   const [net, setNet] = useState<NetKind>(() => currentNet());
   const [tab, setTab] = useState<Tab>(preview.tab ?? 'home');
+  /** Where the user was on Live, for Back from the player. Its own tab starts it at the top again. */
+  const livePlace = useRef(newLivePlace());
+  const [liveVisit, setLiveVisit] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(preview.settings);
   const [player, setPlayer] = useState(preview.player);
   const [overlay, setOverlay] = useState<Overlay>(null);
@@ -934,6 +940,25 @@ export function MobileApp({
       ]),
     [],
   );
+  /** The last game Watch was pressed for. An earlier one still being found then only goes on screen. */
+  const playWanted = useRef<string | null>(null);
+  /** Watch on a game with no stream yet (ez-033): one tap finds it and plays it. */
+  const playGame = useCallback(
+    (g: GameView) => {
+      playWanted.current = g.id;
+      void watchGame(g, (tile) =>
+        setPendingAdds((cur) => [
+          ...cur,
+          { tile, gameId: g.id, replace: null, play: true, at: snapRef.current?.now ?? 0 },
+        ]),
+      );
+    },
+    [watchGame],
+  );
+  /** Nothing has been opened over Live since the tap, so a found stream may take the screen. */
+  const onLive = useRef(false);
+  onLive.current =
+    tab === 'home' && view === 'mv' && overlay == null && !settingsOpen && storyId == null && clip == null;
   /** Add at game start (ez-020): empty screens only. A full phone gets a toast. */
   const freeHere = (s: UiSnapshot, placed: ReadonlySet<number>) => freeScreens(s.slots, s.tiles, placed);
   const startAdds = useAddAtStart({
@@ -980,6 +1005,13 @@ export function MobileApp({
       let empty = slots.capacity - slots.order.length;
       for (const p of ready) {
         const added = () => p.channel && toast(channelAddedText(p.channel, p.tile));
+        if (p.play && playWanted.current === p.gameId) {
+          playWanted.current = null;
+          if (onLive.current) {
+            openPlayer(p.tile);
+            continue;
+          }
+        }
         if (slots.order.includes(p.tile)) {
           added();
           continue;
@@ -1001,7 +1033,12 @@ export function MobileApp({
         if (ok) added();
       }
     })();
-  }, [pendingAdds, snap, slots, send, toast, channelTileOf]);
+  }, [pendingAdds, snap, slots, send, toast, channelTileOf, openPlayer]);
+  /** Being found, or found and about to come up: the same to the user, one Finding… button. */
+  const looking = useMemo<ReadonlySet<string>>(() => {
+    const coming = pendingAdds.flatMap((p) => (p.gameId ? [p.gameId] : []));
+    return coming.length > 0 ? new Set([...finding, ...coming]) : finding;
+  }, [finding, pendingAdds]);
   /**
    * Live's "N selected → Add to multiview" (the desktop's batch play): one game after another,
    * no more than fit beside the kept tiles, then the first one becomes the program as on the
@@ -1435,6 +1472,22 @@ export function MobileApp({
     return items;
   }
 
+  /** A tab, at the bottom or on the rail: its page opens and what is over it closes. */
+  const goTab = (next: Tab) => {
+    // Live again, already there: its first view, at the top.
+    if (next === 'home' && tab === 'home' && !player && !settingsOpen) {
+      livePlace.current = newLivePlace();
+      setLiveVisit((n) => n + 1);
+    }
+    setPlayer(false);
+    setTab(next);
+    setFeedsOpen(false);
+    setStoryId(null);
+    setClip(null);
+    setSettingsOpen(false);
+    setPage(null);
+    autoHide.poke();
+  };
   const navHidden = view !== 'mv' || landscape || (tab === 'multiview' && !chromeUp);
   const showRail = landscape && view === 'mv' && tab !== 'multiview';
   const dockShown = (view === 'player' || (view === 'mv' && tab === 'multiview')) && chromeUp;
@@ -1639,14 +1692,11 @@ export function MobileApp({
       )}
       {showRail && (
         <LandscapeRail
-          tab={feedsOpen ? 'feeds' : tab === 'news' ? 'news' : 'home'}
+          tab={tab}
+          settings={settingsOpen}
           badge={shown.length}
-          onTab={(next) => {
-            setFeedsOpen(false);
-            setStoryId(null);
-            setClip(null);
-            setTab(next);
-          }}
+          onTab={goTab}
+          onSettings={() => setSettingsOpen(true)}
         />
       )}
 
@@ -1663,8 +1713,9 @@ export function MobileApp({
               settings={settings}
               shown={shown}
               sourceCount={sourceCount}
-              finding={finding}
-              onWatch={() => playerTile != null && openPlayer(playerTile)}
+              key={liveVisit}
+              place={livePlace}
+              finding={looking}
               onMultiview={() => setTab('multiview')}
               onSources={() => {
                 setSettingsOpen(true);
@@ -1676,7 +1727,9 @@ export function MobileApp({
                 void bridge.retryData().catch(() => undefined);
               }}
               suppressNotice={!!snap?.dataStatus && connectQuiet.hidden(snap.dataStatus.kind)}
-              onTile={(tile) => openPlayer(tile)}
+              onTile={openPlayer}
+              onPlay={playGame}
+              onSwitchStream={findAnother}
               onAdd={(tile) =>
                 void send({ type: 'add_slot', tile }).then((ok) => ok && toast(`Tile ${tile + 1} on screen`))
               }
@@ -1816,22 +1869,7 @@ export function MobileApp({
           hidden={!dockShown || overlay != null}
         />
       )}
-      {view === 'mv' && (
-        <NavBar
-          tab={tab}
-          onTab={(t) => {
-            setTab(t);
-            setFeedsOpen(false);
-            setStoryId(null);
-            setClip(null);
-            setSettingsOpen(false);
-            setPage(null);
-            autoHide.poke();
-          }}
-          playing={shown.length}
-          hidden={navHidden}
-        />
-      )}
+      {view === 'mv' && <NavBar tab={tab} onTab={goTab} playing={shown.length} hidden={navHidden} />}
 
       {overlay?.kind === 'controls' && (
         <ControlsSheet

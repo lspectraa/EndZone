@@ -6,6 +6,7 @@ import { playedDetail, pregameDetail } from '../../test/details';
 import { game, snapshot, tile } from '../../test/fixtures';
 import { stubObserver } from '../../test/observer';
 import type { GameView, Settings, UiSnapshot } from '../../types';
+import { newLivePlace } from '../lib/livePlace';
 import { Home } from './Home';
 
 const noop = () => undefined;
@@ -24,6 +25,7 @@ function show(
   bridge: Bridge | null = null,
   shown: number[] = [],
   settings: Settings = DEFAULT_SETTINGS,
+  over: Partial<Parameters<typeof Home>[0]> = {},
 ) {
   render(
     <Home
@@ -33,7 +35,7 @@ function show(
       shown={shown}
       sourceCount={0}
       finding={new Set()}
-      onWatch={noop}
+      onPlay={noop}
       onMultiview={noop}
       onSources={noop}
       onSettings={noop}
@@ -41,6 +43,7 @@ function show(
       onTile={noop}
       onAdd={noop}
       onFind={noop}
+      {...over}
     />,
   );
   return screen.getByRole('article', { name: /^Featured: / });
@@ -117,10 +120,12 @@ describe('phone Home: the top event before it starts (ez-023)', () => {
     expect(hero).not.toHaveTextContent('9-3');
   });
 
-  it('opens its page, which then has the summary to itself, with the list’s own button', async () => {
-    const { gameDetail } = await setup(soon);
+  it('opens its page, which then has the summary to itself, with the card’s own button', async () => {
+    const { hero, gameDetail } = await setup(soon);
     expect(gameDetail).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Catch me up' }));
+    await userEvent.click(
+      within(hero).getByRole('button', { name: /^Details for DDD–HOM: ?DDD away at DDD home$/ }),
+    );
     const sheet = screen.getByRole('dialog', { name: 'DDD away at DDD home' });
     // Its own answer is on its way; what the hero had is already there.
     expect(within(sheet).getByRole('region', { name: 'Recent results' })).toBeInTheDocument();
@@ -147,36 +152,106 @@ describe('phone Home: what the page shows and when (ez-025)', () => {
     expect(story()).toHaveTextContent('Tied 0–0');
   });
 
-  it('offers the multiview from the list only when something is on it', () => {
+  it('offers the multiview from the list only when something is on it', async () => {
     const games = [at('g1', 'AAA', {})];
-    const tray = () => document.querySelector('.m-tray');
+    const bar = () => screen.queryByRole('button', { name: /on screen.*Open MV/ });
     show(snapshot({ games, tiles: [] }));
-    expect(tray()).toBeNull();
+    expect(bar()).toBeNull();
     cleanup();
-    show(snapshot({ games, tiles: [tile(0, 'g1', { featured: true })] }), null, [0]);
-    expect(tray()).toHaveTextContent('1 on screen');
+    const onMultiview = vi.fn();
+    show(snapshot({ games, tiles: [tile(0, 'g1', { featured: true })] }), null, [0], DEFAULT_SETTINGS, {
+      onMultiview,
+    });
+    // The docked bar (ez-033): how many, and which one is the program.
+    expect(bar()).toHaveTextContent('1on screen · AAA–HOM PGMOpen MV');
+    await userEvent.click(bar()!);
+    expect(onMultiview).toHaveBeenCalledOnce();
   });
 
   it('groups by League, and by Conference only when a game has one', async () => {
+    const filters = () => userEvent.click(screen.getByRole('button', { name: 'Filters' }));
     const groups = () =>
       within(screen.getByRole('group', { name: 'Group by' }))
         .getAllByRole('button')
         .map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? ' (on)' : ''}`);
     const plain = at('g1', 'AAA', {});
     show(snapshot({ games: [plain], tiles: [] }));
+    await filters();
     // It read "League · Status · League · Start time".
     expect(groups()).toEqual(['League', 'Status (on)', 'Start time']);
     cleanup();
 
     const named = { ...plain, away: { ...plain.away, conference: 'North' } };
     show(snapshot({ games: [named], tiles: [] }));
+    await filters();
     await userEvent.click(screen.getByRole('button', { name: 'Conference' }));
     expect(groups()).toEqual(['League', 'Status', 'Conference (on)', 'Start time']);
     cleanup();
 
     // Kept from a day with conferences: the list is by league, and the page says so.
     show(snapshot({ games: [plain], tiles: [] }));
+    await filters();
     expect(groups()).toEqual(['League (on)', 'Status', 'Start time']);
+  });
+});
+
+describe('phone Home: finding the way back (ez-033)', () => {
+  beforeEach(() => localStorage.clear());
+  const games = [at('g1', 'AAA', { topRank: 1 }), at('g2', 'BBB', { topRank: 2 })];
+  const props = {
+    snap: snapshot({ games, tiles: [] }),
+    settings: DEFAULT_SETTINGS,
+    shown: [],
+    sourceCount: 0,
+    finding: new Set<string>(),
+    onPlay: noop,
+    onMultiview: noop,
+    onSources: noop,
+    onSettings: noop,
+    onRetry: noop,
+    onTile: noop,
+    onAdd: noop,
+    onFind: noop,
+  };
+
+  it('each view comes back where it was scrolled, also after the page was away', async () => {
+    const place = { current: newLivePlace() };
+    const page = () => document.querySelector<HTMLElement>('.m-page')!;
+    const scroll = (top: number) => {
+      page().scrollTop = top;
+      page().dispatchEvent(new Event('scroll'));
+    };
+    const live = (
+      <div className="m-page">
+        <Home {...props} place={place} />
+      </div>
+    );
+    render(live);
+    scroll(400);
+    await userEvent.click(screen.getByRole('button', { name: 'All games' }));
+    // A list that opens starts at its top.
+    expect(page().scrollTop).toBe(0);
+    scroll(250);
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Live' }));
+    expect(page().scrollTop).toBe(400);
+    await userEvent.click(screen.getByRole('button', { name: 'All games' }));
+    scroll(120);
+    // The player opens over Live, and Back returns.
+    cleanup();
+    render(live);
+    expect(screen.getByRole('heading', { level: 1, name: 'All games' })).toBeInTheDocument();
+    expect(page().scrollTop).toBe(120);
+  });
+
+  it('a sport picked on Live is still on in All games, where its chip takes it off', async () => {
+    const mixed = [...games, at('g3', 'CCC', { sport: 'hockey', topRank: 3 })];
+    show(snapshot({ games: mixed, tiles: [] }));
+    await userEvent.click(screen.getByRole('button', { name: 'NHL' }));
+    await userEvent.click(screen.getByRole('button', { name: 'All games' }));
+    const listed = () => screen.getAllByRole('button', { name: /^Details for/ }).length;
+    expect(listed()).toBe(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove filter NHL' }));
+    expect(listed()).toBe(3);
   });
 });
 
@@ -194,28 +269,33 @@ describe('phone Home: dynamic background (ez-026)', () => {
       (el) => `${el.getAttribute('aria-label')}: ${el.dataset.bgSport}, ${el.dataset.bgState}`,
     );
 
-  it('starts on the featured game, and every group below says what it is about', () => {
+  it('starts on the featured game, and every list below says what it is about', async () => {
     const made = stubObserver();
     show(snapshot({ games, tiles: [] }));
     expect(lit()).toHaveAttribute('data-sport', 'football');
-    // The phone opens by status: each group stands for its own top game.
-    expect(said()).toEqual([
-      'Featured: AAA–HOM: football, live',
-      'Live now: football, live',
-      'Final: hockey, quiet',
-    ]);
+    expect(said()).toEqual(['Featured: AAA–HOM: football, live', 'On now: football, live']);
     expect(made).toHaveLength(1);
-    expect(made[0]?.seen.size).toBe(3);
+    expect(made[0]?.seen.size).toBe(2);
+  });
+
+  it('follows the groups of All games, which opens by status (ez-033)', async () => {
+    const made = stubObserver();
+    show(snapshot({ games, tiles: [] }));
+    await userEvent.click(screen.getByRole('button', { name: 'All games' }));
+    // Each group stands for its own top game.
+    expect(said()).toEqual(['Live now: football, live', 'Final: hockey, quiet']);
+    // One observer at a time: Live's own is stopped.
+    expect(made.filter((o) => !o.stopped)).toHaveLength(1);
+    expect(made.at(-1)?.seen.size).toBe(2);
+    expect(lit()).toHaveAttribute('data-sport', 'football');
   });
 
   it('goes league by league when the games are grouped by league', async () => {
     show(snapshot({ games, tiles: [] }));
+    await userEvent.click(screen.getByRole('button', { name: 'All games' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
     await userEvent.click(screen.getByRole('button', { name: 'League' }));
-    expect(said().slice(1)).toEqual([
-      'NBA: hoops, live',
-      'NHL: hockey, quiet',
-      'NCAA Football: football, live',
-    ]);
+    expect(said()).toEqual(['NBA: hoops, live', 'NHL: hockey, quiet', 'NCAA Football: football, live']);
   });
 
   it('keeps to one league while it is picked', async () => {

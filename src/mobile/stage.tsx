@@ -3,10 +3,9 @@ import { TeamLogo } from '../components/TeamLogo';
 import type { PictureMode } from '../lib/picture';
 import type { GameView, SlotGuard, TileScore, TileView, UiSnapshot } from '../types';
 import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
-import { Icon, Meter, type IconName } from './parts';
+import { Icon, Meter } from './parts';
+import { NAV, type Tab } from './lib/nav';
 import { gameFor, isCommercial, reasonFor, scoreLine, statusLine, tileName } from './lib/view';
-
-export type Tab = 'home' | 'multiview' | 'news';
 
 // ---------------------------------------------------------------------------------------------
 // Wall: every shown tile, always mounted in tile order. Screens only change roles and CSS order,
@@ -349,12 +348,6 @@ export function Dock({
   );
 }
 
-const NAV: { id: Tab; label: string; icon: IconName }[] = [
-  { id: 'home', label: 'Live', icon: 'goal' },
-  { id: 'multiview', label: 'Multiview', icon: 'grid' },
-  { id: 'news', label: 'News', icon: 'list' },
-];
-
 export function NavBar({
   tab,
   onTab,
@@ -381,13 +374,14 @@ export function NavBar({
           aria-current={tab === n.id ? 'page' : undefined}
           onClick={() => onTab(n.id)}
         >
-          <span className="m-nav-i">
-            <Icon name={n.icon} />
-            {n.id === 'multiview' && playing > 0 ? (
-              <em aria-label={`${playing} playing`}>{playing}</em>
-            ) : null}
-          </span>
+          <Icon name={n.icon} />
           <span className="m-nav-l">{n.label}</span>
+          {n.id === 'multiview' && playing > 0 ? (
+            <em>
+              {playing}
+              <span className="sr-only"> playing</span>
+            </em>
+          ) : null}
         </button>
       ))}
     </nav>

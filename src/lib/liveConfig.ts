@@ -64,6 +64,9 @@ export const SPORT_TAB_LABELS = {
   baseball: 'MLB',
 } as const;
 
+/** The same on the phone's one rail of chips, where the longest name takes most of a screen (ez-033). */
+export const SPORT_TAB_SHORT = { ...SPORT_TAB_LABELS, cbb: "NCAA Men's BB" } as const;
+
 /**
  * League names on Home's league chips and sections, and in the dock and Director lines, when the
  * feed sends none (the demo slate, a league with no games today). The feed's own short name
@@ -80,6 +83,17 @@ export const LEAGUE_FALLBACK_NAMES = {
   baseball: 'MLB',
 } as const;
 
+/** The same leagues on the phone's narrow game cards, when the feed sends no name (ez-033). */
+export const LEAGUE_SHORT_NAMES = {
+  cfb: 'NCAAF',
+  pfb: 'NFL',
+  cbb: 'NCAAM',
+  pbb: 'NBA',
+  hockey: 'NHL',
+  soccer: 'EPL',
+  baseball: 'MLB',
+} as const;
+
 /** The league name under a feed nickname on Home. Hidden when it would repeat the title. */
 export const SPORT_TAB_NAMES = {
   all: 'All sports',
@@ -90,6 +104,13 @@ export const SPORT_TAB_NAMES = {
   hockey: 'NHL',
   soccer: 'Premier League',
   baseball: 'MLB',
+} as const;
+
+/** The line over the phone's featured game (ez-033), by what that game is doing. */
+export const HERO_KICKERS = {
+  live: 'Game of the hour',
+  later: 'Up next',
+  final: 'Latest final',
 } as const;
 
 /** Recommended today (ez-021, `dayLists`): the section's name and the line beside it. */
