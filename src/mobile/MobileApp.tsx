@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from 'react';
 import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
 import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
@@ -27,13 +35,15 @@ import { useAddAtStart } from '../lib/useAddAtStart';
 import { useFollowList, type ListFollow } from '../lib/useFollowList';
 import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
+import { benchRows } from './lib/bench';
+import { swallowRelease } from './lib/swallowRelease';
 import {
   batchRoom,
   displayOrder,
   freeScreens,
-  guardOf,
   handoffTarget,
   isRequired,
+  LAYOUT_TEXT,
   layoutChoice,
   resolveLayout,
   type LayoutChoice,
@@ -50,7 +60,6 @@ import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } f
 import { BACK, androidBack, useBackLayer } from '../lib/backStack';
 import {
   gameFor,
-  isCommercial,
   playableHere,
   promotionText,
   sessionLine,
@@ -59,7 +68,8 @@ import {
   UNPLAYABLE_TEXT,
 } from './lib/view';
 import { newLivePlace } from './lib/livePlace';
-import type { Tab } from './lib/nav';
+import { TAB_NAME, type Tab } from './lib/nav';
+import { BreakNote, PlayerBar, PlayerSwitches, ScoreCard } from './Player';
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, ListSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
@@ -74,19 +84,9 @@ import { Home } from './screens/Home';
 import { Feeds } from './screens/Feeds';
 import { News, type PhoneNewsFilters } from './screens/News';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
-import {
-  BenchInfo,
-  BreakCard,
-  DirectorQueue,
-  Dock,
-  GridRows,
-  NavBar,
-  ToastLane,
-  Wall,
-  type LaneToast,
-  type RowActions,
-  type WallTile,
-} from './stage';
+import { Bench, OnScreenRows, type RowActions } from './Bench';
+import { PageChrome, TopBar } from './chrome';
+import { DirectorQueue, Dock, NavBar, ToastLane, Wall, type LaneToast, type WallTile } from './stage';
 import { publishNewsArt } from '../lib/newsArtStore';
 
 type Overlay =
@@ -151,6 +151,8 @@ const PROMO_TOAST_MS = 8_000;
 const PENDING_ADD_MS = 10_000;
 const INFO_TOAST_MS = 3_500;
 const DOUBLE_TAP_MS = 350;
+/** How far apart the two presses of a double tap may be. */
+const DOUBLE_TAP_PX = 48;
 const STAMP_MS = 3_000;
 /** How long "Tap the screen for controls" stays, as its fade in mobile.css. */
 const HINT_MS = 4_000;
@@ -610,7 +612,8 @@ export function MobileApp({
       view !== 'pip' &&
       !frozen &&
       page == null &&
-      (view === 'player' || (view === 'mv' && tab === 'multiview')),
+      // Upright, the player has its controls on its page and the tabs under it (ez-033).
+      ((view === 'player' && landscape) || (view === 'mv' && tab === 'multiview')),
     holdOpen: overlay != null,
     // The multiview opens with its controls away; a tap brings them up (Blitz D6).
     startHidden: view === 'mv' && tab === 'multiview',
@@ -668,16 +671,18 @@ export function MobileApp({
     },
     [send],
   );
-  const lastTap = useRef<{ tile: number; at: number } | null>(null);
+  /** The last tap on a game, where it was, and whether it brought the controls in or sent them away. */
+  const lastTap = useRef<{ tile: number; at: number; moved: boolean; x: number; y: number } | null>(null);
+  const pressAt = useRef({ x: 0, y: 0 });
   const chromeRef = useRef(false);
   chromeRef.current = chromeUp;
-  /** This press already dismissed the volume bar, so the tap must not also change the game. */
+  /** This press already showed or hid the controls, so the tap must not also change the game. */
   const pressHides = useRef(false);
   const onTap = useCallback(
     (tile: number) => {
       const t = performance.now();
       const prev = lastTap.current;
-      lastTap.current = { tile, at: t };
+      lastTap.current = { tile, at: t, moved: pressHides.current, ...pressAt.current };
       if (view !== 'mv') {
         pressHides.current = false;
         return;
@@ -696,6 +701,23 @@ export function MobileApp({
     },
     [view, openPlayer, autoHide, send],
   );
+  /**
+   * Sideways the games make room for the controls (ez-033), so the second press of a double tap finds
+   * something else under the finger: another game, or a button that has just come in. It still belongs
+   * to the game of the first tap.
+   */
+  const secondTap = (e: PointerEvent<HTMLElement>) => {
+    const first = lastTap.current;
+    if (!landscapeWatch || view !== 'mv' || !first?.moved) return;
+    if (performance.now() - first.at >= DOUBLE_TAP_MS) return;
+    if (Math.hypot(e.clientX - first.x, e.clientY - first.y) > DOUBLE_TAP_PX) return;
+    if ((e.target as HTMLElement).closest<HTMLElement>('[data-tile]')?.dataset.tile === String(first.tile))
+      return;
+    lastTap.current = null;
+    e.stopPropagation();
+    swallowRelease();
+    openPlayer(first.tile);
+  };
   const keepWatching = useCallback(
     async (tile: number) => {
       const s = snapRef.current;
@@ -1284,12 +1306,12 @@ export function MobileApp({
     onMenu: (tile) => setOverlay({ kind: 'slab', tile }),
     onKeep: (tile) => void keepWatching(tile),
     onSwapLive: (tile) => setOverlay({ kind: 'swap', tile, liveOnly: true }),
-    onRemove: removeFromScreen,
     onListen: listen,
   };
   const maxHeight =
     quality !== 'auto' ? Number(quality) : net === 'cellular' && prefs.cellularCap720 ? 720 : null;
   const pt = snap.tiles.find((t) => t.index === playerTile);
+  const pg = gameFor(snap, pt);
   /** The break band's former "Listen to" target. Kept so the tile props stay stable. */
   const listenFor = (tile: number) => {
     const t = snap.tiles.find((x) => x.index === tile);
@@ -1321,6 +1343,8 @@ export function MobileApp({
       ? 4 - order.length
       : 0;
   const shares = splitCards(snap.news, spare).filter((share) => share.cards.length > 0);
+  /** Upright 1+3 has two headline cells to a row. An odd one is first and as wide as the program. */
+  const wideShare = layout === 'one_plus_three' && shares.length % 2 === 1 ? 0 : -1;
   const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
 
   const slabTile = overlay?.kind === 'slab' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
@@ -1359,13 +1383,22 @@ export function MobileApp({
       });
     }
     items.push(
-      {
-        id: 'watch',
-        label: 'Watch full screen',
-        sub: 'Opens the single-game view',
-        icon: 'watch',
-        run: () => openPlayer(t.index),
-      },
+      view === 'player'
+        ? {
+            // Upright the player has the tabs in the place of the dock (ez-033).
+            id: 'controls',
+            label: 'Controls',
+            sub: 'Volume, layout, captions and quality',
+            icon: 'sliders',
+            run: later({ kind: 'controls' }),
+          }
+        : {
+            id: 'watch',
+            label: 'Watch full screen',
+            sub: 'Opens the single-game view',
+            icon: 'watch',
+            run: () => openPlayer(t.index),
+          },
       {
         id: 'pin',
         label: pinned ? 'Unpin tile' : 'Pin tile',
@@ -1488,9 +1521,24 @@ export function MobileApp({
     setPage(null);
     autoHide.poke();
   };
-  const navHidden = view !== 'mv' || landscape || (tab === 'multiview' && !chromeUp);
-  const showRail = landscape && view === 'mv' && tab !== 'multiview';
-  const dockShown = (view === 'player' || (view === 'mv' && tab === 'multiview')) && chromeUp;
+  const onWall = view === 'mv' && tab === 'multiview';
+  /** The player closes to the tab it was opened from. */
+  const backTo = TAB_NAME[tab];
+  // Upright the tabs stay on every screen, the player too. The multiview's go with its controls.
+  const navHidden = landscape || (onWall && !chromeUp);
+  const showRail = landscape && view === 'mv' && (!onWall || chromeUp);
+  /** The upright player has its own buttons under the picture, and the tabs. */
+  const hasDock = onWall || (view === 'player' && landscape);
+  const dockShown = hasDock && chromeUp;
+  /** Sideways with its controls up, the multiview makes room for the rail, the bench and the dock. */
+  const framed = landscapeWatch && onWall && chromeUp;
+  const bench = onWall && layout !== 'single' ? benchRows(snap) : [];
+  const heard =
+    lt && shown.includes(lt.index) && (lt.audible || lt.brk.muted)
+      ? lt.index === program
+        ? 'PGM'
+        : `T${lt.index + 1}`
+      : 'None';
   const appStyle = {} as CSSProperties;
 
   return (
@@ -1505,7 +1553,10 @@ export function MobileApp({
       data-toast={laneToast && !sheetUp ? '1' : undefined}
       data-landscape={landscapeWatch ? '1' : undefined}
       data-rail={showRail ? '1' : undefined}
+      data-framed={framed ? '1' : undefined}
+      data-bench={bench.length > 0 ? '1' : undefined}
       style={appStyle}
+      onPointerDownCapture={secondTap}
     >
       <main
         className="m-stage"
@@ -1514,13 +1565,15 @@ export function MobileApp({
         inert={covered ? true : undefined}
         onPointerDown={(e) => {
           if (view !== 'mv' && view !== 'player') return;
-          // A button on a game (It's back, Keep watching, Not a break) only does its own job. The
-          // controls stay as they are: sideways they would slide over it under the finger.
-          if ((e.target as HTMLElement).closest('button, a')) {
+          pressAt.current = { x: e.clientX, y: e.clientY };
+          // A button on a game (It's back, Keep watching, Not a break) only does its own job, and so
+          // does a press that scrolls the bench. The controls stay as they are: sideways they would
+          // slide over it under the finger.
+          if ((e.target as HTMLElement).closest('button, a, .m-mvlist, .m-chrome')) {
             if (chromeRef.current) showChrome();
             return;
           }
-          // The volume bar sits outside the stage, so a press here is anywhere but the control.
+          // The dock sits outside the stage, so a press here is anywhere but the controls.
           if (chromeRef.current && hideChrome()) pressHides.current = true;
           else {
             // A press on hidden controls only brings them back (useAutoHide's rule); the tap
@@ -1530,40 +1583,43 @@ export function MobileApp({
           }
         }}
       >
-        {view === 'player' ? (
-          <div className="m-tab m-ptab">
-            <button
-              type="button"
-              className="m-ib bare"
-              aria-label="Back to multiview"
-              onClick={() => setPlayer(false)}
-            >
-              <Icon name="back" />
-            </button>
-            <div className="m-ptab-t">
-              <h1>{pt ? tileName(pt, gameFor(snap, pt)) : 'Player'}</h1>
-              <small>
-                {pt ? `Tile ${pt.index + 1}${pt.featured ? ' · program' : ''} · ` : ''}
-                director {snap.directorOn ? 'on' : 'off'}
-              </small>
-            </div>
-            {native.available && native.pipSupported && (
+        {view === 'player' && !landscape ? (
+          <PlayerBar
+            t={pt}
+            g={pg}
+            now={snap.now}
+            directorOn={snap.directorOn}
+            backTo={backTo}
+            onBack={() => setPlayer(false)}
+            onMore={(tile) => setOverlay({ kind: 'slab', tile })}
+            onPip={native.available && native.pipSupported ? native.enterPip : null}
+          />
+        ) : onWall && !landscape ? (
+          <PageChrome>
+            <TopBar>
+              {shown.length > 0 && (
+                <span className="m-chipn">
+                  <span className="sr-only">Layout </span>
+                  {layout === 'single' ? 'Single' : LAYOUT_TEXT[layout].replace(/[+×]/, ' $& ')}
+                </span>
+              )}
               <button
                 type="button"
-                className="m-ib"
-                aria-label="Picture-in-picture"
-                onClick={native.enterPip}
+                className="m-ib sq"
+                aria-label="Close Multiview"
+                onClick={() => setTab('home')}
               >
-                <Icon name="pip" />
+                <Icon name="close" />
               </button>
-            )}
-          </div>
+            </TopBar>
+          </PageChrome>
         ) : null}
         <Wall
           key="wall"
           view={view === 'mv' ? wallView(layout) : view}
           items={items}
           common={{
+            landscape,
             listening,
             now: snap.now,
             masterVolume: settings.masterVolume,
@@ -1583,6 +1639,7 @@ export function MobileApp({
             onAudio: toggleAudio,
             onListen: listen,
             onSources: openSources,
+            onPicture: (tile) => setOverlay({ kind: 'picture', tile }),
             onFrame,
             onPlaybackFailed,
             onStreamError,
@@ -1595,40 +1652,32 @@ export function MobileApp({
               offset={share.offset}
               total={snap.news.length}
               now={snap.now}
-              width={layout === 'one_plus_three' ? 160 : 190}
-              height={layout === 'one_plus_three' ? 140 : 220}
+              width={i === wideShare ? 330 : layout === 'one_plus_three' ? 160 : 190}
+              height={i === wideShare ? 188 : layout === 'one_plus_three' ? 140 : 220}
               controls={dockShown}
               order={(order.length + i) * 10}
               onOpen={setStoryId}
             />
           ))}
-          {view === 'mv' && layout === 'one_plus_three' && order.length > 1 && (
-            <p className="m-benchk kick" style={{ order: 5 } as CSSProperties}>
-              Bench
-              <span className="hash" aria-hidden="true" />
-              <span className="m">{order.length - 1} playing · tap for program</span>
-            </p>
-          )}
-          {view === 'mv' &&
-            layout === 'one_plus_three' &&
-            order.slice(1).map((i, k) => {
-              const t = snap.tiles.find((x) => x.index === i);
-              return t ? (
-                <BenchInfo
-                  key={`b${i}`}
-                  t={t}
-                  snap={snap}
-                  position={k + 1}
-                  guard={guardOf(slots, i)}
-                  listening={listening === i}
-                  a={rowActions}
-                />
-              ) : null;
-            })}
-          {view === 'mv' && layout === 'grid' && (
-            <GridRows order={order} snap={snap} listening={listening} a={rowActions} />
-          )}
         </Wall>
+        {onWall && layout !== 'single' && order.length > 0 && (
+          <div className="m-mvlist">
+            <Bench
+              rows={bench}
+              now={snap.now}
+              onSwapIn={(tile) => swapIn(null, tile)}
+              onEdit={() => setOverlay({ kind: 'swap', tile: null, liveOnly: false })}
+            />
+            <OnScreenRows
+              order={order}
+              main={items.find((w) => w.role === 'main')?.tile.index ?? null}
+              snap={snap}
+              slots={slots}
+              listening={listening}
+              a={rowActions}
+            />
+          </div>
+        )}
         {view !== 'pip' && shown.length === 0 && (
           <NoGamesOn
             variant={landscape ? 'landscape' : 'phone'}
@@ -1643,23 +1692,15 @@ export function MobileApp({
         )}
         {view === 'player' && pt && (
           <div className="m-pinfo">
-            <BreakCard t={pt} snap={snap} onBack={(tile) => void send({ type: 'its_back', tile })} />
-            <PlayerHero t={pt} snap={snap} />
-            <div className="m-pchips">
-              <span className={`m-chip2${snap.directorOn ? ' on' : ''}`}>
-                <Icon name="speaker" />
-                {snap.directorOn ? 'Audio follows director' : 'Audio: your pick'}
-              </span>
-              <button
-                type="button"
-                className={`m-chip2${snap.directorOn ? ' on' : ''}`}
-                aria-pressed={snap.directorOn}
-                onClick={() => void send({ type: 'set_director', on: !snap.directorOn })}
-              >
-                <Icon name="director" />
-                Director {snap.directorOn ? 'on' : 'off'}
-              </button>
-            </div>
+            <BreakNote t={pt} />
+            {pg && <ScoreCard g={pg} t={pt} />}
+            <PlayerSwitches
+              directorOn={snap.directorOn}
+              onDirector={(on) => void send({ type: 'set_director', on })}
+              heard={heard}
+              muted={settings.masterMuted}
+              onMute={toggleMute}
+            />
             <DirectorQueue
               snap={snap}
               rows={snap.scores}
@@ -1858,18 +1899,23 @@ export function MobileApp({
         />
       )}
       <ToastLane toast={laneToast} over={sheetUp} />
-      {view !== 'pip' && (
+      {hasDock && (
         <Dock
+          layout={layout}
+          onLayout={(next) => setPrefs({ layout: next })}
+          back={view === 'player' ? { to: backTo, run: () => setPlayer(false) } : null}
+          directorOn={snap.directorOn}
+          onDirector={(on) => void send({ type: 'set_director', on })}
+          heard={heard}
           volume={settings.masterVolume}
           muted={settings.masterMuted}
           onMute={toggleMute}
-          onVolume={setVolume}
           onControls={() => setOverlay({ kind: 'controls' })}
           onUse={showChrome}
           hidden={!dockShown || overlay != null}
         />
       )}
-      {view === 'mv' && <NavBar tab={tab} onTab={goTab} playing={shown.length} hidden={navHidden} />}
+      {view !== 'pip' && <NavBar tab={tab} onTab={goTab} playing={shown.length} hidden={navHidden} />}
 
       {overlay?.kind === 'controls' && (
         <ControlsSheet
@@ -2085,48 +2131,5 @@ export function MobileApp({
         />
       )}
     </div>
-  );
-}
-
-/** Player score hero: logos, names, scores, clock and down, win probability. */
-function PlayerHero({ t, snap }: { t: { index: number; gameId: string | null }; snap: UiSnapshot }) {
-  const g = snap.games.find((x) => x.id === t.gameId);
-  if (!g) return null;
-  const tile = snap.tiles.find((x) => x.index === t.index);
-  const hide = g.status === 'scheduled' || !!g.scorePending;
-  const wp = g.homeWp != null ? Math.round((1 - g.homeWp) * 100) : null;
-  return (
-    <section className="m-phero" aria-label={`${matchup(g)} score`}>
-      <div className="side">
-        <b>{g.away.abbr}</b>
-        <small>{g.away.shortName ?? g.away.name}</small>
-        <span className="big">{hide ? '–' : g.awayScore}</span>
-      </div>
-      <div className="mid">
-        <span className="clk">{tile && isCommercial(tile) ? 'Break' : g.clockLabel}</span>
-        {g.situationLabel && !g.scorePending && <span className="dd">{g.situationLabel}</span>}
-      </div>
-      <div className="side r">
-        <b>{g.home.abbr}</b>
-        <small>{g.home.shortName ?? g.home.name}</small>
-        <span className="big">{hide ? '–' : g.homeScore}</span>
-      </div>
-      {wp != null && (
-        <div
-          className="m-wp"
-          aria-label={`Win probability ${g.away.abbr} ${wp}%, ${g.home.abbr} ${100 - wp}%`}
-        >
-          <span>
-            {g.away.abbr} {wp}%
-          </span>
-          <i>
-            <b style={{ width: `${wp}%` }} />
-          </i>
-          <span>
-            {100 - wp}% {g.home.abbr}
-          </span>
-        </div>
-      )}
-    </section>
   );
 }

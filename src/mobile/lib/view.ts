@@ -1,6 +1,7 @@
-import { beforeStart } from '../../lib/beforeStart';
+import { beforeStart, startsText } from '../../lib/beforeStart';
 import { liveDown } from '../../lib/field';
 import { matchup, mmss } from '../../lib/format';
+import { breakKind, BREAK_KINDS } from '../../lib/multiview';
 import { directorLine } from '../../lib/reasons';
 import { statusOf } from '../../lib/liveFilters';
 import { webPlayable } from '../../players';
@@ -99,6 +100,21 @@ export function statusLine(g: GameView | undefined, t: TileView | undefined, now
 }
 
 /**
+ * What a game is doing, without its score or its down, which have their own place beside it (ez-033):
+ * "Q3 4:21", "Break · 0:19", "Starts 7:00 PM", "Final". A channel says what it is.
+ */
+export function stateLine(g: GameView | undefined, t: TileView, now: number): string {
+  const kind = breakKind(t);
+  if (kind) {
+    const words = BREAK_KINDS[kind];
+    return `${kind === 'commercial' ? words.short : words.long} · ${breakClock(t, now)}`;
+  }
+  if (g && beforeStart(g, now)) return startsText(g, now);
+  // The clock on the picture, when it can be read: it runs with what is shown.
+  return g?.status === 'in_progress' ? t.screenClock || g.clockLabel : statusLine(g, t, now);
+}
+
+/**
  * "4th & 2 · LKS ball": the down and who has it, for a small pill (ez-033). Without a team in
  * possession it is the feed's own line. Null for a kickoff, a try and every other sport.
  */
@@ -157,8 +173,5 @@ export const METERED_SUB =
 /** Why the director has this tile where it is, in words (no director score is shown). */
 export function reasonFor(snap: UiSnapshot, tile: number): string {
   const row = snap.scores.find((r) => r.tile === tile);
-  if (!row) return '';
-  const t = snap.tiles.find((x) => x.index === tile);
-  const g = t ? gameFor(snap, t) : undefined;
-  return directorLine(row, g?.status === 'in_progress' ? g.clockLabel : null);
+  return row ? directorLine(row) : '';
 }

@@ -174,7 +174,8 @@ describe('phone stylesheet: games on the wall (ez-025)', () => {
   });
 
   it('sideways, headlines in 1+3 fill the bench column, not the room of the big game', () => {
-    expect(rule(phone, ".m-wall[data-view='p13'] .m-hfill")['grid-column']).toBe('1');
+    // Upright they share the rows under the games, two to a row (ez-033).
+    expect(rule(phone, ".m-wall[data-view='p13'] .m-hfill")['grid-column']).toBe('span 3');
     expect(rule(phone, ".m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-hfill")['grid-column']).toBe(
       '2',
     );
@@ -192,7 +193,6 @@ describe('phone stylesheet: touch areas (ez-025)', () => {
     ['.m-l3.sm .m-l3-b', '.m-l3.sm .m-l3-b::after'],
     ['.m-likely.sm', '.m-likely.sm::after'],
     ['.m-finplate button', '.m-finplate button::after'],
-    ['.m-chip2', 'button.m-chip2::after'],
   ])('%s takes presses over at least 44 px', (control, area) => {
     const look = rule(phone, control);
     const [top = 0, , bottom = top] = (rule(phone, area).inset ?? '').split(' ').map(parseFloat);
@@ -389,6 +389,106 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
       inset: '0',
     });
     expect(rule(phone, '.m-hero.billboard .bb-copy').position).toBe('relative');
+  });
+});
+
+describe('phone stylesheet: Multiview (ez-033)', () => {
+  const LAND = ".m-app[data-landscape='1']";
+  const FRAMED = ".m-app[data-framed='1']";
+  const height = (css: string, control: string, area = `${control}::after`) => {
+    const look = rule(css, control);
+    const [top = 0, , bottom = top] = (rule(css, area).inset ?? '').split(' ').map(parseFloat);
+    return parseFloat(look.height ?? look['min-height'] ?? '') - top - bottom;
+  };
+
+  it('its games play on an opaque stage, so the dynamic background never shows behind a stream', () => {
+    expect(rule(phone, '.m-stage').background).toBe('var(--bg)');
+  });
+
+  it('the four quick controls are 50 px high, 44 sideways, on an opaque bar', () => {
+    expect(rule(phone, '.m-dock')).toMatchObject({
+      'grid-template-columns': 'repeat(4, minmax(0, 1fr))',
+      background: 'var(--bg)',
+    });
+    expect(rule(phone, '.m-dockb').height).toBe('50px');
+    expect(rule(phone, `${LAND} .m-dockb`).height).toBe('44px');
+    // The slant is drawn behind the label, so it does not cut the touch area.
+    expect(rule(phone, '.m-dockb')['clip-path']).toBeUndefined();
+  });
+
+  it('Swap in is 32 px high (28 sideways) and hit in 44', () => {
+    expect(rule(phone, '.m-slant').height).toBe('32px');
+    expect(height(phone, '.m-slant')).toBe(44);
+    expect(height(phone, `${FRAMED} .m-brow .m-slant`)).toBe(44);
+  });
+
+  it('1+3 upright: the program, then one row that one, two or three small games fill', () => {
+    const wall = ".m-wall[data-view='p13']";
+    expect(rule(phone, wall)['grid-template-columns']).toBe('repeat(6, minmax(0, 1fr))');
+    expect(rule(phone, `${wall} .m-tile.r-main`)['grid-column']).toBe('1 / -1');
+    expect(rule(phone, `${wall} .m-tile.r-bench`)['grid-column']).toBe('span var(--m-span, 2)');
+  });
+
+  it('sideways a small game fills its cell: the taller upright shape is upright only', () => {
+    const three = ".m-wall[data-view='p13']:has(.r-bench ~ .r-bench ~ .r-bench) .m-tile.r-bench";
+    // It outranks the sideways rule, so it must not reach there.
+    expect(rule(phone, three)).toEqual({});
+    expect(rule(phone, `.m-app:not([data-landscape='1']) ${three}`)['aspect-ratio']).toBeDefined();
+    expect(rule(phone, `${LAND} .m-tile:not(.r-hidden):not(.r-pip)`)['aspect-ratio']).toBe('auto');
+  });
+
+  it('sideways with its controls up, they lie over no game and not over the bench', () => {
+    expect(rule(phone, `${FRAMED} .m-wall`)['margin-bottom']).toBe('var(--m-dock-h)');
+    // As specific as the bar that does lie over the games, and later in the file.
+    expect(rule(phone, `${FRAMED}[data-landscape='1'][data-dock='1']`)['--over-s']).toBe('0px');
+    expect(rule(phone, `${FRAMED} .m-dock`).right).toBe('calc(var(--m-right) + 12px + var(--m-bench-c))');
+    expect(rule(phone, `${FRAMED} .m-dock`).left).toBe('calc(var(--m-left) + var(--m-rail-w))');
+  });
+
+  it('a bench line breaks between its parts, never inside a score', () => {
+    expect(rule(phone, '.m-brow-t small > span')['white-space']).toBe('nowrap');
+  });
+
+  it('three games in a row: names and scores fit a third of a phone', () => {
+    const third = (width: number) => (width - 2 * 14 - 2 * 6) / 3;
+    for (const width of [360, 390, 412, 430]) expect(third(width)).toBeLessThan(140);
+    expect(rule(block(phone, '@container (max-width: 140px)'), '.m-tile .m-bug .tm .lg').display).toBe(
+      'none',
+    );
+    expect(third(320)).toBeLessThan(100);
+    expect(rule(block(phone, '@container (max-width: 100px)'), '.m-tile .m-bug .num').display).toBe('none');
+  });
+
+  it.each(['.m-l3.sm .m-l3-b', '.m-likely.sm', '.m-finplate button', '.m-note .m-btn'])(
+    '%s is hit in at least 44 px on the smallest tiles too',
+    (control) => {
+      const tiny = block(phone, '@container (max-width: 140px)');
+      expect(height(tiny, `.m-tile ${control}`)).toBeGreaterThanOrEqual(44);
+    },
+  );
+});
+
+describe('phone stylesheet: the player (ez-033)', () => {
+  it('its bar is 64 px, sticks to the top, and its switches are 44 px high', () => {
+    expect(rule(phone, '.m-ptab').height).toBe('64px');
+    expect(rule(phone, '.m-tg').height).toBe('44px');
+    expect(rule(phone, '.m-tg')['clip-path']).toBeUndefined();
+    expect(rule(phone, '.m-fitb')).toMatchObject({ width: '44px', height: '44px' });
+  });
+
+  it('the program has its red line above and below the picture, upright only', () => {
+    const upright = ".m-app:not([data-landscape='1']) .m-wall[data-view='player'] .m-tile.bare.pgm::after";
+    expect(rule(phone, upright)['border-width']).toBe('3px 0');
+    expect(rule(phone, '.m-tile.bare.pgm::after').border).toBe('0');
+  });
+
+  it('a queue row is a 50 px card with its team’s colour on the edge', () => {
+    expect(rule(phone, '.m-queue li button')).toMatchObject({
+      'min-height': '50px',
+      background: 'var(--m-card)',
+      'border-left': '3px solid var(--qc, var(--m-line-2))',
+    });
+    expect(rule(phone, '.m-queue .lgs > * + *')['margin-left']).toBe('-6px');
   });
 });
 

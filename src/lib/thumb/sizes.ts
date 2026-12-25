@@ -6,5 +6,7 @@
 export const DESK_ART = { w: 258, h: 145 } as const;
 export const PHONE_ART = { w: 164, h: 96 } as const;
 export const PHONE_CLIP = { w: 176, h: 96 } as const;
+/** A game on the phone's bench (ez-033). */
+export const PHONE_BENCH = { w: 118, h: 66 } as const;
 export const BOARD_ART = { w: 749, h: 214 } as const;
 export const PHONE_BOARD = { w: 760, h: 400 } as const;

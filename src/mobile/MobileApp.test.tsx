@@ -186,8 +186,9 @@ describe('MobileApp', () => {
   it('shows the director’s reason, never a score, on the bench, the grid rows and the queue', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    const bench = document.querySelector('.m-binfo');
-    expect(bench?.textContent ?? '').not.toMatch(/\d+\.\d/);
+    const bench = document.querySelector('.m-bench');
+    expect(bench).not.toBeNull();
+    expect(bench?.textContent).not.toMatch(/\d+\.\d/);
     expect(document.querySelector('.m-sbar')).toBeNull();
     expect(document.querySelector('.m-why')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Controls' }));
@@ -297,7 +298,7 @@ describe('MobileApp', () => {
     expect(document.querySelector('.m-aud')).toBeNull();
     expect(document.querySelector('.m-pgm-l')).toBeNull();
     expect(document.querySelectorAll('.m-tile.r-hidden')).toHaveLength(0);
-    expect(document.querySelector('.m-binfo')).toBeNull();
+    expect(document.querySelector('.m-mvlist')).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Auto layout' }));
     expect(lastSetSlots()).toMatchObject({ capacity: 4 });
     push(five(T0 + 2_000, [100, 70, 50, 40, 10]));
@@ -310,13 +311,13 @@ describe('MobileApp', () => {
     expect(document.querySelector('.m-tile.r-main')).toHaveAttribute('data-tile', '2');
   });
 
-  it('a tap on the picture hides the volume bar, and a tap on the bar does not', async () => {
+  it('a tap on the picture hides the control bar, and a tap on the bar does not', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const dock = document.querySelector('.m-dock');
     await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(dock).not.toHaveAttribute('data-hidden');
-    await user.click(screen.getByRole('slider', { name: 'EndZone volume, all streams' }));
+    await user.click(within(dock as HTMLElement).getByRole('button', { name: /^Audio, / }));
     expect(dock).not.toHaveAttribute('data-hidden');
     await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(dock).toHaveAttribute('data-hidden', '1');
@@ -440,8 +441,8 @@ describe('MobileApp', () => {
   it('the master mute saves to the shared settings', async () => {
     const { user, nav, bridge } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    await user.click(screen.getByRole('button', { name: 'Mute all streams' }));
-    expect(screen.getByRole('button', { name: 'Unmute all streams' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Mute all streams$/ }));
+    expect(screen.getByRole('button', { name: /Unmute all streams$/ })).toBeInTheDocument();
     await waitFor(() =>
       expect(bridge.saveSettings).toHaveBeenCalledWith({ masterVolume: 100, masterMuted: true }),
     );
@@ -486,7 +487,9 @@ describe('MobileApp', () => {
     t1.focus();
     await user.keyboard('{Enter}{Enter}');
     expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    // Upright the player has the tabs in the place of the dock: Controls is in its menu (ez-033).
+    await user.click(screen.getByRole('button', { name: 'More for tile 1, AAA–HOM' }));
+    await user.click(screen.getByRole('button', { name: /^Controls ?Volume/ }));
     expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
     expect(screen.getByRole('radio', { name: 'Two by two' })).toBeInTheDocument();
   });
@@ -1493,7 +1496,7 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
     window.history.replaceState({}, '', previous);
   });
 
-  it('MobileApp landscape › rail on Home/News/Stats, not on Multiview', async () => {
+  it('MobileApp landscape › rail on Home/News/Stats, not on Multiview until its controls are up', async () => {
     const listeners = new Set<(ev: { matches: boolean }) => void>();
     const mq = {
       matches: true,
@@ -1526,6 +1529,8 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
       await user.click(within(rail).getByRole('button', { name: /Multiview/ }));
       expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
       expect(document.querySelector('.m-app')).toHaveAttribute('data-landscape', '1');
+      await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+      expect(screen.getByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1768,10 +1773,10 @@ describe('MobileApp phone audit (ez-025)', () => {
     await phone(CALL, { type: 'media_action', action: 'stop' }, CALL_OVER);
     expect(session()).toMatchObject({ active: false, muted: true });
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    await user.click(screen.getByRole('button', { name: 'Unmute all streams' }));
+    await user.click(screen.getByRole('button', { name: /Unmute all streams$/ }));
     expect(session()).toMatchObject({ active: true, muted: false });
     // Mute alone keeps the session, so the notification can unmute.
-    await user.click(screen.getByRole('button', { name: 'Mute all streams' }));
+    await user.click(screen.getByRole('button', { name: /Mute all streams$/ }));
     expect(session()).toMatchObject({ active: true, muted: true });
   });
 
@@ -1979,9 +1984,9 @@ describe('MobileApp phone audit (ez-025)', () => {
     await user.click(larger);
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    await user.click(screen.getByRole('button', { name: 'Mute all streams' }));
+    await user.click(screen.getByRole('button', { name: /Mute all streams$/ }));
     await act(async () => replies[2]?.());
-    expect(screen.getByRole('button', { name: 'Unmute all streams' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Unmute all streams$/ })).toBeInTheDocument();
   });
 
   it('a team can be starred only once the saved list has loaded', async () => {
@@ -2043,11 +2048,11 @@ describe('MobileApp phone audit (ez-025)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const away = () => dock()?.getAttribute('data-hidden') === '1';
-      const mute = screen.getByRole('button', { name: 'Mute all streams' });
+      const mute = screen.getByRole('button', { name: /Mute all streams$/ });
       act(() => void fireEvent.pointerDown(mute));
       act(() => vi.advanceTimersByTime(3_000));
-      // A volume drag: the finger is still on the bar.
-      act(() => void fireEvent.pointerMove(screen.getByRole('slider', { name: /EndZone volume/ })));
+      // The finger is still on the bar.
+      act(() => void fireEvent.pointerMove(screen.getByRole('button', { name: /^Layout / })));
       act(() => vi.advanceTimersByTime(3_000));
       expect(away()).toBe(false);
       act(() => vi.advanceTimersByTime(1_000));

@@ -8,7 +8,8 @@ import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
 import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
 import { breakKind, BREAK_KINDS } from '../lib/multiview';
-import type { PictureMode } from '../lib/picture';
+import { pictureLabel, type PictureMode } from '../lib/picture';
+import { swallowRelease } from './lib/swallowRelease';
 import { breakClock, isCommercial, UNPLAYABLE_TEXT, unplayable } from './lib/view';
 
 /** Where a tile is drawn. `hidden` keeps it playing (and heard) without taking space. */
@@ -29,6 +30,8 @@ export interface TileHandlers {
   onListen: (tile: number) => void;
   /** The error card's Sources button. */
   onSources: () => void;
+  /** How the picture fills the tile (the Picture sheet). */
+  onPicture?: (tile: number) => void;
   /** A decoded frame for the commercial check and the scorebug reader. */
   onFrame: (tile: number, frame: CapturedFrame) => Promise<unknown>;
   /** The stream failed: try another source. Rejects when none is left. */
@@ -57,6 +60,11 @@ interface Props extends TileHandlers {
   promoted: boolean;
   /** One game fills the screen: no program frame, corner flag, or audio chip. */
   bare: boolean;
+  /**
+   * The upright player: the score and the situation are on the card under the picture, so the picture
+   * has only its LIVE mark, its number and the Picture button (ez-033).
+   */
+  plain?: boolean;
   /** Audio follows the director, so the audio chip only shows where it is. */
   directorOn: boolean;
   /** How the picture is scaled (Picture menu); null for tiles without a picture. */
@@ -69,25 +77,6 @@ interface Props extends TileHandlers {
 
 const LONG_PRESS_MS = 500;
 
-/**
- * The hold that opened the menu ends with the finger on top of it. A phone set to a longer hold than
- * ours still sends a click then, which would press the menu or close it: swallow that one. The next
- * press ends the wait, whether or not a click came.
- */
-function swallowRelease(): void {
-  const end = () => {
-    window.removeEventListener('click', swallow, true);
-    window.removeEventListener('pointerdown', end, true);
-  };
-  const swallow = (e: MouseEvent) => {
-    if (e.detail === 0) return; // a key on a button
-    e.preventDefault();
-    e.stopPropagation();
-    end();
-  };
-  window.addEventListener('click', swallow, true);
-  window.addEventListener('pointerdown', end, true);
-}
 const GIVE_UP_MS = 20_000;
 
 function sourceKey(t: TileView): string {
@@ -316,8 +305,26 @@ export function MobileTile(p: Props) {
           <b>{UNPLAYABLE_TEXT[blocked]}</b>
         </div>
       )}
-      {role !== 'pip' && g && <Bug t={t} g={g} small={small} />}
-      {role !== 'pip' && !g && t.source && (
+      {p.plain && role === 'main' && (
+        <span className="m-tchip" aria-hidden="true">
+          {st === 'live' && g?.status === 'in_progress' && <b>Live</b>}
+          <span>T{t.index + 1}</span>
+        </span>
+      )}
+      {/* A break, a final and an error have their own buttons down there. */}
+      {p.plain && role === 'main' && p.crop && !bk && st !== 'final' && !error && (
+        <button
+          type="button"
+          className="m-fitb"
+          aria-haspopup="dialog"
+          aria-label={`Picture: ${pictureLabel(p.crop)}`}
+          onClick={() => p.onPicture?.(t.index)}
+        >
+          <Icon name="full" />
+        </button>
+      )}
+      {role !== 'pip' && !p.plain && g && <Bug t={t} g={g} small={small} />}
+      {role !== 'pip' && !p.plain && !g && t.source && (
         <div className="m-bug">
           <span className="num">{t.index + 1}</span>
           <span className="lbl">{t.source.label}</span>

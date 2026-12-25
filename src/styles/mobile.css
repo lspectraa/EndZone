@@ -77,6 +77,7 @@
 .m-stage {
   bottom: calc(var(--nav-s) + var(--dock-s) + var(--lane-s));
   z-index: 1;
+  background: var(--bg);
 }
 /* A page is see-through, so the dynamic background (ez-026) shows around and between its cards. The
    multiview keeps playing under it, unseen, the way a tile that is off screen does. */
@@ -1044,20 +1045,34 @@ button.m-mvbar-o::after {
   gap: var(--m-gap);
   align-items: start;
 }
+/* 1+3: the program, then the small games in one row, as many as there are (ez-033). Six columns, so
+   one, two or three of them fill it. */
 .m-wall[data-view='p13'] {
-  grid-template-columns: var(--m-bench-w) 1fr;
-  column-gap: 12px;
-  padding: 0 var(--m-pad) 4px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  column-gap: 6px;
+  padding: 4px var(--m-pad);
 }
 .m-wall[data-view='p13'] .m-tile.r-main {
   grid-column: 1 / -1;
-  margin: 0 calc(-1 * var(--m-pad)) 18px;
+}
+.m-wall[data-view='p13'] .m-tile.r-bench {
+  grid-column: span var(--m-span, 2);
+}
+/* Three in a row are 107 px wide on a 360 px phone: a little taller than 16:9 leaves their buttons
+   room. Upright only: sideways a tile fills its cell. */
+.m-app:not([data-landscape='1'])
+  .m-wall[data-view='p13']:has(.r-bench ~ .r-bench ~ .r-bench)
+  .m-tile.r-bench {
+  aspect-ratio: 16 / 10;
 }
 .m-wall[data-view='grid'] {
-  grid-template-columns: 1fr 1fr;
-  padding: 0 var(--m-pad) 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px var(--m-pad);
 }
 .m-stage:has(.m-wall[data-view='single']) {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 .m-wall[data-view='single'] {
@@ -1083,30 +1098,6 @@ button.m-mvbar-o::after {
 }
 .m-wall[data-view='player'] .m-tile.r-main {
   grid-column: 1 / -1;
-}
-.m-benchk {
-  grid-column: 1 / -1;
-  margin: 0 0 2px;
-  white-space: nowrap;
-}
-/* On a narrow phone the hash marks give way, not the words. */
-.m-benchk .hash {
-  flex-shrink: 1;
-  min-width: 0;
-}
-.m-binfo {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 100%;
-  min-width: 0;
-  border-bottom: 1px solid var(--line);
-}
-.m-binfo-t {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 4px;
 }
 .m-mu {
   font: 800 19px/1.05 var(--f-disp);
@@ -1143,23 +1134,150 @@ button.m-mvbar-o::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.m-binfo-fin {
+
+/* ---------- under the wall: the bench and the games on screen (ez-033) ---------- */
+.m-mvlist {
+  padding-bottom: 8px;
+}
+.m-mvlist .m-shead {
+  margin-top: 12px;
+}
+.m-bench ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 var(--m-pad);
+  list-style: none;
+}
+.m-brow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px;
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
+}
+.m-brow .mq-frame,
+.m-brow-plain {
+  flex: none;
+  width: 118px;
+}
+.m-brow .thumb-art,
+.m-brow-plain {
+  height: 66px;
+  clip-path: none;
+}
+.m-brow-plain {
+  display: grid;
+  place-items: center;
+  background: var(--m-chip);
+  color: var(--m-mut);
+}
+.m-brow-t {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.m-brow-t b {
+  overflow-wrap: anywhere;
+  font: italic 800 17px/1.05 var(--f-head);
+  text-transform: uppercase;
+}
+.m-brow-t b i {
+  color: var(--m-mut);
+}
+.m-brow-t small {
+  color: var(--m-mut);
+  font: 500 11.5px/1.3 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+}
+/* It breaks between its parts, never inside a score. */
+.m-brow-t small > span {
+  white-space: nowrap;
+}
+.m-brow-t em {
+  color: var(--amber);
+  font: 700 10.5px/1.2 var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+/* A 320 px phone: 93 px games in the row need more height, the bench a smaller picture. */
+@media (max-width: 345px) {
+  .m-app:not([data-landscape='1'])
+    .m-wall[data-view='p13']:has(.r-bench ~ .r-bench ~ .r-bench)
+    .m-tile.r-bench {
+    aspect-ratio: 4 / 3;
+  }
+  .m-brow :is(.mq-frame, .m-brow-plain) {
+    width: 92px;
+  }
+  .m-brow :is(.thumb-art, .m-brow-plain) {
+    height: 52px;
+  }
+  .m-queue .lgs {
+    display: none;
+  }
+}
+/* A 32 px slanted button, 44 to hit. */
+.m-slant {
+  position: relative;
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 800 15px/1 var(--f-disp);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  isolation: isolate;
+}
+.m-slant::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--m-btn);
+  border: 1px solid var(--m-line-2);
+  transform: skewX(-10deg);
+}
+.m-slant::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.m-slant.pri {
+  color: var(--amber-ink);
+}
+.m-slant.pri::before {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.m-slant:active::before,
+.m-dockb:active::before {
+  filter: brightness(1.25);
+}
+.m-grows-fin {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+  padding: 4px 0;
 }
 .m-grows {
-  grid-column: 1 / -1;
   list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
+  margin: 0;
+  padding: 0 var(--m-pad);
 }
 .m-grows li {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 56px;
-  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+  border-top: 1px solid var(--m-line);
 }
 .m-grows li .n {
   display: grid;
@@ -1179,6 +1297,7 @@ button.m-mvbar-o::after {
   flex: 1;
   min-width: 0;
   display: grid;
+  gap: 2px;
 }
 .m-grows .m-mu {
   font-size: 16px;
@@ -1513,6 +1632,23 @@ button.m-mvbar-o::after {
   }
   .m-tile.r-main.listen .m-bug {
     right: 46px;
+  }
+}
+/* The program of an upright 1+3 has margins (ez-033): a slightly smaller bug keeps the clock beside
+   the scores. */
+@container (max-width: 345px) {
+  .m-tile.r-main .m-bug {
+    --bh: 26px;
+  }
+  .m-tile.r-main .m-bug .num {
+    padding: 0 8px 0 6px;
+  }
+  .m-tile.r-main .m-bug .tm {
+    gap: 3px;
+    padding: 0 7px 0 9px;
+  }
+  .m-tile.r-main .m-bug .clk {
+    padding: 0 8px 0 11px;
   }
 }
 .m-pinb {
@@ -1852,6 +1988,115 @@ button.m-mvbar-o::after {
     bottom: calc(32px + var(--m-lift, 0px));
   }
 }
+/* Three small games in a row (1+3 upright): the score bug drops the logos, a break and a final take
+   two short lines under it, and the pin moves out of the bug's way. */
+@container (max-width: 140px) {
+  .m-tile:not(.r-main) .m-bug {
+    top: 4px;
+    right: 4px;
+    left: 4px;
+    row-gap: 2px;
+    --bh: 18px;
+  }
+  .m-tile .m-bug .num {
+    padding: 0 6px 0 5px;
+  }
+  .m-tile .m-bug .tm {
+    gap: 3px;
+    margin-left: -4px;
+    padding: 0 6px 0 7px;
+  }
+  .m-tile .m-bug .tm .lg {
+    display: none;
+  }
+  .m-tile:not(.r-main) .m-pinb {
+    top: auto;
+    right: auto;
+    bottom: calc(4px + var(--m-lift, 0px));
+    left: 4px;
+    width: 20px;
+    height: 20px;
+  }
+  .m-tile .m-pinb .m-i {
+    width: 13px;
+    height: 13px;
+  }
+  .m-tile .m-l3.sm {
+    gap: 2px 5px;
+    padding: 10px 4px 4px;
+  }
+  .m-tile .m-l3.sm .m-l3-t {
+    padding: 0 6px;
+    font-size: 10.5px;
+    line-height: 13px;
+  }
+  .m-tile .m-l3.sm .m-l3-c {
+    font-size: 10px;
+    line-height: 13px;
+  }
+  .m-tile .m-l3.sm .m-l3-b {
+    flex: 1 0 100%;
+    min-height: 24px;
+    margin: 0;
+    padding: 0 4px;
+  }
+  .m-tile .m-l3.sm .m-l3-b::after {
+    inset: -16px -4px -4px;
+  }
+  .m-tile .m-likely.sm {
+    min-height: 24px;
+    padding: 0 7px;
+    font-size: 9.5px;
+  }
+  .m-tile .m-likely.sm::after {
+    inset: -15px -6px -5px -5px;
+  }
+  .m-tile .m-finplate {
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 2px 0 0;
+    font-size: 11px;
+  }
+  .m-tile .m-finplate button {
+    flex: 1 0 100%;
+    min-height: 24px;
+    margin: 2px 0 0;
+  }
+  .m-tile .m-finplate button::after {
+    inset: -20px 0 0;
+  }
+  .m-tile .m-note {
+    gap: 2px;
+    padding: 20px 3px 3px;
+    font-size: 10px;
+  }
+  .m-tile .m-note b {
+    font-size: 11px;
+  }
+  .m-tile .m-note .m-note-a {
+    flex-wrap: nowrap;
+    gap: 3px;
+  }
+  .m-tile .m-note .m-btn {
+    min-height: 26px;
+    padding: 0 6px;
+    font-size: 9.5px;
+  }
+  .m-tile .m-note .m-btn::after {
+    content: '';
+    position: absolute;
+    inset: -16px 0 -3px;
+  }
+  .m-tile .m-note .m-btn .m-i {
+    display: none;
+  }
+}
+/* A 320 px phone: 93 px each. The names and the scores stay, the tile's number is in its row below. */
+@container (max-width: 100px) {
+  .m-tile .m-bug .num {
+    display: none;
+  }
+}
 .m-final {
   position: absolute;
   z-index: 10;
@@ -1900,8 +2145,14 @@ button.m-mvbar-o::after {
 }
 
 /* ---------- player ---------- */
+/* Upright (ez-033): 64 px over the picture, the score once on a card under it, two switches. */
 .m-ptab {
-  padding-left: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 64px;
+  padding: 0 var(--m-pad) 0 6px;
+  border-bottom: 0;
 }
 .m-ptab-t {
   flex: 1;
@@ -1909,137 +2160,236 @@ button.m-mvbar-o::after {
 }
 .m-ptab-t h1 {
   margin: 0;
-  font: 900 22px/1 var(--f-disp);
+  /* Room for the italic caps, which stand out of their box at the right. */
+  padding-right: 4px;
+  font: italic 800 22px/1.15 var(--f-head);
   text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.m-ptab-t h1 i {
+  color: var(--amber);
+  font-style: inherit;
+}
 .m-ptab-t small {
-  color: var(--mut);
-  font: 600 11px var(--f-num);
+  display: block;
+  color: var(--m-mut);
+  font: 600 10.5px/1.4 var(--f-num);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-ptab .m-ib.sq + .m-ib.sq {
+  margin-left: 0;
+}
+/* The program's red line above and below the picture. */
+.m-app:not([data-landscape='1']) .m-wall[data-view='player'] .m-tile.bare.pgm::after {
+  border: solid var(--tally);
+  border-width: 3px 0;
+}
+.m-tchip {
+  position: absolute;
+  z-index: 6;
+  top: 9px;
+  left: 6px;
+  display: flex;
+  background: var(--m-art-plate);
+  color: var(--paper);
+  font: 700 11px/22px var(--f-num);
+  pointer-events: none;
+}
+.m-tchip > * {
+  padding: 0 6px;
+}
+.m-tchip b {
+  background: var(--m-live);
+  color: var(--m-live-ink);
+  font: inherit;
+  text-transform: uppercase;
+}
+.m-fitb {
+  position: absolute;
+  z-index: 7;
+  right: 0;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--amber-ink);
+  isolation: isolate;
+}
+.m-fitb::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  z-index: -1;
+  background: var(--amber);
+}
+.m-fitb .m-i {
+  width: 16px;
+  height: 16px;
 }
 .m-pinfo {
-  padding: 0 0 8px;
+  display: grid;
+  gap: 10px;
+  padding: 10px 0 12px;
 }
 .m-phero {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
-  margin: 12px var(--m-pad) 6px;
+  gap: 10px 6px;
+  margin: 0 var(--m-pad);
   padding: 12px 14px;
-  background: var(--surf);
-  clip-path: var(--cut);
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
 }
 .m-phero .side {
   display: grid;
-}
-.m-phero .side.r {
-  text-align: right;
-}
-.m-phero .side b {
-  font: 900 22px var(--f-disp);
-  text-transform: uppercase;
+  align-self: start;
+  justify-items: center;
+  gap: 5px;
+  min-width: 0;
 }
 .m-phero .side small {
-  color: var(--mut);
-  font-size: 11.5px;
-}
-.m-phero .big {
-  font: 900 46px/1 var(--f-disp);
-  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--m-mut);
+  font: 600 11.5px/1.3 var(--f-ui);
+  text-align: center;
 }
 .m-phero .mid {
   display: grid;
   justify-items: center;
-  gap: 6px;
+  gap: 7px;
 }
-.m-phero .clk {
-  padding: 3px 10px;
-  background: var(--black-plate);
-  color: var(--paper);
-  font: 800 13px var(--f-num);
-}
-.m-phero .dd {
-  padding: 2px 8px;
-  background: var(--amber);
-  color: var(--amber-ink);
-  font: 800 10.5px var(--f-num);
-  text-transform: uppercase;
+.m-phero .big {
+  font: italic 800 42px/0.9 var(--f-head);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.m-phero .big i {
+  color: var(--m-mut);
+  font-size: 30px;
+  font-style: inherit;
 }
 .m-phero .m-wp {
   grid-column: 1 / -1;
 }
-.m-pchips {
+/* A break: what the sound does. */
+.m-brknote {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 8px var(--m-pad);
-}
-.m-chip2 {
-  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1.5px solid var(--line-2);
-  background: var(--surf);
-  color: var(--ink-2);
-  font: 700 12px var(--f-ui);
-}
-.m-chip2.on {
-  border-color: var(--amber-line);
+  margin: 0 var(--m-pad);
   color: var(--amber);
+  font: 600 12px/1.3 var(--f-ui);
 }
-.m-chip2 .m-i {
+.m-brknote .m-i {
   width: 16px;
   height: 16px;
 }
-button.m-chip2 {
-  position: relative;
+.m-ptog {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0 var(--m-pad);
 }
-button.m-chip2::after {
+.m-tg {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 700 13px/1 var(--f-ui);
+  white-space: nowrap;
+  isolation: isolate;
+}
+.m-tg::before {
   content: '';
   position: absolute;
-  inset: -4px 0;
+  inset: 0;
+  z-index: -1;
+  background: var(--m-chip);
+  border: 1px solid var(--m-line-2);
+  transform: skewX(-8deg);
 }
-.m-queue {
-  margin: 12px var(--m-pad) 0;
+.m-tg .m-i {
+  width: 16px;
+  height: 16px;
 }
-.m-queue-h {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  border-left: 4px solid var(--amber);
-  padding-left: 8px;
-}
-.m-queue-h h2 {
-  font: 900 18px var(--f-disp);
+.m-tg b {
+  font: inherit;
   text-transform: uppercase;
 }
-.m-queue-h small {
-  color: var(--mut);
-  font-size: 11px;
+.m-tg.line {
+  color: var(--amber);
+}
+.m-tg.line::before {
+  background: var(--m-on);
+  border-color: var(--amber-line);
+}
+.m-tg.on {
+  color: var(--amber-ink);
+}
+.m-tg.on::before {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.m-tg:active::before {
+  filter: brightness(1.25);
+}
+
+/* ---------- the director's queue: on the player and in All games ---------- */
+.m-queue .m-shead {
+  margin-top: 6px;
+}
+.m-shead-n {
+  flex: none;
+  font: 600 11.5px/1.3 var(--f-ui);
 }
 .m-queue ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 var(--m-pad);
   list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
 }
 .m-queue li button {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 56px;
-  padding: 6px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: none;
+  min-height: 50px;
+  padding: 7px 8px;
+  border: 1px solid var(--m-line);
+  border-left: 3px solid var(--qc, var(--m-line-2));
+  background: var(--m-card);
   text-align: left;
+}
+.m-queue-rk {
+  flex: none;
+  width: 18px;
+  color: var(--m-mut);
+  font: italic 800 18px/1 var(--f-head);
+}
+.m-queue .lgs {
+  flex: none;
+  gap: 0;
+}
+.m-queue .lgs > * + * {
+  margin-left: -6px;
 }
 .m-queue-t {
   flex: 1;
@@ -2047,40 +2397,24 @@ button.m-chip2::after {
   display: grid;
 }
 .m-queue-t b {
-  font: 800 16px var(--f-disp);
+  font: 700 13px/1.3 var(--f-num);
   text-transform: uppercase;
 }
+.m-queue-t .m-st {
+  color: var(--m-mut);
+  font: 500 11px/1.3 var(--f-ui);
+}
 .m-queue-why {
-  flex: 0 1 45%;
+  flex: none;
+  max-width: 104px;
+  font: 700 11.5px/1.25 var(--f-ui);
   text-align: right;
+  white-space: normal;
 }
 .lgs {
   display: inline-flex;
   gap: 2px;
 }
-.m-brkcard {
-  margin: 10px var(--m-pad) 0;
-  padding: 12px 14px;
-  background: var(--surf);
-  border-left: 4px solid var(--amber);
-  clip-path: var(--cut);
-}
-.m-brkcard-k {
-  margin: 0;
-  font: 800 11px var(--f-num);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--amber);
-}
-.m-brkcard-t {
-  margin: 4px 0 8px;
-}
-.m-brkcard-a {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 /* ---------- chrome: dock, nav, lane, hint ---------- */
 .m-dock,
 .m-nav,
@@ -2095,16 +2429,76 @@ button.m-chip2::after {
 }
 .m-dock {
   bottom: var(--nav-s);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   height: var(--m-dock-h);
+  padding: 6px calc(var(--m-pad) + var(--m-right)) 8px calc(var(--m-pad) + var(--m-left));
+  background: var(--bg);
+}
+/* Four quick controls, 50 px high under the thumb (ez-033): what each is, over its state. */
+.m-dockb {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: 0;
+  height: 50px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  isolation: isolate;
+}
+.m-dockb::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--m-chip);
+  border: 1px solid var(--m-line-2);
+  transform: skewX(-8deg);
+}
+.m-dockb b {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 calc(10px + var(--m-right)) 0 calc(10px + var(--m-left));
-  background: linear-gradient(180deg, var(--m-chrome-bg), var(--m-chrome-bg-2));
-  border-top: 2px solid var(--amber-deep);
+  gap: 5px;
+  min-height: 18px;
+  font: 800 16px/1 var(--f-disp);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
-.m-dock .m-btn {
-  padding: 0 14px;
+.m-dockb .m-i {
+  width: 16px;
+  height: 16px;
+}
+.m-dockb small {
+  color: var(--m-mut);
+  font: 600 9px/1.1 var(--f-num);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.m-dockb.on {
+  color: var(--amber);
+}
+.m-dockb.on::before {
+  background: var(--m-on);
+  border-color: var(--amber);
+}
+.m-dockb.pri,
+.m-dockb.pri small {
+  color: var(--amber-ink);
+}
+.m-dockb.pri::before {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.m-dockb.pri .m-i {
+  width: 18px;
+  height: 18px;
 }
 .m-dock[data-hidden='1'] {
   transform: translateY(calc(var(--m-dock-h) + var(--m-nav-h) + var(--m-bot)));
@@ -2985,8 +3379,8 @@ button.m-chip2::after {
   color: var(--m-mut);
   font: 500 11px/1.3 var(--f-num);
 }
-.m-lqueue .m-queue {
-  margin-top: 6px;
+.m-lqueue .m-shead {
+  margin-top: 20px;
 }
 /* The tab bar paints above this page, so the game page keeps its last rows clear of it. */
 .m-gsheet .m-sheet-body {
@@ -3687,16 +4081,35 @@ button.m-chip2::after {
 }
 .m-app[data-landscape='1'] .m-ptab,
 .m-app[data-landscape='1'] .m-pinfo,
-.m-app[data-landscape='1'] .m-benchk,
-.m-app[data-landscape='1'] .m-binfo,
-.m-app[data-landscape='1'] .m-grows {
+.m-app[data-landscape='1'] .m-mvlist {
   display: none;
 }
 /* Down to the edge of the screen, with the controls above the phone's own bar. */
 .m-app[data-landscape='1'] .m-dock {
   bottom: 0;
   height: calc(var(--m-dock-h) + var(--m-bot));
+  align-content: center;
+  padding-top: 0;
   padding-bottom: var(--m-bot);
+}
+/* One line each, as wide as there is room for. */
+.m-app[data-landscape='1'] .m-dockb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 6px;
+  height: 44px;
+  padding: 0 2px;
+}
+.m-app[data-landscape='1'] .m-dockb small {
+  letter-spacing: 0;
+}
+/* On a short screen Controls keeps its small label under the icon. */
+@media (min-width: 720px) {
+  .m-app[data-landscape='1'] .m-dockb.pri small {
+    font: 800 16px/1 var(--f-disp);
+  }
 }
 /* The bar lies over the bottom games, so what they show at their lower edge (It's back, the final
    card, Not a break) moves up above it while it is there. */
@@ -3759,6 +4172,120 @@ button.m-chip2::after {
   max-height: none;
   width: 100%;
   margin: 0;
+}
+
+/* With its controls up the multiview makes room for them (ez-033): the rail, the bench beside the
+   games and the four buttons under them. Nothing lies over a game. */
+.m-app[data-framed='1'] {
+  --m-bench-c: 0px;
+}
+.m-app[data-framed='1'][data-landscape='1'][data-dock='1'] {
+  --over-s: 0px;
+}
+.m-app[data-framed='1'][data-bench='1'] {
+  --m-bench-c: 224px;
+}
+.m-app[data-framed='1'] .m-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding: calc(var(--m-top) + 10px) calc(var(--m-right) + 12px) var(--m-bot) 12px;
+}
+.m-app[data-framed='1'][data-bench='1'] .m-stage {
+  grid-template-columns: minmax(0, 1fr) 214px;
+  column-gap: 10px;
+}
+.m-app[data-framed='1'] .m-wall {
+  height: auto;
+  margin-bottom: var(--m-dock-h);
+}
+.m-app[data-framed='1'][data-landscape='1'] .m-wall {
+  gap: 6px;
+}
+/* Three cells, however many games: a single one across the whole row would be a black strip. */
+.m-app[data-framed='1'][data-landscape='1'] .m-wall[data-view='p13'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: 78px;
+}
+.m-app[data-framed='1'][data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-main {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.m-app[data-framed='1'][data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench {
+  grid-column: auto;
+  grid-row: 2;
+}
+/* The row under the program is too low for headlines. They are back with the full screen. */
+.m-app[data-framed='1'] .m-wall[data-view='p13'] .m-hfill {
+  display: none;
+}
+.m-app[data-framed='1'][data-bench='1'] .m-mvlist {
+  display: block;
+  min-height: 0;
+  padding-bottom: 10px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.m-app[data-framed='1'] .m-onscreen {
+  display: none;
+}
+.m-app[data-framed='1'] .m-bench :is(.m-shead, ul) {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+.m-app[data-framed='1'] .m-bench .m-shead {
+  margin: 0 0 8px;
+}
+.m-app[data-framed='1'] .m-brow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 4px 7px;
+  align-items: start;
+  padding: 5px;
+}
+.m-app[data-framed='1'] .m-brow :is(.mq-frame, .m-brow-plain) {
+  grid-row: 1 / span 2;
+  width: 74px;
+}
+/* The status under the picture, so a row stays as low as the frame's. */
+.m-app[data-framed='1'] .m-brow-t em {
+  position: absolute;
+  top: 56px;
+  left: 6px;
+  font-size: 9.5px;
+  letter-spacing: 0;
+}
+.m-app[data-framed='1'] .m-brow :is(.thumb-art, .m-brow-plain) {
+  height: 46px;
+}
+.m-app[data-framed='1'] .m-brow-t b {
+  font-size: 16px;
+}
+.m-app[data-framed='1'] .m-brow-t small {
+  font-size: 10.5px;
+}
+.m-app[data-framed='1'] .m-brow .m-slant {
+  grid-column: 2;
+  justify-self: start;
+  height: 28px;
+  margin: 0 0 2px 3px;
+  font-size: 13px;
+}
+.m-app[data-framed='1'] .m-brow .m-slant::after {
+  inset: -8px 0;
+}
+.m-app[data-framed='1'] .m-dock {
+  right: calc(var(--m-right) + 12px + var(--m-bench-c));
+  left: calc(var(--m-left) + var(--m-rail-w));
+  padding: 0 0 var(--m-bot) 12px;
+}
+.m-app[data-framed='1'] .m-lane:not([data-over]) {
+  right: calc(var(--m-right) + var(--m-bench-c));
+  bottom: calc(var(--m-bot) + var(--m-dock-h));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4126,8 +4653,12 @@ button.m-chip2::after {
   /* 3 + 3 + the 1 px borders = useRowFit's padY of 8; the header is its 22 px. */
   padding: 3px 8px;
 }
+/* Upright 1+3: two headline cells to a row, an odd one first and as wide as the program. */
 .m-wall[data-view='p13'] .m-hfill {
-  grid-column: 1;
+  grid-column: span 3;
+}
+.m-wall[data-view='p13'] .m-hfill:first-of-type:nth-last-of-type(odd) {
+  grid-column: 1 / -1;
 }
 /* Sideways the bench is the right column. Under the program they would shrink it to a thin strip. */
 .m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-hfill {
@@ -4487,13 +5018,20 @@ button.m-chip2::after {
   /* skewed plates */
   .m-btn:hover:not(:disabled)::before,
   .m-ib:hover:not(:disabled)::before,
-  .m-seg button:hover:not(:disabled)::before {
+  .m-seg button:hover:not(:disabled)::before,
+  .m-slant:hover::before,
+  .m-dockb:hover::before,
+  .m-tg:hover::before {
     background: var(--surf-3);
     border-color: var(--ink);
   }
   .m-btn.pri:hover:not(:disabled)::before,
   .m-ib.on:hover:not(:disabled)::before,
   .m-seg button[aria-checked='true']:hover:not(:disabled)::before,
+  .m-slant.pri:hover::before,
+  .m-dockb.pri:hover::before,
+  .m-tg.on:hover::before,
+  .m-fitb:hover::before,
   .m-l3-b:hover:not(:disabled)::before {
     background: var(--amber-2);
     border-color: var(--amber-2);
@@ -4515,7 +5053,9 @@ button.m-chip2::after {
     background: var(--amber-2);
     border-color: var(--amber-2);
   }
-  .m-watch[aria-pressed='true']:hover:not(:disabled)::before {
+  .m-watch[aria-pressed='true']:hover:not(:disabled)::before,
+  .m-dockb.on:hover::before,
+  .m-tg.line:hover::before {
     background: var(--m-on);
     border-color: var(--amber-2);
   }
@@ -4537,15 +5077,10 @@ button.m-chip2::after {
   .m-hfill-next:hover:not(:disabled),
   .m-story [role='tab']:hover:not(:disabled),
   .m-gtabs [role='tab']:hover:not(:disabled),
-  .m-gchip:hover:not(:disabled),
-  button.m-chip2:hover:not(:disabled) {
+  .m-gchip:hover:not(:disabled) {
     color: var(--ink);
     background: var(--surf-3);
     border-color: var(--ink);
-  }
-  button.m-chip2.on:hover:not(:disabled) {
-    color: var(--amber-2);
-    border-color: var(--amber-2);
   }
   /* chosen, or the main action */
   .m-news-teams button[aria-pressed='true']:hover:not(:disabled),

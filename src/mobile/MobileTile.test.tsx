@@ -46,6 +46,44 @@ function props(t: TileView, over: Partial<Props> = {}): Props {
 
 const fin = { ...liveBrk, state: 'final' as const, muted: true };
 
+describe('MobileTile on the upright player (ez-033)', () => {
+  const player = (t: TileView, over: Partial<Props> = {}) =>
+    render(<MobileTile {...props(t, { role: 'main', bare: true, plain: true, crop: 'fit', ...over })} />);
+
+  it('has its LIVE mark and number, and leaves the score to the card under it', () => {
+    player(tile(4, 'g1'));
+    expect(document.querySelector('.m-tchip')).toHaveTextContent('LiveT5');
+    expect(document.querySelector('.m-bug')).toBeNull();
+  });
+
+  it('is not called live when it is not', () => {
+    player(tile(4, 'g1'), { game: game('g1', { status: 'halftime' }) });
+    expect(document.querySelector('.m-tchip')).toHaveTextContent(/^T5$/);
+  });
+
+  it('opens the Picture sheet from its corner', () => {
+    const onPicture = vi.fn();
+    player(tile(4, 'g1'), { onPicture });
+    fireEvent.click(screen.getByRole('button', { name: 'Picture: Fit' }));
+    expect(onPicture).toHaveBeenCalledExactlyOnceWith(4);
+  });
+
+  it.each<[string, TileView, Partial<Props>]>([
+    ['a break', tile(4, 'g1', { brk: { ...liveBrk, state: 'break' } }), {}],
+    ['a final', tile(4, 'g1', { brk: fin }), {}],
+    ['a stream without a picture to scale', tile(4, 'g1'), { crop: null }],
+  ])('%s has no Picture button there', (_, t, over) => {
+    player(t, over);
+    expect(screen.queryByRole('button', { name: /^Picture/ })).toBeNull();
+  });
+
+  it('sideways, and everywhere else, it keeps its score bug', () => {
+    player(tile(4, 'g1'), { plain: false });
+    expect(document.querySelector('.m-tchip')).toBeNull();
+    expect(document.querySelector('.m-bug .tm')).toHaveTextContent(/CWT17$/);
+  });
+});
+
 describe('MobileTile', () => {
   it('compact final countdown', () => {
     render(

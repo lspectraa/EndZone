@@ -134,11 +134,14 @@ export function SectionHead({
   id,
   title,
   note,
+  count,
   action,
 }: {
   id?: string;
   title: string;
   note?: ReactNode;
+  /** "4 games", at the right. */
+  count?: ReactNode;
   action?: { label: string; name?: string; onClick: () => void } | null;
 }) {
   return (
@@ -147,6 +150,7 @@ export function SectionHead({
         {title}
         {note ? <small> {note}</small> : null}
       </h2>
+      {count ? <span className="m-shead-n">{count}</span> : null}
       {action ? (
         <button type="button" className="m-shead-a" aria-label={action.name} onClick={action.onClick}>
           {action.label}
