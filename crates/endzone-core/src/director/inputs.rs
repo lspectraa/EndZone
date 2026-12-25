@@ -7,6 +7,7 @@
 
 use super::config::DirectorConfig;
 use crate::data::slate::Slate;
+use crate::fight::FightCard;
 use crate::model::{BaseballState, Game, InningHalf, Millis, SeasonType, Side, Sport};
 use serde::{Deserialize, Serialize};
 
@@ -20,8 +21,12 @@ pub enum WpSource {
 }
 
 /// Home win probability for `g`: the feed's value, else (stub) an estimate from margin and time
-/// left when `estimate_when_missing` is on, else unknown.
+/// left when `estimate_when_missing` is on, else unknown. A fight card has none: it has no score,
+/// and an estimate would call every bout dead even.
 pub fn home_wp(g: &Game, cfg: &DirectorConfig) -> Option<(f32, WpSource)> {
+    if g.sport == Sport::Mma {
+        return None;
+    }
     if let Some(wp) = g.win_prob {
         return Some((wp.home, WpSource::Feed));
     }
@@ -67,6 +72,7 @@ pub fn estimate_home_wp(g: &Game, margin: f32, cfg: &DirectorConfig) -> f32 {
         Sport::CollegeBasketball => w.college_basketball_sd * share_left(g).sqrt(),
         Sport::Hockey => w.hockey_sd * share_left(g).sqrt(),
         Sport::Soccer => w.soccer_sd * share_left(g).sqrt(),
+        Sport::Mma => return 0.5,
     };
     logistic(margin / sd.max(0.05)).clamp(0.0, 1.0)
 }
@@ -79,9 +85,10 @@ pub fn estimate_home_wp(g: &Game, margin: f32, cfg: &DirectorConfig) -> f32 {
 /// - clocked sports: half the WP gap between "the home side scores next" and "the away side scores
 ///   next", over the same gap at a tied kickoff;
 /// - baseball: the WP value of one run for the batting side times the chance a run scores from
-///   this base/out state, over a calibrated reference swing.
+///   this base/out state, over a calibrated reference swing;
+/// - a fight card: none, because nothing in it scores.
 pub fn leverage_index(g: &Game, cfg: &DirectorConfig) -> Option<f32> {
-    if !cfg.leverage.approximate_when_missing {
+    if !cfg.leverage.approximate_when_missing || g.sport == Sport::Mma {
         return None;
     }
     let m = g.margin(Side::Home) as f32;
@@ -107,7 +114,7 @@ pub fn leverage_index(g: &Game, cfg: &DirectorConfig) -> Option<f32> {
         Sport::CollegeFootball | Sport::ProFootball => 7.0,
         Sport::Basketball | Sport::CollegeBasketball => 3.0,
         Sport::Hockey | Sport::Soccer => 1.0,
-        Sport::Baseball => 1.0,
+        Sport::Baseball | Sport::Mma => 1.0,
     };
     let swing = (estimate_home_wp(g, m + unit, cfg) - estimate_home_wp(g, m - unit, cfg)) / 2.0;
     let sd_full = match g.sport {
@@ -115,7 +122,7 @@ pub fn leverage_index(g: &Game, cfg: &DirectorConfig) -> Option<f32> {
         Sport::Basketball => cfg.win_prob.basketball_sd,
         Sport::CollegeBasketball => cfg.win_prob.college_basketball_sd,
         Sport::Soccer => cfg.win_prob.soccer_sd,
-        Sport::Hockey | Sport::Baseball => cfg.win_prob.hockey_sd,
+        Sport::Hockey | Sport::Baseball | Sport::Mma => cfg.win_prob.hockey_sd,
     };
     let reference = (logistic(unit / sd_full) - logistic(-unit / sd_full)) / 2.0;
     Some(swing.abs() / reference.max(1e-4))
@@ -266,11 +273,21 @@ pub fn excitement(slate: &Slate, id: &str, at: Millis) -> f32 {
         .sum()
 }
 
-/// Favorite sides in `g` with their weights (SPEC §2.2).
+/// Favorite sides in `g` with their weights (SPEC §2.2). On a fight card they are the two fighters
+/// of the bout that is on, or of the next one, not the main event's all night: a starred fighter's
+/// card is worth more while that fighter is in the cage.
 pub fn favorite_sides(g: &Game, cfg: &DirectorConfig) -> Vec<(Side, f32)> {
+    let bout = g.card().and_then(FightCard::current);
     [Side::Home, Side::Away]
         .into_iter()
-        .filter_map(|s| cfg.favorite_weight(g.sport, &g.team(s).id).map(|w| (s, w)))
+        .filter_map(|s| {
+            let id = match (bout, s) {
+                (Some(b), Side::Away) => &b.fighters[0].id,
+                (Some(b), Side::Home) => &b.fighters[1].id,
+                (None, s) => &g.team(s).id,
+            };
+            cfg.favorite_weight(g.sport, id).map(|w| (s, w))
+        })
         .collect()
 }
 

@@ -164,7 +164,7 @@ impl<'a> Matcher<'a> {
         for t in &directory.teams {
             universe.entry(t.sport).or_default().push(t.clone());
         }
-        for g in games {
+        for g in games.iter().filter(|g| has_news(g)) {
             let list = universe.entry(g.sport).or_default();
             list.push(KnownTeam::from_team(&g.home, g.sport));
             list.push(KnownTeam::from_team(&g.away, g.sport));
@@ -191,7 +191,7 @@ impl<'a> Matcher<'a> {
     pub fn annotate(&self, item: &mut NewsItem, now: Millis) {
         let tagged = item.sport;
         let mut found: Vec<Found<'_>> = Vec::new();
-        for game in self.games {
+        for game in self.games.iter().filter(|g| has_news(g)) {
             if tagged.is_some_and(|s| s != game.sport) {
                 continue;
             }
@@ -315,6 +315,12 @@ impl<'a> Matcher<'a> {
         }
         false
     }
+}
+
+/// A headline can be about one of this game's sides. Not for MMA: no feed covers it, and a fighter
+/// goes by a surname, so "Allen" or "Garcia" in a headline is somebody else.
+fn has_news(g: &Game) -> bool {
+    g.sport != Sport::Mma
 }
 
 /// Mascot → how many different teams in `teams` have it.

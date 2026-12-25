@@ -2,8 +2,10 @@
 //! [`SlateEvent`]s that drive the break detector and the director.
 
 use super::PlaysUpdate;
+use crate::breaks::PERIOD_BUFFER_MS;
+use crate::fight::BoutPhase;
 use crate::model::{
-    Game, GameId, GameStatus, InningHalf, Millis, Play, PlayType, Pregame, Side, Sport,
+    Board, Game, GameId, GameStatus, InningHalf, Millis, Play, PlayType, Pregame, Side, Sport,
     WinProbPoint, MAX_STREAM_DELAY_MS,
 };
 use serde::{Deserialize, Serialize};
@@ -126,6 +128,8 @@ struct GameTrack {
     /// College basketball: a media-timeout mark the clock passed (period, mark) whose dead ball
     /// has not come yet.
     media_due: Option<(u8, u32)>,
+    /// MMA: when each knockdown was first on the board, oldest first. The feed gives them no time.
+    knockdowns: Vec<Millis>,
 }
 
 #[derive(Debug, Clone)]
@@ -141,8 +145,8 @@ pub struct Slate {
     tracks: HashMap<GameId, GameTrack>,
     /// Scoreboard pictures, oldest first, kept for [`MAX_STREAM_DELAY_MS`].
     history: HashMap<GameId, Vec<GameSample>>,
-    /// When each sport's current board was last read (see [`Slate::note_board`]).
-    boards_at: BTreeMap<Sport, Millis>,
+    /// When each current board was last read (see [`Slate::note_board`]).
+    boards_at: BTreeMap<Board, Millis>,
 }
 
 /// Summary of the most recent score in a game, for "Just scored" captions and the director's
@@ -251,6 +255,25 @@ impl Slate {
         self.history.get(id)?.iter().rev().find_map(|s| {
             (s.at <= at && s.game.status == GameStatus::InProgress).then_some(&s.game)
         })
+    }
+
+    /// MMA: the last board of a bout that a stream showing `at` saw end less than
+    /// [`PERIOD_BUFFER_MS`] ago. A tile waits that long before it dims, as after every period, so
+    /// the finish and its first replay stay up: the director judges a featured card by this bout,
+    /// and the shell leaves the tile on the grid.
+    pub fn bout_just_ended(&self, id: &str, at: Millis) -> Option<&Game> {
+        let boards = self.history.get(id)?;
+        let last = boards
+            .iter()
+            .rposition(|s| s.at <= at && s.game.status == GameStatus::InProgress)?;
+        let ended = boards.get(last + 1).filter(|s| s.at <= at)?;
+        let held = ended.game.card().is_some()
+            && matches!(
+                ended.game.status,
+                GameStatus::Intermission | GameStatus::Final
+            )
+            && at < ended.at + PERIOD_BUFFER_MS;
+        held.then_some(&boards[last].game)
     }
 
     /// The last board at or before `at` that is not final. Used while a stream is still
@@ -363,6 +386,12 @@ impl Slate {
         Some(t.reached[side_idx(side)])
     }
 
+    /// MMA: the latest knockdown the board had by `at`.
+    pub fn knockdown_as_of(&self, id: &str, at: Millis) -> Option<Millis> {
+        let t = self.tracks.get(id)?;
+        t.knockdowns.iter().rev().copied().find(|k| *k <= at)
+    }
+
     /// Engine time of the latest play / snap seen for a game.
     pub fn last_activity(&self, id: &str) -> Option<Millis> {
         self.tracks.get(id).and_then(|t| t.last_activity_at)
@@ -387,14 +416,19 @@ impl Slate {
             })
     }
 
-    /// The current board for `sport` was read. One with no games counts too: it left every game
-    /// out. Yesterday's board does not, because it leaves out today's games.
-    pub fn note_board(&mut self, sport: Sport, now: Millis) {
-        self.boards_at.insert(sport, now);
+    /// This current board was read. One with no games counts too: it left every game out.
+    /// Yesterday's board does not, because it leaves out today's games.
+    pub fn note_board(&mut self, board: impl Into<Board>, now: Millis) {
+        self.boards_at.insert(board.into(), now);
     }
 
-    /// How long the sport's boards have left an unfinished game out. It runs to the newest board,
-    /// not to the clock, so a game does not go missing while the app is offline.
+    /// When a current board was last read.
+    pub fn board_read_at(&self, board: Board) -> Option<Millis> {
+        self.boards_at.get(&board).copied()
+    }
+
+    /// How long its boards have left an unfinished game out. It runs to the newest board, not to
+    /// the clock, so a game does not go missing while the app is offline.
     fn missing_for(&self, id: &str) -> Millis {
         let Some(g) = self.games.get(id) else {
             return 0;
@@ -403,13 +437,13 @@ impl Slate {
             return 0;
         }
         let seen = self.tracks.get(id).and_then(|t| t.on_board_at);
-        match (self.boards_at.get(&g.sport), seen) {
+        match (self.boards_at.get(&g.board()), seen) {
             (Some(board), Some(seen)) => board.saturating_sub(seen),
             _ => 0,
         }
     }
 
-    /// The sport's newest board does not have this unfinished game, and nothing newer does.
+    /// The newest board does not have this unfinished game, and nothing newer does.
     pub fn left_out(&self, id: &str) -> bool {
         self.missing_for(id) > 0
     }
@@ -483,7 +517,8 @@ impl Slate {
                         }
                     }
                 }
-                if g.period > prev.period && prev.period > 0 {
+                // The minute between two rounds of a fight is on the air: not a period break.
+                if g.period > prev.period && prev.period > 0 && g.sport != Sport::Mma {
                     ev.push(SlateEvent::PeriodEnd {
                         at: now,
                         game_id: id.clone(),
@@ -515,10 +550,19 @@ impl Slate {
                         cue: *cue,
                     });
                 }
+                if new_knockdown(prev, &g) {
+                    let t = self.tracks.entry(id.clone()).or_default();
+                    t.knockdowns.push(now);
+                    t.knockdowns
+                        .retain(|at| now.saturating_sub(*at) <= 2 * MAX_STREAM_DELAY_MS);
+                }
                 // A baseball "snap" is a pitch: the count, outs, runners or score moved inside
-                // a half. The third out and a pitching change are stoppages, not pitches.
+                // a half. The third out and a pitching change are stoppages, not pitches. A
+                // fight's is a round that starts or ends, whatever its clock says.
                 let moved = if baseball {
                     pitch
+                } else if g.sport == Sport::Mma {
+                    g.period > 0 && round_of(&g) != round_of(prev)
                 } else {
                     g.situation.down != prev.situation.down
                         || g.situation.distance != prev.situation.distance
@@ -876,6 +920,27 @@ fn scoring_side(prev: Option<&Play>, p: &Play) -> Option<Side> {
     }
 }
 
+/// The bout a card is at and where it is, so two boards can be compared.
+fn round_of(g: &Game) -> Option<(&str, u8, BoutPhase)> {
+    let bout = g.card()?.current()?;
+    Some((bout.id.as_str(), bout.round, bout.phase))
+}
+
+/// A bout that is being fought has a knockdown in its play list that the board before did not. One
+/// that is there when the app first sees the card could be old, and one that is added after the
+/// bout is a correction: neither counts.
+fn new_knockdown(prev: &Game, g: &Game) -> bool {
+    let (Some(old), Some(new)) = (prev.card(), g.card()) else {
+        return false;
+    };
+    new.bouts.iter().filter(|b| b.phase.fighting()).any(|b| {
+        old.bouts
+            .iter()
+            .find(|o| o.id == b.id)
+            .is_some_and(|o| b.knockdowns.iter().any(|k| !o.knockdowns.contains(k)))
+    })
+}
+
 /// A media timeout from two polls in a row: the clock passed a mark (16:00, 12:00, 8:00, 4:00 of
 /// a half) on one, then stood still on a later one. Once per mark.
 fn media_timeout(t: &mut GameTrack, prev: &Game, g: &Game, clock_ran: bool) -> Option<Cue> {
@@ -907,7 +972,9 @@ mod tests {
     use super::*;
     use crate::data::espn::EspnAdapter;
     use crate::data::DataAdapter;
-    use crate::model::test_support::game;
+    use crate::fight::test_support::{set, six_bouts};
+    use crate::fight::BoutPhase::{self, BetweenRounds, InRound, Over, Walkouts};
+    use crate::model::test_support::{card_game, game};
     use crate::model::GameStatus;
 
     #[test]
@@ -1263,5 +1330,104 @@ mod tests {
         s.apply_scoreboard(0, with(GameStatus::Halftime));
         s.apply_scoreboard(END_SEEN_WITHIN_MS, with(GameStatus::Final));
         assert_eq!(s.ended_at("g1"), Some(END_SEEN_WITHIN_MS));
+    }
+
+    // ---- A fight card (ez-038) ----
+
+    /// The card with bout `i` in this phase, every one before it over, and these knockdowns in the
+    /// play list of bout `i`.
+    fn bout(i: usize, phase: BoutPhase, round: u8, knockdowns: &[&str]) -> Game {
+        let mut bouts = six_bouts();
+        bouts[..i].iter_mut().for_each(|b| set(b, Over, 3, 0));
+        set(&mut bouts[i], phase, round, 300);
+        bouts[i].knockdowns = knockdowns.iter().map(|k| k.to_string()).collect();
+        card_game("card", bouts)
+    }
+
+    #[test]
+    fn a_round_starts_and_ends_as_play_and_never_as_a_period_break() {
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![bout(0, Walkouts, 0, &[])]);
+        let mut now = 0;
+        // The snaps and the new status of the next board.
+        let mut next = |g: Game| {
+            now += 15_000;
+            let ev = s.apply_scoreboard(now, vec![g]);
+            assert!(
+                !ev.iter().any(|e| matches!(e, SlateEvent::PeriodEnd { .. })),
+                "{ev:?}"
+            );
+            let status = ev.iter().find_map(|e| match e {
+                SlateEvent::Status { status, .. } => Some(*status),
+                _ => None,
+            });
+            (snaps(&ev), status)
+        };
+        assert_eq!(next(bout(0, InRound, 1, &[])), (1, None), "Round Start");
+        assert_eq!(next(bout(0, InRound, 1, &[])), (0, None), "nothing new");
+        assert_eq!(next(bout(0, BetweenRounds, 1, &[])), (1, None), "Round End");
+        assert_eq!(next(bout(0, InRound, 2, &[])), (1, None));
+        assert_eq!(
+            next(bout(0, Over, 2, &[])),
+            (0, Some(GameStatus::Intermission)),
+            "the bout is over and the next one is not on"
+        );
+        assert_eq!(
+            next(bout(1, Walkouts, 0, &[])),
+            (0, Some(GameStatus::InProgress))
+        );
+        assert_eq!(next(bout(1, InRound, 1, &[])), (1, None));
+    }
+
+    #[test]
+    fn a_knockdown_counts_once_from_the_board_that_first_has_it() {
+        let mut s = Slate::new();
+        let down = |s: &Slate, at| s.knockdown_as_of("card", at);
+        // In the list when the app first sees the card: it could be from rounds ago.
+        s.apply_scoreboard(0, vec![bout(0, InRound, 2, &["k1"])]);
+        assert_eq!(down(&s, 0), None);
+        s.apply_scoreboard(15_000, vec![bout(0, InRound, 2, &["k2", "k1"])]);
+        assert_eq!(down(&s, 15_000), Some(15_000));
+        assert_eq!(down(&s, 14_999), None, "a stream behind has not shown it");
+        s.apply_scoreboard(30_000, vec![bout(0, InRound, 2, &["k2", "k1"])]);
+        assert_eq!(down(&s, 30_000), Some(15_000), "the same one");
+        s.apply_scoreboard(45_000, vec![bout(0, BetweenRounds, 2, &["k3", "k2"])]);
+        assert_eq!(down(&s, 45_000), Some(45_000), "at the bell");
+        // Added once the bout is over: a correction.
+        s.apply_scoreboard(60_000, vec![bout(0, Over, 3, &["k4", "k3"])]);
+        assert_eq!(down(&s, 60_000), Some(45_000));
+        // The next bout is another list, and its first board can already have one.
+        s.apply_scoreboard(75_000, vec![bout(1, InRound, 1, &["k5"])]);
+        assert_eq!(down(&s, 75_000), Some(75_000));
+    }
+
+    #[test]
+    fn the_end_of_a_bout_is_held_for_the_finish_and_its_replay() {
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![bout(0, InRound, 2, &[])]);
+        s.apply_scoreboard(60_000, vec![bout(0, Over, 2, &[])]);
+        let held = |s: &Slate, at| {
+            let g = s.bout_just_ended("card", at)?;
+            Some(g.card().unwrap().current().unwrap().id.clone())
+        };
+        assert_eq!(held(&s, 59_999), None, "still on");
+        assert_eq!(held(&s, 60_000).as_deref(), Some("e1"));
+        let end = 60_000 + PERIOD_BUFFER_MS;
+        assert_eq!(held(&s, end - 1).as_deref(), Some("e1"));
+        assert_eq!(held(&s, end), None);
+        // The next fighters are out before the buffer is over.
+        s.apply_scoreboard(75_000, vec![bout(1, Walkouts, 0, &[])]);
+        assert_eq!(held(&s, 75_000), None);
+        assert_eq!(
+            held(&s, 74_999).as_deref(),
+            Some("e1"),
+            "a stream behind is not there yet"
+        );
+        // The other sports leave with their stream.
+        let mut g = game("g1");
+        s.apply_scoreboard(80_000, vec![g.clone()]);
+        g.status = GameStatus::Halftime;
+        s.apply_scoreboard(90_000, vec![g]);
+        assert!(s.bout_just_ended("g1", 90_000).is_none());
     }
 }

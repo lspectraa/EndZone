@@ -310,7 +310,18 @@ fn query_words(q: &str) -> Vec<String> {
         .collect()
 }
 
+/// What a search can name a game by. For a fight card that is its own name and everyone on it, with
+/// and without the marks on their letters.
 fn game_text(g: &Game) -> String {
+    if let Some(card) = g.card() {
+        let fighters = card.bouts.iter().flat_map(|b| &b.fighters);
+        let all = std::iter::once(card.name.as_str())
+            .chain([card.short_name.as_str()])
+            .chain(fighters.map(|f| f.name.as_str()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        return format!("{} {}", all.to_lowercase(), matching::plain(&all));
+    }
     let mut parts: Vec<&str> = vec![
         &g.home.name,
         &g.home.abbr,
@@ -381,6 +392,9 @@ pub fn match_reason(source: &Source, game: &Game) -> String {
         }) {
             return format!("Channel matches the game's broadcast ({})", b.name);
         }
+    }
+    if game.card().is_some() {
+        return format!("Title names {}", game.title());
     }
     let text = format!("{} {}", source.label, source.match_text);
     if matching::text_matches_game(&text, game) {
@@ -1357,7 +1371,7 @@ impl SourceList {
                     entry_enabled: e.enabled,
                     label: s.label.clone(),
                     game_id: Some(g.id.clone()),
-                    game: format!("{} at {}", g.away.name, g.home.name),
+                    game: g.title(),
                     reason: match_reason(s, g),
                     pinned: pin == Some(s.id.as_str()),
                 })
@@ -1429,11 +1443,7 @@ pub fn catalog_query_hit(
     };
     for g in games.iter().filter(|g| query_names_game(&words, g, games)) {
         if matching::fits_game(&source, g, games) {
-            return Some((
-                Some(g.id.clone()),
-                format!("{} at {}", g.away.name, g.home.name),
-                match_reason(&source, g),
-            ));
+            return Some((Some(g.id.clone()), g.title(), match_reason(&source, g)));
         }
     }
     let flat: String = blob

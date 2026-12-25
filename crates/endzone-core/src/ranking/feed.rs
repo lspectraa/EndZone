@@ -11,6 +11,7 @@ use super::{
 };
 use crate::data::slate::Slate;
 use crate::director::{inputs, DirectorConfig};
+use crate::fight::Billing;
 use crate::model::{Game, GameStatus, InningHalf, Millis, SeasonType, Side, Sport};
 
 /// What the screen shows of a game. A stream that runs behind the feed shows an older board, and
@@ -86,12 +87,22 @@ pub fn game_input(
         },
         home_team_id: team_key(g.sport, &g.home.id),
         away_team_id: team_key(g.sport, &g.away.id),
+        undercard_ids: g
+            .card()
+            .into_iter()
+            .flat_map(|card| &card.bouts)
+            .filter(|b| b.billing != Some(Billing::Main))
+            .flat_map(|b| &b.fighters)
+            .map(|f| team_key(g.sport, &f.id))
+            .collect(),
     })
 }
 
 fn progress(g: &Game) -> Progress {
     Progress {
-        elapsed: if g.sport.is_baseball() {
+        elapsed: if let Some(card) = g.card() {
+            card.share_over()
+        } else if g.sport.is_baseball() {
             outs_made(g)
         } else {
             minutes_played(g)
@@ -212,8 +223,8 @@ fn special_events(
                 out.push(SpecialEvent::NoHitterWatch);
             }
         }
-        // Its two events are in no feed.
-        Sport::Hockey => {}
+        // Hockey's two events are in no feed, and the spec has none for a fight.
+        Sport::Hockey | Sport::Mma => {}
     }
     out
 }

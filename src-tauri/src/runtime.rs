@@ -675,6 +675,7 @@ impl Runtime {
 
     /// A halftime or an intermission leaves the grid, except a source the user put up.
     /// That one stays, muted, until they take it off. The source stays saved either way.
+    /// Between two bouts of a fight card the tile first shows the finish and its replay.
     fn park_period_breaks(&mut self, now: Millis) -> bool {
         let parked: Vec<(u8, String, u64, bool)> = {
             let Mode::Live { engine, .. } = &self.mode else {
@@ -691,6 +692,9 @@ impl Runtime {
                         return None;
                     }
                     let at = now.saturating_sub(t.delay_ms);
+                    if engine.slate.bout_just_ended(&id, at).is_some() {
+                        return None;
+                    }
                     let status = engine
                         .slate
                         .game_as_of(&id, at)
@@ -2588,7 +2592,8 @@ impl Runtime {
     }
 }
 
-/// The quiet toast for a final that closed on its own: "Final closed · ALA 24, UGA 17".
+/// The quiet toast for a final that closed on its own: "Final closed · ALA 24, UGA 17". A fight
+/// card has no score: "Final closed · Oliveira vs. Lopes".
 fn final_closed_line(engine: &Engine, due: &[u8]) -> Option<String> {
     due.iter().find_map(|index| {
         let id = engine
@@ -2597,10 +2602,14 @@ fn final_closed_line(engine: &Engine, due: &[u8]) -> Option<String> {
             .find(|t| t.index == *index)
             .and_then(|t| t.game_id.as_deref())?;
         let g = engine.slate.game(id)?;
-        Some(format!(
-            "Final closed · {} {}, {} {}",
-            g.away.abbr, g.away_score, g.home.abbr, g.home_score
-        ))
+        Some(if g.sport == Sport::Mma {
+            format!("Final closed · {}", g.matchup())
+        } else {
+            format!(
+                "Final closed · {} {}, {} {}",
+                g.away.abbr, g.away_score, g.home.abbr, g.home_score
+            )
+        })
     })
 }
 
@@ -3058,6 +3067,7 @@ impl Runtime {
                 team_stats: Vec::new(),
                 league: None,
                 matchup_info: None,
+                fight_card: None,
             })
             .collect()
     }
@@ -3083,7 +3093,12 @@ impl Runtime {
             .iter()
             .map(|t| Team {
                 id: t.id.clone(),
-                abbr: t.abbr.clone(),
+                // A fighter's short form is a surname. In a headline that alone is anybody's.
+                abbr: if t.sport == Sport::Mma.favorite_id() {
+                    t.name.clone()
+                } else {
+                    t.abbr.clone()
+                },
                 name: t.name.clone(),
                 color: String::new(),
                 rank: None,
@@ -3204,7 +3219,7 @@ fn feed_reason(host: &str, state: &FeedState) -> Option<String> {
 mod tests {
     use super::*;
     use endzone_core::model::{
-        DetectionMode, Game, GameStatus, Situation, SourceKind, Sport, Team, WinProb,
+        Board, DetectionMode, Game, GameStatus, Situation, SourceKind, Sport, Team, WinProb,
     };
     use std::path::PathBuf;
 
@@ -3365,12 +3380,7 @@ mod tests {
         let jobs = r.due_jobs(NOW);
         let sb = jobs
             .iter()
-            .find(|j| {
-                matches!(
-                    j.kind,
-                    JobKind::Data(PollTarget::Scoreboard(Sport::CollegeFootball))
-                )
-            })
+            .find(|j| is_board(j, Sport::CollegeFootball))
             .unwrap()
             .clone();
         let body = include_str!("../../crates/endzone-core/fixtures/espn/scoreboard.json");
@@ -3779,10 +3789,7 @@ mod tests {
         assert_eq!(v.youtube_key_hint, "set (…1234)");
         assert_eq!(r.data_generation, generation);
         let jobs = r.due_jobs(NOW);
-        assert!(matches!(
-            jobs[0].kind,
-            JobKind::Data(PollTarget::Scoreboard(Sport::CollegeFootball))
-        ));
+        assert!(is_board(&jobs[0], Sport::CollegeFootball));
         assert!(!jobs[0].request.url.contains("yt-key-not-real"));
         let body = include_str!("../../crates/endzone-core/fixtures/espn/scoreboard.json");
         let sb = jobs[0].clone();
@@ -3865,10 +3872,8 @@ mod tests {
         let nba = jobs
             .iter()
             .find(|j| {
-                matches!(
-                    j.kind,
-                    JobKind::Data(PollTarget::PreviousDay(Sport::Basketball))
-                )
+                matches!(&j.kind, JobKind::Data(PollTarget::PreviousDay(b))
+                    if *b == Board::of(Sport::Basketball))
             })
             .unwrap();
         // One that fails is asked for again. It is no toast and no status line.
@@ -4613,6 +4618,7 @@ mod tests {
             team_stats: Vec::new(),
             league: None,
             matchup_info: None,
+            fight_card: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -4683,6 +4689,7 @@ mod tests {
             team_stats: Vec::new(),
             league: None,
             matchup_info: None,
+            fight_card: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -4781,6 +4788,7 @@ mod tests {
             team_stats: Vec::new(),
             league: None,
             matchup_info: None,
+            fight_card: None,
         }
     }
 
@@ -5670,6 +5678,11 @@ mod tests {
         engine.ingest_scoreboard(NOW, games);
     }
 
+    /// The job reads today's board of this sport.
+    fn is_board(job: &Job, sport: Sport) -> bool {
+        matches!(&job.kind, JobKind::Data(PollTarget::Scoreboard(b)) if *b == Board::of(sport))
+    }
+
     fn with_sport(id: &str, sport: Sport, status: GameStatus) -> Game {
         let mut g = football(id, status);
         g.sport = sport;
@@ -5742,6 +5755,198 @@ mod tests {
         g.period = 1;
         on_board(&mut r, vec![g]);
         assert!(r.watch_step(NOW, "g").is_ok());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    // ---- A fight card (ez-038) ----
+
+    const SOON: (&str, &str) = ("STATUS_SCHEDULED", "pre");
+    const ON: (&str, &str) = ("STATUS_IN_PROGRESS", "in");
+    const OVER: (&str, &str) = ("STATUS_FINAL", "post");
+
+    /// A UFC card of two bouts in these states, read from a board as the feed sends it.
+    fn fight_card(start: Millis, first: (&str, &str), second: (&str, &str)) -> Game {
+        let bout = |id: &str, names: [&str; 2], status: (&str, &str)| {
+            let side = |i: usize| {
+                serde_json::json!({
+                    "id": format!("{id}{i}"), "order": i + 1,
+                    "athlete": {"displayName": names[i],
+                                "flag": {"href": "https://cdn.example.org/flag.png"}}
+                })
+            };
+            serde_json::json!({
+                "id": id, "competitors": [side(0), side(1)],
+                "status": {"period": 1, "clock": 60,
+                           "type": {"name": status.0, "state": status.1}}
+            })
+        };
+        let board = serde_json::json!({
+            "leagues": [{"slug": "ufc"}],
+            "events": [{
+                "id": "card", "name": "UFC 900: Alder vs. Birch",
+                "competitions": [
+                    bout("b1", ["Al Cedar", "Bo Dogwood"], first),
+                    bout("b2", ["Cy Alder", "Di Birch"], second),
+                ]
+            }]
+        });
+        let mut games = EspnAdapter::new(true)
+            .parse_scoreboard_for(&board.to_string(), Sport::Mma)
+            .unwrap();
+        let mut g = games.remove(0);
+        g.starts_at = Some(start);
+        g
+    }
+
+    #[test]
+    fn a_card_opens_at_card_start_or_with_an_early_first_bout() {
+        let start = NOW + 3_600_000;
+        let (mut r, d) = espn_live("card-start");
+        save_addon(
+            &mut r,
+            NOW,
+            "Example",
+            "https://addons.example.net/manifest.json",
+        );
+        on_board(&mut r, vec![fight_card(start, SOON, SOON)]);
+        let blocked = Some(NOT_STARTED.to_string());
+        assert_eq!(r.watch_step(start - 1, "card").err(), blocked);
+        assert!(matches!(
+            r.watch_step(start, "card"),
+            Ok(WatchStep::Search { .. })
+        ));
+        // One bout ahead of the listed time opens the whole card, and so does one that is over.
+        for first in [ON, OVER] {
+            on_board(&mut r, vec![fight_card(start, first, SOON)]);
+            assert!(r.watch_step(NOW, "card").is_ok(), "{first:?}");
+        }
+        // The host has no page for a card, so none is asked for.
+        assert!(r.game_detail(NOW, "card").is_none());
+        assert!(detail_jobs(&r.due_jobs(NOW)).is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    fn card_board(r: &mut Runtime, at: Millis, first: (&str, &str), second: (&str, &str)) {
+        let Mode::Live { engine, .. } = &mut r.mode else {
+            panic!("expected a live engine");
+        };
+        engine.ingest_scoreboard(at, vec![fight_card(NOW, first, second)]);
+    }
+
+    /// The first bout is on, and a saved stream named after the card has opened by itself.
+    fn card_on_a_tile(name: &str) -> (Runtime, PathBuf) {
+        let (mut r, d) = espn_live(name);
+        r.add_stream_url(
+            NOW,
+            "https://stream.example.org/card.m3u8",
+            Some("UFC 900: Alder vs. Birch".into()),
+        )
+        .unwrap();
+        card_board(&mut r, NOW, ON, SOON);
+        // It opens in the first tick. The second one sees it live on its tile.
+        assert!(card_is_up(&mut r, NOW + 1_000) && card_is_up(&mut r, NOW + 1_500));
+        assert!(r.watched.is_empty(), "nobody pressed Watch");
+        (r, d)
+    }
+
+    /// A tick, and whether the card has a tile after it.
+    fn card_is_up(r: &mut Runtime, at: Millis) -> bool {
+        let snap = r.tick(at);
+        snap.tiles
+            .iter()
+            .any(|t| t.game_id.as_deref() == Some("card") && t.source.is_some())
+    }
+
+    #[test]
+    fn between_bouts_a_tile_shows_the_finish_then_leaves_until_the_next_one() {
+        let (mut r, d) = card_on_a_tile("card-tile");
+        let end = NOW + 60_000;
+        card_board(&mut r, end, OVER, SOON);
+        assert!(card_is_up(&mut r, end));
+        assert!(card_is_up(&mut r, end + 29_000), "the finish and a replay");
+        assert!(
+            !card_is_up(&mut r, end + 30_000),
+            "off the grid for the gap"
+        );
+        assert!(!card_is_up(&mut r, end + 600_000));
+        card_board(&mut r, end + 900_000, OVER, ON);
+        assert!(card_is_up(&mut r, end + 901_000), "back for the next bout");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_card_that_closed_is_named_by_its_main_event() {
+        let (mut r, d) = card_on_a_tile("card-closed");
+        // No picture is read here, and a decoded stream waits for its picture to end.
+        for t in &mut r.stored.session.tiles {
+            t.detection = DetectionMode::DataOnly;
+        }
+        r.refresh_tiles();
+        card_board(&mut r, NOW + 2_000, OVER, OVER);
+        assert!(card_is_up(&mut r, NOW + 40_000));
+        let snap = r.tick(NOW + 40_000 + 300_000);
+        let toasts: Vec<&str> = snap.toasts.iter().map(|t| t.text.as_str()).collect();
+        assert!(
+            toasts.contains(&"Final closed · Alder vs. Birch"),
+            "{toasts:?}"
+        );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// The webview may only load the shell's own copies (CSP), so no remote flag reaches it.
+    #[test]
+    fn a_fighters_flag_is_a_cached_copy_like_a_team_logo() {
+        use crate::logos::{Fetched, Fetcher, LogoCache};
+        struct Png;
+        impl Fetcher for Png {
+            fn fetch(&self, _: &str) -> Result<Fetched, String> {
+                Ok(Fetched {
+                    content_type: Some("image/png".into()),
+                    body: b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec(),
+                })
+            }
+        }
+        let (mut r, d) = espn_live("card-flags");
+        on_board(&mut r, vec![fight_card(NOW, ON, SOON)]);
+        let cache = LogoCache::new(d.join("logos"), Arc::new(Png));
+        let flags = |r: &mut Runtime, at: Millis| -> Vec<Option<String>> {
+            let mut snap = r.tick(at);
+            cache.rewrite(&mut snap.games, at);
+            let game = snap.games.remove(0);
+            let bouts = game.fight_card.unwrap().bouts.into_iter();
+            bouts
+                .flat_map(|b| b.fighters.map(|f| f.flag))
+                .chain([game.home.logo, game.away.logo])
+                .collect()
+        };
+        assert!(flags(&mut r, NOW + 1_000).iter().all(Option::is_none));
+        assert!(cache.process_one(NOW + 1_500), "queued");
+        assert!(!cache.process_one(NOW + 1_500), "one country, one download");
+        let cached = flags(&mut r, NOW + 2_000);
+        assert_eq!(cached.len(), 6);
+        assert!(cached
+            .iter()
+            .flatten()
+            .all(|u| u.starts_with("ezlogo") || u.starts_with("http://ezlogo.localhost")));
+        assert!(cached.iter().all(Option::is_some));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_starred_fighter_is_looked_for_by_full_name_in_the_news() {
+        let (mut r, d) = rt("card-news");
+        let star = |id: &str, name: &str, abbr: &str, sport: &str| session::FavoriteTeam {
+            id: id.into(),
+            name: name.into(),
+            abbr: abbr.into(),
+            sport: sport.into(),
+        };
+        r.stored.prefs.favorite_teams = vec![
+            star("b20", "Cy Alder", "Alder", "mma"),
+            star("9", "Lakeshire", "LKS", "hockey"),
+        ];
+        let abbrs: Vec<String> = r.favourite_teams().into_iter().map(|t| t.abbr).collect();
+        assert_eq!(abbrs, ["Cy Alder", "LKS"]);
         let _ = std::fs::remove_dir_all(d);
     }
 

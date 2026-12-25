@@ -18,10 +18,11 @@ pub use crate::director::ToastKind;
 use crate::director::{
     Candidate, Director, DirectorConfig, DirectorOutput, PinError, TileScore, Toast,
 };
+use crate::fight::{Bout, BoutPhase, FightCard};
 use crate::media::Clip;
 use crate::model::{
-    BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, LeagueMark, Millis, Side,
-    SourceKind, Sport, Team, Tile, WinProbPoint,
+    BaseballState, Board, BreakState, DetectionMode, Game, GameId, GameStatus, LeagueMark, Millis,
+    Side, SourceKind, Sport, Team, Tile, WinProbPoint,
 };
 use crate::news::NewsCard;
 use crate::ranking::feed::{game_input, Shown};
@@ -74,9 +75,11 @@ pub struct GameView {
     pub status: GameStatus,
     pub period: u8,
     pub clock_secs: u32,
-    /// "Q4 1:58" / "HALF" / "FINAL" / "PRE"
+    /// "Q4 1:58" / "HALF" / "FINAL" / "PRE". A fight card's is the bout it is at: "R2 3:14",
+    /// "End R1", "Walkouts", "Up next".
     pub clock_label: String,
-    /// "1st & Goal · IWS 4" (empty when not applicable).
+    /// "1st & Goal · IWS 4" (empty when not applicable). For a fight card, the bout that is on or
+    /// comes next: "Oliveira vs. Lopes".
     pub situation_label: String,
     pub possession: Option<Side>,
     pub home_wp: Option<f32>,
@@ -91,6 +94,10 @@ pub struct GameView {
     /// Baseball: inning half, outs, count, runners and line. Absent for other sports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseball: Option<BaseballState>,
+    /// MMA: every bout of the card. While the score is pending it is the card as it was announced
+    /// ([`FightCard::unplayed`]). Absent for other sports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fight_card: Option<FightCard>,
     /// Kickoff or first pitch, unix milliseconds. Absent when the feed didn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts_at: Option<u64>,
@@ -566,6 +573,14 @@ pub fn spot_label(g: &Game) -> Option<String> {
 }
 
 pub fn situation_label(g: &Game) -> String {
+    if let Some(card) = g.card() {
+        return match g.status {
+            GameStatus::InProgress | GameStatus::Intermission => {
+                card.current().map(Bout::matchup).unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+    }
     if g.status != GameStatus::InProgress {
         return String::new();
     }
@@ -619,6 +634,11 @@ fn scoring_position_now(g: &Game) -> bool {
 /// Label for the clock read off the picture. Period uses the game's sport, so a
 /// "3rd" on a football broadcast is "Q3" and on a hockey broadcast is "P3".
 fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
+    // A fight broadcast puts up other times on a plate ("TKO · R1 · 4:12"). The feed's label also
+    // has the walkouts and the end of a round, which a clock does not.
+    if sport == Sport::Mma {
+        return None;
+    }
     if watch.display_halftime() {
         return Some("HALF".into());
     }
@@ -650,9 +670,28 @@ fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
     })
 }
 
+/// Where a fight card is: "R2 3:14", "End R2", "Walkouts", "Up next". The same moments as the
+/// caption's headline, in the ticker's length.
+fn bout_label(g: &Game, card: &FightCard) -> String {
+    let Some(bout) = card.current() else {
+        return "Live".into();
+    };
+    let round = g.sport.period_label(bout.round);
+    match bout.phase {
+        BoutPhase::InRound => format!("{round} {}", clock(bout.clock_secs)),
+        BoutPhase::BetweenRounds => format!("End {round}"),
+        BoutPhase::Walkouts => "Walkouts".into(),
+        BoutPhase::Over => "Fight over".into(),
+        BoutPhase::Scheduled | BoutPhase::CalledOff => "Up next".into(),
+    }
+}
+
 pub fn clock_label(g: &Game) -> String {
     if let (GameStatus::InProgress, Some(b)) = (g.status, g.diamond()) {
         return crate::director::caption::inning_words(g, b);
+    }
+    if let (GameStatus::InProgress | GameStatus::Intermission, Some(card)) = (g.status, g.card()) {
+        return bout_label(g, card);
     }
     match g.status {
         GameStatus::Scheduled => "PRE".into(),
@@ -913,10 +952,10 @@ impl Engine {
         self.route(&ev);
     }
 
-    /// The current scoreboard for `sport` was read, even with no games on it
-    /// ([`Slate::note_board`]). Games it keeps leaving out lose their place in the top-game order.
-    pub fn note_board(&mut self, sport: Sport, now: Millis) {
-        self.slate.note_board(sport, now);
+    /// This current scoreboard was read, even with no games on it ([`Slate::note_board`]). Games it
+    /// keeps leaving out lose their place in the top-game order.
+    pub fn note_board(&mut self, board: impl Into<Board>, now: Millis) {
+        self.slate.note_board(board, now);
     }
 
     pub fn ingest_plays(&mut self, now: Millis, game_id: &str, up: PlaysUpdate) {
@@ -1294,8 +1333,9 @@ impl Engine {
         if !decoded {
             return true;
         }
-        // Baseball has no game clock to line the picture up with. The stream counts as caught
-        // up; its delay is whatever the user set (Settings › Stream delay or the tile's −/+).
+        // Baseball has no game clock to line the picture up with, and a fight's is not used
+        // ([`Sport::has_game_clock`]). The stream counts as caught up; its delay is whatever the
+        // user set (Settings › Stream delay or the tile's −/+).
         let no_clock = t
             .game_id
             .as_deref()
@@ -1644,7 +1684,8 @@ impl Engine {
             // As the scorebug shows it: soccer's clock counts up.
             g.sport.has_game_clock().then_some(g.match_secs())
         });
-        // Baseball has no game clock, so its scorebug keeps the number-on-a-still-plate rule.
+        // Baseball and MMA line nothing up with a clock, so their scorebugs keep the
+        // number-on-a-still-plate rule.
         let has_game_clock = game_id
             .as_deref()
             .and_then(|id| self.slate.game(id))
@@ -1666,8 +1707,10 @@ impl Engine {
         // A running on-screen clock is the game, checked on every sample (about twice a
         // second, so a return is seen well inside five seconds). The feed can be ahead
         // of the stream, so it does not decide that a commercial is over.
+        // A fight's clock is not used for the delay: a plate with the time of a finish would match
+        // the round it was in, minutes ago.
         if let Some(secs) = update.clock_secs {
-            if !locked {
+            if !locked && has_game_clock {
                 if let Some(gid) = game_id.as_deref() {
                     let samples = self.slate.clock_history(gid);
                     let period = update.period.or_else(|| {
@@ -1944,6 +1987,13 @@ impl Engine {
                     } else {
                         g.diamond().cloned()
                     },
+                    fight_card: g.card().map(|card| {
+                        if score_pending {
+                            card.unplayed()
+                        } else {
+                            card.clone()
+                        }
+                    }),
                     starts_at: g.starts_at,
                     score_pending,
                     return_confirmed: tile_of_game

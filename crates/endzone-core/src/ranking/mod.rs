@@ -38,7 +38,8 @@ pub enum SportId {
     Mlb,
     /// No EndZone board sends this yet.
     Tennis,
-    /// No EndZone board sends this yet.
+    /// A sport with no row of its own, played from 0 to 1. MMA is here: a card is as far along as
+    /// the share of its bouts that are over.
     Other,
 }
 
@@ -52,6 +53,7 @@ impl From<Sport> for SportId {
             Sport::Soccer => SportId::Soccer,
             Sport::Hockey => SportId::Nhl,
             Sport::Baseball => SportId::Mlb,
+            Sport::Mma => SportId::Other,
         }
     }
 }
@@ -153,6 +155,8 @@ pub struct GameInput {
     pub special_events: Vec<SpecialEvent>,
     pub home_team_id: String,
     pub away_team_id: String,
+    /// The fighters on a card besides the two in its main event, who are the home and away sides.
+    pub undercard_ids: Vec<String>,
 }
 
 /// The spec's User Profile object. There is one local user, so it has no id.
@@ -174,8 +178,10 @@ impl UserProfile {
     }
 
     fn has_favorite_in(&self, g: &GameInput) -> bool {
-        self.favorite_team_ids.contains(&g.home_team_id)
-            || self.favorite_team_ids.contains(&g.away_team_id)
+        [&g.home_team_id, &g.away_team_id]
+            .into_iter()
+            .chain(&g.undercard_ids)
+            .any(|id| self.favorite_team_ids.contains(id))
     }
 }
 

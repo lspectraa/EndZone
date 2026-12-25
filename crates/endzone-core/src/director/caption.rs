@@ -17,6 +17,7 @@
 use super::content::ContentType;
 use super::inputs::Swing;
 use super::situations::{Reason, SituationEval};
+use crate::fight::{Billing, Bout, BoutPhase, FightCard, Segment};
 use crate::model::{BaseballState, Game, InningHalf, Side, Sport};
 use serde::{Deserialize, Serialize};
 
@@ -290,9 +291,11 @@ fn upset_head(g: &Game, with_spread: bool) -> String {
 
 /// Build the deterministic caption for `reason`.
 pub fn build(reason: Reason, f: &CaptionFacts<'_>) -> Caption {
-    let (headline, mut context) = match f.game.diamond() {
-        Some(b) => build_baseball(reason, f, b),
-        None => build_clocked(reason, f),
+    let bout = f.game.card().and_then(FightCard::current);
+    let (headline, mut context) = match (f.game.diamond(), bout) {
+        (Some(b), _) => build_baseball(reason, f, b),
+        (None, Some(bout)) => build_fight(reason, bout),
+        (None, None) => build_clocked(reason, f),
     };
     if f.coming_up {
         context = format!("Coming up on this stream: {}", reason.label());
@@ -435,15 +438,59 @@ fn build_clocked(reason: Reason, f: &CaptionFacts<'_>) -> (String, String) {
             fit(&score_line(g), &["you pinned this game".to_string()]),
             "Director paused for this tile · press Enter again or Esc to resume".into(),
         ),
-        // Baseball reasons never reach a clocked game.
+        // Baseball and fight reasons never reach a clocked game.
         Reason::WalkOff
         | Reason::LateHighLeverage
         | Reason::ExtraInnings
         | Reason::HighLeverage
         | Reason::TyingRunUp
         | Reason::NoHitter
+        | Reason::Knockdown
+        | Reason::ChampionshipRounds
+        | Reason::TitleFight
+        | Reason::MainEvent
+        | Reason::FightOn
+        | Reason::Walkouts
         | Reason::BestAvailable => (score_head(), "Best game on the board right now".into()),
     }
+}
+
+/// A fight card's captions: the bout and its round, where a team game has a score and a clock.
+fn build_fight(reason: Reason, bout: &Bout) -> (String, String) {
+    let round = format!("Round {} of {}", bout.round, bout.rounds.max(bout.round));
+    let when = match bout.phase {
+        BoutPhase::Scheduled | BoutPhase::CalledOff => vec!["Up next".to_string()],
+        BoutPhase::Walkouts => vec!["Walkouts".to_string()],
+        BoutPhase::InRound => vec![round, format!("{} left", clock(bout.clock_secs))],
+        BoutPhase::BetweenRounds => vec![format!("End of round {}", bout.round)],
+        BoutPhase::Over => vec!["Waiting for the result".to_string()],
+    };
+    let place = match (bout.title, bout.billing, bout.segment) {
+        (true, _, _) => "Title fight",
+        (_, Some(Billing::Main), _) => "Main event",
+        (_, Some(Billing::CoMain), _) => "Co-main event",
+        (_, None, Segment::Main) => "Main card",
+        (_, None, Segment::Prelims) => "Prelims",
+        (_, None, Segment::EarlyPrelims) => "Early prelims",
+    };
+    let place = match &bout.weight {
+        Some(weight) => format!("{place} · {weight}"),
+        None => place.to_string(),
+    };
+    let context = match reason {
+        Reason::Knockdown => "Knockdown in the last minute".to_string(),
+        Reason::ChampionshipRounds => format!("Championship rounds · {place}"),
+        Reason::Walkouts => "The fighters are coming out".to_string(),
+        Reason::FavoriteTeam => "Your fighter is on this card".to_string(),
+        Reason::Pinned => {
+            return (
+                fit(&bout.matchup(), &["you pinned this card".to_string()]),
+                "Director paused for this tile · press Enter again or Esc to resume".to_string(),
+            )
+        }
+        _ => place,
+    };
+    (fit(&bout.matchup(), &when), context)
 }
 
 /// Baseball captions: inning, outs, runners and count instead of down and distance.

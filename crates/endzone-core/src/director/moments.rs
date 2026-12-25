@@ -207,6 +207,8 @@ pub fn classify(
             };
             (kind, tier, walk_off)
         }
+        // A card has no score. A knockdown raises its bout instead ([`super::situations`]).
+        Sport::Mma => return None,
         Sport::Basketball | Sport::CollegeBasketball => {
             let end = board.period >= periods;
             let (late_secs, last_two_secs) = if board.sport == Sport::CollegeBasketball {

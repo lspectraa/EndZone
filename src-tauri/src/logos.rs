@@ -90,12 +90,16 @@ impl LogoCache {
         self.inner.resolve(remote, now)
     }
 
-    /// Swap every feed logo in a snapshot for its cached local URL (or none yet).
+    /// Swap every feed logo in a snapshot for its cached local URL (or none yet), and the flag of
+    /// every fighter on a card.
     pub fn rewrite(&self, games: &mut [GameView], now: u64) {
-        self.rewrite_teams(
-            games.iter_mut().flat_map(|g| [&mut g.home, &mut g.away]),
-            now,
-        );
+        for g in games {
+            self.rewrite_teams([&mut g.home, &mut g.away], now);
+            let bouts = g.fight_card.iter_mut().flat_map(|card| &mut card.bouts);
+            for f in bouts.flat_map(|bout| &mut bout.fighters) {
+                f.flag = f.flag.as_deref().and_then(|u| self.resolve(u, now));
+            }
+        }
     }
 
     fn rewrite_teams<'a>(&self, teams: impl IntoIterator<Item = &'a mut Team>, now: u64) {

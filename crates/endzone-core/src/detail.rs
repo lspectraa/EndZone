@@ -848,7 +848,7 @@ fn game_leaders(sport: Sport) -> &'static [LeaderSpec] {
             ("accuratePasses", "Accurate passes"),
             ("saves", "Saves"),
         ],
-        Sport::Baseball => &[],
+        Sport::Baseball | Sport::Mma => &[],
     }
 }
 
@@ -863,7 +863,7 @@ fn season_leaders(sport: Sport) -> &'static [LeaderSpec] {
         ],
         Sport::Hockey => HOCKEY_LEADERS,
         Sport::Soccer => &[("goalsLeaders", "Goals"), ("assistsLeaders", "Assists")],
-        Sport::Baseball => &[],
+        Sport::Baseball | Sport::Mma => &[],
     }
 }
 

@@ -34,6 +34,7 @@ export const FAVORITE_SPORTS: FavoriteSport[] = [
   { id: 'softball', label: 'NCAA Softball', group: 'Softball' },
   { id: 'soccer', label: 'Premier League', group: 'Soccer' },
   { id: 'womens_soccer', label: 'NWSL', group: 'Soccer' },
+  { id: 'mma', label: 'UFC and PFL', group: 'MMA' },
 ];
 
 export function favoriteKey(sport: string, id: string): string {
