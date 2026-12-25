@@ -192,7 +192,6 @@ describe('phone stylesheet: touch areas (ez-025)', () => {
     ['.m-likely.sm', '.m-likely.sm::after'],
     ['.m-finplate button', '.m-finplate button::after'],
     ['.m-chip2', 'button.m-chip2::after'],
-    ['.m-chgame', '.m-chgame::after'],
     ['.m-chips button', '.m-chips button::after'],
   ])('%s takes presses over at least 44 px', (control, area) => {
     const look = rule(phone, control);

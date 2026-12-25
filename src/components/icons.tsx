@@ -154,6 +154,15 @@ export function MakeMainIcon() {
   );
 }
 
+/** Four tiles: the multiview. */
+export function GridIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" {...S} strokeWidth={2} />
+    </svg>
+  );
+}
+
 export function PinOutlineIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">

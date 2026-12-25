@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { GameView, LinearChannel } from '../../types';
+import type { GameView } from '../../types';
 import { beforeStart, BEFORE_START, startsShort, startsText } from '../../lib/beforeStart';
 import { boardFor, showsOnBoard } from '../../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../../lib/favorites';
@@ -183,10 +183,6 @@ export function gameForTeam(team: FavoriteTeam, games: readonly GameView[]): Gam
     if (team.sport && sport !== team.sport) return false;
     return g.away.id === team.id || g.home.id === team.id;
   });
-}
-
-export function channelKey(ch: LinearChannel): string {
-  return `ch:${ch.manifestUrl}:${ch.id}`;
 }
 
 /** A short mark for a network that has no logo yet ("Harbor Network" → "HN"). */

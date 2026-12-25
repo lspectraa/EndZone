@@ -3,6 +3,7 @@ import type { Bridge } from '../bridge/types';
 import type { Clip, EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import { pageScene, sceneAttrs, sceneOf } from '../lib/backdrop';
 import { beforeStart } from '../lib/beforeStart';
+import { channelKey } from '../lib/channels';
 import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
@@ -49,7 +50,7 @@ import { LiveHead } from './live/LiveHead';
 import { OnMultiview } from './live/OnMultiview';
 import { Section } from './live/Section';
 import { YourTeams } from './live/YourTeams';
-import { channelKey, matchName, type OpenTile } from './live/bits';
+import { matchName, type OpenTile } from './live/bits';
 import { PAD_TRIGGER, padSkip } from '../lib/input/focusNav';
 
 export type { OpenTile };
@@ -80,6 +81,8 @@ export function Home({
   onPlay,
   onWatch,
   onWatchChannel,
+  channelInGrid,
+  onToggleChannel,
   onToggleTeam,
   onTitlePlayed,
   onSheetChange,
@@ -115,6 +118,10 @@ export function Home({
   onPlay: (games: GameView[]) => void;
   onWatch: () => void;
   onWatchChannel?: (channel: LinearChannel) => void;
+  /** This channel plays on a multiview tile (ez-030). */
+  channelInGrid?: (channel: LinearChannel) => boolean;
+  /** Add a channel to the multiview without leaving Live, or take it off. */
+  onToggleChannel?: (channel: LinearChannel) => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
   /** Told once Home has mounted, so the title entrance never replays. */
   onTitlePlayed?: () => void;
@@ -303,7 +310,9 @@ export function Home({
               })
             }
             onPinnedOnly={setPinnedOnly}
+            inGrid={channelInGrid}
             onWatch={(ch) => onWatchChannel?.(ch)}
+            onMultiview={onToggleChannel}
             onOpen={setSheet}
           />
         )}

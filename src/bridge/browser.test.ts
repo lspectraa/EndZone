@@ -178,13 +178,21 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
     expect(snap().pinned).toBe(2);
     expect(snap().featured).toBe(2);
     expect(snap().audioTile).toBe(0);
-    expect(snap().tiles.filter((t) => t.audible).map((t) => t.index)).toEqual([0]);
+    expect(
+      snap()
+        .tiles.filter((t) => t.audible)
+        .map((t) => t.index),
+    ).toEqual([0]);
     await b.command({ type: 'clear_audio' });
     expect(snap().audioTile).toBeNull();
     expect(snap().tiles.some((t) => t.audible)).toBe(false);
 
     await b.command({ type: 'set_audio_tile', tile: 2 });
-    expect(snap().tiles.filter((t) => t.audible).map((t) => t.index)).toEqual([2]);
+    expect(
+      snap()
+        .tiles.filter((t) => t.audible)
+        .map((t) => t.index),
+    ).toEqual([2]);
     await b.command({ type: 'clear_audio' });
     expect(snap().tiles.some((t) => t.audible)).toBe(false);
     stop();
@@ -326,6 +334,41 @@ describe('browser preview switches', () => {
     expect(channels).toHaveLength(10);
     expect(await b.watchChannel()).toBe(4);
     stop();
+  });
+
+  it('a demo channel takes a free tile, keeps it, and gives it back (ez-030)', async () => {
+    const { snap, b, stop } = await open('slate=multi&channels=demo');
+    const before = snap().tiles.map((t) => t.index);
+    const at = await b.watchChannel('https://example.invalid/harbor.m3u8', 'harbor-2');
+    expect(before).not.toContain(at);
+    const added = tile(snap(), at);
+    expect(added).toMatchObject({ gameId: null, linear: true, source: { detail: 'Harbor 2' } });
+    // Asked for again: the same tile, not a second one.
+    expect(await b.watchChannel('https://example.invalid/harbor.m3u8', 'harbor-2')).toBe(at);
+    await b.removeSource(added.source!.id!);
+    expect(snap().tiles.map((t) => t.index)).toEqual(before);
+    stop();
+  });
+
+  it('says so when every tile is taken, in the shell’s words', async () => {
+    const { snap, b, stop } = await open('channels=demo');
+    const ids = (await b.listLinearChannels()).map((c) => c.id);
+    const free = 8 - snap().tiles.length;
+    for (const id of ids.slice(0, free)) await b.watchChannel('', id);
+    expect(snap().tiles).toHaveLength(8);
+    await expect(b.watchChannel('', ids[free])).rejects.toThrow('All 8 tiles are in use');
+    stop();
+  });
+
+  it('logos=demo draws a mark for three channels; the rest keep their monogram', async () => {
+    const marks = async (query: string) => {
+      const { b, stop } = await open(query);
+      const list = await b.listLinearChannels();
+      stop();
+      return list.filter((c) => c.logo?.startsWith('data:image/svg+xml')).map((c) => c.id);
+    };
+    expect(await marks('channels=demo')).toEqual([]);
+    expect((await marks('channels=demo&logos=demo')).sort()).toEqual(['harbor-2', 'pine', 'westbend']);
   });
 
   it('favs=demo stars two demo teams and feeds=failing breaks one feed', async () => {

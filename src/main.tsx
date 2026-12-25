@@ -9,6 +9,7 @@ import './theme/tokens.css';
 import './styles/backdrop.css';
 import './styles/app.css';
 import './styles/floodlight.css';
+import './styles/channels.css';
 import './styles/multiview.css';
 import './styles/settings.css';
 import './styles/setup.css';

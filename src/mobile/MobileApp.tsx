@@ -19,6 +19,8 @@ import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { webPlayable, type CapturedFrame } from '../players';
 import type { Command, GameView, LinearChannel, Settings, TileView, UiSnapshot } from '../types';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
+import { channelAddedText, channelKey } from '../lib/channels';
+import { useChannelTiles } from '../lib/useChannelTiles';
 import { useLinearChannels } from '../lib/useLinearChannels';
 import { DAY_LIST_CAP } from '../lib/liveConfig';
 import { useAddAtStart } from '../lib/useAddAtStart';
@@ -102,10 +104,18 @@ interface TileCrop {
   mode: PictureMode;
 }
 
-/** A found stream that goes on screen once the engine shows it, for the game it was found for. */
+/** Before the first snapshot. One value, so nothing that reads the tiles runs again for it. */
+const NO_TILES: TileView[] = [];
+
+/**
+ * A found stream that goes on screen once the engine shows it, for the game or the channel it was
+ * found for.
+ */
 interface PendingAdd {
   tile: number;
-  gameId: string;
+  gameId: string | null;
+  /** A channel card's Multiview button (ez-030). Its tile has no game, or the one it carries. */
+  channel?: LinearChannel;
   /** The screen it takes (Swap), or null for a free or the weakest screen. */
   replace: number | null;
   /** Add at game start: it takes an empty screen only and never replaces a game. */
@@ -947,6 +957,7 @@ export function MobileApp({
     onAdded: (gameId, tile) => setPendingAdd(tile, gameId, null, true, true),
   });
   followRef.current = follow;
+  const { tileOf: channelTileOf, open: openChannel } = useChannelTiles(bridge, snap?.tiles ?? NO_TILES);
   useEffect(() => {
     if (!snap || pendingAdds.length === 0) return;
     const ready: PendingAdd[] = [];
@@ -954,7 +965,7 @@ export function MobileApp({
     for (const p of pendingAdds) {
       if (snap.now - p.at > PENDING_ADD_MS) continue;
       const t = snap.tiles.find((x) => x.index === p.tile);
-      const ours = t != null && t.gameId === p.gameId;
+      const ours = t != null && (p.channel ? channelTileOf(p.channel) === p.tile : t.gameId === p.gameId);
       const why = ours && t.source ? whyUnplayable(t) : null;
       if (why) toast(`Tile ${p.tile + 1} can't play here · ${UNPLAYABLE_TEXT[why]}`);
       else if (p.waits && slots && slots.order.length >= slots.capacity && !slots.order.includes(p.tile))
@@ -968,7 +979,11 @@ export function MobileApp({
     void (async () => {
       let empty = slots.capacity - slots.order.length;
       for (const p of ready) {
-        if (slots.order.includes(p.tile)) continue;
+        const added = () => p.channel && toast(channelAddedText(p.channel, p.tile));
+        if (slots.order.includes(p.tile)) {
+          added();
+          continue;
+        }
         // Find was pressed for the same game meanwhile: that request puts it on screen.
         if (p.freeOnly && ready.some((r) => r.tile === p.tile && !r.freeOnly)) continue;
         if (p.freeOnly && empty <= 0) {
@@ -978,14 +993,15 @@ export function MobileApp({
           continue;
         }
         if (p.replace == null) empty -= 1;
-        await send(
+        const ok = await send(
           p.replace != null
             ? { type: 'swap_slot', outgoing: p.replace, incoming: p.tile }
             : { type: 'add_slot', tile: p.tile },
         );
+        if (ok) added();
       }
     })();
-  }, [pendingAdds, snap, slots, send, toast]);
+  }, [pendingAdds, snap, slots, send, toast, channelTileOf]);
   /**
    * Live's "N selected → Add to multiview" (the desktop's batch play): one game after another,
    * no more than fit beside the kept tiles, then the first one becomes the program as on the
@@ -1015,22 +1031,61 @@ export function MobileApp({
     },
     [send, watchGame, setPendingAdd, toast],
   );
-  /** A linear channel from a saved add-on; it becomes the program, as on the desktop. */
-  const watchChannel = useCallback(
-    async (ch: LinearChannel) => {
-      const id = `ch:${ch.manifestUrl}:${ch.id}`;
+  /** Look a channel's stream up and put it on a tile, then `then` with the tile. */
+  const findChannel = useCallback(
+    async (ch: LinearChannel, then: (tile: number) => void | Promise<void>) => {
+      const id = channelKey(ch);
       markFinding(id, true);
       try {
-        const tile = await bridge.watchChannel(ch.manifestUrl, ch.id, ch.type, ch.name);
-        await send({ type: 'feature', tile });
-        setTab('multiview');
+        await then(await openChannel(ch));
       } catch (e) {
         toast(e instanceof Error ? e.message : `No stream for ${ch.name}`);
       } finally {
         markFinding(id, false);
       }
     },
-    [bridge, send, toast, markFinding],
+    [openChannel, toast, markFinding],
+  );
+  /** A linear channel from a saved add-on; it becomes the program, as on the desktop. */
+  const watchChannel = useCallback(
+    (ch: LinearChannel) =>
+      findChannel(ch, async (tile) => {
+        await send({ type: 'feature', tile });
+        setTab('multiview');
+      }),
+    [findChannel, send],
+  );
+  /**
+   * A channel card's Multiview button (ez-030). Off screen it goes on, looked up first if it has no
+   * tile; on screen it comes off, the way Remove tile does. Live stays open.
+   */
+  const toggleChannel = useCallback(
+    (ch: LinearChannel) => {
+      const s = snapRef.current;
+      const at = channelTileOf(ch);
+      const tile = s?.tiles.find((t) => t.index === at);
+      if (!tile) {
+        void findChannel(ch, (found) =>
+          // Pressed again before its tile showed up: still one add.
+          setPendingAdds((cur) => [
+            ...cur.filter((p) => !(p.channel && p.tile === found)),
+            { tile: found, gameId: null, channel: ch, replace: null, at: snapRef.current?.now ?? 0 },
+          ]),
+        );
+        return;
+      }
+      if (s?.slots?.order.includes(tile.index)) {
+        removeFromScreen(tile.index);
+        return;
+      }
+      const why = whyUnplayable(tile);
+      if (why) toast(`Tile ${tile.index + 1} can't play here · ${UNPLAYABLE_TEXT[why]}`);
+      else
+        void send({ type: 'add_slot', tile: tile.index }).then(
+          (ok) => ok && toast(channelAddedText(ch, tile.index)),
+        );
+    },
+    [channelTileOf, findChannel, removeFromScreen, send, toast],
   );
   /** Star a team on Live (the desktop's rule: at most 40). */
   const toggleTeam = useCallback(
@@ -1651,6 +1706,8 @@ export function MobileApp({
                 onGoWatch: () => setTab('multiview'),
               }}
               onWatchChannel={(ch) => void watchChannel(ch)}
+              channelInGrid={(ch) => shown.includes(channelTileOf(ch) ?? -1)}
+              onToggleChannel={toggleChannel}
               onShow={(tile) => {
                 if (snap.featured !== tile) void send({ type: 'feature', tile });
                 setTab('multiview');

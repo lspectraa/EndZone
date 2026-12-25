@@ -291,6 +291,45 @@
   --bgd-scrim-2: rgba(7, 8, 10, 0.06);
   --bgd-scrim-3: rgba(7, 8, 10, 0.14);
   --bgd-scrim-4: rgba(7, 8, 10, 0.08);
+  /* ez-030 B · channel cards. Locked colours from the round 2 drawing: a dark glass monitor in an
+     inset bezel, scanlines, a diagonal sheen. Its studio light is `channelLight` (from the name). */
+  --chn-glass: #0b0c10;
+  --chn-edge: rgba(255, 255, 255, 0.13);
+  --chn-edge-pinned: rgba(255, 181, 71, 0.38);
+  --chn-bezel: #0a0b0e;
+  --chn-hairline: rgba(255, 255, 255, 0.06);
+  --chn-shine: rgba(255, 255, 255, 0.12);
+  --chn-shade: rgba(0, 0, 0, 0.35);
+  --chn-shade-hard: rgba(0, 0, 0, 0.45);
+  --chn-drop: rgba(0, 0, 0, 0.5);
+  --chn-vignette: rgba(5, 6, 8, 0.55);
+  --chn-scan: rgba(255, 255, 255, 0.1);
+  --chn-scan-idle: rgba(255, 255, 255, 0.06);
+  --chn-sheen: rgba(255, 255, 255, 0.045);
+  --chn-sheen-0: rgba(255, 255, 255, 0.02);
+  --chn-divider: rgba(255, 255, 255, 0.09);
+  --chn-line: rgba(255, 255, 255, 0.18);
+  --chn-well: rgba(5, 5, 6, 0.7);
+  --chn-focus-glow: rgba(255, 181, 71, 0.5);
+  --chn-ink: #f6f2ea;
+  --chn-family: #b4b0a7;
+  --chn-quiet: #aaa69d;
+  --chn-now: #ff9a92;
+  --chn-next: #ffc46b;
+  --chn-tally: #ff5247;
+  --chn-tally-ring: rgba(255, 82, 71, 0.22);
+  --chn-tally-glow: rgba(255, 82, 71, 0.6);
+  --chn-tally-idle: #3a3e46;
+  --chn-live: #ff5a4e;
+  --chn-live-ink: #140100;
+  --chn-idle-ink: #cfccc4;
+  --chn-finding: #3a3324;
+  --chn-finding-ink: #ffd58a;
+  --chn-finding-line: rgba(255, 181, 71, 0.35);
+  --chn-crest-1: #1c1f25;
+  --chn-crest-2: #0e0f13;
+  --chn-crest-edge: rgba(255, 255, 255, 0.22);
+  --chn-crest-drop: rgba(0, 0, 0, 0.45);
   --monogram-ink: #fff;
   /* type */
   --f-ui: 'EZ Geist', 'Geist', 'Inter', system-ui, sans-serif;

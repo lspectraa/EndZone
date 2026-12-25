@@ -516,3 +516,33 @@ Open:
 
 - **Should there be an early window,** such as 15 minutes for the pregame show?
 - **Should a game with no start time be blocked** until the feed says it is on?
+
+## Channel cards: defaults to confirm (ez-030, 2026-12-24)
+
+Spectra locked the look ("B · Marquee Control-Room Monitor"), the sideways grid, the logo with initials as the
+fallback, and a Multiview button. The spec's text and its pictures differ in the first three rows; the text
+was followed. The others came up while building. Spectra has not decided any of them.
+
+| Question | Shipped default |
+|---|---|
+| Do the words on Watch and LIVE lean? | Upright on a leaning plate, as the spec's text says. In the pictures they lean too |
+| A channel with nothing live | Its name stays at full contrast, as the text says. The pictures dim it |
+| The frame inside the card's edge | Drawn as described: 4 px and a thin line. It can hardly be seen in the pictures |
+| What colour is a channel's light? | Worked out from its name, so it is the same on every device. The pictures use other colours for the same names |
+| What does In Grid mean? | Desktop: the channel is on a tile. Phone: it is on one of the phone's screens |
+| Taking a channel off | The same as Remove on its tile. On the desktop that also removes the saved stream; the phone keeps it off screen |
+| Is a click on the card itself Watch? | No, only Enter or A on it. A click on a game line opens that game's page |
+| Two add-ons with a channel of the same name | Both cards say In Grid when one is on. The core also takes them for the same channel |
+| The grey line under the name | Left out when it would only repeat the name |
+| While a stream is being found | Multiview shows only its sign, so "Finding a stream" fits. The other cards' Watch and Multiview wait |
+| The button hints on a card | Shown under the buttons on the focused card, only while a controller is in use |
+| A wide or sideways phone | More than two columns, each at least 158 px |
+
+Open:
+
+- **Should a click anywhere on a card watch it,** as on a game card? The buttons are close, so a miss would
+  start a stream.
+- **A dark logo from an add-on** gets the same soft light behind it as a dark team logo. It has only been checked
+  with drawn sample logos, not with a real add-on's.
+- **Not tried on a phone or with a real controller.** The hints, R3 and hold A were checked in the browser and
+  in tests.

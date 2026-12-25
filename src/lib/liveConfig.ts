@@ -23,6 +23,26 @@ export const STATUS_CHIP_FILTERS_HERO = false;
 /** (d) Channel Live/Next rows: derived from today's games feed, or off (rows hidden). */
 export const CHANNEL_SCHEDULE_SOURCE: 'games_feed' | 'off' = 'games_feed';
 
+/** The words on a channel card (ez-030). */
+export const CHANNEL_CARD = {
+  live: 'Live',
+  next: 'Next',
+  idle: 'Nothing live',
+  noNext: 'No more today',
+  /** The phone's one schedule line. */
+  noneToday: 'Nothing listed today',
+  unknown: 'Schedule not known',
+  watch: 'Watch',
+  finding: 'Finding a stream',
+  multiview: 'Multiview',
+  inGrid: 'In Grid',
+  /** The card's menu. */
+  add: 'Add to Multiview',
+  remove: 'Remove from Multiview',
+  /** Under the focused card while a controller is the input. */
+  hints: ['A Watch', 'Hold A Options', 'R3 Pin'],
+} as const;
+
 /** (e) Capped game groups with "Show N more". */
 export const GAME_LIST_CAP = {
   enabled: true,

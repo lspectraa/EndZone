@@ -302,6 +302,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   the next day that has any, with its matchup (ez-023); Recommended today follows the same order
   (`GameView.topRank`, ADR-017).
   The director's order is not shown as a score.
+- **Channel cards (ez-030).** `live/ChannelCard.tsx` is the one card for the desktop's grid and the phone's
+  two columns; `src/styles/channels.css` and the `--chn-*` tokens are its look. `channelLight` makes the
+  light's hue from the channel's name. `useChannelTiles` says which channel is on a tile: by the name
+  its stream was saved under, compared as the core does (`saved_source_id`), or by the source the card
+  opened. Multiview opens a channel through `watch_channel` like Watch, without featuring it or leaving
+  Live, so the shell's pre-start check (ez-035) covers both. `useFitNames` makes long names smaller on
+  the phone.
 - **Recommended today (ez-021).** `dayLists` (`src/lib/dayLists.ts`) splits today's board into On now
   (every live status) and the later parts of the day by local start time. It only groups; the order
   inside each part is `topRank`. Hours, titles and caps are in `src/lib/liveConfig.ts`. The day ends
