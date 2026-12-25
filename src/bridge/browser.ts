@@ -1129,8 +1129,9 @@ export class BrowserBridge implements Bridge {
   private async sourcesView(): Promise<SourcesState> {
     if (this.preview.sources && !this.seeded) {
       await this.load();
+      // Two readers can be waiting here at once. The list is only filled for the first.
+      if (!this.seeded) this.demoSources.seed(Date.now());
       this.seeded = true;
-      this.demoSources.seed(Date.now());
     }
     return this.demoSources.state(this.sources);
   }

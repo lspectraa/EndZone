@@ -179,7 +179,20 @@ describe('every button on the desktop has a hover effect (ez-034)', () => {
 describe('every button on the phone has a hover effect for a mouse (ez-034)', () => {
   it.each<Screen>([
     ['Live', HOME],
-    ['Live in rows', HOME, () => press('Rows')],
+    ['the filters of Live', HOME, () => press('Filters')],
+    ['a game’s menu', HOME, () => press(/^More for/)],
+    ['All games', HOME, () => press('All games')],
+    [
+      'All games in rows, one league',
+      HOME,
+      async () => {
+        await press('All games');
+        await press('Filters');
+        await press('Rows');
+        await press('NFL');
+        await press('Done');
+      },
+    ],
     ['a game page', HOME, () => press(/^Details for/)],
     ['Multiview', 'tab=multiview&layout=1p3&t3=likely&t4=likely'],
     ['Multiview, a final', 'tab=multiview&layout=1p3&main=2&t2=final&t4=final'],
@@ -192,10 +205,12 @@ describe('every button on the phone has a hover effect for a mouse (ez-034)', ()
     ['News', 'tab=news&favs=demo&feeds=failing'],
     ['Manage feeds', 'tab=feeds&feeds=failing'],
     ['Settings', 'settings=1'],
-    ['Settings, director', 'settings=1&page=director'],
+    ['Settings, multiview', 'settings=1&page=director'],
     ['Settings, phone', 'settings=1&page=phone'],
     ['Settings, sources', 'settings=1&page=sources&sources=demo'],
     ['Settings, news and clips', 'settings=1&page=news'],
+    ['Settings, data', 'settings=1&page=data'],
+    ['Settings, stream delay', 'settings=1&page=delay'],
   ])('%s', async (_, query, open) => {
     await preview(true, query);
     await open?.();
@@ -263,11 +278,8 @@ describe('touch screens (ez-034)', () => {
     const added = RULES.filter((r) => r.file === 'hover.css');
     expect(added.length).toBeGreaterThan(40);
     expect(added.every((r) => r.media === GATE)).toBe(true);
-    // The phone's two others put back what a shared desktop rule moves (ez-025).
+    // The phone's other one puts back what a shared desktop rule moves (ez-025).
     const loose = RULES.filter((r) => r.file === PHONE && r.media !== GATE).map((r) => r.target);
-    expect(loose).toEqual([
-      "[data-ui='mobile'] .m-app .set-screen .set-menu button",
-      "[data-ui='mobile'] .m-app .set-screen .pc",
-    ]);
+    expect(loose).toEqual(["[data-ui='mobile'] .m-app .set-screen .pc"]);
   });
 });

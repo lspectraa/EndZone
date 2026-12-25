@@ -15,6 +15,8 @@ interface Props {
   surface?: string;
   /** Draw the click-to-close scrim behind the surface (default true). */
   scrim?: boolean;
+  /** False for a page with the app's tabs around it (the phone's Settings): focus may leave it. */
+  modal?: boolean;
   /**
    * Back-stack priority (`BACK` in lib/backStack). With one, Esc and a controller's B close the
    * top layer, which may be a view inside this dialog, instead of the whole dialog.
@@ -31,6 +33,7 @@ export function Dialog({
   initialFocus,
   surface = 'panel',
   scrim = true,
+  modal = true,
   backLayer,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
@@ -53,7 +56,7 @@ export function Dialog({
       if (backLayer == null || !goBack()) onClose();
       return;
     }
-    if (e.key !== 'Tab' || !ref.current) return;
+    if (!modal || e.key !== 'Tab' || !ref.current) return;
     const items = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE));
     if (!items.length) return;
     const i = items.indexOf(document.activeElement as HTMLElement);
@@ -72,7 +75,7 @@ export function Dialog({
       <div
         ref={ref}
         role="dialog"
-        aria-modal="true"
+        aria-modal={modal ? 'true' : undefined}
         aria-labelledby={labelledBy}
         className={`${surface} ${className}`.trim()}
         onKeyDown={onKeyDown}

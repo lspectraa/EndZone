@@ -50,7 +50,7 @@ export function PhoneGameSheet({
   favorites?: readonly FavoriteTeam[];
   /** Star or unstar a team (as on the desktop's game cards). */
   onToggleTeam?: (team: FavoriteTeam) => void;
-  /** On screen, Add or Find: the same button the game has in the lists. */
+  /** Watch, or what it says when there is nothing to watch yet: the button the game has in the lists. */
   action?: ReactNode;
   /** Add at game start (ez-020). Null: not offered for this game. */
   atStart?: StartOption | null;

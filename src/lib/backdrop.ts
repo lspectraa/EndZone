@@ -11,10 +11,12 @@ import { hexBytes, luminance, toHex } from './thumb/colors';
  * are the `--bgd-*` tokens.
  */
 
-/** The switch in Settings › Breaks & display. */
+/** The switch: Settings › Breaks & display, on the phone Settings › General › Appearance. */
 export const BACKDROP_TEXT = {
   setting: 'Dynamic background',
   settingNote: 'Live page · follows the sport and the teams as you scroll',
+  /** The phone has it behind its other pages too (ez-033). */
+  phoneNote: 'Behind Live, News and Settings · on Live it follows the games as you scroll',
 };
 
 /** Whose field is drawn. `neutral`, a sport this build does not know, is the stadium with no field and amber edges. */

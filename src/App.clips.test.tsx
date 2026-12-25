@@ -235,11 +235,13 @@ describe('Clips on the phone', () => {
   };
   const sheet = () => screen.queryByRole('dialog', { name: 'Clip' });
 
-  it('sit after Recommended today and before All games, and play in a sheet Back closes', async () => {
+  it('sit after Recommended today, on Live and not in All games, and play in a sheet Back closes', async () => {
     const { user } = await phone();
     expect(before(document.getElementById('m-sec-today')!, section()!)).toBe(true);
-    expect(before(section()!, document.getElementById('m-sec-games')!)).toBe(true);
-    expect(button('Clips')).toBeInTheDocument();
+    // All games is a view of its own (ez-033), with games only.
+    await user.click(button('All games'));
+    expect(section()).toBeNull();
+    expect(back()).toBe(true);
     await user.click(play('Clip a'));
     expect(sheet()).toHaveTextContent('Clip a');
     expect(new URL(playerFrame('Clip a').src).pathname).toBe('/embed/video-a');

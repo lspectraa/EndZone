@@ -285,13 +285,13 @@
 }
 /* The skewed buttons and the phone's close button draw their shape on ::before. */
 .game-page .gp-act .fbtn:is(:focus-visible, html.ez-pad :focus),
-.m-gsheet :is(.m-sheet-head .m-ib, .m-gsheet-do .m-gact):is(:focus-visible, html.ez-pad :focus) {
+.m-gsheet :is(.m-sheet-head .m-ib, .m-gsheet-do .m-watch):is(:focus-visible, html.ez-pad :focus) {
   z-index: 4;
   outline: none;
   box-shadow: none;
 }
 .game-page .gp-act .fbtn:is(:focus-visible, html.ez-pad :focus)::before,
-.m-gsheet :is(.m-sheet-head .m-ib, .m-gsheet-do .m-gact):is(:focus-visible, html.ez-pad :focus)::before {
+.m-gsheet :is(.m-sheet-head .m-ib, .m-gsheet-do .m-watch):is(:focus-visible, html.ez-pad :focus)::before {
   outline: none;
   box-shadow: var(--gp-ring);
 }
@@ -1252,46 +1252,32 @@
   color: var(--gp-mut);
   font: 500 12px/1.35 var(--f-ui);
 }
-.m-gsheet-do .m-gact {
-  position: relative;
-  display: inline-flex;
+/* The phone's Watch button (ez-033, `.m-watch`) in this page's own look. */
+.m-gsheet .m-gsheet-do .m-watch {
   flex: none;
-  align-items: center;
-  justify-content: center;
   gap: 7px;
-  width: auto;
   min-width: 92px;
+  height: auto;
   min-height: 44px;
   padding: 0 18px;
-  background: none;
-  border: 0;
   color: var(--amber-ink);
-  isolation: isolate;
+  font: 900 12.5px/1 var(--f-ui);
 }
-.m-gsheet-do .m-gact::before {
-  content: '';
-  position: absolute;
+.m-gsheet .m-gsheet-do .m-watch::before {
   inset: 5px 3px;
-  z-index: -1;
   background: var(--amber);
+  border: 0;
   border-radius: 2px;
-  transform: skewX(-10deg);
 }
-.m-gsheet-do .m-gact:is(:disabled, .off) {
+.m-gsheet .m-gsheet-do .m-watch:disabled {
   color: var(--gp-ink-2);
 }
-.m-gsheet-do .m-gact:is(:disabled, .off)::before {
+.m-gsheet .m-gsheet-do .m-watch:disabled::before {
   background: var(--gp-final);
 }
-.m-gsheet-do .m-gact svg {
-  width: 15px;
-  height: 15px;
-}
-.m-gsheet .m-gsheet-do .m-gact small {
+.m-gsheet .m-gsheet-do .m-watch small {
   color: inherit;
-  font: 900 12.5px/1 var(--f-ui);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font: 700 10px/1 var(--f-num);
 }
 .m-gsheet-chips {
   display: flex;
@@ -1376,11 +1362,7 @@
     background: var(--gp-well);
     border-color: var(--gp-ink);
   }
-  .m-gsheet .m-gsheet-do .m-gact:hover:not(:disabled) {
-    background: none;
-    color: var(--amber-ink);
-  }
-  .m-gsheet .m-gsheet-do .m-gact:hover:not(:disabled, .off)::before {
+  .m-gsheet .m-gsheet-do .m-watch:hover:not(:disabled)::before {
     background: var(--amber-2);
   }
 }
@@ -1399,16 +1381,6 @@
 }
 .m-app:has(.m-gsheet) .m-lane:not([data-over]) .m-toast button {
   color: var(--gp-toast-act);
-}
-.m-hero.billboard .bb-start {
-  display: grid;
-  gap: 4px;
-  color: var(--ink);
-  font: 800 38px/0.9 var(--f-disp);
-}
-.m-hero.billboard .bb-start small {
-  color: var(--ink-2);
-  font: 700 13px/1.2 var(--f-ui);
 }
 .mu-sum.mob {
   grid-template-columns: minmax(0, 1fr);
@@ -1431,7 +1403,7 @@
   justify-content: start;
 }
 .m-app[data-rail='1']:has(.m-gsheet) .m-lane:not([data-over]) {
-  padding-left: calc(10px + var(--m-left) + var(--m-rail-w));
+  padding-left: 10px;
 }
 
 /* On its side the phone has the nav down the left: the page starts beside it, and needs no room for

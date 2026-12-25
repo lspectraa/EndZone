@@ -32,6 +32,10 @@
     radial-gradient(520px 300px at 10% -6%, var(--amber-soft), transparent 62%), var(--grain);
   opacity: 0.6;
 }
+/* A page is see-through and has this band itself (`.m-page::before`). Two would be twice as bright. */
+.m-app[data-covered='1']::before {
+  display: none;
+}
 .m-app[data-nav='1'] {
   --nav-s: calc(var(--m-nav-h) + var(--m-bot));
 }
@@ -77,11 +81,22 @@
 .m-stage {
   bottom: calc(var(--nav-s) + var(--dock-s) + var(--lane-s));
   z-index: 1;
+  background: var(--bg);
 }
+/* A page is see-through, so the dynamic background (ez-026) shows around and between its cards: Live's
+   own, or the one picture of News and Settings. The multiview keeps playing under it, unseen, the way
+   a tile that is off screen does. */
 .m-page {
   bottom: calc(var(--nav-s) + var(--lane-s));
   z-index: 10;
-  background: var(--bg);
+  background: transparent;
+}
+.m-app[data-covered='1'] .m-stage {
+  opacity: 0;
+}
+/* News under Manage feeds. It keeps its place for the way back. */
+.m-page[inert] {
+  visibility: hidden;
 }
 .m-page::before {
   content: '';
@@ -93,10 +108,16 @@
     radial-gradient(520px 300px at 10% -6%, var(--amber-soft), transparent 62%),
     linear-gradient(115deg, transparent 0 58%, var(--amber-soft) 58% 66%, transparent 66%);
 }
+/* News and Settings have small text on the page itself. Where a line of the drawing crosses it, it
+   still reads at 4.5:1 with a little more scrim than Live has. */
+.m-steady .bgd-veil {
+  background-color: var(--m-scrim);
+}
 .m-page-in {
   padding-bottom: 8px;
 }
-/* Status-bar scrim: content scrolled up never sits under the clock and status icons. */
+/* The status bar's strip, as solid as the top bar under it: nothing that scrolls away shows behind the
+   clock and the status icons. */
 .m-app::after {
   content: '';
   position: absolute;
@@ -106,50 +127,33 @@
   z-index: 25;
   height: var(--m-top);
   pointer-events: none;
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  background: var(--bg);
 }
 .m-app[data-view='pip']::after {
   display: none;
 }
 
-/* page head: kicker + Endline title */
-.m-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px var(--m-pad) 12px;
-}
-.m-head-t {
-  min-width: 0;
-}
-.m-head .kick {
-  margin: 0 0 6px;
-}
-.m-head .eh-h {
-  margin: 0;
-}
-.m-head .eh {
-  font-size: 34px;
-  --eh-gap: 3px;
-}
-/* Room for the italic caps' tops at phone sizes (line-height 0.9 clips them). */
-.m-head .eh .t {
-  padding-top: 0.1em;
-}
 .m-sub {
-  margin: -4px var(--m-pad) 10px;
+  margin: 0 var(--m-pad) 10px;
   color: var(--mut);
   font-size: 12.5px;
 }
 
-/* top app bar */
+/* ---------- page chrome (ez-033): top bar, one rail, docked bar ---------- */
+/* Opaque, all of it: neither the background nor a card that scrolls under it shows through. */
+.m-chrome {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  background: var(--bg);
+  border-bottom: 1px solid var(--m-line);
+}
 .m-tab {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   height: var(--m-tab-h);
-  padding: 0 8px 0 var(--m-pad);
+  padding: 0 var(--m-pad);
 }
 .m-sp {
   flex: 1;
@@ -157,39 +161,509 @@
 .m-wm {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font: 900 22px/1 var(--f-disp);
-  letter-spacing: 0.02em;
+  gap: 5px;
+  font: italic 800 23px/1 var(--f-head);
+  letter-spacing: 0.01em;
   text-transform: uppercase;
 }
 .m-wm .m-i {
+  width: 21px;
+  height: 21px;
   color: var(--amber);
 }
 .m-wm i {
-  font-style: normal;
-  background: var(--amber);
+  position: relative;
+  margin-left: 4px;
+  padding: 2px 7px 3px;
   color: var(--amber-ink);
-  padding: 2px 7px 0;
-  clip-path: var(--shard);
+  isolation: isolate;
+}
+.m-wm i::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--amber);
+  transform: skewX(-10deg);
+}
+/* A 320 px phone, or a larger display size: the live count and Settings need the room. */
+@media (max-width: 345px) {
+  .m-wm {
+    font-size: 20px;
+  }
+  .m-wm .m-i {
+    display: none;
+  }
 }
 .m-chipn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--amber-line);
-  font: 700 10.5px var(--f-num);
-  letter-spacing: 0.1em;
+  font: 700 11px/1 var(--f-num);
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--amber);
+  white-space: nowrap;
+  color: var(--ink);
+  isolation: isolate;
+}
+.m-chipn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--amber-line);
+  transform: skewX(-10deg);
 }
 .m-dot {
   display: inline-block;
   width: 7px;
   height: 7px;
+  border-radius: 50%;
   background: var(--tally);
-  transform: rotate(45deg);
+}
+/* The square button of a top bar: a 36 px plate that is hit in 48. */
+.m-ib.sq {
+  margin-inline: -6px;
+}
+.m-ib.sq::before {
+  border-width: 1px;
+  background: var(--m-card);
+  border-color: var(--m-line-2);
+  transform: skewX(-8deg);
+}
+.m-ib.sq .m-i {
+  width: 20px;
+  height: 20px;
+}
+/* The page's name. Portrait says it with the tab; landscape shows it. */
+.m-landtitle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.m-chiprail {
+  display: flex;
+  gap: 6px;
+  height: 46px;
+  padding: 0 var(--m-pad);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.m-chiprail::-webkit-scrollbar {
+  display: none;
+}
+.m-chiprail > [role='group'] {
+  display: flex;
+  gap: 6px;
+}
+/* A slanted chip, 34 px high in 44 px of touch. */
+.m-fchip {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 46px;
+  height: 44px;
+  padding: 0 12px 6px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 700 15px/1 var(--f-disp);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  isolation: isolate;
+}
+.m-fchip::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0 8px;
+  z-index: -1;
+  background: var(--m-chip);
+  border: 1px solid var(--m-line);
+  transform: skewX(-10deg);
+}
+.m-fchip .m-i {
+  width: 14px;
+  height: 14px;
+}
+.m-fchip[aria-pressed='true'] {
+  color: var(--on-paper);
+}
+.m-fchip[aria-pressed='true']::before {
+  background: var(--paper);
+  border-color: var(--paper);
+}
+.m-fchip.amber:is([aria-pressed='true'], :not([aria-pressed])) {
+  color: var(--amber-ink);
+}
+.m-fchip.amber:is([aria-pressed='true'], :not([aria-pressed]))::before {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+
+/* The bar at the end of Live. It sticks 12 px lower than the page's own bottom padding, and it is in
+   the page's flow, so the last row scrolls clear of it. */
+.m-pagedock {
+  position: sticky;
+  bottom: -12px;
+  z-index: 12;
+  margin: auto 0 -12px;
+  padding: 8px var(--m-pad);
+  background: var(--bg);
+}
+.m-mvbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: 46px;
+  padding: 0 6px 0 12px;
+  background: var(--m-bar);
+  border: 1px solid var(--m-bar-line);
+  color: var(--ink);
+  text-align: left;
+}
+.m-mvbar-t {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font: 700 12.5px/1.2 var(--f-ui);
+}
+.m-mvbar-t b {
+  color: var(--amber);
+  font: italic 800 18px/1 var(--f-head);
+}
+.m-mvbar-t > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-mvbar-o {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: var(--amber-ink);
+  font: 800 16px/1 var(--f-disp);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  isolation: isolate;
+}
+.m-mvbar-o::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--amber);
+  transform: skewX(-10deg);
+}
+/* Inside the picking bar it is a button of its own: 46 px to hit. */
+button.m-mvbar-o::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.m-mvbar-o:disabled {
+  color: var(--m-mut);
+}
+.m-mvbar-o:disabled::before {
+  background: var(--m-btn);
+}
+
+/* A section's title row, and the small links in it. */
+.m-shead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 20px var(--m-pad) 8px;
+}
+.m-shead h2 {
+  min-width: 0;
+  margin: 0;
+  color: var(--amber);
+  font: 700 11px/1.3 var(--f-num);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.m-shead h2 small {
+  color: var(--m-mut);
+  font: inherit;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.m-shead-a,
+.m-linkb {
+  position: relative;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 11.5px/1.3 var(--f-ui);
+}
+.m-shead-a::after,
+.m-linkb::after {
+  content: '';
+  position: absolute;
+  inset: -15px -8px;
+}
+.m-linkb.on {
+  color: var(--amber);
+}
+
+/* ---------- the one button on a game, and the … beside it (ez-033) ---------- */
+.m-watch {
+  position: relative;
+  display: grid;
+  flex: 1;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 800 16px/1 var(--f-disp);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  isolation: isolate;
+  --plate: var(--m-btn);
+  --edge: var(--m-line-2);
+}
+.m-watch::before,
+.m-more::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--plate);
+  border: 1px solid var(--edge);
+  transform: skewX(-10deg);
+}
+.m-watch-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.m-watch .m-i {
+  width: 13px;
+  height: 13px;
+}
+.m-watch small {
+  font: 700 8.5px/1 var(--f-num);
+  letter-spacing: 0.08em;
+}
+.m-watch[data-state='watch'] {
+  color: var(--amber-ink);
+  --plate: var(--amber);
+  --edge: var(--amber);
+}
+.m-watch[data-state='finding'] {
+  color: var(--m-find-ink);
+  --plate: var(--m-find);
+  --edge: var(--m-find-line);
+}
+.m-watch[data-state='finding'] .m-i {
+  animation: m-spin 1.1s linear infinite;
+}
+/* The longest word on it, in the narrowest places. */
+.m-watch[data-state='finding'] .m-watch-l {
+  gap: 3px;
+  letter-spacing: 0.02em;
+}
+@keyframes m-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.m-watch[aria-pressed='true'] {
+  color: var(--amber);
+  --plate: var(--m-on);
+  --edge: var(--amber);
+}
+.m-watch:is([data-state='starts'], [data-state='blocked']) {
+  color: var(--m-mut);
+  --plate: var(--m-chip);
+  --edge: var(--m-line);
+}
+.m-watch:active:not(:disabled)::before,
+.m-more:active::before,
+.m-fchip:active::before,
+.m-mvbar-o:active::before {
+  filter: brightness(1.25);
+}
+.m-more {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--m-mut);
+  isolation: isolate;
+  --plate: var(--m-chip);
+  --edge: var(--m-line);
+}
+.m-more::after {
+  content: '';
+  position: absolute;
+  inset: 0 -5px 0 -3px;
+}
+.m-more .m-i {
+  width: 19px;
+  height: 19px;
+}
+/* One line: the hero and the game page. */
+.m-watch.wide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 14px;
+  font-size: 19px;
+}
+.m-watch.wide .m-i {
+  width: 15px;
+  height: 15px;
+}
+.m-watch.wide small {
+  font-size: 9.5px;
+}
+.m-watch.alt {
+  flex: none;
+  --plate: var(--m-chip);
+}
+/* Its words stay on the plate. The hero of a phone puts the small ones under the big one, as a card
+   does, and the narrowest cards (131 px, sideways) set both a little tighter. */
+@container m-cta (max-width: 330px) {
+  .m-watch.wide {
+    flex-direction: column;
+    gap: 3px;
+  }
+}
+@container m-foot (max-width: 130px) {
+  .m-watch {
+    padding: 0 3px;
+    font-size: 14px;
+    letter-spacing: 0.02em;
+  }
+  .m-watch-l,
+  .m-watch[data-state='finding'] .m-watch-l {
+    gap: 3px;
+    letter-spacing: 0.02em;
+  }
+  .m-watch .m-i {
+    width: 11px;
+    height: 11px;
+  }
+  .m-watch small {
+    letter-spacing: 0;
+  }
+}
+
+/* The … menu of a game, and the Filters sheet. */
+.m-insheet .m-sheet-body {
+  /* The tab bar paints above this page, so the last rows stay clear of it. */
+  padding-bottom: calc(var(--m-nav-h) + var(--m-bot));
+}
+.m-app[data-rail='1'] .m-insheet .m-sheet-body {
+  padding-bottom: var(--m-bot);
+  padding-left: calc(var(--m-left) + var(--m-rail-w));
+}
+.m-moremenu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.m-moreitem {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 58px;
+  padding: 6px var(--m-pad);
+  border: 0;
+  border-top: 1px solid var(--m-line);
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.m-moreitem > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.m-moreitem b {
+  font: 800 17px/1.1 var(--f-disp);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.m-moreitem small {
+  color: var(--m-mut);
+  font-size: 12px;
+}
+.m-moreitem .m-i {
+  width: 22px;
+  height: 22px;
+  color: var(--m-mut);
+}
+.m-moreitem[aria-pressed='true'] :is(b, .m-i) {
+  color: var(--amber);
+}
+.m-moreitem:disabled :is(b, .m-i) {
+  color: var(--m-mut);
+}
+.m-fset {
+  padding: 8px var(--m-pad) 0;
+}
+.m-fset h3 {
+  margin: 0 0 4px;
+  color: var(--m-mut);
+  font: 700 10.5px/1.3 var(--f-num);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.m-fset-c {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.m-fset-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 10px var(--m-pad) 4px;
+}
+.m-btn:disabled {
+  color: var(--m-mut);
 }
 
 /* buttons */
@@ -359,7 +833,8 @@
   gap: 10px;
   margin-bottom: 8px;
 }
-.m-card-h b {
+.m-card-h :is(b, h2) {
+  margin: 0;
   font: 800 11px var(--f-num);
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -377,37 +852,6 @@
 .m-hint b {
   color: var(--ink);
 }
-.m-sec {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 10px;
-}
-.m-sec h2 {
-  position: relative;
-  padding: 4px 12px 3px 11px;
-  font: 900 17px/1 var(--f-disp);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  isolation: isolate;
-  white-space: nowrap;
-}
-.m-sec h2::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--surf-3);
-  clip-path: var(--shard);
-  border-left: 4px solid var(--amber);
-}
-.m-sec small {
-  margin-left: auto;
-  color: var(--mut);
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
 /* switch */
 .m-switch {
   display: flex;
@@ -434,19 +878,32 @@
   font-size: 12px;
 }
 .m-switch-k {
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 30px;
-  font: 800 11px var(--f-num);
-  text-transform: uppercase;
-  background: var(--surf-3);
-  color: var(--mut);
-  clip-path: var(--shard);
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--m-btn);
+  box-shadow: inset 0 0 0 1px var(--m-line-2);
+}
+.m-switch-k::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--m-mut);
+  transition: transform var(--m-t-chrome) var(--snap);
 }
 .m-switch[aria-checked='true'] .m-switch-k {
   background: var(--amber);
-  color: var(--amber-ink);
+  box-shadow: none;
+}
+.m-switch[aria-checked='true'] .m-switch-k::after {
+  background: var(--amber-ink);
+  transform: translateX(20px);
 }
 
 /* segmented */
@@ -589,20 +1046,34 @@
   gap: var(--m-gap);
   align-items: start;
 }
+/* 1+3: the program, then the small games in one row, as many as there are (ez-033). Six columns, so
+   one, two or three of them fill it. */
 .m-wall[data-view='p13'] {
-  grid-template-columns: var(--m-bench-w) 1fr;
-  column-gap: 12px;
-  padding: 0 var(--m-pad) 4px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  column-gap: 6px;
+  padding: 4px var(--m-pad);
 }
 .m-wall[data-view='p13'] .m-tile.r-main {
   grid-column: 1 / -1;
-  margin: 0 calc(-1 * var(--m-pad)) 18px;
+}
+.m-wall[data-view='p13'] .m-tile.r-bench {
+  grid-column: span var(--m-span, 2);
+}
+/* Three in a row are 107 px wide on a 360 px phone: a little taller than 16:9 leaves their buttons
+   room. Upright only: sideways a tile fills its cell. */
+.m-app:not([data-landscape='1'])
+  .m-wall[data-view='p13']:has(.r-bench ~ .r-bench ~ .r-bench)
+  .m-tile.r-bench {
+  aspect-ratio: 16 / 10;
 }
 .m-wall[data-view='grid'] {
-  grid-template-columns: 1fr 1fr;
-  padding: 0 var(--m-pad) 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px var(--m-pad);
 }
 .m-stage:has(.m-wall[data-view='single']) {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 .m-wall[data-view='single'] {
@@ -628,30 +1099,6 @@
 }
 .m-wall[data-view='player'] .m-tile.r-main {
   grid-column: 1 / -1;
-}
-.m-benchk {
-  grid-column: 1 / -1;
-  margin: 0 0 2px;
-  white-space: nowrap;
-}
-/* On a narrow phone the hash marks give way, not the words. */
-.m-benchk .hash {
-  flex-shrink: 1;
-  min-width: 0;
-}
-.m-binfo {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 100%;
-  min-width: 0;
-  border-bottom: 1px solid var(--line);
-}
-.m-binfo-t {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 4px;
 }
 .m-mu {
   font: 800 19px/1.05 var(--f-disp);
@@ -688,23 +1135,150 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.m-binfo-fin {
+
+/* ---------- under the wall: the bench and the games on screen (ez-033) ---------- */
+.m-mvlist {
+  padding-bottom: 8px;
+}
+.m-mvlist .m-shead {
+  margin-top: 12px;
+}
+.m-bench ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 var(--m-pad);
+  list-style: none;
+}
+.m-brow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px;
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
+}
+.m-brow .mq-frame,
+.m-brow-plain {
+  flex: none;
+  width: 118px;
+}
+.m-brow .thumb-art,
+.m-brow-plain {
+  height: 66px;
+  clip-path: none;
+}
+.m-brow-plain {
+  display: grid;
+  place-items: center;
+  background: var(--m-chip);
+  color: var(--m-mut);
+}
+.m-brow-t {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.m-brow-t b {
+  overflow-wrap: anywhere;
+  font: italic 800 17px/1.05 var(--f-head);
+  text-transform: uppercase;
+}
+.m-brow-t b i {
+  color: var(--m-mut);
+}
+.m-brow-t small {
+  color: var(--m-mut);
+  font: 500 11.5px/1.3 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+}
+/* It breaks between its parts, never inside a score. */
+.m-brow-t small > span {
+  white-space: nowrap;
+}
+.m-brow-t em {
+  color: var(--amber);
+  font: 700 10.5px/1.2 var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+/* A 320 px phone: 93 px games in the row need more height, the bench a smaller picture. */
+@media (max-width: 345px) {
+  .m-app:not([data-landscape='1'])
+    .m-wall[data-view='p13']:has(.r-bench ~ .r-bench ~ .r-bench)
+    .m-tile.r-bench {
+    aspect-ratio: 4 / 3;
+  }
+  .m-brow :is(.mq-frame, .m-brow-plain) {
+    width: 92px;
+  }
+  .m-brow :is(.thumb-art, .m-brow-plain) {
+    height: 52px;
+  }
+  .m-queue .lgs {
+    display: none;
+  }
+}
+/* A 32 px slanted button, 44 to hit. */
+.m-slant {
+  position: relative;
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 800 15px/1 var(--f-disp);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  isolation: isolate;
+}
+.m-slant::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--m-btn);
+  border: 1px solid var(--m-line-2);
+  transform: skewX(-10deg);
+}
+.m-slant::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.m-slant.pri {
+  color: var(--amber-ink);
+}
+.m-slant.pri::before {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.m-slant:active::before,
+.m-dockb:active::before {
+  filter: brightness(1.25);
+}
+.m-grows-fin {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+  padding: 4px 0;
 }
 .m-grows {
-  grid-column: 1 / -1;
   list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
+  margin: 0;
+  padding: 0 var(--m-pad);
 }
 .m-grows li {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 56px;
-  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+  border-top: 1px solid var(--m-line);
 }
 .m-grows li .n {
   display: grid;
@@ -724,6 +1298,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
+  gap: 2px;
 }
 .m-grows .m-mu {
   font-size: 16px;
@@ -1058,6 +1633,23 @@
   }
   .m-tile.r-main.listen .m-bug {
     right: 46px;
+  }
+}
+/* The program of an upright 1+3 has margins (ez-033): a slightly smaller bug keeps the clock beside
+   the scores. */
+@container (max-width: 345px) {
+  .m-tile.r-main .m-bug {
+    --bh: 26px;
+  }
+  .m-tile.r-main .m-bug .num {
+    padding: 0 8px 0 6px;
+  }
+  .m-tile.r-main .m-bug .tm {
+    gap: 3px;
+    padding: 0 7px 0 9px;
+  }
+  .m-tile.r-main .m-bug .clk {
+    padding: 0 8px 0 11px;
   }
 }
 .m-pinb {
@@ -1397,6 +1989,115 @@
     bottom: calc(32px + var(--m-lift, 0px));
   }
 }
+/* Three small games in a row (1+3 upright): the score bug drops the logos, a break and a final take
+   two short lines under it, and the pin moves out of the bug's way. */
+@container (max-width: 140px) {
+  .m-tile:not(.r-main) .m-bug {
+    top: 4px;
+    right: 4px;
+    left: 4px;
+    row-gap: 2px;
+    --bh: 18px;
+  }
+  .m-tile .m-bug .num {
+    padding: 0 6px 0 5px;
+  }
+  .m-tile .m-bug .tm {
+    gap: 3px;
+    margin-left: -4px;
+    padding: 0 6px 0 7px;
+  }
+  .m-tile .m-bug .tm .lg {
+    display: none;
+  }
+  .m-tile:not(.r-main) .m-pinb {
+    top: auto;
+    right: auto;
+    bottom: calc(4px + var(--m-lift, 0px));
+    left: 4px;
+    width: 20px;
+    height: 20px;
+  }
+  .m-tile .m-pinb .m-i {
+    width: 13px;
+    height: 13px;
+  }
+  .m-tile .m-l3.sm {
+    gap: 2px 5px;
+    padding: 10px 4px 4px;
+  }
+  .m-tile .m-l3.sm .m-l3-t {
+    padding: 0 6px;
+    font-size: 10.5px;
+    line-height: 13px;
+  }
+  .m-tile .m-l3.sm .m-l3-c {
+    font-size: 10px;
+    line-height: 13px;
+  }
+  .m-tile .m-l3.sm .m-l3-b {
+    flex: 1 0 100%;
+    min-height: 24px;
+    margin: 0;
+    padding: 0 4px;
+  }
+  .m-tile .m-l3.sm .m-l3-b::after {
+    inset: -16px -4px -4px;
+  }
+  .m-tile .m-likely.sm {
+    min-height: 24px;
+    padding: 0 7px;
+    font-size: 9.5px;
+  }
+  .m-tile .m-likely.sm::after {
+    inset: -15px -6px -5px -5px;
+  }
+  .m-tile .m-finplate {
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 2px 0 0;
+    font-size: 11px;
+  }
+  .m-tile .m-finplate button {
+    flex: 1 0 100%;
+    min-height: 24px;
+    margin: 2px 0 0;
+  }
+  .m-tile .m-finplate button::after {
+    inset: -20px 0 0;
+  }
+  .m-tile .m-note {
+    gap: 2px;
+    padding: 20px 3px 3px;
+    font-size: 10px;
+  }
+  .m-tile .m-note b {
+    font-size: 11px;
+  }
+  .m-tile .m-note .m-note-a {
+    flex-wrap: nowrap;
+    gap: 3px;
+  }
+  .m-tile .m-note .m-btn {
+    min-height: 26px;
+    padding: 0 6px;
+    font-size: 9.5px;
+  }
+  .m-tile .m-note .m-btn::after {
+    content: '';
+    position: absolute;
+    inset: -16px 0 -3px;
+  }
+  .m-tile .m-note .m-btn .m-i {
+    display: none;
+  }
+}
+/* A 320 px phone: 93 px each. The names and the scores stay, the tile's number is in its row below. */
+@container (max-width: 100px) {
+  .m-tile .m-bug .num {
+    display: none;
+  }
+}
 .m-final {
   position: absolute;
   z-index: 10;
@@ -1445,8 +2146,14 @@
 }
 
 /* ---------- player ---------- */
+/* Upright (ez-033): 64 px over the picture, the score once on a card under it, two switches. */
 .m-ptab {
-  padding-left: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 64px;
+  padding: 0 var(--m-pad) 0 6px;
+  border-bottom: 0;
 }
 .m-ptab-t {
   flex: 1;
@@ -1454,161 +2161,236 @@
 }
 .m-ptab-t h1 {
   margin: 0;
-  font: 900 22px/1 var(--f-disp);
+  /* Room for the italic caps, which stand out of their box at the right. */
+  padding-right: 4px;
+  font: italic 800 22px/1.15 var(--f-head);
   text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.m-ptab-t h1 i {
+  color: var(--amber);
+  font-style: inherit;
+}
 .m-ptab-t small {
-  color: var(--mut);
-  font: 600 11px var(--f-num);
+  display: block;
+  color: var(--m-mut);
+  font: 600 10.5px/1.4 var(--f-num);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-ptab .m-ib.sq + .m-ib.sq {
+  margin-left: 0;
+}
+/* The program's red line above and below the picture. */
+.m-app:not([data-landscape='1']) .m-wall[data-view='player'] .m-tile.bare.pgm::after {
+  border: solid var(--tally);
+  border-width: 3px 0;
+}
+.m-tchip {
+  position: absolute;
+  z-index: 6;
+  top: 9px;
+  left: 6px;
+  display: flex;
+  background: var(--m-art-plate);
+  color: var(--paper);
+  font: 700 11px/22px var(--f-num);
+  pointer-events: none;
+}
+.m-tchip > * {
+  padding: 0 6px;
+}
+.m-tchip b {
+  background: var(--m-live);
+  color: var(--m-live-ink);
+  font: inherit;
+  text-transform: uppercase;
+}
+.m-fitb {
+  position: absolute;
+  z-index: 7;
+  right: 0;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--amber-ink);
+  isolation: isolate;
+}
+.m-fitb::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  z-index: -1;
+  background: var(--amber);
+}
+.m-fitb .m-i {
+  width: 16px;
+  height: 16px;
 }
 .m-pinfo {
-  padding: 0 0 8px;
+  display: grid;
+  gap: 10px;
+  padding: 10px 0 12px;
 }
 .m-phero {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
-  margin: 12px var(--m-pad) 6px;
+  gap: 10px 6px;
+  margin: 0 var(--m-pad);
   padding: 12px 14px;
-  background: var(--surf);
-  clip-path: var(--cut);
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
 }
 .m-phero .side {
   display: grid;
-}
-.m-phero .side.r {
-  text-align: right;
-}
-.m-phero .side b {
-  font: 900 22px var(--f-disp);
-  text-transform: uppercase;
+  align-self: start;
+  justify-items: center;
+  gap: 5px;
+  min-width: 0;
 }
 .m-phero .side small {
-  color: var(--mut);
-  font-size: 11.5px;
-}
-.m-phero .big {
-  font: 900 46px/1 var(--f-disp);
-  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--m-mut);
+  font: 600 11.5px/1.3 var(--f-ui);
+  text-align: center;
 }
 .m-phero .mid {
   display: grid;
   justify-items: center;
-  gap: 6px;
+  gap: 7px;
 }
-.m-phero .clk {
-  padding: 3px 10px;
-  background: var(--black-plate);
-  color: var(--paper);
-  font: 800 13px var(--f-num);
-}
-.m-phero .dd {
-  padding: 2px 8px;
-  background: var(--amber);
-  color: var(--amber-ink);
-  font: 800 10.5px var(--f-num);
-  text-transform: uppercase;
+.m-phero .big {
+  font: italic 800 42px/0.9 var(--f-head);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.m-phero .big i {
+  color: var(--m-mut);
+  font-size: 30px;
+  font-style: inherit;
 }
 .m-phero .m-wp {
   grid-column: 1 / -1;
 }
-.m-wp {
+/* A break: what the sound does. */
+.m-brknote {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font: 700 11px var(--f-num);
-  color: var(--ink-2);
-}
-.m-wp i {
-  position: relative;
-  flex: 1;
-  height: 6px;
-  background: var(--ch, var(--surf-3));
-}
-.m-wp i b {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--ca, var(--amber));
-}
-.m-phero .m-wp i {
-  background: var(--surf-3);
-}
-.m-phero .m-wp i b {
-  background: var(--amber);
-}
-.m-pchips {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 8px var(--m-pad);
-}
-.m-chip2 {
-  display: inline-flex;
-  align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1.5px solid var(--line-2);
-  background: var(--surf);
-  color: var(--ink-2);
-  font: 700 12px var(--f-ui);
-}
-.m-chip2.on {
-  border-color: var(--amber-line);
+  margin: 0 var(--m-pad);
   color: var(--amber);
+  font: 600 12px/1.3 var(--f-ui);
 }
-.m-chip2 .m-i {
+.m-brknote .m-i {
   width: 16px;
   height: 16px;
 }
-button.m-chip2 {
-  position: relative;
+.m-ptog {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0 var(--m-pad);
 }
-button.m-chip2::after {
+.m-tg {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 700 13px/1 var(--f-ui);
+  white-space: nowrap;
+  isolation: isolate;
+}
+.m-tg::before {
   content: '';
   position: absolute;
-  inset: -4px 0;
+  inset: 0;
+  z-index: -1;
+  background: var(--m-chip);
+  border: 1px solid var(--m-line-2);
+  transform: skewX(-8deg);
 }
-.m-queue {
-  margin: 12px var(--m-pad) 0;
+.m-tg .m-i {
+  width: 16px;
+  height: 16px;
 }
-.m-queue-h {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  border-left: 4px solid var(--amber);
-  padding-left: 8px;
-}
-.m-queue-h h2 {
-  font: 900 18px var(--f-disp);
+.m-tg b {
+  font: inherit;
   text-transform: uppercase;
 }
-.m-queue-h small {
-  color: var(--mut);
-  font-size: 11px;
+.m-tg.line {
+  color: var(--amber);
+}
+.m-tg.line::before {
+  background: var(--m-on);
+  border-color: var(--amber-line);
+}
+.m-tg.on {
+  color: var(--amber-ink);
+}
+.m-tg.on::before {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.m-tg:active::before {
+  filter: brightness(1.25);
+}
+
+/* ---------- the director's queue: on the player and in All games ---------- */
+.m-queue .m-shead {
+  margin-top: 6px;
+}
+.m-shead-n {
+  flex: none;
+  font: 600 11.5px/1.3 var(--f-ui);
 }
 .m-queue ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 var(--m-pad);
   list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
 }
 .m-queue li button {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 56px;
-  padding: 6px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: none;
+  min-height: 50px;
+  padding: 7px 8px;
+  border: 1px solid var(--m-line);
+  border-left: 3px solid var(--qc, var(--m-line-2));
+  background: var(--m-card);
   text-align: left;
+}
+.m-queue-rk {
+  flex: none;
+  width: 18px;
+  color: var(--m-mut);
+  font: italic 800 18px/1 var(--f-head);
+}
+.m-queue .lgs {
+  flex: none;
+  gap: 0;
+}
+.m-queue .lgs > * + * {
+  margin-left: -6px;
 }
 .m-queue-t {
   flex: 1;
@@ -1616,40 +2398,24 @@ button.m-chip2::after {
   display: grid;
 }
 .m-queue-t b {
-  font: 800 16px var(--f-disp);
+  font: 700 13px/1.3 var(--f-num);
   text-transform: uppercase;
 }
+.m-queue-t .m-st {
+  color: var(--m-mut);
+  font: 500 11px/1.3 var(--f-ui);
+}
 .m-queue-why {
-  flex: 0 1 45%;
+  flex: none;
+  max-width: 104px;
+  font: 700 11.5px/1.25 var(--f-ui);
   text-align: right;
+  white-space: normal;
 }
 .lgs {
   display: inline-flex;
   gap: 2px;
 }
-.m-brkcard {
-  margin: 10px var(--m-pad) 0;
-  padding: 12px 14px;
-  background: var(--surf);
-  border-left: 4px solid var(--amber);
-  clip-path: var(--cut);
-}
-.m-brkcard-k {
-  margin: 0;
-  font: 800 11px var(--f-num);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--amber);
-}
-.m-brkcard-t {
-  margin: 4px 0 8px;
-}
-.m-brkcard-a {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 /* ---------- chrome: dock, nav, lane, hint ---------- */
 .m-dock,
 .m-nav,
@@ -1664,16 +2430,76 @@ button.m-chip2::after {
 }
 .m-dock {
   bottom: var(--nav-s);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   height: var(--m-dock-h);
+  padding: 6px calc(var(--m-pad) + var(--m-right)) 8px calc(var(--m-pad) + var(--m-left));
+  background: var(--bg);
+}
+/* Four quick controls, 50 px high under the thumb (ez-033): what each is, over its state. */
+.m-dockb {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: 0;
+  height: 50px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  isolation: isolate;
+}
+.m-dockb::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--m-chip);
+  border: 1px solid var(--m-line-2);
+  transform: skewX(-8deg);
+}
+.m-dockb b {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 calc(10px + var(--m-right)) 0 calc(10px + var(--m-left));
-  background: linear-gradient(180deg, var(--m-chrome-bg), var(--m-chrome-bg-2));
-  border-top: 2px solid var(--amber-deep);
+  gap: 5px;
+  min-height: 18px;
+  font: 800 16px/1 var(--f-disp);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
-.m-dock .m-btn {
-  padding: 0 14px;
+.m-dockb .m-i {
+  width: 16px;
+  height: 16px;
+}
+.m-dockb small {
+  color: var(--m-mut);
+  font: 600 9px/1.1 var(--f-num);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.m-dockb.on {
+  color: var(--amber);
+}
+.m-dockb.on::before {
+  background: var(--m-on);
+  border-color: var(--amber);
+}
+.m-dockb.pri,
+.m-dockb.pri small {
+  color: var(--amber-ink);
+}
+.m-dockb.pri::before {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.m-dockb.pri .m-i {
+  width: 18px;
+  height: 18px;
 }
 .m-dock[data-hidden='1'] {
   transform: translateY(calc(var(--m-dock-h) + var(--m-nav-h) + var(--m-bot)));
@@ -1684,9 +2510,10 @@ button.m-chip2::after {
   bottom: 0;
   height: calc(var(--m-nav-h) + var(--m-bot));
   padding: 0 var(--m-right) var(--m-bot) var(--m-left);
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   background: var(--m-nav-bg);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--m-nav-line);
   z-index: 31;
 }
 .m-nav[data-hidden='1'] {
@@ -1695,51 +2522,47 @@ button.m-chip2::after {
   pointer-events: none;
 }
 .m-nav button {
-  flex: 1;
+  position: relative;
   display: grid;
   justify-items: center;
   align-content: center;
   gap: 4px;
+  padding: 0;
   border: 0;
   background: none;
-  color: var(--mut);
-  font: 700 12px var(--f-ui);
-}
-.m-nav-i {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 64px;
-  height: 32px;
+  color: var(--m-mut);
+  font: 600 11px/1.1 var(--f-ui);
   isolation: isolate;
 }
-.m-nav button.on {
-  color: var(--amber);
+.m-nav .m-i {
+  width: 20px;
+  height: 20px;
 }
-.m-nav button.on .m-nav-i {
+.m-nav button.on {
   color: var(--amber-ink);
 }
-.m-nav button.on .m-nav-i::before {
+.m-nav button.on::before {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 6px;
+  left: 50%;
   z-index: -1;
+  width: 84px;
+  height: 50px;
+  margin-left: -42px;
   background: var(--amber);
   transform: skewX(-14deg);
 }
-.m-nav-i em {
+/* How many games are on screen. */
+.m-nav em,
+.m-railnav em {
   position: absolute;
-  top: -4px;
-  right: 6px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  display: grid;
-  place-items: center;
-  background: var(--tally);
-  color: var(--on-acc);
-  font: 800 10px var(--f-num);
-  font-style: normal;
+  top: 2px;
+  left: calc(50% + 8px);
+  padding: 2px 4px;
+  background: var(--m-live);
+  color: var(--m-live-ink);
+  font: 700 9px/1 var(--f-num);
 }
 .m-lane {
   bottom: calc(var(--nav-s) + var(--dock-s));
@@ -1825,56 +2648,21 @@ button.m-chip2::after {
   }
 }
 
-/* ---------- home ---------- */
-.m-ticker {
+/* ---------- Live ---------- */
+/* As tall as the screen at least, so the docked bar is at the bottom of a short page too. */
+.m-home {
   display: flex;
-  align-items: center;
-  height: 40px;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  background: var(--plate);
-}
-.m-ticker .lv {
-  height: 100%;
-  display: grid;
-  place-items: center;
-  padding: 0 14px 0 12px;
-  font: 900 14px var(--f-disp);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  background: var(--amber);
-  color: var(--amber-ink);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-}
-.m-ticker ul {
-  display: flex;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow-x: auto;
-  white-space: nowrap;
-  scrollbar-width: none;
-  mask-image: linear-gradient(90deg, var(--black-plate) 85%, transparent);
-}
-.m-ticker li {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 12px;
-  font: 700 12px var(--f-num);
-  border-right: 1px solid var(--line);
-}
-.m-ticker em {
-  font-style: normal;
-  color: var(--mut);
-  font-weight: 500;
+  flex-direction: column;
+  min-height: 100%;
+  padding-bottom: 0;
 }
 .m-status {
   display: grid;
   gap: 2px;
   margin: 10px var(--m-pad) 0;
   padding: 10px 12px;
-  background: var(--surf);
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
   border-left: 4px solid var(--amber);
   font-size: 12.5px;
 }
@@ -1884,24 +2672,38 @@ button.m-chip2::after {
 .m-status .m-btn {
   justify-self: start;
 }
-.m-livesum {
+
+/* The line over the featured game: a triangle, the words, three bars. */
+.m-kick {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 0 var(--m-pad) 12px;
-}
-.m-livesum > b {
-  font: 900 44px/1 var(--f-disp);
+  gap: 7px;
+  margin: 10px var(--m-pad) 8px;
   color: var(--amber);
+  font: 700 10.5px/1.3 var(--f-num);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
-.m-livesum span {
-  display: grid;
-  font-weight: 700;
+.m-kick::before {
+  content: '';
+  border: 4px solid transparent;
+  border-right-width: 0;
+  border-left: 7px solid currentColor;
 }
-.m-livesum small {
-  color: var(--mut);
-  font-weight: 500;
+.m-kick::after {
+  content: '';
+  width: 17px;
+  height: 9px;
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px);
+  opacity: 0.8;
+  transform: skewX(-12deg);
 }
+/* The same words inside the card, where it has no line above it (landscape). */
+.m-kick.in {
+  display: none;
+  margin: 0;
+}
+
 /* The phone hero takes its sport's tint, as the desktop hero does. */
 .m-hero.sp-football {
   --sp: var(--sp-football);
@@ -1918,77 +2720,198 @@ button.m-chip2::after {
 .m-hero.sp-neutral {
   --sp: var(--sp-neutral);
 }
-.m-hero {
+.m-hero.billboard {
   position: relative;
+  display: flex;
+  flex-direction: column;
   margin: 0 var(--m-pad);
-  padding: 14px;
-  background:
-    linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--ca) 70%, var(--bg)) 0 48%,
-      color-mix(in srgb, var(--ch) 70%, var(--bg)) 52%
-    ),
-    var(--surf);
-  clip-path: var(--cut);
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--m-bar), var(--m-card));
+  border: 1px solid var(--m-line-2);
+}
+/* The two-colour artwork is behind the words. The crests are set beside the score instead. */
+.m-hero.billboard .bb-art {
+  position: absolute;
+  inset: 0;
+  opacity: 0.28;
+}
+.m-hero.billboard .bb-art .mk {
+  display: none;
+}
+.m-hero.billboard .bb-copy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 0;
+}
+.m-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+.m-htag,
+.m-pill {
+  padding: 3px 7px;
+  background: var(--m-art-plate);
+  border: 1px solid var(--m-line-2);
+  color: var(--ink);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.m-htag {
+  font: 700 10px/1.3 var(--f-num);
+  letter-spacing: 0.08em;
+}
+.m-htag.live {
+  background: var(--m-live);
+  border-color: var(--m-live);
+  color: var(--m-live-ink);
+}
+.m-htag.live::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+.m-pill {
+  font: 800 10.5px/1.3 var(--f-ui);
+  letter-spacing: 0.04em;
+}
+.m-pill.paper {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--on-paper);
+}
+.m-pill.red {
+  background: var(--m-live);
+  border-color: var(--m-live);
+  color: var(--m-live-ink);
+}
+/* Both names, and a tap anywhere over the buttons opens the game page. */
+.m-hero.billboard .bb-match {
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: italic 800 24px/0.98 var(--f-head);
+  text-align: left;
+  text-transform: uppercase;
+}
+.m-hero.billboard .bb-match i {
+  color: var(--amber);
+}
+.m-hero.billboard .bb-match::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.m-hero-mid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+.m-hero.billboard .bb-score {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  color: var(--ink);
+  font: italic 800 50px/0.9 var(--f-head);
+  font-variant-numeric: tabular-nums;
+}
+.m-hero.billboard .bb-score b {
+  font: inherit;
+}
+.m-hero.billboard .bb-dash {
+  color: var(--m-mut);
+  font-size: 36px;
+}
+.m-hero.billboard .bb-start {
+  display: grid;
+  gap: 4px;
+  color: var(--ink);
+  font: italic 800 34px/0.9 var(--f-head);
+}
+.m-hero.billboard .bb-start small {
+  color: var(--m-mut);
+  font: 700 13px/1.2 var(--f-ui);
 }
 .m-hero-tags {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  margin-top: 2px;
 }
-.m-hero-clk {
-  margin-left: auto;
-  padding: 3px 9px;
-  background: var(--black-plate);
-  color: var(--paper);
-  font: 800 12px var(--f-num);
+.m-hero.billboard .bb-names {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  color: var(--m-mut);
+  font: 600 12.5px/1.35 var(--f-ui);
 }
-.m-hero-teams {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 12px;
-}
-.m-hero-teams .side {
-  display: grid;
-  gap: 2px;
-  justify-items: start;
-}
-.m-hero-teams .side.r {
-  justify-items: end;
+.m-hero.billboard .bb-names > span + span {
   text-align: right;
 }
-.m-hero-teams b {
-  font: 900 20px/1.05 var(--f-disp);
-  text-transform: uppercase;
-  color: var(--monogram-ink);
+/* A game to come: its numbers line up with the words over them. */
+.m-hero.billboard .mu-sum.mob {
+  padding: 10px 0 4px;
 }
-.m-hero-teams small {
-  color: var(--ink-2);
-  font-size: 11.5px;
+.m-hero.billboard .bb-rec {
+  color: var(--ink);
+  font: 700 12px/1.35 var(--f-num);
 }
-.m-hero-teams .big {
-  font: 900 64px/0.95 var(--f-disp);
-  font-variant-numeric: tabular-nums;
-  color: var(--monogram-ink);
-  text-shadow: 3px 3px 0 var(--shadow-hard);
+/* Win probability: one bar, each side in its team's colour. */
+.m-wp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--m-mut);
+  font: 700 10px/1.2 var(--f-num);
 }
-.m-hero-cap {
-  margin: 10px 0 8px;
-  padding: 6px 10px;
-  background: var(--plate-2);
-  font-weight: 600;
-}
-.m-hero .m-wp {
-  color: var(--paper);
-}
-.m-hero .m-wp i {
+.m-wp i {
+  flex: 1;
+  display: flex;
+  height: 6px;
   background: var(--ch);
-  outline: 1px solid var(--plate);
 }
+.m-wp b {
+  background: var(--ca);
+}
+/* A light line for two dark colours, or two alike. */
+.m-wp i,
+.m-wp b {
+  box-shadow: 0 0 0 1px var(--m-line-2);
+}
+.m-cta {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding: 10px 14px 12px;
+  container: m-cta / inline-size;
+}
+.m-cta .m-more {
+  width: 46px;
+  height: 46px;
+  color: var(--ink);
+}
+
 .m-story {
-  margin: 10px var(--m-pad) 0;
+  margin: 12px var(--m-pad) 0;
+  padding: 12px;
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
 }
 .m-story p {
   margin: 0 0 8px;
@@ -2003,7 +2926,7 @@ button.m-chip2::after {
 .m-story [role='tab'] {
   flex: 1;
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 8px;
   border: 1.5px solid var(--line-2);
   background: var(--surf-2);
@@ -2018,65 +2941,398 @@ button.m-chip2::after {
   border-color: var(--amber);
   color: var(--amber-ink);
 }
-.m-cta {
-  display: flex;
-  gap: 12px;
-  margin: 14px var(--m-pad) 4px;
-}
-.m-cta {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-.m-cta .m-btn {
-  flex: 1;
-}
-.m-cta .m-cta-full {
-  flex: 1 0 100%;
-}
 /* Phone Home headlines (P2) line up with the sections around them. */
 .m-home > .hl-phone {
-  margin: 10px var(--m-pad) 4px;
+  margin: 14px var(--m-pad) 4px;
 }
-.m-cardh {
+
+/* ---------- Live: sections and cards (ez-033) ---------- */
+.m-lsec {
+  scroll-margin-top: 110px;
+}
+.m-gsec-h {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin: 18px var(--m-pad) 8px;
-  font: 900 18px var(--f-disp);
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px var(--m-pad) 8px;
+  color: var(--amber);
+  font: 700 11px/1.3 var(--f-num);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
-.m-cardh small {
-  color: var(--mut);
-  font: 600 11px var(--f-num);
+.m-gsec-h :is(h2, h3) {
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.m-gsec-h small {
+  color: var(--m-mut);
+  font: inherit;
+}
+.m-gsec-a {
+  display: flex;
+  align-items: baseline;
+  flex: none;
+  gap: 16px;
+  letter-spacing: 0;
   text-transform: none;
 }
+/* Under "Recommended today" the parts of the day are its second line. */
+.m-today .m-gsec-h {
+  margin-top: 0;
+}
+.m-today .m-gsec + .m-gsec .m-gsec-h {
+  margin-top: 14px;
+}
+.m-today .m-gsec-h h3 {
+  color: var(--ink);
+  font: 700 12.5px/1.3 var(--f-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.m-gsec ul:not([class]) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Two cards side by side. */
+.m-cardgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0 var(--m-pad);
+  list-style: none;
+}
+.m-tv {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
+}
+.m-tv.picked,
+.m-grow.picked {
+  outline: 2px solid var(--amber);
+  outline-offset: -1px;
+}
+.m-tv .thumb-art {
+  height: 96px;
+  clip-path: none;
+}
+/* League, status and period on one line above the marks. The league gives way first, then a long
+   period. */
+.m-tv .mq-top {
+  top: 6px;
+  right: 6px;
+  left: 6px;
+}
+.m-tv .mq-top > * {
+  flex: none;
+  padding: 2px 5px;
+  font: 800 9px/1.25 var(--f-ui);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.m-tv .mq-top > .mq-lg,
+.m-tv .mq-top > .mq-clk {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-tv .mq-top > .mq-lg {
+  flex-shrink: 1000;
+  min-width: 26px;
+  margin-right: auto;
+}
+.m-tv .mq-top > .mq-clk {
+  margin-left: 0;
+}
+.m-tv .mq-top > .mq-pill.hm-status:not(.is-paused):not(.is-final) {
+  background: var(--m-live);
+  color: var(--m-live-ink);
+}
+.m-tv .mq-top > .mq-pill.hm-status:not(.is-paused):not(.is-final)::before {
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+}
+/* One quiet pill: the game is over, and its button says Box score. */
+.m-tv .mq-top > .mq-pill.is-final {
+  background: var(--m-art-plate);
+  color: var(--ink);
+}
+/* The scores stand under the marks at the two sides, the clock between them. */
+.m-tv .mq-sc {
+  bottom: 4px;
+  min-width: 34px;
+  font: italic 800 30px/1 var(--f-head);
+  text-align: center;
+  text-shadow:
+    -1px -1px 0 var(--m-art-ink),
+    1px -1px 0 var(--m-art-ink),
+    -1px 1px 0 var(--m-art-ink),
+    1px 1px 0 var(--m-art-ink),
+    0 2px 6px var(--m-art-ink);
+  transform: none;
+}
+.m-tv .mq-sc.l {
+  left: 5px;
+}
+.m-tv .mq-sc.r {
+  right: 5px;
+  left: auto;
+}
+.mq-time {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  padding: 1px 5px;
+  background: var(--m-art-plate);
+  color: var(--ink);
+  font: 700 10px/1.35 var(--f-num);
+  transform: translateX(-50%);
+}
+.m-tv .mq-when {
+  bottom: 8px;
+  font: 700 12px/1.2 var(--f-num);
+}
+/* Both names. A tap anywhere over the footer opens the game page. */
+.m-tv-open {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 700 12px/1.2 var(--f-ui);
+  text-align: left;
+}
+.m-tv-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+.m-tv-n {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.m-tv-n i {
+  color: var(--m-mut);
+  font-style: normal;
+  font-weight: 600;
+}
+.m-tv-n sup {
+  margin-right: 2px;
+  color: var(--m-mut);
+  font: 600 9px/1 var(--f-num);
+}
+.m-tv-f {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding: 0 6px 6px;
+  container: m-foot / inline-size;
+}
+/* All games: a little tighter, so two rows of live games and the finals fit one screen. */
+.m-games .m-cardgrid {
+  gap: 8px;
+}
+.m-games .m-tv .thumb-art {
+  height: 84px;
+}
+.m-games .m-tv-open {
+  min-height: 0;
+  padding-top: 5px;
+  font-size: 11.5px;
+}
+
+/* A sideways row, with the next card peeking. */
+.m-gcards.m-row {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 0 var(--m-pad) 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  list-style: none;
+  scroll-snap-type: x mandatory;
+  /* A snapped card lines up with the page gutter, not the screen edge. */
+  scroll-padding-inline: var(--m-pad);
+  scrollbar-width: none;
+}
+/* Two cards fill the row. From three on, the third one shows. */
+.m-gcards.m-row > * {
+  flex: none;
+  width: calc(50% - 5px);
+  scroll-snap-align: start;
+}
+.m-gcards.m-row:has(> :nth-child(3)) > * {
+  width: 152px;
+}
+.m-gcards.m-row > .m-clipcard {
+  width: 176px;
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
+}
+.m-clipcard .clip-art {
+  height: 96px;
+  clip-path: none;
+}
+.m-clipcard .clip-title {
+  margin: 6px 8px 0;
+  font: 700 12px/1.25 var(--f-ui);
+}
+.m-clipcard .clip-sub {
+  margin: 2px 8px 8px;
+  color: var(--m-mut);
+  font: 500 11px/1.35 var(--f-ui);
+}
+
+/* The same game on one line (All games, Rows). */
+.m-growlist {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 var(--m-pad);
+  list-style: none;
+}
+.m-grow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 6px 6px 10px;
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
+}
+.m-grow-teams {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.m-grow-teams:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+/* The scores line up from row to row, and the status has the line under both teams to itself. */
+.m-grow-tms {
+  display: grid;
+  flex: 0 1 112px;
+  gap: 3px;
+  min-width: 96px;
+}
+.m-grow-teams .tm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.m-grow-teams sup {
+  color: var(--m-mut);
+  font: 600 9px var(--f-num);
+}
+.m-grow-teams .tm b {
+  flex: 1;
+  font: 800 16px var(--f-disp);
+}
+.m-grow-teams s {
+  font: italic 800 17px/1 var(--f-head);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+.m-grow-teams .trail {
+  color: var(--m-mut);
+}
+.m-grow-st {
+  flex: 1 0 100%;
+  width: 0;
+  overflow: hidden;
+  color: var(--m-mut);
+  font: 600 11px/1.3 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-grow .m-watch {
+  flex: 0 0 92px;
+}
+
+.m-off .offsz {
+  margin: 0 var(--m-pad) 12px;
+}
+.m-chips {
+  display: flex;
+  gap: 6px;
+  padding: 0 var(--m-pad) 4px;
+}
+.m-lnote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 var(--m-pad);
+  padding: 10px 12px;
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+.m-lnote p {
+  flex: 1;
+  margin: 0;
+}
+/* A note in place of the lists starts clear of the chrome. */
+.m-home > .m-lnote,
+.m-games > .m-lnote {
+  margin-top: 14px;
+}
+
+/* On the multiview */
 .m-hsc {
   display: flex;
   gap: 10px;
   overflow-x: auto;
   list-style: none;
   margin: 0;
-  padding: 2px var(--m-pad) 8px;
+  padding: 0 var(--m-pad) 4px;
   scroll-snap-type: x mandatory;
   /* As the card rows: a snapped card lines up with the page gutter, not the screen edge. */
   scroll-padding-inline: var(--m-pad);
   scrollbar-width: none;
 }
 .m-mini {
-  flex: 0 0 auto;
   display: grid;
+  flex: none;
+  grid-template-rows: 1fr auto;
   gap: 4px;
   width: 168px;
-  min-height: 112px;
-  padding: 10px;
-  border: 1px solid var(--line-2);
-  background: var(--surf);
-  text-align: left;
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
   scroll-snap-align: start;
 }
-li.m-mini {
-  padding: 0;
-  grid-template-rows: 1fr auto;
+.m-mini.pgm {
+  border-color: var(--m-live-line);
 }
 .m-mini-b {
   display: grid;
@@ -2098,583 +3354,175 @@ li.m-mini {
   min-height: 44px;
   padding: 0 6px;
 }
-.m-lqueue .m-queue {
-  margin-top: 6px;
-}
-.m-mini.pgm {
-  border-color: var(--tally);
-}
 .m-mini .n {
   display: flex;
+  align-items: center;
   gap: 4px;
   font: 900 16px var(--f-disp);
 }
 .m-mini .n em {
-  font: 800 9px var(--f-num);
-  font-style: normal;
   padding: 2px 4px;
-  background: var(--tally);
-  color: var(--on-acc);
+  background: var(--m-live);
+  color: var(--m-live-ink);
+  font: 800 9px/1.2 var(--f-num);
 }
 .m-mini .n em.am {
   background: var(--amber);
   color: var(--amber-ink);
+}
+.m-mini .lgs {
+  display: flex;
+  gap: 4px;
 }
 .m-mini b {
   font: 800 15px var(--f-disp);
   text-transform: uppercase;
 }
 .m-mini small {
-  color: var(--mut);
-  font: 500 11px var(--f-num);
+  color: var(--m-mut);
+  font: 500 11px/1.3 var(--f-num);
 }
-
-/* ---------- games ---------- */
-.m-chips {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 0 var(--m-pad) 8px;
-  scrollbar-width: none;
+.m-lqueue .m-shead {
+  margin-top: 20px;
 }
-.m-chips button {
-  position: relative;
-  flex: 0 0 auto;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1.5px solid var(--line-2);
-  background: var(--surf);
-  font: 700 12.5px var(--f-ui);
-  color: var(--ink-2);
-}
-/* Presses count in the row's own space below too. */
-.m-chips button::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 -6px;
-}
-.m-chips button[aria-pressed='true'] {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--amber-ink);
-}
-.m-gsec-h {
-  display: flex;
-  justify-content: space-between;
-  margin: 14px var(--m-pad) 6px;
-  font: 800 11px var(--f-num);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--amber);
-}
-.m-gsec-h small {
-  color: var(--mut);
-}
-/* A recommended list's multiview action, under its title (ez-027). */
-.m-gsec-a {
-  display: flex;
-  gap: 8px;
-  margin: 0 var(--m-pad) 6px;
-}
-.m-gsec ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.m-grow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 72px;
-  margin: 0 var(--m-pad) 6px;
-  padding: 6px 0 6px 10px;
-  background: var(--surf);
-  border-left: 3px solid transparent;
-}
-.m-grow.on {
-  border-left-color: var(--amber);
-}
-.m-grow-teams {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-  /* A button that opens the game sheet; it keeps the row's look. */
-  padding: 0;
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.m-grow-teams:focus-visible {
-  outline: 2px solid var(--amber);
-  outline-offset: 2px;
-}
-/* The tab bar paints above this page, so a sheet opened here keeps its last rows clear of it. */
+/* The tab bar paints above this page, so the game page keeps its last rows clear of it. */
 .m-gsheet .m-sheet-body {
   padding-bottom: calc(var(--m-nav-h) + var(--m-bot));
 }
 .m-gsheet-where {
   margin: 0;
 }
-.m-grow-teams .tm {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.m-grow-teams sup {
-  font: 600 9px var(--f-num);
-  color: var(--mut);
-}
-.m-grow-teams b {
+/* ---------- settings (ez-033) ---------- */
+/* A page over the tab it was opened on, with the tabs still under it. The rows, the cards and the head
+   are opaque; the page round them is not. */
+.m-sethead h1 {
   flex: 1;
-  font: 800 16px var(--f-disp);
-}
-.m-grow-teams s {
-  text-decoration: none;
-  font: 900 19px var(--f-disp);
-  font-variant-numeric: tabular-nums;
-}
-.m-grow-teams .trail {
-  color: var(--mut);
-}
-.m-grow-st {
-  display: grid;
-  justify-items: end;
-  gap: 4px;
-  max-width: 132px;
-  text-align: right;
-}
-.m-grow-st b {
-  font: 600 11.5px var(--f-num);
-  color: var(--ink-2);
-}
-.m-gact {
-  display: grid;
-  place-items: center;
-  align-content: center;
-  width: 56px;
-  min-height: 60px;
-  align-self: stretch;
-  border: 0;
-  background: var(--surf-3);
-  color: var(--ink);
-}
-.m-gact small {
-  font: 800 10px var(--f-num);
-  text-transform: uppercase;
-}
-/* "Starts" over the time: "10:30 AM" has to fit the 48 px button on a card (ez-035). */
-.m-gact.soon small {
-  font-size: 9.5px;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-}
-.m-gact.on {
-  background: var(--amber);
-  color: var(--amber-ink);
-}
-.m-gact.off {
-  background: var(--bg-2);
-  color: var(--mut);
-}
-.m-tray {
-  position: sticky;
-  bottom: 0;
-  /* Above the labels on the artwork that scrolls under it (up to 4). */
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 12px var(--m-pad) 0;
-  padding: 6px 6px 6px 14px;
-  background: var(--paper);
-  color: var(--on-paper);
-  clip-path: var(--cut);
-  box-shadow: 6px 6px 0 var(--shadow-hard);
-}
-.m-tray > span:first-child {
-  flex: 1;
-  font-weight: 600;
-}
-.m-tray b {
-  font: 900 18px var(--f-disp);
-}
-.m-tray .m-btn.pri::before {
-  box-shadow: none;
-}
-.m-tray.pick {
-  margin-bottom: 4px;
-}
-.m-tray .m-btn.ghost {
-  color: var(--on-paper);
-}
-.m-tray .m-btn.ghost::before {
-  background: transparent;
-  border-color: var(--on-paper);
-}
-
-/* ---------- Live: filter bar (portrait; hidden sideways, S10) ---------- */
-.m-fbar {
-  /* Sticks under the status-bar scrim: the page's top padding is that inset. */
-  position: sticky;
-  top: 0;
-  z-index: 6;
-  display: grid;
-  gap: 6px;
-  margin: 8px 0 4px;
-  padding: 6px 0;
-  background: var(--bg);
-  border-bottom: 1px solid var(--line);
-}
-.m-fbar-row,
-.m-fbar-jump {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 0 var(--m-pad);
-  scrollbar-width: none;
-}
-.m-fbar-row::-webkit-scrollbar,
-.m-fbar-jump::-webkit-scrollbar {
-  display: none;
-}
-.m-fbar-row > span[role='group'] {
-  display: flex;
-  gap: 6px;
-}
-.m-fbar-row button {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 13px;
-  border: 1.5px solid var(--line-2);
-  background: var(--surf);
-  color: var(--ink-2);
-  font: 800 12px var(--f-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.m-fbar-row.tabs button {
-  font: 900 15px var(--f-disp);
-}
-.m-fbar-row button[aria-pressed='true'] {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--amber-ink);
-}
-.m-fbar-row.tabs button[aria-pressed='true'] {
-  background: var(--paper);
-  border-color: var(--paper);
-  color: var(--on-paper);
-}
-.m-fbar-sep {
-  flex: none;
-  width: 1px;
-  height: 28px;
-  background: var(--line-2);
-}
-.m-fbar-jump {
-  margin-bottom: 2px;
-}
-.m-fbar-jump button {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--amber);
-  font: 700 12px var(--f-ui);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  white-space: nowrap;
-}
-.m-app[data-rail='1'] .m-fbar,
-.m-app[data-rail='1'] .m-fbar-jump {
-  display: none;
-}
-
-/* ---------- Live: sections ---------- */
-.m-lsec {
-  margin-top: 6px;
-  scroll-margin-top: 110px;
-}
-.m-lnote {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 var(--m-pad);
-  padding: 10px 12px;
-  background: var(--surf);
-  color: var(--ink-2);
-  font-size: 12.5px;
-}
-.m-lnote p {
-  flex: 1;
+  min-width: 0;
   margin: 0;
-}
-.m-sel {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--amber-ink);
-}
-.m-sel > span {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--ink-2);
-  background: var(--surf);
-}
-.m-sel[aria-checked='true'] > span {
-  border-color: var(--amber);
-  background: var(--amber);
-}
-.m-sel[aria-disabled='true'] > span {
-  opacity: 0.4;
-}
-.m-sel .m-i {
-  width: 16px;
-  height: 16px;
-}
-.m-grow .m-sel {
-  margin-left: -8px;
-}
-.m-grow.picked,
-.m-gcard.picked {
-  box-shadow: inset 0 0 0 2px var(--amber);
-}
-.m-star {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--mut);
-}
-.m-star.on {
-  color: var(--amber);
-}
-.m-star .m-i {
-  width: 20px;
-  height: 20px;
-}
-.m-gtool {
-  display: grid;
-  gap: 0;
-}
-.m-gtool .m-chips > span[role='group'] {
-  display: flex;
-  gap: 6px;
-}
-.m-gmore {
-  display: flex;
-  margin: 2px var(--m-pad) 8px;
-}
-.m-gcards {
-  display: grid;
-  gap: 8px;
-}
-.m-gcard {
-  margin: 0 var(--m-pad);
-  padding: 4px 6px 6px 8px;
-  background: var(--surf);
-  border-left: 3px solid transparent;
-  background-image: linear-gradient(90deg, color-mix(in srgb, var(--ca) 14%, transparent), transparent 55%);
-}
-.m-gcard.on {
-  border-left-color: var(--amber);
-}
-.m-gcard-h {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-}
-.m-gcard-h .st {
-  flex: 1;
-  min-width: 0;
   overflow: hidden;
+  /* Room for the italic capitals' tops and slant. */
+  padding: 3px 6px 0 0;
+  font: italic 800 30px/1 var(--f-head);
+  text-transform: uppercase;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 700 11.5px var(--f-num);
-  color: var(--ink-2);
 }
-.m-gcard-tm {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* A screen reader starts at the page's name. It is no control, so it has no ring. */
+.m-sethead h1:focus {
+  outline: none;
 }
-.m-gcard-tm b {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 800 16px var(--f-disp);
-  text-transform: uppercase;
+/* The arrow stands near the page's edge. */
+.m-sethead > .m-ib.bare {
+  margin-left: calc(-1 * var(--m-pad));
 }
-.m-gcard-tm sup {
-  margin-right: 3px;
-  font: 600 9px var(--f-num);
-  color: var(--mut);
+.m-setbody {
+  padding: 4px var(--m-pad) 12px;
 }
-.m-gcard-tm s {
-  text-decoration: none;
-  font: 900 20px var(--f-disp);
-  font-variant-numeric: tabular-nums;
+.m-setbody .m-shead {
+  margin: 12px 0 8px;
 }
-.m-gcard-tm.trail {
-  color: var(--mut);
-}
-.m-gcard-f {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-}
-.m-gcard-f > span {
-  flex: 1;
-  min-width: 0;
-  color: var(--ink-2);
-  font: 600 11.5px var(--f-num);
-}
-.m-gcard-f .m-gact {
-  min-height: 48px;
-  align-self: auto;
-}
-.m-favs {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-}
-.m-favs li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 60px;
-  margin: 0 var(--m-pad);
-  padding: 4px 4px 4px 10px;
-  background: var(--surf);
-}
-.m-favs .t {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-/* The text column only: a team monogram is a <b> too. */
-.m-favs .t b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 800 15px var(--f-disp);
-  text-transform: uppercase;
-}
-.m-favs .t small {
-  color: var(--mut);
-  font: 600 11px var(--f-num);
-}
-.m-favs .m-gact {
-  min-height: 52px;
-}
-.m-favoff {
-  padding: 0 10px;
-  color: var(--mut);
-  font: 700 11px var(--f-num);
-  text-transform: uppercase;
-}
-/* ---------- settings ---------- */
-.m-srcrow,
-.m-setlist button {
+.m-srccard {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 56px;
-  padding: 0 var(--m-pad);
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: none;
+  min-height: 62px;
+  padding: 10px 14px 10px 12px;
+  border: 1px solid var(--m-line-2);
+  background: var(--m-card);
+  color: var(--ink);
   text-align: left;
 }
-.m-srcrow {
-  margin-bottom: 6px;
-  background: var(--surf);
-}
-.m-srcrow > span {
-  flex: 1;
+.m-srccard .ad {
   display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: italic 800 15px/1 var(--f-head);
 }
-.m-srcrow small {
-  color: var(--mut);
-  font-size: 12px;
-}
-.m-srcrow > .m-i:last-child,
-.m-setlist .m-i {
-  transform: rotate(180deg);
-  width: 18px;
-  height: 18px;
-  color: var(--mut);
-}
-.m-setlist {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.m-setlist .n {
-  font: 700 11px var(--f-num);
-  color: var(--amber);
-  width: 22px;
-}
-.m-setlist b {
-  flex: 1;
-  font: 800 16px var(--f-disp);
-  text-transform: uppercase;
-}
-.m-setlist small {
-  color: var(--mut);
-  font-size: 11.5px;
-  max-width: 45%;
-  text-align: right;
-}
-.m-subhead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px var(--m-pad) 10px 4px;
-}
-.m-subhead > div {
+.m-srccard .t {
   flex: 1;
   min-width: 0;
 }
-.m-subhead .kick {
-  margin: 0 0 4px;
+.m-srccard :is(b, small) {
+  display: block;
 }
-.m-subhead-t {
+.m-srccard b {
+  font-size: 14px;
+  font-weight: 700;
+}
+.m-srccard small {
+  color: var(--m-mut);
+  font-size: 11.5px;
+}
+.m-srccard .m-slant {
+  display: grid;
+  place-items: center;
+}
+.m-setlist {
   margin: 0;
-  font: italic 800 26px/1 var(--f-head);
-  font-stretch: var(--eh-stretch-narrow);
+  padding: 0;
+  border: 1px solid var(--m-line-2);
+  background: var(--m-card);
+  list-style: none;
+}
+.m-setlist li + li {
+  border-top: 1px solid var(--m-line);
+}
+.m-setlist button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.m-setlist .n {
+  flex: none;
+  width: 20px;
+  color: var(--amber);
+  font: 700 11px/1 var(--f-num);
+}
+.m-setlist b {
+  flex: 1 0 auto;
+  font: 800 20px/1 var(--f-disp);
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.m-subhead-n {
-  font: italic 900 52px/1 var(--f-head);
-  color: transparent;
-  -webkit-text-stroke: 1.5px var(--line-2);
+.m-setlist small {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--m-mut);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-setlist .m-i {
+  width: 14px;
+  height: 14px;
+  color: var(--m-mut);
+}
+.m-setbody .m-card {
+  margin: 8px 0 0;
+  background: var(--m-card);
+  border-color: var(--m-line-2);
+  clip-path: none;
+}
+/* A long note goes under the title. */
+.m-setbody .m-card-h {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.m-setbody .m-setquick {
+  margin-top: 16px;
+  padding: 2px 12px;
 }
 .m-margin {
   display: flex;
@@ -2698,24 +3546,6 @@ li.m-mini {
   gap: 6px;
   color: var(--ink-2);
   font-size: 13px;
-}
-
-/* Settings opened from the Live header: a full-height sheet, not a tab. */
-.m-setsheet {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  background: var(--bg);
-  padding: var(--m-top) var(--m-right) var(--m-bot) var(--m-left);
-}
-.m-setsheet-bar {
-  display: flex;
-  justify-content: flex-end;
-  min-height: 44px;
-  padding: 4px var(--m-pad) 0;
 }
 
 /* ---------- sheets and menus ---------- */
@@ -2952,117 +3782,70 @@ li.m-mini {
   color: inherit;
 }
 
-/* ---------- desktop panels, full screen on the phone ---------- */
+/* ---------- the desktop's Settings sections, on a page of the phone's ---------- */
 [data-ui='mobile'] .m-app .set-screen {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  flex-direction: column;
-  padding: var(--m-top) var(--m-right) var(--m-bot) var(--m-left);
-  grid-template-columns: none;
+  position: static;
+  display: block;
+  overflow: visible;
+  background: none;
 }
+[data-ui='mobile'] .m-app .set-screen::before,
 /* The slanted line stands between the desktop's menu and its page. Here it would cross the text. */
 [data-ui='mobile'] .m-app .set-screen::after {
   display: none;
 }
-[data-ui='mobile'] .m-app .set-screen .set-side {
-  position: static;
-  width: auto;
-  min-width: 0;
-  height: auto;
-  padding: 8px var(--m-pad) 0;
-  border: 0;
-  overflow: visible;
-}
-[data-ui='mobile'] .m-app .set-screen .set-side > .kick,
-[data-ui='mobile'] .m-app .set-screen .set-side > .eh-h,
-[data-ui='mobile'] .m-app .set-screen .set-side > .sub {
-  display: none;
-}
-[data-ui='mobile'] .m-app .set-screen .set-side .back {
-  min-height: var(--m-hit);
-  margin-bottom: 8px;
-}
-[data-ui='mobile'] .m-app .set-screen .set-side .back::before {
-  inset: 0;
-}
-[data-ui='mobile'] .m-app .set-screen .set-menu {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow-x: auto;
-  margin: 6px calc(-1 * var(--m-pad)) 0;
-  padding: 6px var(--m-pad) 10px;
-  scrollbar-width: none;
-}
-[data-ui='mobile'] .m-app .set-screen .set-menu button,
-[data-ui='mobile'] .m-app .set-screen .set-menu button:hover,
-[data-ui='mobile'] .m-app .set-screen .set-menu button[aria-selected='true'] {
-  flex: 0 0 auto;
-  align-items: center;
-  width: auto;
-  min-height: 44px;
-  padding: 0 14px;
-  transform: none;
-}
-[data-ui='mobile'] .m-app .set-screen .set-menu button[aria-selected='true']::after {
-  inset: 4px -4px -4px 6px;
-}
-/* The numbers are the desktop menu's: the phone's own list counts differently. No keys to press. */
-[data-ui='mobile'] .m-app .set-screen .set-menu button small,
-[data-ui='mobile'] .m-app .set-screen .set-menu button .n,
-[data-ui='mobile'] .m-app .set-screen .ph-head .kick,
+/* No keys to press. */
 [data-ui='mobile'] .m-app .set-screen .set-keys {
   display: none;
 }
-/* Sideways, the way back and the sections share one line. */
-[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .set-side {
-  flex-direction: row;
-  align-items: center;
-  gap: 14px;
-  padding-top: 4px;
+/* The cards and their titles are the phone's (`.m-card`), so a group's pages look alike. */
+[data-ui='mobile'] .m-app .set-screen .box {
+  padding: 14px;
+  background: var(--m-card);
+  border-color: var(--m-line-2);
+  clip-path: none;
 }
-[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .set-side .back {
-  flex: none;
-  align-self: center;
-  min-height: 44px;
-  margin: 0 0 4px;
+[data-ui='mobile'] .m-app .set-screen .box h4 {
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  color: var(--amber);
+  font: 800 11px var(--f-num);
+  letter-spacing: 0.12em;
 }
-[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen .set-menu {
-  flex: 1;
-  margin: 0 calc(-1 * var(--m-pad)) 0 0;
-  padding-left: 6px;
+[data-ui='mobile'] .m-app .set-screen .box h4::before {
+  display: none;
 }
-[data-ui='mobile'] .m-app .set-screen .set-stage {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 16px var(--m-pad) 24px;
+[data-ui='mobile'] .m-app .set-screen .box h4 span {
+  margin-left: 0;
+  font-size: 12px;
 }
 [data-ui='mobile'] .m-app .set-screen .grid2 {
   grid-template-columns: 1fr;
+  gap: 10px;
+  margin-top: 12px;
 }
 [data-ui='mobile'] .m-app .set-screen .ph-head {
   grid-template-columns: 1fr;
 }
-[data-ui='mobile'] .m-app .set-screen .ph-head .art,
-[data-ui='mobile'] .m-app .set-screen .ph-head .big {
+[data-ui='mobile'] .m-app .set-screen .ph-head :is(.art, .big, .kick) {
   display: none;
 }
-/* The text column may shrink to the screen: the intro wraps and a long title steps down. */
+/* The page's head and its chips name the section already. */
+[data-ui='mobile'] .m-app .set-screen .ph-head .eh-h {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* The text column may shrink to the screen, so the words wrap. */
 [data-ui='mobile'] .m-app .set-screen .ph-head > div:last-child {
   min-width: 0;
 }
-[data-ui='mobile'] .m-app .set-screen .ph-head .eh-h {
-  font-size: 36px;
-  overflow-wrap: anywhere;
-}
-/* The line that runs on past a title would run past the screen, which then scrolls sideways. */
-[data-ui='mobile'] .m-app .set-screen .ph-head .eh .ln::after {
-  display: none;
+[data-ui='mobile'] .m-app .set-screen .ph-head p:not(.kick) {
+  margin-top: 4px;
 }
 [data-ui='mobile'] .m-app .set-screen .pcards {
   grid-auto-flow: row;
@@ -3104,6 +3887,7 @@ li.m-mini {
 /* Fingers instead of a mouse: every control can be hit in 44 px. */
 [data-ui='mobile'] .m-app .set-screen .fbtn {
   height: auto;
+  min-width: 48px;
   min-height: 44px;
 }
 [data-ui='mobile'] .m-app .set-screen .fbtn::before {
@@ -3180,15 +3964,18 @@ li.m-mini {
 [data-ui='mobile'] .m-app .set-screen .src-sw::after {
   top: 14px;
 }
+[data-ui='mobile'] .m-app .set-screen .src-acts {
+  gap: 8px;
+}
 [data-ui='mobile'] .m-app .set-screen .src-ib {
   position: relative;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
 }
 [data-ui='mobile'] .m-app .set-screen .src-ib::after {
   content: '';
   position: absolute;
-  inset: -7px -4px;
+  inset: -5px;
 }
 /* Settings › Sources on the phone (ADR-014): each row stacks name, status, then the actions. */
 [data-ui='mobile'] .m-app .set-screen .src-row {
@@ -3236,9 +4023,12 @@ li.m-mini {
 }
 [data-ui='mobile'] .m-app .set-screen .src-toast {
   right: calc(var(--m-right) + 12px);
-  bottom: calc(var(--m-bot) + 12px);
+  bottom: calc(var(--nav-s) + 12px);
   left: calc(var(--m-left) + 12px);
   flex-wrap: wrap;
+}
+[data-ui='mobile'] .m-app[data-rail='1'] .set-screen .src-toast {
+  left: calc(var(--m-left) + var(--m-rail-w) + 12px);
 }
 [data-ui='mobile'] .m-app .panel {
   position: fixed;
@@ -3290,16 +4080,35 @@ li.m-mini {
 }
 .m-app[data-landscape='1'] .m-ptab,
 .m-app[data-landscape='1'] .m-pinfo,
-.m-app[data-landscape='1'] .m-benchk,
-.m-app[data-landscape='1'] .m-binfo,
-.m-app[data-landscape='1'] .m-grows {
+.m-app[data-landscape='1'] .m-mvlist {
   display: none;
 }
 /* Down to the edge of the screen, with the controls above the phone's own bar. */
 .m-app[data-landscape='1'] .m-dock {
   bottom: 0;
   height: calc(var(--m-dock-h) + var(--m-bot));
+  align-content: center;
+  padding-top: 0;
   padding-bottom: var(--m-bot);
+}
+/* One line each, as wide as there is room for. */
+.m-app[data-landscape='1'] .m-dockb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 6px;
+  height: 44px;
+  padding: 0 2px;
+}
+.m-app[data-landscape='1'] .m-dockb small {
+  letter-spacing: 0;
+}
+/* On a short screen Controls keeps its small label under the icon. */
+@media (min-width: 720px) {
+  .m-app[data-landscape='1'] .m-dockb.pri small {
+    font: 800 16px/1 var(--f-disp);
+  }
 }
 /* The bar lies over the bottom games, so what they show at their lower edge (It's back, the final
    card, Not a break) moves up above it while it is there. */
@@ -3364,6 +4173,120 @@ li.m-mini {
   margin: 0;
 }
 
+/* With its controls up the multiview makes room for them (ez-033): the rail, the bench beside the
+   games and the four buttons under them. Nothing lies over a game. */
+.m-app[data-framed='1'] {
+  --m-bench-c: 0px;
+}
+.m-app[data-framed='1'][data-landscape='1'][data-dock='1'] {
+  --over-s: 0px;
+}
+.m-app[data-framed='1'][data-bench='1'] {
+  --m-bench-c: 224px;
+}
+.m-app[data-framed='1'] .m-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding: calc(var(--m-top) + 10px) calc(var(--m-right) + 12px) var(--m-bot) 12px;
+}
+.m-app[data-framed='1'][data-bench='1'] .m-stage {
+  grid-template-columns: minmax(0, 1fr) 214px;
+  column-gap: 10px;
+}
+.m-app[data-framed='1'] .m-wall {
+  height: auto;
+  margin-bottom: var(--m-dock-h);
+}
+.m-app[data-framed='1'][data-landscape='1'] .m-wall {
+  gap: 6px;
+}
+/* Three cells, however many games: a single one across the whole row would be a black strip. */
+.m-app[data-framed='1'][data-landscape='1'] .m-wall[data-view='p13'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: 78px;
+}
+.m-app[data-framed='1'][data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-main {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.m-app[data-framed='1'][data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench {
+  grid-column: auto;
+  grid-row: 2;
+}
+/* The row under the program is too low for headlines. They are back with the full screen. */
+.m-app[data-framed='1'] .m-wall[data-view='p13'] .m-hfill {
+  display: none;
+}
+.m-app[data-framed='1'][data-bench='1'] .m-mvlist {
+  display: block;
+  min-height: 0;
+  padding-bottom: 10px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.m-app[data-framed='1'] .m-onscreen {
+  display: none;
+}
+.m-app[data-framed='1'] .m-bench :is(.m-shead, ul) {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+.m-app[data-framed='1'] .m-bench .m-shead {
+  margin: 0 0 8px;
+}
+.m-app[data-framed='1'] .m-brow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 4px 7px;
+  align-items: start;
+  padding: 5px;
+}
+.m-app[data-framed='1'] .m-brow :is(.mq-frame, .m-brow-plain) {
+  grid-row: 1 / span 2;
+  width: 74px;
+}
+/* The status under the picture, so a row stays as low as the frame's. */
+.m-app[data-framed='1'] .m-brow-t em {
+  position: absolute;
+  top: 56px;
+  left: 6px;
+  font-size: 9.5px;
+  letter-spacing: 0;
+}
+.m-app[data-framed='1'] .m-brow :is(.thumb-art, .m-brow-plain) {
+  height: 46px;
+}
+.m-app[data-framed='1'] .m-brow-t b {
+  font-size: 16px;
+}
+.m-app[data-framed='1'] .m-brow-t small {
+  font-size: 10.5px;
+}
+.m-app[data-framed='1'] .m-brow .m-slant {
+  grid-column: 2;
+  justify-self: start;
+  height: 28px;
+  margin: 0 0 2px 3px;
+  font-size: 13px;
+}
+.m-app[data-framed='1'] .m-brow .m-slant::after {
+  inset: -8px 0;
+}
+.m-app[data-framed='1'] .m-dock {
+  right: calc(var(--m-right) + 12px + var(--m-bench-c));
+  left: calc(var(--m-left) + var(--m-rail-w));
+  padding: 0 0 var(--m-bot) 12px;
+}
+.m-app[data-framed='1'] .m-lane:not([data-over]) {
+  right: calc(var(--m-right) + var(--m-bench-c));
+  bottom: calc(var(--m-bot) + var(--m-dock-h));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .m-app *,
   .m-app *::before,
@@ -3387,40 +4310,16 @@ li.m-mini {
   padding: 8px 16px;
 }
 
-/* ---------- phone news (PN1) ---------- */
-.m-news > :not(.m-head) {
-  padding-inline: var(--m-pad);
-}
-.m-news-bar,
-.m-news-chips,
-.m-news-tabs {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.m-news-bar {
-  justify-content: space-between;
-}
-.m-news-bar p {
-  margin: 0 auto 0 0;
-  font: 600 11px var(--f-num);
-  letter-spacing: 0.02em;
-  color: var(--news-meta);
-}
-.m-news-counts {
+/* ---------- phone news (ez-033) ---------- */
+/* The filters that are on, over the stories. */
+.m-news-on {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 0 0 6px;
-  font: 600 12px var(--f-ui);
-  color: var(--mut);
-}
-.m-news-counts b {
-  font: 800 13px var(--f-num);
-  color: var(--ink);
+  gap: 0 8px;
+  margin: 8px var(--m-pad) -4px;
 }
 .m-news-attn {
-  margin: 4px 0 0;
+  margin: 0 var(--m-pad) -8px;
 }
 .m-news-attn button {
   min-height: var(--m-hit);
@@ -3432,21 +4331,45 @@ li.m-mini {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.m-news-teams button[aria-pressed='true'] {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--amber-ink);
+/* How many stories, from how many feeds, and how the feeds are doing. */
+.m-news-foot {
+  margin: 20px var(--m-pad) 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--m-line);
+}
+.m-news-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font: 600 12px var(--f-ui);
+  color: var(--m-mut);
+}
+.m-news-counts b {
+  font: 800 13px var(--f-num);
+  color: var(--ink);
+}
+.m-news-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.m-news-bar p {
+  margin: 0;
+  font: 600 11px var(--f-num);
+  letter-spacing: 0.02em;
+  color: var(--news-meta);
 }
 .m-news-any {
   flex: none;
-  min-height: var(--m-hit);
+  height: 44px;
   max-width: 60vw;
   padding: 0 10px;
-  border: 1px solid var(--line-2, var(--line));
-  background: var(--surf, var(--panel));
+  border: 1px solid var(--m-line-2);
+  background: var(--m-chip);
   color: var(--ink);
-  font: 800 11px var(--f-ui);
-  letter-spacing: 0.04em;
+  font: 700 12px var(--f-ui);
 }
 .m-news-stale,
 .m-news-empty {
@@ -3528,85 +4451,94 @@ li.m-mini {
 .m-feedstat li.nf-aside-failing small {
   color: var(--tally-ink);
 }
-.m-news-tabs,
-.m-news-chips {
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  margin: 8px 0;
-  scrollbar-width: none;
-}
-.m-news-tabs button,
-.m-news-chips button {
-  scroll-snap-align: start;
-  flex: none;
-  min-height: var(--m-hit);
-  padding: 0 12px;
-  border: 1px solid var(--line-2, var(--line));
-  background: var(--surf, var(--panel));
-  color: var(--ink-2, var(--ink));
-  white-space: nowrap;
-}
-.m-news-tabs button {
-  font: 900 italic 17px var(--f-disp);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-.m-news-chips button {
-  font: 800 11px var(--f-ui);
-  letter-spacing: 0.04em;
-}
-.m-news-tabs button[aria-selected='true'] {
-  background: var(--paper);
-  border-color: var(--paper);
-  color: var(--on-paper);
-}
-.m-news-chips button[aria-checked='true'] {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--amber-ink);
-}
-.m-news section > h2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 14px 0 8px;
-  font: 900 italic 18px var(--f-disp);
-  text-transform: uppercase;
-}
-.m-news section > h2::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
 .m-news-list {
   list-style: none;
-  margin: 0;
+  margin: 0 var(--m-pad);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
-/* Phone News card (P1): the 140 px B2 thumbnail flush left, the copy beside it (ez-012). */
+.m-news-list.lead {
+  margin-top: 10px;
+}
+/* The newest story, on its own picture. The crests keep the top 72 px, so no headline reaches them. */
+.m-nlead {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 170px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--m-line-2);
+  background: var(--m-card);
+  color: var(--ink);
+  text-align: left;
+  isolation: isolate;
+}
+.m-nlead-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.m-nlead-art .nthumb {
+  width: 100%;
+  /* A long headline makes the card taller than its 16:9 picture, which ends without an edge. */
+  mask-image: linear-gradient(to bottom, var(--bg) 62%, transparent);
+}
+/* Its category is one of the labels, and its shade is the one behind the words. */
+.m-nlead-art :is(.nword, .nplate) {
+  display: none;
+}
+.m-nlead-b {
+  display: grid;
+  gap: 5px;
+  padding: 80px 12px 10px;
+  background: linear-gradient(
+    to bottom,
+    transparent 44px,
+    color-mix(in srgb, var(--bg) 70%, transparent) 104px,
+    color-mix(in srgb, var(--bg) 92%, transparent)
+  );
+}
+.m-nlead-h {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font: italic 800 20px/1.02 var(--f-head);
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.m-nlead-h.mid {
+  font-size: 17.5px;
+}
+.m-nlead-h.long {
+  font-size: 15.5px;
+}
+/* A story: the 140 px B2 thumbnail flush left, the copy beside it (ez-012). */
 .m-ncard {
   display: grid;
   grid-template-columns: 140px minmax(0, 1fr);
   align-items: start;
   width: 100%;
-  min-height: 80px;
+  min-height: 84px;
   overflow: hidden;
   text-align: left;
-  border: 1px solid var(--line);
-  background: var(--surf, var(--panel));
+  border: 1px solid var(--m-line);
+  background: var(--m-card);
   color: inherit;
   padding: 0;
 }
 .m-ncard-b {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
-  padding: 7px 10px 8px;
+  padding: 8px 10px;
 }
 .m-ncard-chips {
   display: flex;
@@ -3623,35 +4555,81 @@ li.m-mini {
   background: var(--amber-soft);
   color: var(--amber);
 }
-.m-ncard-chips span + span {
+.m-ncard-chips .now {
   background: color-mix(in srgb, var(--tally) 16%, transparent);
   color: var(--tally-ink);
+}
+/* Over a picture they are solid. */
+.m-nlead .m-ncard-chips span {
+  padding: 4px 7px;
+  font: 700 10px/1 var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+.m-nlead .m-ncard-chips :is(.top, .now) {
+  background: var(--m-live);
+  color: var(--m-live-ink);
+}
+.m-nlead .m-ncard-chips .cat {
+  background: var(--bg);
+  color: var(--cc);
 }
 .m-ncard-h {
   display: -webkit-box;
   -webkit-line-clamp: var(--hl-row-title-lines, 3);
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font: 800 14.5px/1.25 var(--f-ui);
+  font: 700 13.5px/1.25 var(--f-ui);
 }
 .m-ncard-m {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font: 700 10px var(--f-num);
-  letter-spacing: 0.04em;
+  display: flex;
+  white-space: pre;
+  font: 600 10px var(--f-num);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--news-meta);
+}
+.m-ncard-m > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-ncard-m > :last-child {
+  flex: none;
 }
 .m-ncard-s {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 2px 8px;
   color: var(--news-meta);
-  font: 600 11px var(--f-ui);
+  font: 500 11px var(--f-ui);
+}
+/* Every clip, two side by side. */
+.m-clipgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0 var(--m-pad);
+  list-style: none;
+}
+.m-clipgrid .m-clipcard {
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
+}
+.m-clipgrid .clip-art {
+  height: auto;
+}
+.m-clipgrid .nthumb {
+  width: 100%;
+}
+.m-clipgrid .clip-sub {
+  white-space: normal;
 }
 /* ---------- phone feeds (PF1) ---------- */
-.m-feeds > :not(.m-head) {
+.m-feeds > :not(.m-chrome) {
   margin-inline: var(--m-pad);
 }
 .m-feedlist {
@@ -3662,15 +4640,20 @@ li.m-mini {
   flex-direction: column;
   gap: 6px;
 }
+/* The switch and the menu beside the name, the status under it. */
 .m-feedlist .feed-row {
-  gap: 6px 10px;
-  padding: 8px 10px 8px 8px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 6px 8px;
+  padding: 8px;
+  background: var(--m-card);
 }
 .m-feedlist .feed-st {
-  flex-basis: 100%;
+  grid-row: 2;
+  grid-column: 2 / -1;
 }
-.m-feedlist .feed-menu,
-.m-feedlist .feed-edit {
+.m-feedlist :is(.feed-menu, .feed-edit) {
+  grid-column: 1 / -1;
   padding-left: 0;
 }
 .m-feedband {
@@ -3694,9 +4677,12 @@ li.m-mini {
   gap: 10px;
   margin-block: 14px 0;
 }
-.m-feedhead h2 {
+.m-feedhead h2,
+.m-feedwhere h2 {
   margin: 0;
-  font: 900 italic 18px var(--f-disp);
+  color: var(--amber);
+  font: 700 11px/1.3 var(--f-num);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 .m-feedhead small {
@@ -3705,12 +4691,10 @@ li.m-mini {
   color: var(--mut);
 }
 .m-feedwhere {
-  margin-block: 16px 8px;
+  margin-block: 20px 8px;
 }
 .m-feedwhere h2 {
-  margin: 0 0 4px;
-  font: 900 italic 18px var(--f-disp);
-  text-transform: uppercase;
+  margin-bottom: 6px;
 }
 .m-feedadd {
   position: sticky;
@@ -3729,8 +4713,12 @@ li.m-mini {
   /* 3 + 3 + the 1 px borders = useRowFit's padY of 8; the header is its 22 px. */
   padding: 3px 8px;
 }
+/* Upright 1+3: two headline cells to a row, an odd one first and as wide as the program. */
 .m-wall[data-view='p13'] .m-hfill {
-  grid-column: 1;
+  grid-column: span 3;
+}
+.m-wall[data-view='p13'] .m-hfill:first-of-type:nth-last-of-type(odd) {
+  grid-column: 1 / -1;
 }
 /* Sideways the bench is the right column. Under the program they would shrink it to a thin strip. */
 .m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-hfill {
@@ -3898,208 +4886,268 @@ li.m-mini {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-/* ---------- landscape rail, home columns, hint inside one tile ---------- */
+/* ---------- landscape (ez-033): the 60 px rail, one bar of chrome, the hero beside the cards ---------- */
+/* It starts at the edge of the screen, so nothing shows in the camera cut-out beside it. */
 .m-railnav {
   position: absolute;
   z-index: 40;
-  top: var(--m-top);
-  bottom: var(--m-bot);
-  left: var(--m-left);
-  width: var(--m-rail-w);
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--m-left) + var(--m-rail-w));
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  align-items: center;
   gap: 8px;
-  border-right: 1px solid var(--line);
-  background: var(--panel);
+  padding: calc(var(--m-top) + 10px) 0 calc(var(--m-bot) + 8px) var(--m-left);
+  border-right: 1px solid var(--m-line);
+  background: var(--m-nav-bg);
+}
+.m-railnav-mark {
+  display: grid;
+  height: 24px;
+  color: var(--amber);
 }
 .m-railnav button {
-  min-height: var(--m-hit);
+  position: relative;
+  display: grid;
+  flex: none;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  width: 52px;
+  height: 50px;
+  padding: 0;
   border: 0;
   background: none;
-  color: var(--ink);
-  font: 700 12px var(--f-ui);
+  color: var(--m-mut);
+  font: 600 10px/1.1 var(--f-ui);
+  isolation: isolate;
+}
+.m-railnav .set {
+  margin-top: auto;
+}
+.m-railnav button .m-i {
+  width: 19px;
+  height: 19px;
 }
 .m-railnav button[aria-current='page'] {
-  border-left: 3px solid var(--acc);
+  color: var(--amber-ink);
 }
-.m-railbadge {
-  display: block;
-  font: 700 11px var(--f-num);
+.m-railnav button[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset: 3px 2px;
+  z-index: -1;
+  background: var(--amber);
+  transform: skewX(-12deg);
+}
+.m-app[data-rail='1'] {
+  --m-pad: 16px;
 }
 .m-app[data-rail='1'] .m-stage,
-.m-app[data-rail='1'] .m-page {
+.m-app[data-rail='1'] .m-page,
+.m-app[data-rail='1'] .m-lane {
   left: calc(var(--m-left) + var(--m-rail-w));
+}
+.m-app[data-rail='1'] .m-lane {
+  padding-left: var(--m-pad);
 }
 /* The rail is already past the camera cut-out. */
 .m-app[data-rail='1'] .m-page {
   padding-left: 0;
 }
-.m-app[data-rail='1'] .m-home {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-  /* Dense: the headlines take the free rows beside the hero, whatever stands above it. */
-  grid-auto-flow: row dense;
-  column-gap: 12px;
+/* A page ends above the gesture bar. Without the tabs there, that strip is solid like the status bar's. */
+.m-app[data-rail='1'][data-covered='1']::before {
+  display: block;
+  inset: auto 0 0;
+  z-index: 25;
+  height: var(--m-bot);
+  background: var(--bg);
+  opacity: 1;
 }
-.m-app[data-rail='1'] .m-home .m-tab,
-.m-app[data-rail='1'] .m-home .m-ticker,
-.m-app[data-rail='1'] .m-home .m-status,
-.m-app[data-rail='1'] .m-home .m-head,
-.m-app[data-rail='1'] .m-home .m-livesum,
-.m-app[data-rail='1'] .m-home .m-games,
-.m-app[data-rail='1'] .m-home .m-onmv,
-.m-app[data-rail='1'] .m-home .m-lqueue,
-.m-app[data-rail='1'] .m-home .m-lsec,
-.m-app[data-rail='1'] .m-home .m-tray,
-.m-app[data-rail='1'] .m-home .m-empty-card {
-  grid-column: 1 / -1;
-}
-.m-app[data-rail='1'] .m-home .m-hero,
-.m-app[data-rail='1'] .m-home .m-cta,
-.m-app[data-rail='1'] .m-home .m-story {
-  grid-column: 1;
-}
-.m-app[data-rail='1'] .m-home [aria-label='Headlines'] {
-  grid-column: 2;
-  grid-row: span 3;
-  align-self: start;
-}
-/* No headlines: the hero has the page to itself. */
-.m-app[data-rail='1'] .m-home:not(:has(> [aria-label='Headlines'])) > :is(.m-hero, .m-cta, .m-story) {
-  grid-column: 1 / -1;
-}
-
-/* Phone marquee: stacked billboard, then a sideways row with the next card peeking. */
-.m-hero.billboard {
+/* The page's name, its chips and the live count on one line. The rail has the mark and Settings. */
+.m-app[data-rail='1'] .m-chrome {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  height: 50px;
+  padding: 0 var(--m-pad);
+}
+.m-app[data-rail='1'] .m-chrome .m-tab {
+  order: 3;
+  flex: none;
   height: auto;
   padding: 0;
-  overflow: hidden;
-  background: var(--surf);
-  clip-path: none;
 }
-.m-hero.billboard .bb-copy {
-  display: grid;
-  gap: 6px;
-  padding: 12px 14px 10px;
+.m-app[data-rail='1'] .m-chrome :is(.m-wm, .m-sp, .m-ib.sq:not([data-keep])) {
+  display: none;
 }
-.m-hero.billboard .bb-match {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
+.m-app[data-rail='1'] .m-landtitle {
+  position: static;
+  order: 1;
+  flex: none;
+  width: auto;
+  height: auto;
   margin: 0;
-  font: 800 22px/1 var(--f-disp);
-  font-style: italic;
+  overflow: visible;
+  clip-path: none;
+  font: italic 800 26px/0.95 var(--f-head);
   text-transform: uppercase;
 }
-.m-hero.billboard .bb-score {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin: 0;
-  font: 800 42px/0.9 var(--f-disp);
-  color: var(--ink);
-}
-.m-hero.billboard .bb-names {
-  display: flex;
-  gap: 12px;
-  margin: 0;
-  color: var(--ink-2);
-  font: 700 12px var(--f-ui);
-}
-.m-hero.billboard .bb-art {
-  position: relative;
-  height: 200px;
-}
-.m-hero.billboard .thumb-art {
-  height: 100%;
-  clip-path: none;
-}
-.m-gcards.m-row {
-  display: flex;
-  gap: 12px;
-  margin: 0;
-  padding: 0 var(--m-pad) 12px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  list-style: none;
-  scroll-snap-type: x mandatory;
-  /* A snapped card lines up with the page gutter, not the screen edge. */
-  scroll-padding-inline: var(--m-pad);
-}
-.m-tv {
-  flex: none;
-  width: 240px;
-  scroll-snap-align: start;
-}
-.m-tv .thumb-art {
-  height: 135px;
-}
-/* League, status and clock on one line above the marks. A long league name gives way first (down
-   to three letters), then a long clock ("2nd intermission"). */
-.m-tv .mq-top > * {
-  flex: none;
-  padding-inline: 6px;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-.m-tv .mq-top > .mq-lg,
-.m-tv .mq-top > .mq-clk {
-  flex: 0 1 auto;
+.m-app[data-rail='1'] .m-chiprail {
+  order: 2;
+  flex: 1;
+  justify-content: safe center;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* The slant of the first and the last chip. */
+  padding: 0 4px;
 }
-.m-tv .mq-top > .mq-lg {
-  flex-shrink: 1000;
-  min-width: 34px;
+/* 30 px chips, still 44 to hit. */
+.m-app[data-rail='1'] .m-chiprail .m-fchip {
+  padding: 0 11px;
+  font-size: 13.5px;
 }
-.m-tv-names {
+.m-app[data-rail='1'] .m-chiprail .m-fchip::before {
+  inset: 7px 0;
+}
+.m-app[data-rail='1'] .m-chiprail {
+  height: 44px;
+}
+/* Settings: the way back, the name, the chips and `✕` on that line; the list beside the sources. */
+.m-app[data-rail='1'] .m-chrome .m-sethead {
+  display: contents;
+}
+.m-app[data-rail='1'] .m-sethead h1 {
+  order: 1;
+  font-size: 26px;
+}
+.m-app[data-rail='1'] .m-chrome:has(.m-chiprail) .m-sethead h1 {
+  flex: none;
+}
+.m-app[data-rail='1'] .m-sethead > .m-ib.bare {
+  margin-right: -14px;
+}
+.m-app[data-rail='1'] .m-sethead > .m-ib.sq {
+  order: 3;
+}
+.m-app[data-rail='1'] .m-setbody[data-page='list'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  grid-template-rows: auto 1fr;
+  gap: 0 20px;
+  align-items: start;
+}
+.m-app[data-rail='1'] .m-setbody[data-page='list'] > :nth-child(2) {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+.m-app[data-rail='1'] .m-setlist button {
+  min-height: 46px;
+}
+/* Its cards two to a row: each is as wide as on an upright phone. */
+.m-app[data-rail='1'] .m-setbody:is([data-page='director'], [data-page='phone']) {
+  columns: 2;
+  column-gap: 10px;
+}
+.m-app[data-rail='1'] .m-setbody:is([data-page='director'], [data-page='phone']) .m-card {
+  break-inside: avoid;
+  margin: 0;
+}
+.m-app[data-rail='1'] .m-setbody:is([data-page='director'], [data-page='phone']) .m-card + .m-card {
+  margin-top: 10px;
+}
+[data-ui='mobile'] .m-app[data-rail='1'] .set-screen :is(.grid2, .pcards) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* A card with no neighbour takes the row: the only one between two wide ones, or the last of an odd run. */
+.m-app[data-rail='1']
+  .set-screen
+  .grid2
+  > .box:not(.span):has(+ .span):is(.span + *, :nth-child(odd):not(.span ~ *)) {
+  grid-column: 1 / -1;
+}
+/* The room beside the cards: from under the chips (50 px) to the docked bar (64 px), 8 px clear of both. */
+.m-app[data-rail='1'] .m-home {
+  --hero-dock: 0px;
+  --hero-room: calc(100dvh - var(--m-top) - var(--nav-s) - var(--lane-s) - var(--hero-dock) - 66px);
+}
+.m-app[data-rail='1'] .m-home:has(> .m-pagedock) {
+  --hero-dock: 64px;
+}
+.m-app[data-rail='1'] .m-lead:has(> .m-today) {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 8px var(--m-pad) 0;
+}
+.m-app[data-rail='1'] .m-lead:has(> .m-today) > .m-kick {
+  display: none;
+}
+.m-app[data-rail='1'] .m-lead:has(> .m-today) > :is(.m-hero, .m-today) {
+  margin: 0;
+}
+/* The hero keeps its place while the cards beside it scroll. It is held by its lower edge: one that is
+   taller than the room, like a game still to come, first scrolls up until its buttons show. (Sticky
+   counts from inside the page's 12 px of padding, so 8 px clear is -4 px.) */
+.m-app[data-rail='1'] .m-lead:has(> .m-today) > .m-hero {
+  position: sticky;
+  bottom: calc(var(--hero-dock) - 4px + max(0px, var(--hero-room) - 300px));
+  align-self: end;
+  min-height: min(var(--hero-room), 300px);
+}
+/* Its rows share the height there is, so the buttons are over the docked bar under a status bar too. */
+.m-app[data-rail='1'] .m-lead:has(> .m-today) .bb-copy {
+  flex: 1;
+  justify-content: space-between;
+  gap: 4px;
+  padding-top: 8px;
+}
+.m-app[data-rail='1'] .m-lead:has(> .m-today) .m-cta {
+  padding-block: 8px;
+}
+.m-app[data-rail='1'] .m-lead:has(> .m-today) .m-kick.in {
   display: flex;
+}
+.m-app[data-rail='1'] .m-lead:has(> .m-today) .m-htag.league {
+  display: none;
+}
+/* The whole card fits over the docked bar: without records the names only repeat its title. */
+.m-app[data-rail='1'] .m-hero .bb-names:not(:has(.bb-rec)) {
+  display: none;
+}
+.m-app[data-rail='1'] .m-today :is(.m-shead, .m-gsec-h, .m-cardgrid) {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+.m-app[data-rail='1'] .m-today .m-shead {
+  margin-top: 0;
+}
+.m-app[data-rail='1'] .m-today .m-cardgrid {
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
   gap: 8px;
-  margin: 6px 0 0;
-  font: 800 12px/1.3 var(--f-ui);
 }
-.m-tv-names > span {
-  min-width: 0;
+.m-app[data-rail='1'] .m-games .m-cardgrid {
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
 }
-.m-tv-start {
-  margin-top: 6px;
+.m-app[data-rail='1'] .m-growlist {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
 }
-/* The select box, both stars, Details and the action fit one line of the 240 px card, so every
-   card in a row is the same height. */
-.m-tv-f {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-height: 44px;
-}
-.m-tv-f .m-sel,
-.m-tv-f .m-star {
-  width: 42px;
-}
-.m-tv-f .m-btn {
-  padding: 0 6px;
-}
-.m-tv-f .m-gact {
-  width: 48px;
-  min-height: 44px;
-  margin-left: auto;
-}
-.m-off .offsz {
-  margin: 0 var(--m-pad) 12px;
-}
-.m-app[data-rail='1'] .m-news-filters {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
+.m-app[data-rail='1'] .m-pagedock {
+  padding: 8px var(--m-pad) 10px;
 }
 .m-app[data-rail='1'] .m-news-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 12px;
+  gap: 10px 12px;
+}
+/* The big story is as tall as the two beside it. */
+.m-app[data-rail='1'] .m-news-list.lead > :first-child:not(:only-child) {
+  grid-row: span 2;
+}
+.m-app[data-rail='1'] .m-nlead {
+  height: 100%;
 }
 .m-app[data-landscape='1'] .m-hintbar {
   left: var(--hint-x, 50%);
@@ -4116,20 +5164,46 @@ li.m-mini {
   /* skewed plates */
   .m-btn:hover:not(:disabled)::before,
   .m-ib:hover:not(:disabled)::before,
-  .m-seg button:hover:not(:disabled)::before {
+  .m-seg button:hover:not(:disabled)::before,
+  .m-slant:hover::before,
+  .m-dockb:hover::before,
+  .m-tg:hover::before {
     background: var(--surf-3);
     border-color: var(--ink);
   }
   .m-btn.pri:hover:not(:disabled)::before,
   .m-ib.on:hover:not(:disabled)::before,
   .m-seg button[aria-checked='true']:hover:not(:disabled)::before,
+  .m-slant.pri:hover::before,
+  .m-dockb.pri:hover::before,
+  .m-tg.on:hover::before,
+  .m-fitb:hover::before,
   .m-l3-b:hover:not(:disabled)::before {
     background: var(--amber-2);
     border-color: var(--amber-2);
   }
-  .m-tray .m-btn.ghost:hover:not(:disabled)::before {
-    background: var(--amber);
-    border-color: var(--on-paper);
+  .m-fchip:hover::before,
+  .m-watch:hover:not(:disabled)::before,
+  .m-more:hover::before {
+    background: var(--surf-3);
+    border-color: var(--ink);
+  }
+  .m-fchip[aria-pressed='true']:hover::before {
+    background: var(--paper-2);
+    border-color: var(--paper-2);
+  }
+  .m-fchip.amber:is([aria-pressed='true'], :not([aria-pressed])):hover::before,
+  .m-watch[data-state='watch']:hover:not(:disabled)::before,
+  .m-mvbar:hover .m-mvbar-o::before,
+  button.m-mvbar-o:hover:not(:disabled)::before {
+    background: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+  .m-watch[aria-pressed='true']:hover:not(:disabled)::before,
+  .m-dockb.on:hover::before,
+  .m-tg.line:hover::before {
+    background: var(--m-on);
+    border-color: var(--amber-2);
   }
   .m-l3-b.opt:hover:not(:disabled)::before,
   .m-likely.sm:hover::before {
@@ -4144,42 +5218,22 @@ li.m-mini {
     background: var(--paper-2);
   }
   /* outlined boxes */
-  .m-chips button:hover:not(:disabled),
-  .m-fbar-row button:hover:not(:disabled),
-  .m-news-chips button:hover:not(:disabled),
-  .m-news-tabs button:hover:not(:disabled),
   .m-hfill-next:hover:not(:disabled),
   .m-story [role='tab']:hover:not(:disabled),
   .m-gtabs [role='tab']:hover:not(:disabled),
-  .m-gchip:hover:not(:disabled),
-  button.m-chip2:hover:not(:disabled) {
+  .m-gchip:hover:not(:disabled) {
     color: var(--ink);
     background: var(--surf-3);
     border-color: var(--ink);
   }
-  button.m-chip2.on:hover:not(:disabled) {
-    color: var(--amber-2);
-    border-color: var(--amber-2);
-  }
   /* chosen, or the main action */
-  .m-chips button[aria-pressed='true']:hover:not(:disabled),
-  .m-fbar-row button[aria-pressed='true']:hover:not(:disabled),
-  .m-news-teams button[aria-pressed='true']:hover:not(:disabled),
-  .m-news-chips button[aria-checked='true']:hover:not(:disabled),
   .m-story [role='tab'][aria-selected='true']:hover:not(:disabled),
   .m-gtabs [role='tab'][aria-selected='true']:hover:not(:disabled),
   .m-gchip[aria-pressed='true']:hover:not(:disabled),
-  .m-gact.on:hover:not(:disabled),
   .m-finplate button:hover:not(:disabled) {
     color: var(--amber-ink);
     background: var(--amber-2);
     border-color: var(--amber-2);
-  }
-  .m-fbar-row.tabs button[aria-pressed='true']:hover:not(:disabled),
-  .m-news-tabs button[aria-selected='true']:hover:not(:disabled) {
-    color: var(--on-paper);
-    background: var(--paper-2);
-    border-color: var(--paper-2);
   }
   .m-audb:hover .m-aud {
     background: var(--amber-2);
@@ -4193,56 +5247,54 @@ li.m-mini {
   .m-queue li button:hover:not(:disabled),
   .m-picks button:hover:not(:disabled),
   .m-setlist button:hover,
-  .m-srcrow:hover,
   .m-mini-b:hover,
-  .m-gact:not(.on):hover:not(:disabled) {
+  .m-moreitem:hover:not(:disabled) {
     background: var(--surf-3);
   }
-  .m-ncard:hover {
+  .m-srccard:hover,
+  .m-tv:has(.m-tv-open:hover),
+  .m-hero.billboard:has(.bb-match:hover),
+  button.m-mvbar:hover {
+    border-color: var(--amber);
+  }
+  .m-ncard:hover,
+  .m-nlead:hover {
     border-color: var(--amber-deep);
   }
   /* text and glyphs */
   .m-grow-teams:hover,
   .m-clip:hover .clip-title,
   .m-ib.bare:hover,
-  .m-star:hover,
-  .m-gact:not(.on):hover:not(:disabled) {
+  .m-shead-a:hover,
+  .m-linkb:hover,
+  .m-tv-open:hover,
+  .m-hero.billboard .bb-match:hover {
     color: var(--amber);
   }
-  .m-star.on:hover,
-  .m-fbar-jump button:hover {
+  .m-linkb.on:hover {
     color: var(--amber-2);
   }
   .m-news-attn button:hover,
   .m-nav button:not(.on):hover {
     color: var(--ink);
   }
-  .m-nav button.on:hover {
-    color: var(--amber-2);
+  .m-railnav button:not([aria-current]):hover {
+    color: var(--ink);
   }
-  .m-nav button.on:hover .m-nav-i::before {
+  .m-nav button.on:hover::before,
+  .m-railnav button[aria-current='page']:hover::before {
     background: var(--amber-2);
-  }
-  .m-railnav button:hover {
-    color: var(--amber);
   }
   .m-toast button:hover {
     color: var(--on-paper);
   }
-  /* check boxes and switches */
-  .m-sel:not([aria-disabled='true']):hover > span {
-    border-color: var(--amber);
-  }
-  .m-sel[aria-checked='true']:hover > span {
-    background: var(--amber-2);
-    border-color: var(--amber-2);
-  }
+  /* switches */
   .m-switch:hover:not(:disabled) .m-switch-k {
-    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--ink);
   }
   .m-switch[aria-checked='true']:hover:not(:disabled) .m-switch-k {
-    color: var(--amber-ink);
     background: var(--amber-2);
+    box-shadow: none;
   }
   /* On the phone the plate of the small switch is its `::before`; the button is the touch area. */
   [data-ui='mobile'] .m-app .set-screen .src-sw[aria-checked='true']:hover {

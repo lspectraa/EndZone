@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { liveBrk, snapshot, tile } from '../../test/fixtures';
+import { reasonLabel } from '../../lib/reasons';
 import type { TileView } from '../../types';
 import type { Promotion } from './tileSlots';
 import {
   breakClock,
   playableHere,
   promotionText,
+  reasonFor,
   scoreLine,
   sessionLine,
   statusLine,
@@ -85,6 +87,17 @@ describe('names and lines', () => {
     // Halftime is a break, not a commercial.
     const half = tile(0, 'g1', { brk: { ...liveBrk, state: 'break', halftime: true } });
     expect(statusLine({ ...g1, status: 'halftime' }, half, 0)).toBe('Halftime');
+  });
+});
+
+describe('reasonFor (ez-033)', () => {
+  it('is the reason alone: the clock is in the line beside it', () => {
+    const s = snapshot();
+    const row = s.scores[0]!;
+    const why = reasonFor(s, row.tile);
+    expect(why).toBe(reasonLabel(row.reason));
+    expect(why).not.toMatch(/\d:\d\d/);
+    expect(reasonFor(s, 99)).toBe('');
   });
 });
 

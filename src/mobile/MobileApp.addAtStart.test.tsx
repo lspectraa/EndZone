@@ -96,6 +96,7 @@ async function setup(first: UiSnapshot) {
   const user = userEvent.setup();
   render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
   await screen.findByRole('navigation', { name: 'Main' });
+  await user.click(screen.getByRole('button', { name: 'All games' }));
   const push = async (s: UiSnapshot) => {
     act(() => send(s));
     await act(async () => undefined);
@@ -111,7 +112,7 @@ const commands = (bridge: Bridge): Command[] =>
     .filter((c) => c.type !== 'set_slots');
 const MAPPED = { type: 'map_tile', tile: 2, game_id: 'next' };
 
-const allGames = () => screen.getByRole('region', { name: /All games/ });
+const allGames = () => screen.getByRole('region', { name: 'All games' });
 const openSheet = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(within(allGames()).getByRole('button', { name: /Details for NFK–SFK/ }));
   return screen.getByRole('dialog', { name: 'North Fork at South Fork' });
@@ -236,11 +237,29 @@ describe('Add at game start on the phone', () => {
     vi.mocked(bridge.watchGame).mockImplementation(() => new Promise((r) => (found = r)));
     const on = board(started());
     await push(on);
-    await user.click(within(allGames()).getByRole('button', { name: 'Find a stream for NFK–SFK' }));
+    await user.click(within(allGames()).getByRole('button', { name: 'More for NFK–SFK' }));
+    await user.click(screen.getByRole('button', { name: /^Add to Multiview/ }));
     expect(bridge.watchGame).toHaveBeenCalledTimes(1);
     await act(async () => found(2));
     await push(withStream(on, 2, false));
     expect(commands(bridge)).toEqual([MAPPED, { type: 'add_slot', tile: 2 }]);
+  });
+
+  it('Watch on the same game during the search shares it, and plays it once (ez-033)', async () => {
+    localStorage.setItem(KEY, '["next"]');
+    const { bridge, user, push } = await setup(board(next()));
+    let found: (tile: number) => void = () => undefined;
+    vi.mocked(bridge.watchGame).mockImplementation(() => new Promise((r) => (found = r)));
+    const on = board(started());
+    await push(on);
+    await user.click(within(allGames()).getByRole('button', { name: 'Watch NFK–SFK, auto-find a stream' }));
+    expect(bridge.watchGame).toHaveBeenCalledTimes(1);
+    await act(async () => found(2));
+    await push(withStream(on, 2, false));
+    // `feature` puts it on screen and makes it the program. Nothing asks for the screen twice.
+    expect(commands(bridge)).toEqual([MAPPED, { type: 'feature', tile: 2 }]);
+    await push({ ...withStream(on, 2, true, { featured: true }), featured: 2 });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/NFK.*SFK/);
   });
 
   it('no stream: one error message and no retry', async () => {
@@ -255,9 +274,10 @@ describe('Add at game start on the phone', () => {
     expect(commands(bridge)).toEqual([]);
   });
 
-  it('Find still puts a game on screen when all are busy, as before', async () => {
+  it('Add to Multiview still puts a game on screen when all are busy, as before', async () => {
     const { bridge, user, push } = await setup(board(started(), { streams: 4 }));
-    await user.click(within(allGames()).getByRole('button', { name: 'Find a stream for NFK–SFK' }));
+    await user.click(within(allGames()).getByRole('button', { name: 'More for NFK–SFK' }));
+    await user.click(screen.getByRole('button', { name: /^Add to Multiview/ }));
     await push(withStream(board(started(), { streams: 4 }), 4, false));
     expect(commands(bridge)).toEqual([
       { type: 'map_tile', tile: 4, game_id: 'next' },

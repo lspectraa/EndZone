@@ -19,17 +19,19 @@ const SECTIONS = [live('hoops'), live('hockey'), live('soccer')];
 function Page({
   top = football,
   locked = false,
+  still,
   sections = SECTIONS,
 }: {
   top?: BackdropScene;
   locked?: boolean;
+  still?: boolean;
   sections?: BackdropScene[];
 }) {
   const page = useRef<HTMLDivElement>(null);
   return (
     <div className="m-page">
       <div ref={page}>
-        <Backdrop page={page} top={top} locked={locked} />
+        <Backdrop page={page} top={top} locked={locked} still={still} />
         {sections.map((scene, i) => (
           <section key={i} data-at={i} {...sceneAttrs(scene)} />
         ))}
@@ -222,6 +224,28 @@ describe('Backdrop', () => {
       expect(depth()).toBe('');
       scrollTo(300);
       expect(layers()).toEqual(['football', 'hoops*']);
+    });
+
+    it('keeps still for the phone’s battery saver too, and moves again after it (ez-033)', () => {
+      const { rerender } = render(<Page />);
+      const bgd = document.querySelector('.bgd');
+      frame();
+      scroller().scrollTop = 300;
+      fireEvent.scroll(scroller());
+      frame();
+      expect(depth()).toBe('300px');
+      rerender(<Page still />);
+      // The class of the app's own reduced motion: sports swap at once, and the planes are at rest.
+      expect(bgd).toHaveClass('rm');
+      expect(depth()).toBe('');
+      fireEvent.scroll(scroller());
+      expect(frames).toHaveLength(0);
+      scrollTo(300);
+      expect(layers()).toEqual(['football', 'hoops*']);
+      rerender(<Page />);
+      expect(bgd).not.toHaveClass('rm');
+      frame();
+      expect(depth()).toBe('300px');
     });
 
     it('without IntersectionObserver it is the top event, still', () => {

@@ -71,12 +71,14 @@ const Layer = memo(function Layer({ id, scene, on }: BackdropLayer & { on: boole
  * section in the middle of the window, which says what it is with `data-bg-*` (`sceneAttrs`).
  *
  * Without IntersectionObserver it stays on the top event and still. With reduced motion it swaps
- * at once and nothing moves with the page (the rules are in app.css).
+ * at once and nothing moves with the page (the rules are in app.css). The phone's battery saver asks
+ * for the same (`still`).
  */
 export function Backdrop({
   page,
   top,
   locked = false,
+  still: saving = false,
 }: {
   /** The page's content. It scrolls, or is in the phone's `.m-page`, which does. */
   page: RefObject<HTMLElement | null>;
@@ -84,10 +86,13 @@ export function Backdrop({
   top: BackdropScene;
   /** One league is picked: `top` stays wherever the page is scrolled. */
   locked?: boolean;
+  /** Keep still, whatever the system's motion setting says. */
+  still?: boolean;
 }) {
   /** The sport layers. It carries `--scroll`, which the veil must not see (backdrop.css). */
   const root = useRef<HTMLDivElement>(null);
-  const still = usePrefersReducedMotion();
+  const reduced = usePrefersReducedMotion();
+  const still = reduced || saving;
   const [view, setView] = useState(() => firstView(top));
   const shown = useRef(view);
   const section = useRef<Element | null>(null);
@@ -169,7 +174,7 @@ export function Backdrop({
   }, [page, still]);
 
   return (
-    <div className="bgd" aria-hidden="true">
+    <div className={still ? 'bgd rm' : 'bgd'} aria-hidden="true">
       <div ref={root} className="bgd-sports">
         {view.layers.map((layer, i) => (
           <Layer key={layer.id} {...layer} on={layer.id === view.on} under={view.layers[i + 1]?.id} />

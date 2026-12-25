@@ -34,6 +34,8 @@ export interface NativeState {
   insets: Insets;
   notifications: 'granted' | 'denied' | 'prompt' | 'unknown';
   sessionActive: boolean;
+  /** The phone's battery saver is on. */
+  powerSave: boolean;
 }
 
 /** Events from the phone (Kotlin → Rust channel → `mobile-media` app event). */
@@ -46,6 +48,7 @@ export type NativeEvent =
   | { type: 'focus'; state: 'gain' | 'loss' | 'loss_transient' | 'duck' }
   | { type: 'volume'; level: number; max: number }
   | { type: 'insets'; insets: Insets }
+  | { type: 'power_save'; on: boolean }
   | { type: 'lifecycle'; state: 'foreground' | 'background' };
 
 export interface NativeMedia {
@@ -85,6 +88,7 @@ export function parseNativeState(v: unknown): NativeState {
     insets: parseInsets(o.insets),
     notifications: n === 'granted' || n === 'denied' || n === 'prompt' ? n : 'unknown',
     sessionActive: o.sessionActive === true,
+    powerSave: o.powerSave === true,
   };
 }
 
@@ -109,6 +113,8 @@ export function parseNativeEvent(v: unknown): NativeEvent | null {
       return { type: 'volume', level: Math.max(0, num(o.level)), max: Math.max(0, num(o.max)) };
     case 'insets':
       return { type: 'insets', insets: parseInsets(o.insets) };
+    case 'power_save':
+      return { type: 'power_save', on: o.on === true };
     case 'lifecycle':
       return o.state === 'foreground' || o.state === 'background'
         ? { type: 'lifecycle', state: o.state }

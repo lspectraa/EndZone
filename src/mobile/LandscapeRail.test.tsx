@@ -1,27 +1,49 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { LandscapeRail } from './LandscapeRail';
 
+type Props = Parameters<typeof LandscapeRail>[0];
+const rail = (over: Partial<Props> = {}) => (
+  <LandscapeRail tab="home" onTab={vi.fn()} onSettings={vi.fn()} badge={2} {...over} />
+);
+
 describe('LandscapeRail', () => {
-  it('three items', async () => {
+  it('the three tabs and Settings, each an icon over its name (ez-033)', async () => {
     const user = userEvent.setup();
     const onTab = vi.fn();
-    render(<LandscapeRail tab="home" onTab={onTab} badge={2} />);
+    const onSettings = vi.fn();
+    render(rail({ onTab, onSettings }));
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    const buttons = screen.getAllByRole('button');
-    expect(buttons.map((b) => b.textContent?.replace(/\d+$/, ''))).toEqual(['Live', 'Multiview', 'News']);
+    const buttons = within(nav).getAllByRole('button');
+    expect(buttons.map((b) => b.querySelector('span')?.textContent)).toEqual([
+      'Live',
+      'Multiview',
+      'News',
+      'Settings',
+    ]);
+    // It was words only.
+    for (const b of buttons) expect(b.querySelector('svg')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
     expect(nav).toHaveTextContent('2');
     await user.click(screen.getByRole('button', { name: 'News' }));
     expect(onTab).toHaveBeenCalledWith('news');
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(onSettings).toHaveBeenCalledOnce();
+    expect(onTab).toHaveBeenCalledTimes(1);
   });
 
   it('says what the number on Multiview is (ez-025)', () => {
     // It was read out as "Multiview2".
-    const { rerender } = render(<LandscapeRail tab="home" onTab={vi.fn()} badge={2} />);
+    const { rerender } = render(rail());
     expect(screen.getByRole('button', { name: 'Multiview, 2 playing' })).toHaveTextContent('Multiview2');
-    rerender(<LandscapeRail tab="home" onTab={vi.fn()} badge={0} />);
+    rerender(rail({ badge: 0 }));
     expect(screen.getByRole('button', { name: 'Multiview' })).toBeInTheDocument();
+  });
+
+  it('has one current page: Settings while it is open', () => {
+    render(rail({ settings: true }));
+    expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Live' })).not.toHaveAttribute('aria-current');
   });
 });

@@ -1,7 +1,7 @@
 /** Lines drawn on and under a marquee card. Numbers come from the scoreboard only. */
 import type { GameView, Sport } from '../../types';
 import { kickoffLabel } from '../format';
-import { LEAGUE_FALLBACK_NAMES } from '../liveConfig';
+import { LEAGUE_FALLBACK_NAMES, LEAGUE_SHORT_NAMES } from '../liveConfig';
 import { gameReason } from '../recommend';
 import { tabFor, type LeagueTab } from '../sportTabs';
 
@@ -52,12 +52,22 @@ export function finalExtra(game: GameView): string {
   return 'Final / OT';
 }
 
-/** Short league mark on the art (the feed's name when it sent a short one). */
-export function leagueTag(game: GameView): string {
+/**
+ * Short league mark on the art (the feed's name when it sent a short one). `short`: the phone's card
+ * is narrow, so a league the feed did not name gets its abbreviation there (ez-033).
+ */
+export function leagueTag(game: GameView, short = false): string {
   const fed = game.league?.trim();
   if (fed && fed.length <= 8) return fed.toUpperCase();
-  const tab = tabFor(game);
-  return LEAGUE_FALLBACK_NAMES[tab as LeagueTab];
+  const tab = tabFor(game) as LeagueTab;
+  return (short ? LEAGUE_SHORT_NAMES : LEAGUE_FALLBACK_NAMES)[tab];
+}
+
+/** "Q3 4:21" as its two halves. A label with no running clock ("Bot 8th", "PENS", "67'") stays whole. */
+export function clockParts(label: string): { period: string; time: string | null } {
+  const text = label.trim();
+  const m = /^(\S.*?)\s+(\d{1,2}:\d{2}(?:\.\d)?)$/.exec(text);
+  return m ? { period: m[1] ?? '', time: m[2] ?? null } : { period: text, time: null };
 }
 
 export interface CardLine {

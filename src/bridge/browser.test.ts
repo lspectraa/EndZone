@@ -30,6 +30,17 @@ describe('finals', () => {
   });
 });
 
+describe('the preview’s demo sources', () => {
+  it('are there once, also when two screens ask for them at the same time', async () => {
+    const b = new BrowserBridge(2000, '?freeze=1&sources=demo');
+    const [one, two] = await Promise.all([b.listSources(), b.listSources()]);
+    const names = one.entries!.map((e) => e.name);
+    expect(names.length).toBeGreaterThan(1);
+    expect(new Set(names).size).toBe(names.length);
+    expect(two.entries).toEqual(one.entries);
+  });
+});
+
 describe('browser bridge audio rules (mirror of engine.rs)', () => {
   it('R1 + R6: only the featured audio tile is heard with follow on', async () => {
     const { snap, stop } = await open('');

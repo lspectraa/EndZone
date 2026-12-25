@@ -57,6 +57,13 @@ export function resolveLayout(choice: LayoutChoice, landscape: boolean, shown: n
   }
 }
 
+/** A layout's short name, on the Controls sheet, the dock and the Multiview bar. */
+export const LAYOUT_TEXT: Record<Layout, string> = { single: '1', one_plus_three: '1+3', grid: '2×2' };
+
+/** The dock's Layout button (ez-033): 1+3 and 2×2 in turn. Controls has the other choices. */
+export const nextLayout = (layout: Layout): Layout =>
+  layout === 'one_plus_three' ? 'grid' : 'one_plus_three';
+
 /** Wall `data-view` for a resolved layout. */
 export function wallView(layout: Layout): 'single' | 'p13' | 'grid' {
   switch (layout) {

@@ -122,7 +122,7 @@ describe('the focus ring (ez-032)', () => {
       "[role='tab']",
       '.gp-act .fbtn',
       '.m-sheet-head .m-ib',
-      '.m-gsheet-do .m-gact',
+      '.m-gsheet-do .m-watch',
     ])
       expect(all).toContain(control);
     for (const r of ringed) {
@@ -174,7 +174,7 @@ describe('the phone page (ez-032)', () => {
       'grid-auto-flow': 'column',
       'grid-auto-columns': 'minmax(0, 1fr)',
     });
-    for (const sel of [".m-gtabs [role='tab']", '.m-gchip', '.m-gsheet-do .m-gact'])
+    for (const sel of [".m-gtabs [role='tab']", '.m-gchip', '.m-gsheet .m-gsheet-do .m-watch'])
       expect(parseFloat(rule(sel)['min-height'] ?? '')).toBeGreaterThanOrEqual(44);
   });
 

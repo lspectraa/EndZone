@@ -1,105 +1,185 @@
-import type { SectionId } from '../../components/settings/parts';
-import { updatesShown } from '../../updater/platform';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { BACKDROP_TEXT } from '../../lib/backdrop';
 import { MARGIN_METER } from '../../lib/settingsControls';
 import type { Settings, SlotsView } from '../../types';
 import type { NativeView } from '../lib/useNativeMedia';
 import type { MobilePrefs, NetKind } from '../lib/prefs';
+import {
+  groupOf,
+  PAGE_NAME,
+  pageAbove,
+  SETTINGS_GROUPS,
+  type SettingsGroup,
+  type SettingsPage,
+} from '../lib/settingsPages';
+import type { LayoutChoice } from '../lib/tileSlots';
 import { METERED_SUB } from '../lib/view';
-import { Icon, Meter, PageHead, Sec, Segmented, Switch, type IconName } from '../parts';
-
-export type SettingsPage = SectionId | 'director' | 'phone' | 'sources';
-
-const ROWS: { id: SettingsPage; n: string; title: string; icon: IconName }[] = [
-  { id: 'data', n: '01', title: 'Data', icon: 'plug' },
-  { id: 'fav', n: '02', title: 'Favorites', icon: 'check' },
-  { id: 'director', n: '03', title: 'Director', icon: 'director' },
-  { id: 'bb', n: '04', title: 'Baseball', icon: 'goal' },
-  { id: 'brk', n: '05', title: 'Breaks & display', icon: 'sliders' },
-  { id: 'delay', n: '06', title: 'Stream delay', icon: 'sync' },
-  { id: 'news', n: '07', title: 'News & clips', icon: 'list' },
-  { id: 'phone', n: '08', title: 'Phone', icon: 'phone' },
-  { id: 'time', n: '09', title: 'Timing', icon: 'gear' },
-  { id: 'upd', n: '10', title: 'Updates', icon: 'sync' },
-];
-
-/** The rows shown: Updates only in the installed app or simulate mode (as in Texture Manager 2). */
-function settingsRows(): typeof ROWS {
-  return ROWS.filter((r) => r.id !== 'upd' || updatesShown());
-}
+import { ChipRail, PageChrome, RailChip, SectionHead } from '../chrome';
+import { LayoutCard } from '../overlays';
+import { Icon, Meter, Segmented, Switch } from '../parts';
 
 /**
- * Settings list: the desktop sections open full-screen (News & clips too: the clip channels,
- * the optional video key and the way to Manage feeds); Director and Phone are phone pages.
+ * What is round every page of Settings (ez-033): its name between the way back and `✕`, and one rail
+ * of chips when its group has more than one page. The page itself is `children`.
  */
+export function SettingsFrame({
+  page,
+  onPage,
+  onClose,
+  children,
+}: {
+  /** Null is the list. */
+  page: SettingsPage | null;
+  onPage: (page: SettingsPage | null) => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const title = useRef<HTMLHeadingElement>(null);
+  const group = page ? groupOf(page) : undefined;
+  const name = page ? (group?.title ?? PAGE_NAME[page]) : 'Settings';
+  const above = page ? pageAbove(page) : null;
+  // A page opens at its own top, and its name takes the focus the pressed row had. Back on the list,
+  // the row it was opened from has it again.
+  const last = useRef({ page, name });
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = { page, name };
+    if (was.page === page) return;
+    const scroller = title.current?.closest<HTMLElement>('.m-page');
+    if (scroller) scroller.scrollTop = 0;
+    if (was.name === name) return;
+    const from = !page && was.page ? (groupOf(was.page)?.pages[0] ?? was.page) : null;
+    const row = from ? scroller?.querySelector<HTMLElement>(`[data-page="${from}"]`) : null;
+    (row ?? title.current)?.focus();
+  }, [page, name]);
+  return (
+    <>
+      {/* The app's words for this whole page, whichever part of it is open. */}
+      {page && (
+        <span id="m-set-t" className="sr-only">
+          Settings
+        </span>
+      )}
+      <PageChrome>
+        <div className="m-tab m-sethead">
+          <button
+            type="button"
+            className="m-ib bare"
+            aria-label={
+              !page
+                ? 'Back'
+                : above
+                  ? `Back to ${groupOf(above)?.title ?? PAGE_NAME[above]}`
+                  : 'Back to settings'
+            }
+            onClick={() => (page ? onPage(above) : onClose())}
+          >
+            <Icon name="back" />
+          </button>
+          <h1 id={page ? undefined : 'm-set-t'} ref={title} tabIndex={-1}>
+            {name}
+          </h1>
+          <button
+            type="button"
+            className="m-ib sq"
+            data-keep="1"
+            aria-label="Close settings"
+            onClick={onClose}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        {page && group && group.pages.length > 1 && (
+          <ChipRail label={`${group.title} settings`} current={page}>
+            {group.pages.map((id) => (
+              <RailChip key={id} on={id === page} onClick={() => onPage(id)}>
+                {PAGE_NAME[id]}
+              </RailChip>
+            ))}
+          </ChipRail>
+        )}
+      </PageChrome>
+      <div className="m-setbody" data-page={page ?? 'list'}>
+        {children}
+      </div>
+    </>
+  );
+}
+
+/** The list: the user's sources, the six groups, and the switch for the score strip on the games. */
 export function SettingsList({
-  settings,
-  prefs,
-  sourceCount,
-  appVersion,
+  sources,
+  notes = {},
+  scorebug,
+  onScorebug,
   onOpen,
 }: {
-  settings: Settings;
-  prefs: MobilePrefs;
-  sourceCount: number;
-  /** The running version (Updates row summary). */
-  appVersion?: string;
-  onOpen: (p: SettingsPage) => void;
+  /** "2 connected · 14 channels" (`sourcesLine`). */
+  sources: string;
+  /** What stands on a group's row in place of its hint, by its first page: the version, for one. */
+  notes?: Partial<Record<SettingsPage, string>>;
+  scorebug: boolean;
+  onScorebug: (on: boolean) => void;
+  onOpen: (page: SettingsPage) => void;
 }) {
-  const summary: Partial<Record<SettingsPage, string>> = {
-    data: { demo: 'Demo', espn: 'ESPN' }[settings.dataAdapter],
-    fav: `${settings.favoriteSports.length} sports · ${settings.favoriteTeams.length} teams`,
-    director: `Switch margin ${settings.directorMargin}`,
-    bb: settings.baseballNoHitWatch ? 'No-hit on' : '—',
-    brk: settings.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
-    news: `${settings.newsFeeds.filter((f) => f.enabled).length} on`,
-    phone: `${prefs.cellularTiles} on mobile data${prefs.cellularCap720 ? ' · 720p' : ''}${settings.newsImagesOnMetered ? ' · pictures' : ''}`,
-    upd: appVersion ? `v${appVersion}` : undefined,
-  };
-  return (
-    <div className="m-page-in m-settings">
-      <PageHead kicker="Control room" stat="stored on this phone" title="Settings" id="m-set-t" />
-      <p className="m-sub">Keys are never shown again or logged.</p>
-      <button type="button" className="m-srcrow" onClick={() => onOpen('sources')}>
-        <Icon name="plug" />
-        <span>
-          <b>Sources</b>
-          <small>{sourceCount === 0 ? 'None added · EndZone ships with none' : `${sourceCount} added`}</small>
-        </span>
-        <Icon name="back" />
+  const row = (g: SettingsGroup) => (
+    <li key={g.n}>
+      <button type="button" data-page={g.pages[0]} onClick={() => onOpen(g.pages[0])}>
+        <span className="n">{g.n}</span> <b>{g.title}</b> <small>{notes[g.pages[0]] ?? g.hint}</small>
+        <Icon name="next" />
       </button>
-      <ul className="m-setlist">
-        {settingsRows().map((r) => (
-          <li key={r.id}>
-            <button type="button" onClick={() => onOpen(r.id)}>
-              <span className="n">{r.n}</span>
-              <b>{r.title}</b>
-              <small>{summary[r.id] ?? ''}</small>
-              <Icon name="back" />
-            </button>
-          </li>
-        ))}
-      </ul>
+    </li>
+  );
+  return (
+    <>
+      <section aria-labelledby="m-set-src">
+        <SectionHead id="m-set-src" title="Sources" />
+        <button type="button" className="m-srccard" data-page="sources" onClick={() => onOpen('sources')}>
+          <span className="ad" aria-hidden="true">
+            AD
+          </span>
+          <span className="t">
+            <b>Add-on sources</b> <small>{sources}</small>
+          </span>{' '}
+          <span className="m-slant">Manage</span>
+        </button>
+      </section>
+      <section aria-labelledby="m-set-pref">
+        <SectionHead id="m-set-pref" title="Preferences" />
+        <ul className="m-setlist">{SETTINGS_GROUPS.map(row)}</ul>
+      </section>
+      <div className="m-card m-setquick">
+        <Switch
+          checked={scorebug}
+          onChange={onScorebug}
+          label="Lower-third scorebug"
+          sub="Show score and clock over video"
+        />
+      </div>
+    </>
+  );
+}
+
+/** A card's own title, in the look of the Controls sheet's. */
+function CardHead({ title, aside }: { title: string; aside?: ReactNode }) {
+  return (
+    <div className="m-card-h">
+      <h2>{title}</h2>
+      {aside ? <small>{aside}</small> : null}
     </div>
   );
 }
 
-function SubHead({ n, title, onBack }: { n: string; title: string; onBack: () => void }) {
+/** 01 General › Appearance. */
+export function LookPage({ settings, onDynamic }: { settings: Settings; onDynamic: (on: boolean) => void }) {
   return (
-    <div className="m-subhead">
-      <button type="button" className="m-ib" onClick={onBack} aria-label="Back to settings">
-        <Icon name="back" />
-      </button>
-      <div>
-        <p className="kick" aria-hidden="true">
-          Section {n}
-          <span className="hash" />
-          <span className="m">of {String(settingsRows().length).padStart(2, '0')}</span>
-        </p>
-        <h1 className="m-subhead-t">{title}</h1>
-      </div>
-      <span className="m-subhead-n" aria-hidden="true">
-        {n}
-      </span>
+    <div className="m-card">
+      <Switch
+        checked={settings.dynamicBackground}
+        onChange={onDynamic}
+        label={BACKDROP_TEXT.setting}
+        sub={BACKDROP_TEXT.phoneNote}
+      />
     </div>
   );
 }
@@ -110,33 +190,48 @@ const MARGIN_STEP = 2;
 const secs = (ms: number) => Math.round(ms / 1000);
 
 /**
- * 03 Director (phone): the director's switch margin (shared with the desktop), who stays on
- * screen, and the director switch. The numbers come from the core's slot layer.
+ * 03 Multiview: the layout, and the director: its switch margin (shared with the desktop), who stays
+ * on screen, and its switch. The numbers come from the core's slot layer.
  */
-export function DirectorPage({
+export function MultiviewPage({
   settings,
   slots,
   directorOn,
+  layout,
+  onLayout,
   onMargin,
   onDirector,
   onMore,
-  onBack,
 }: {
   settings: Settings;
   slots: SlotsView | null;
   directorOn: boolean;
+  layout: LayoutChoice;
+  onLayout: (l: LayoutChoice) => void;
   onMargin: (v: number) => void;
   onDirector: (on: boolean) => void;
   onMore: () => void;
-  onBack: () => void;
 }) {
   const m = settings.directorMargin;
   const clamp = (v: number) => Math.max(MARGIN_METER.min, Math.min(MARGIN_METER.max, v));
   return (
-    <div className="m-page-in m-subpage">
-      <SubHead n="03" title="Director" onBack={onBack} />
+    <>
+      <LayoutCard slots={slots} layout={layout} onLayout={onLayout} />
       <div className="m-card">
-        <Sec title="Switch margin" aside={`${MARGIN_METER.min}–${MARGIN_METER.max} points`} />
+        <Switch
+          checked={directorOn}
+          onChange={onDirector}
+          label="Director"
+          sub={
+            directorOn ? 'Cutting · audio follows the program' : 'Off · you pick the program and the audio'
+          }
+        />
+        <button type="button" className="m-btn sm" onClick={onMore}>
+          More director settings
+        </button>
+      </div>
+      <div className="m-card">
+        <CardHead title="Switch margin" aside={`${MARGIN_METER.min}–${MARGIN_METER.max} points`} />
         <div className="m-margin" role="group" aria-label="Switch margin">
           <span className="m-margin-n" aria-hidden="true">
             {m}
@@ -166,7 +261,7 @@ export function DirectorPage({
         </p>
       </div>
       <div className="m-card">
-        <Sec title="Who stays on screen" />
+        <CardHead title="Who stays on screen" />
         <ul className="m-facts">
           <li>The game you’re hearing and the program are never taken off.</li>
           <li>Pinned tiles stay. Pins always leave room for the program and the game you’re hearing.</li>
@@ -184,24 +279,11 @@ export function DirectorPage({
           <li>The director’s cuts, big moments included, come on at once.</li>
         </ul>
       </div>
-      <div className="m-card">
-        <Switch
-          checked={directorOn}
-          onChange={onDirector}
-          label="Director"
-          sub={
-            directorOn ? 'Cutting · audio follows the program' : 'Off · you pick the program and the audio'
-          }
-        />
-        <button type="button" className="m-btn sm" onClick={onMore}>
-          More director settings
-        </button>
-      </div>
-    </div>
+    </>
   );
 }
 
-/** 08 Phone: EndZone volume over the phone's media volume, mobile data, background and PiP. */
+/** 04 Playback › Phone: EndZone volume over the phone's media volume, mobile data, background and PiP. */
 export function PhonePage({
   prefs,
   settings,
@@ -211,7 +293,6 @@ export function PhonePage({
   onNewsImages,
   onVolume,
   onMute,
-  onBack,
 }: {
   prefs: MobilePrefs;
   settings: Settings;
@@ -222,17 +303,15 @@ export function PhonePage({
   onNewsImages: (on: boolean) => void;
   onVolume: (v: number) => void;
   onMute: () => void;
-  onBack: () => void;
 }) {
   const sys =
     native.systemVolume != null && native.systemMax
       ? Math.round((native.systemVolume / native.systemMax) * 100)
       : null;
   return (
-    <div className="m-page-in m-subpage">
-      <SubHead n="08" title="Phone" onBack={onBack} />
+    <>
       <div className="m-card">
-        <Sec title="EndZone volume" aside="all streams" />
+        <CardHead title="EndZone volume" aside="all streams" />
         <div className="m-volrow">
           <button
             type="button"
@@ -254,7 +333,8 @@ export function PhonePage({
         <p className="m-hint">
           EndZone’s level sits on top of the phone’s media volume. The side keys and Bluetooth change the
           phone’s media volume, as in any app; this level holds in the background and in picture-in-picture.
-          Auto-mute still mutes breaks and finals.
+          Auto-mute still mutes breaks and finals: a tile in a break keeps its picture, and the sound comes
+          back on its own when play resumes.
         </p>
         <div className="m-readout">
           <span>
@@ -291,7 +371,7 @@ export function PhonePage({
         )}
       </div>
       <div className="m-card">
-        <Sec title="Visible tiles on mobile data" aside="Wi-Fi plays 4" />
+        <CardHead title="Visible tiles on mobile data" aside="Wi-Fi plays 4" />
         <Segmented
           label="Visible tiles on mobile data"
           value={prefs.cellularTiles}
@@ -321,7 +401,7 @@ export function PhonePage({
         />
       </div>
       <div className="m-card">
-        <Sec title="Background & picture-in-picture" />
+        <CardHead title="Background & picture-in-picture" />
         <Switch
           checked={prefs.backgroundAudio}
           onChange={(v) => onPrefs({ backgroundAudio: v })}
@@ -334,15 +414,54 @@ export function PhonePage({
           label="Picture-in-picture when you leave"
           sub="The game you’re hearing shrinks to a window."
         />
-        {native.available && native.notifications !== 'granted' && (
-          <button type="button" className="m-btn sm" onClick={native.requestNotifications}>
-            Allow the playback notification
-          </button>
-        )}
         {!native.available && (
           <p className="m-hint">Background audio and picture-in-picture work in the Android app.</p>
         )}
       </div>
+    </>
+  );
+}
+
+/** 05 Notifications: the one EndZone sends, and the phone's permission for it. */
+export function AlertsPage({ native, background }: { native: NativeView; background: boolean }) {
+  const allowed = native.notifications === 'granted';
+  return (
+    <div className="m-card">
+      <CardHead
+        title="Playback notification"
+        aside={native.available ? (allowed ? 'allowed' : 'not allowed yet') : 'in the Android app'}
+      />
+      <p className="m-hint">
+        While a game plays with the screen off or in another app, a notification shows which one, with buttons
+        to mute it and to stop. EndZone sends no others.
+      </p>
+      {!background && (
+        <p className="m-hint">
+          <b>Keep playing in the background</b> is off (Playback › Phone), so there is nothing to show.
+        </p>
+      )}
+      {native.available && !allowed && (
+        <button type="button" className="m-btn sm" onClick={native.requestNotifications}>
+          Allow the playback notification
+        </button>
+      )}
     </div>
+  );
+}
+
+/** 06 About: the version, and what EndZone keeps. `children` is the Updates section, where there is one. */
+export function AboutPage({ version, children }: { version: string; children?: ReactNode }) {
+  return (
+    <>
+      {children}
+      <div className="m-card">
+        <CardHead title="EndZone" aside={`v${version}`} />
+        <ul className="m-facts">
+          <li>What you set here is stored on this phone.</li>
+          <li>Keys are never shown again or logged.</li>
+          <li>EndZone ships with no sources and no keys.</li>
+        </ul>
+      </div>
+    </>
   );
 }

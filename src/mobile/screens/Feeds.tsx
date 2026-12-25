@@ -7,29 +7,38 @@ import { useFeedStatuses } from '../../lib/useNews';
 import type { NewsFeedPref, Settings } from '../../types';
 import { METERED_SUB } from '../lib/view';
 import { reveal } from '../lib/reveal';
-import { PageHead, Switch } from '../parts';
+import { PageChrome, SettingsButton, TopBar } from '../chrome';
+import type { NewsList } from '../lib/news';
+import { Switch } from '../parts';
+import { NewsRail } from './NewsRail';
 
 /**
- * Manage feeds on the phone. Reorder, Rename and Sport and team are in each row's menu (no drag
- * handle: the PF1 frame has none, and touch drag is unreliable in the webview). Add stays at the
- * bottom. As on the desktop: the failing-feed band with Fix it, Check all, and Where stories show
- * (with the phone-only Pictures on mobile data).
+ * Manage feeds on the phone, the last chip of News's rail (ez-033). Reorder, Rename and Sport and
+ * team are in each row's menu (no drag handle: the PF1 frame has none, and touch drag is unreliable
+ * in the webview). Add stays at the bottom. As on the desktop: the failing-feed band with Fix it,
+ * Check all, and Where stories show (with the phone-only Pictures on mobile data).
  */
 export function Feeds({
   bridge,
   settings,
   now,
   newsRev = 0,
+  clips = false,
   onChange,
   onBack,
+  onSettings,
   onMessage,
 }: {
   bridge: Bridge;
   settings: Settings;
   now: number;
   newsRev?: number;
+  /** News has a clips list. */
+  clips?: boolean;
   onChange: (s: Settings) => void;
-  onBack: () => void;
+  /** Back to News, on this list. */
+  onBack: (list: NewsList) => void;
+  onSettings?: () => void;
   /** Shows a message on screen (the app's message lane, which is also read out). */
   onMessage?: (text: string) => void;
 }) {
@@ -96,10 +105,15 @@ export function Feeds({
       <p className="sr-only" aria-live="polite">
         {notice}
       </p>
-      <PageHead kicker="News" title="Feeds" id="m-feeds-t" />
-      <button type="button" className="m-btn sm" onClick={onBack}>
-        News
-      </button>
+      <PageChrome>
+        <TopBar>
+          <SettingsButton onClick={() => onSettings?.()} />
+        </TopBar>
+        <h1 className="m-landtitle" id="m-feeds-t">
+          Feeds
+        </h1>
+        <NewsRail list={null} clips={clips} onList={onBack} />
+      </PageChrome>
       {failing && (
         <p role="status" className="m-feedband">
           <span>

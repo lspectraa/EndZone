@@ -51,6 +51,7 @@ async function setup(first: UiSnapshot) {
   const user = userEvent.setup();
   render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
   await screen.findByRole('navigation', { name: 'Main' });
+  await user.click(screen.getByRole('button', { name: 'All games' }));
   const push = async (s: UiSnapshot) => {
     act(() => send(s));
     await act(async () => undefined);
@@ -58,18 +59,29 @@ async function setup(first: UiSnapshot) {
   return { bridge, user, push };
 }
 
-const allGames = () => within(screen.getByRole('region', { name: /All games/ }));
+const allGames = () => within(screen.getByRole('region', { name: 'All games' }));
+/** The game's `…` menu, which holds what the card's one button does not do (ez-033). */
+const openMore = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(allGames().getByRole('button', { name: 'More for NFK–SFK' }));
+  return within(screen.getByRole('dialog', { name: 'More for NFK–SFK' }));
+};
 
 beforeEach(() => {
   for (const key of ['endzone.live.addAtStart', PREFS_KEY, 'endzone.live.view']) localStorage.removeItem(key);
 });
 
 describe('before the scheduled start, on the phone', () => {
-  it('Find shows the start instead, in the list and on the game page, until the clock gets there', async () => {
+  it('there is no Watch, in the list, its menu or on the game page, until the clock gets there', async () => {
     const { bridge, user, push } = await setup(board(next()));
-    const held = allGames().getByRole('button', { name: /^Starts .*: NFK–SFK$/ });
-    expect(held).toBeDisabled();
-    await user.click(held);
+    // The card offers to add it at its start (ez-020) instead, and says when that is.
+    const add = allGames().getByRole('button', { name: /^Add feed at game start: NFK–SFK, / });
+    expect(allGames().queryByRole('button', { name: /^Watch NFK–SFK/ })).toBeNull();
+    await user.click(add);
+    expect(allGames().getByRole('button', { name: /^Adds at start: NFK–SFK, / })).toBePressed();
+    await user.click(allGames().getByRole('button', { name: /^Adds at start: NFK–SFK, / }));
+    const menu = await openMore(user);
+    expect(menu.queryByRole('button', { name: /^(Switch stream|Add to Multiview|Select)/ })).toBeNull();
+    await user.keyboard('{Escape}');
     await user.click(allGames().getByRole('button', { name: /Details for NFK–SFK/ }));
     const page = within(screen.getByRole('dialog', { name: 'North Fork at South Fork' }));
     expect(page.getByRole('button', { name: /^Starts .*: NFK–SFK$/ })).toBeDisabled();
@@ -77,22 +89,28 @@ describe('before the scheduled start, on the phone', () => {
     expect(bridge.watchGame).not.toHaveBeenCalled();
     // The feed still says "scheduled".
     await push(board(next(), START));
-    await user.click(page.getByRole('button', { name: 'Find a stream for NFK–SFK' }));
+    await user.click(page.getByRole('button', { name: 'Watch NFK–SFK, auto-find a stream' }));
     expect(bridge.watchGame).toHaveBeenCalledExactlyOnceWith('next');
   });
 
   it('a game delayed before its first play can’t be selected either', async () => {
-    const { push } = await setup(board(next({ status: 'delayed' })));
-    const select = () => allGames().queryByRole('checkbox', { name: 'Select North Fork at South Fork' });
+    const { user, push } = await setup(board(next({ status: 'delayed' })));
+    const menu = await openMore(user);
+    const select = () => menu.queryByRole('button', { name: /^Select for Multiview/ });
     expect(select()).toBeNull();
     await push(board(next({ status: 'delayed' }), START));
-    expect(select()).toBeInTheDocument();
+    expect(select()).toBeEnabled();
   });
 
   it('a game without a start time is not held back', async () => {
     const { bridge, user } = await setup(board(next({ startsAt: null })));
-    await user.click(allGames().getByRole('button', { name: 'Find a stream for NFK–SFK' }));
+    // Its card offers Add at game start, like any game still to come. Its menu and page can look now.
+    const menu = await openMore(user);
+    await user.click(menu.getByRole('button', { name: /^Add to Multiview/ }));
     expect(bridge.watchGame).toHaveBeenCalledExactlyOnceWith('next');
+    await user.click(allGames().getByRole('button', { name: /Details for NFK–SFK/ }));
+    const page = within(screen.getByRole('dialog', { name: 'North Fork at South Fork' }));
+    expect(page.queryByRole('button', { name: /^Starts / })).toBeNull();
   });
 
   it('the Swap sheet lists it with its start, and it can’t be picked', async () => {

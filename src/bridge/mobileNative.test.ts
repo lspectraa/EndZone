@@ -28,6 +28,7 @@ describe('parseNativeState', () => {
         insets: { top: 34, bottom: 24, left: 0, right: 0 },
         notifications: 'granted',
         sessionActive: true,
+        powerSave: true,
       }),
     ).toEqual({
       pip: true,
@@ -37,6 +38,7 @@ describe('parseNativeState', () => {
       insets: { top: 34, bottom: 24, left: 0, right: 0 },
       notifications: 'granted',
       sessionActive: true,
+      powerSave: true,
     });
   });
 
@@ -49,6 +51,7 @@ describe('parseNativeState', () => {
       insets: { top: 0, bottom: 0, left: 0, right: 0 },
       notifications: 'unknown',
       sessionActive: false,
+      powerSave: false,
     });
     const s = parseNativeState({
       pip: 'yes',
@@ -84,6 +87,8 @@ describe('parseNativeEvent', () => {
       type: 'insets',
       insets: { top: 30, bottom: 20, left: 0, right: 0 },
     });
+    expect(parseNativeEvent({ type: 'power_save', on: true })).toEqual({ type: 'power_save', on: true });
+    expect(parseNativeEvent({ type: 'power_save' })).toEqual({ type: 'power_save', on: false });
     expect(parseNativeEvent({ type: 'lifecycle', state: 'background' })).toEqual({
       type: 'lifecycle',
       state: 'background',

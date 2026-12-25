@@ -21,6 +21,7 @@ describe('parsePrefs', () => {
         backgroundAudio: 'yes',
         autoPip: false,
         hintSeen: true,
+        scorebug: 0,
       }),
     );
     expect(p).toEqual({
@@ -47,6 +48,7 @@ describe('parsePrefs', () => {
       cellularCap720: true,
       backgroundAudio: true,
       autoPip: true,
+      scorebug: true,
     });
   });
 });

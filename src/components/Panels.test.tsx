@@ -607,48 +607,11 @@ describe('SettingsPanel', () => {
     });
   });
 
-  describe('the open section’s tab on a phone (ez-025)', () => {
-    // The row of tabs is 344 px wide and each tab 100 px. jsdom does no layout of its own.
-    const ROW = { left: 16, right: 360 };
-    beforeEach(() => {
-      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-        this: HTMLElement,
-      ) {
-        const row = this.parentElement;
-        if (this.getAttribute('role') !== 'tab' || !row)
-          return new DOMRect(ROW.left, 0, ROW.right - ROW.left);
-        const left = ROW.left + [...row.children].indexOf(this) * 100 - row.scrollLeft;
-        return new DOMRect(left, 0, 100, 44);
-      });
-    });
-    afterEach(() => vi.restoreAllMocks());
-
-    const shown = (name: string) => {
-      const { left, right } = tab(name).getBoundingClientRect();
-      return left >= ROW.left && right <= ROW.right;
-    };
-
-    it('is in view whole, also when half of it already was', async () => {
-      const { user } = open(DEFAULT_SETTINGS, { touch: true, initialTab: 'news' });
-      expect(shown('News & clips')).toBe(true);
-      await user.click(tab('Data'));
-      expect(shown('Data')).toBe(true);
-      cleanup();
-      // The fourth tab ends 56 px past the edge: a browser takes that for "in view".
-      const again = open(DEFAULT_SETTINGS, { touch: true });
-      expect(shown('Director')).toBe(false);
-      await again.user.click(tab('Director'));
-      expect(shown('Director')).toBe(true);
-      // Some of the next one shows, so the row looks like it goes on.
-      expect(tab('Baseball').getBoundingClientRect().left).toBeLessThan(ROW.right);
-    });
-
-    it('is left to the browser on the desktop', async () => {
-      const { user } = open(DEFAULT_SETTINGS, { initialTab: 'news' });
-      expect(screen.getByRole('tablist').scrollLeft).toBe(0);
-      await user.click(tab('Timing'));
-      expect(screen.getByRole('tablist').scrollLeft).toBe(0);
-    });
+  it('the browser alone brings the open section’s tab into view', async () => {
+    const { user } = open(DEFAULT_SETTINGS, { initialTab: 'news' });
+    expect(screen.getByRole('tablist').scrollLeft).toBe(0);
+    await user.click(tab('Timing'));
+    expect(screen.getByRole('tablist').scrollLeft).toBe(0);
   });
 
   it('plays the entrance (rise, panelIn, title roll) only with motion allowed', () => {

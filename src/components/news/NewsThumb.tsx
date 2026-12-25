@@ -15,6 +15,12 @@ export interface NewsThumbStory {
   teamsConfident?: readonly string[] | null;
 }
 
+/** The height and size of the marks, in px, on a picture with words over its lower half (ez-033). */
+export interface CrestPlace {
+  y: number;
+  r: number;
+}
+
 /**
  * The generated B2 news thumbnail (ez-012): Marquee art with the big category word, the glyph
  * chip, the sport tag and the confident teams' logos (or the sport or generic mark). It replaces
@@ -24,6 +30,7 @@ export function NewsThumb({
   story,
   width,
   look,
+  crests,
   className,
 }: {
   story: NewsThumbStory;
@@ -31,21 +38,24 @@ export function NewsThumb({
   width: number;
   /** List-adjusted look from `listLooks`. */
   look?: number;
+  crests?: CrestPlace;
   className?: string;
 }) {
   const data = useNewsArt();
+  const paint = paintNews({
+    id: story.id,
+    headline: story.headline,
+    sport: story.sport,
+    category: categoryOf(story.headline, story.sport),
+    teams: teamsFor(data, story.teamsConfident ?? [], story.sport),
+    leagueMark: markFor(data, story.sport),
+    width,
+    look,
+  });
   return (
     <NewsThumbArt
-      paint={paintNews({
-        id: story.id,
-        headline: story.headline,
-        sport: story.sport,
-        category: categoryOf(story.headline, story.sport),
-        teams: teamsFor(data, story.teamsConfident ?? [], story.sport),
-        leagueMark: markFor(data, story.sport),
-        width,
-        look,
-      })}
+      // The painter's result is shared (memoized), so the moved marks go on a copy.
+      paint={crests ? { ...paint, marks: paint.marks.map((mark) => ({ ...mark, ...crests })) } : paint}
       className={className}
     />
   );
@@ -58,10 +68,14 @@ export function NewsThumb({
 export function FillNewsThumb({
   story,
   width,
+  look,
+  crests,
   className,
 }: {
   story: NewsThumbStory;
   width: number;
+  look?: number;
+  crests?: CrestPlace;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -80,7 +94,7 @@ export function FillNewsThumb({
   }, []);
   return (
     <div ref={ref} className={`nthumb-fill${className ? ` ${className}` : ''}`}>
-      <NewsThumb story={story} width={measured} />
+      <NewsThumb story={story} width={measured} look={look} crests={crests} />
     </div>
   );
 }

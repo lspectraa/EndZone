@@ -14,6 +14,8 @@ export interface MobilePrefs {
   backgroundAudio: boolean;
   /** Go to picture-in-picture when you leave the app while a game plays. */
   autoPip: boolean;
+  /** The score and the clock over the games (ez-033). Off, a tile only has its number. */
+  scorebug: boolean;
   /** The one-time "Tap the screen for controls" hint was shown. */
   hintSeen: boolean;
 }
@@ -26,6 +28,7 @@ export const DEFAULT_PREFS: MobilePrefs = {
   cellularCap720: true,
   backgroundAudio: true,
   autoPip: true,
+  scorebug: true,
   hintSeen: false,
 };
 
@@ -50,6 +53,7 @@ export function parsePrefs(raw: string | null): MobilePrefs {
     cellularCap720: bool('cellularCap720') as boolean,
     backgroundAudio: bool('backgroundAudio') as boolean,
     autoPip: bool('autoPip') as boolean,
+    scorebug: bool('scorebug') as boolean,
     hintSeen: bool('hintSeen') as boolean,
   };
 }

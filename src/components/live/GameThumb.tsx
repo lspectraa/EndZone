@@ -9,8 +9,11 @@ import type { ThumbPaint } from '../../lib/thumb/paint';
  * Generated 16:9 art. Stripes are drawn after the motif so the seam stays crisp
  * (the approved frames; the spec's layer list puts them under the motif).
  * Scores and pills are not painted here: they sit outside the state filter.
+ *
+ * `corners`: the marks are smaller and stand at the two sides, over the scores of the phone's
+ * half-width card (ez-033). Otherwise each is in the middle of its half.
  */
-export function GameThumb({ paint }: { paint: ThumbPaint }) {
+export function GameThumb({ paint, corners = false }: { paint: ThumbPaint; corners?: boolean }) {
   const uid = useId().replace(/:/g, '');
   const { width: w, height: h, look, away, home } = paint;
   const { top, bottom } = seamEnds(look, w, h);
@@ -92,9 +95,23 @@ export function GameThumb({ paint }: { paint: ThumbPaint }) {
         />
         <rect width={w} height={h} fill={`url(#${uid}sh)`} />
       </svg>
-      <Mark side={away} x={((w * look.seam) / 2 / w) * 100} y={40} box={w} height={h} />
+      <Mark
+        side={away}
+        x={corners ? CORNER.x : ((w * look.seam) / 2 / w) * 100}
+        y={corners ? CORNER.y : 40}
+        scale={corners ? CORNER.scale : 1}
+        box={w}
+        height={h}
+      />
       {home.mark ? (
-        <Mark side={home} x={((w * look.seam + w) / 2 / w) * 100} y={40} box={w} height={h} />
+        <Mark
+          side={home}
+          x={corners ? 100 - CORNER.x : ((w * look.seam + w) / 2 / w) * 100}
+          y={corners ? CORNER.y : 40}
+          scale={corners ? CORNER.scale : 1}
+          box={w}
+          height={h}
+        />
       ) : null}
     </div>
   );
@@ -108,6 +125,9 @@ function Hatch({ id, color }: { id: string; color: string }) {
     </pattern>
   );
 }
+
+/** Where the marks stand with `corners`, in % of the art, and how much smaller they are. */
+const CORNER = { x: 14, y: 46, scale: 0.76 } as const;
 
 /** Unknown sport: diagonal beams and the amber accent, no kit file. */
 function Beams({ w, h }: { w: number; h: number }) {
@@ -133,16 +153,18 @@ function Mark({
   side,
   x,
   y,
+  scale,
   box,
   height,
 }: {
   side: ResolvedSide;
   x: number;
   y: number;
+  scale: number;
   box: number;
   height: number;
 }) {
-  const r = Math.min(height * 0.21, box * 0.12);
+  const r = Math.min(height * 0.21, box * 0.12) * scale;
   const size = side.logo ? r * 2.25 : r * 2;
   // Both axes share one length: the disc grows with the banner's width and
   // stays round, stopping before it leaves the art.

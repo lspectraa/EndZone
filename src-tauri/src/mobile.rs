@@ -28,7 +28,8 @@ pub enum MediaCommand {
     EnterPip,
     /// Hide the system bars (landscape multiview / player) or bring them back.
     SetImmersive { on: bool },
-    /// Picture-in-picture state, insets, system media volume, notification permission.
+    /// Picture-in-picture state, insets, system media volume, notification permission, battery
+    /// saver.
     GetState,
     /// Set the phone's media volume (STREAM_MUSIC), 0..=max.
     SetSystemVolume { level: u32 },

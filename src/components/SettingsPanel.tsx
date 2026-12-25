@@ -53,20 +53,15 @@ import { KEY } from '../lib/keyShortcuts';
 import type { TitlebarPlatform } from '../lib/titlebar';
 import { WindowControls } from './WindowControls';
 
-interface Props {
+/** What the sections need, in the desktop's panel and on the phone's pages. */
+interface SectionProps {
   bridge: Bridge;
   settings: Settings;
   games?: GameView[];
   tiles?: TileView[];
-  reducedMotion?: boolean;
-  /** Section shown first (defaults to Data). */
-  initialTab?: SectionId;
-  /** Where the back button returns to (the phone UI returns to its Settings list). */
-  closeLabel?: string;
-  /** On a phone: buttons for the delay dial, which only answers keys, and the open tab in view. */
+  /** On a phone: buttons for the delay dial, which only answers keys. */
   touch?: boolean;
   onChange: (s: Settings) => void;
-  onClose: () => void;
   /** Opens Manage feeds (the news list lives there, not in this panel). */
   onManageFeeds?: () => void;
   onNudgeDelay?: (tile: number, deltaMs: number) => void;
@@ -75,6 +70,13 @@ interface Props {
   appUpdate?: AppUpdateState;
   /** Run first-run setup again (Blitz ez-007). Current choices are kept. */
   onRunSetup?: () => void;
+}
+
+interface Props extends SectionProps {
+  reducedMotion?: boolean;
+  /** Section shown first (defaults to Data). */
+  initialTab?: SectionId;
+  onClose: () => void;
   /**
    * Windows and macOS cover the real top bar with this screen, so they pass the
    * same chrome the top bar uses. Linux, Android and the browser leave it off.
@@ -356,9 +358,6 @@ function TimingMeter({
   );
 }
 
-/** How much of the next section's tab stays in view on the phone (px). */
-const TAB_PEEK = 48;
-
 /** One tile's delay: tile radios, the knob and the follow-picture switch. */
 function StreamDelay({
   tiles,
@@ -370,8 +369,8 @@ function StreamDelay({
   tiles: TileView[];
   games: GameView[];
   touch: boolean;
-  onNudgeDelay?: Props['onNudgeDelay'];
-  onFollowPicture?: Props['onFollowPicture'];
+  onNudgeDelay?: SectionProps['onNudgeDelay'];
+  onFollowPicture?: SectionProps['onFollowPicture'];
 }) {
   const live = tiles.filter((t) => t.source);
   const [sel, setSel] = useState<number | null>(
@@ -468,38 +467,34 @@ function StreamDelay({
   );
 }
 
-export function SettingsPanel({
+/**
+ * The sections and the state behind them. The desktop's panel shows them beside its menu
+ * (`SettingsPanel`), the phone one at a time on a page of its own (`SettingsSection`).
+ */
+function useSections({
   bridge,
   settings: s,
   games = [],
   tiles = [],
-  reducedMotion = false,
-  initialTab = 'data',
-  closeLabel = 'Live',
   touch = false,
   onChange,
-  onClose,
   onManageFeeds,
   onNudgeDelay,
   onFollowPicture,
   appUpdate,
   onRunSetup,
-  titlebar = 'other',
-  maximized = false,
-  windowFocused = true,
-  onMinimize,
-  onToggleMaximize,
-  onWindowClose,
-}: Props) {
-  // Settings covers the window title bar. This strip is the drag region, and it
-  // keeps the sidebar below the macOS traffic lights. Double-click zoom is
-  // Tauri's drag-region script; don't add a second toggle.
-  const windowDrag = titlebar === 'windows' || titlebar === 'macos';
+  tab,
+  onSection,
+}: SectionProps & {
+  /** The section that is open. */
+  tab: SectionId;
+  /** A link inside a section to another one. */
+  onSection: (id: SectionId) => void;
+}) {
   const sections = SECTIONS.filter(([id]) => id !== 'upd' || (appUpdate != null && updatesShown()));
   const total = sections.length;
   /** The optional sections take the next number after the ones shown. */
   const numberOf = (id: SectionId) => String(sections.findIndex(([s]) => s === id) + 1).padStart(2, '0');
-  const [tab, setTab] = useState<SectionId>(initialTab);
   const [ytKey, setYtKey] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [srcSummary, setSrcSummary] = useState('');
@@ -541,21 +536,6 @@ export function SettingsPanel({
   useEffect(() => setSticky(s.directorStickiness), [s.directorStickiness]);
   useEffect(() => setHighlight(s.highlightDiscount), [s.highlightDiscount]);
   useEffect(() => setWmConf(s.watermarkConfidence), [s.watermarkConfidence]);
-  // Entrance motion plays once per open, never under reduced motion.
-  const [enter] = useState(!reducedMotion);
-  const [panelKey, setPanelKey] = useState(0);
-  const tabRefs = useRef<Partial<Record<SectionId, HTMLButtonElement | null>>>({});
-  // On the phone the sections are a row that scrolls sideways. A browser leaves a tab that is partly
-  // in view where it is, so bring the open one in whole, with some of its neighbour.
-  useEffect(() => {
-    const el = touch ? tabRefs.current[tab] : null;
-    const row = el?.parentElement;
-    if (!el || !row) return;
-    const at = el.getBoundingClientRect();
-    const view = row.getBoundingClientRect();
-    if (at.right + TAB_PEEK > view.right) row.scrollLeft += at.right + TAB_PEEK - view.right;
-    else if (at.left - TAB_PEEK < view.left) row.scrollLeft -= view.left - at.left + TAB_PEEK;
-  }, [touch, tab]);
 
   const save = async (patch: Partial<Settings>) => {
     setErr(null);
@@ -573,26 +553,6 @@ export function SettingsPanel({
     } catch (e) {
       setErr(errText(e));
     }
-  };
-
-  const select = (id: SectionId, focus = false) => {
-    if (id !== tab) {
-      setTab(id);
-      setPanelKey((k) => k + 1);
-    }
-    if (focus) tabRefs.current[id]?.focus();
-  };
-  const onMenuKey = (e: KeyboardEvent) => {
-    const i = sections.findIndex(([id]) => id === tab);
-    let n: number | null = null;
-    if (e.key === 'ArrowDown') n = (i + 1) % sections.length;
-    else if (e.key === 'ArrowUp') n = (i + sections.length - 1) % sections.length;
-    else if (e.key === 'Home') n = 0;
-    else if (e.key === 'End') n = sections.length - 1;
-    if (n == null) return;
-    e.preventDefault();
-    const next = sections[n];
-    if (next) select(next[0], true);
   };
 
   const delayTile = tiles.find((t) => t.source && t.featured) ?? tiles.find((t) => t.source);
@@ -615,7 +575,7 @@ export function SettingsPanel({
         bridge={bridge}
         total={total}
         games={games}
-        onOpenDelay={() => select('delay', true)}
+        onOpenDelay={() => onSection('delay')}
         onSummary={setSrcSummary}
       />
     ),
@@ -1080,6 +1040,77 @@ export function SettingsPanel({
     },
   };
 
+  return { sections, numberOf, summary, panels, err };
+}
+
+/**
+ * One section by itself, for the phone's Settings (ez-033). The page it is on has the title, the way
+ * back and the chips for the sections beside it.
+ */
+export function SettingsSection({
+  section,
+  onSection,
+  ...props
+}: SectionProps & { section: SectionId; onSection: (id: SectionId) => void }) {
+  const { panels, err } = useSections({ ...props, tab: section, onSection });
+  return (
+    <div className="set-screen">
+      <div className="set-panel in">{panels[section]()}</div>
+      {err && (
+        <p className="set-err" role="alert">
+          {err}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function SettingsPanel({
+  reducedMotion = false,
+  initialTab = 'data',
+  onClose,
+  titlebar = 'other',
+  maximized = false,
+  windowFocused = true,
+  onMinimize,
+  onToggleMaximize,
+  onWindowClose,
+  ...props
+}: Props) {
+  // Settings covers the window title bar. This strip is the drag region, and it
+  // keeps the sidebar below the macOS traffic lights. Double-click zoom is
+  // Tauri's drag-region script; don't add a second toggle.
+  const windowDrag = titlebar === 'windows' || titlebar === 'macos';
+  const [tab, setTab] = useState<SectionId>(initialTab);
+  // Entrance motion plays once per open, never under reduced motion.
+  const [enter] = useState(!reducedMotion);
+  const [panelKey, setPanelKey] = useState(0);
+  const tabRefs = useRef<Partial<Record<SectionId, HTMLButtonElement | null>>>({});
+  const select = (id: SectionId, focus = false) => {
+    if (id !== tab) {
+      setTab(id);
+      setPanelKey((k) => k + 1);
+    }
+    if (focus) tabRefs.current[id]?.focus();
+  };
+  const { sections, numberOf, summary, panels, err } = useSections({
+    ...props,
+    tab,
+    onSection: (id) => select(id, true),
+  });
+  const onMenuKey = (e: KeyboardEvent) => {
+    const i = sections.findIndex(([id]) => id === tab);
+    let n: number | null = null;
+    if (e.key === 'ArrowDown') n = (i + 1) % sections.length;
+    else if (e.key === 'ArrowUp') n = (i + sections.length - 1) % sections.length;
+    else if (e.key === 'Home') n = 0;
+    else if (e.key === 'End') n = sections.length - 1;
+    if (n == null) return;
+    e.preventDefault();
+    const next = sections[n];
+    if (next) select(next[0], true);
+  };
+
   return (
     <Dialog
       labelledBy="set-title"
@@ -1109,7 +1140,7 @@ export function SettingsPanel({
       <div className="set-side">
         <button type="button" className="fbtn sm back" aria-keyshortcuts={KEY.close} onClick={onClose}>
           <span aria-hidden="true">← </span>
-          {closeLabel}
+          Live
           <span className="sr-only">, close settings</span>
         </button>
         <KickerLine label="Control room" decorative />

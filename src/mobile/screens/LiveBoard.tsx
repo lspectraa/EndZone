@@ -1,178 +1,47 @@
 import { useRef, type ReactNode } from 'react';
-import { TeamLogo } from '../../components/TeamLogo';
-import { matchName, sportIdOf, starred } from '../../components/live/bits';
 import { ChannelCard } from '../../components/live/ChannelCard';
-import { MarqueeArt } from '../../components/live/MarqueeArt';
+import { sportIdOf } from '../../components/live/bits';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
 import { ClipArt } from '../../components/clips/ClipArt';
-import { ADD_AT_START } from '../../lib/addAtStart';
 import { listAttrs } from '../../lib/backdrop';
-import { beforeStart, BEFORE_START, startsShort, startsText } from '../../lib/beforeStart';
 import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
 import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { FOLLOW_TEXT, sameScope, type ListScope } from '../../lib/followList';
-import { kickoffLabel } from '../../lib/format';
 import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/groupGames';
-import { GAME_LIST_CAP, RECOMMENDED_TODAY, SPORT_TAB_LABELS } from '../../lib/liveConfig';
+import { GAME_LIST_CAP, RECOMMENDED_TODAY, SPORT_TAB_LABELS, SPORT_TAB_SHORT } from '../../lib/liveConfig';
 import type { LiveFilters } from '../../lib/liveFilters';
 import type { Density } from '../../lib/livePrefs';
 import { rowLooks } from '../../lib/thumb/looks';
-import { PHONE_ART } from '../../lib/thumb/sizes';
+import { PHONE_CLIP } from '../../lib/thumb/sizes';
 import type { ListFollow } from '../../lib/useFollowList';
 import { useFitNames } from '../../lib/useFitNames';
 import { useRowScroll } from '../../lib/useRowScroll';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
-import type { Clip, GameView, LinearChannel, TileView, UiSnapshot } from '../../types';
-import { Icon } from '../parts';
-import { selectable, statusLine, unplayable, UNPLAYABLE_TEXT } from '../lib/view';
-
-/** What a game on Live can do on the phone. */
-export interface LiveActions {
-  onAdd: (tile: number) => void;
-  onFind: (g: GameView) => void;
-  onOpenTile: (tile: number) => void;
-  onDetails: (g: GameView) => void;
-  onToggleSelect: (g: GameView) => void;
-  onToggleTeam: (team: FavoriteTeam) => void;
-}
-
-/** The phone's own Live context: what is on screen and which games are being looked up. */
-export interface LiveCtx {
-  snap: UiSnapshot;
-  shown: number[];
-  finding: ReadonlySet<string>;
-  selected: ReadonlySet<string>;
-  /** The selection already fills every free screen, so no other game can be picked. */
-  full?: boolean;
-  favorites: readonly FavoriteTeam[];
-  /** Marked Add at game start (ez-020). */
-  addsAtStart?: (g: GameView) => boolean;
-  a: LiveActions;
-}
-
-function tileOf(snap: UiSnapshot, g: GameView): TileView | undefined {
-  return snap.tiles.find((t) => t.gameId === g.id && t.source);
-}
-
-function SelectBox({ g, c }: { g: GameView; c: LiveCtx }) {
-  if (!selectable(g, c)) return null;
-  const on = c.selected.has(g.id);
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={on}
-      aria-disabled={!on && c.full ? true : undefined}
-      className="m-sel"
-      aria-label={`Select ${matchName(g)}`}
-      onClick={() => c.a.onToggleSelect(g)}
-    >
-      <span aria-hidden="true">{on ? <Icon name="check" /> : null}</span>
-    </button>
-  );
-}
-
-/**
- * On screen · Add · Find · can't play here. The same rule as the game rows had. Find waits for the
- * game's scheduled start and shows it until then (ez-035).
- */
-export function GameAction({ g, c }: { g: GameView; c: LiveCtx }) {
-  const tile = tileOf(c.snap, g);
-  const on = tile ? c.shown.includes(tile.index) : false;
-  const why = tile ? unplayable(tile) : null;
-  const name = `${g.away.abbr}–${g.home.abbr}`;
-  if (tile && on) {
-    return (
-      <button
-        type="button"
-        className="m-gact on"
-        onClick={() => c.a.onOpenTile(tile.index)}
-        aria-label={`Tile ${tile.index + 1}, on screen. Watch`}
-      >
-        <Icon name="check" />
-        <small>T{tile.index + 1}</small>
-      </button>
-    );
-  }
-  if (tile && why) {
-    return (
-      <span className="m-gact off" title={UNPLAYABLE_TEXT[why]}>
-        <small>{why === 'desktop_only' ? 'Desktop' : 'mpv'}</small>
-        <span className="sr-only">{UNPLAYABLE_TEXT[why]}</span>
-      </span>
-    );
-  }
-  if (tile) {
-    return (
-      <button
-        type="button"
-        className="m-gact"
-        onClick={() => c.a.onAdd(tile.index)}
-        aria-label={`Put ${name} on screen`}
-      >
-        <Icon name="plus" />
-        <small>Add</small>
-      </button>
-    );
-  }
-  if (beforeStart(g, c.snap.now)) {
-    return (
-      <button
-        type="button"
-        className="m-gact soon"
-        disabled
-        aria-label={`${startsText(g, c.snap.now)}: ${name}`}
-      >
-        <small>{BEFORE_START.starts}</small>
-        <small>{startsShort(g, c.snap.now)}</small>
-      </button>
-    );
-  }
-  const pending = c.finding.has(g.id);
-  return (
-    <button
-      type="button"
-      className="m-gact"
-      disabled={pending || g.status === 'final'}
-      onClick={() => c.a.onFind(g)}
-      aria-label={`Find a stream for ${name}`}
-    >
-      <Icon name="plug" />
-      <small>{pending ? '…' : 'Find'}</small>
-    </button>
-  );
-}
-
-function StarBtn({ team, g, c }: { team: GameView['home']; g: GameView; c: LiveCtx }) {
-  const sportId = sportIdOf(g);
-  const on = starred(c.favorites, sportId, team.id);
-  return (
-    <button
-      type="button"
-      className={`m-star${on ? ' on' : ''}`}
-      aria-pressed={on}
-      aria-label={`${on ? 'Unfavorite' : 'Favorite'} ${team.name}`}
-      onClick={() => c.a.onToggleTeam({ id: team.id, name: team.name, abbr: team.abbr, sport: sportId })}
-    >
-      <Icon name={on ? 'starOn' : 'star'} />
-    </button>
-  );
-}
+import type { Clip, GameView, LinearChannel } from '../../types';
+import { ChipRail, Choices, RailChip, RemoveChip, SectionHead } from '../chrome';
+import { Icon, Sheet, Switch } from '../parts';
+import { PhoneGameCard, PhoneGameRow, type LiveCtx } from './GameCard';
 
 // ---------------------------------------------------------------------------------------------
-// Filter bar: sport tabs, status and league/conference chips, jump links (portrait only; S10).
+// Filters: one rail of chips on each view, and everything else in one sheet (ez-033)
 // ---------------------------------------------------------------------------------------------
 
-const JUMP_TODAY = 'm-sec-today';
-const JUMP_CLIPS = 'm-sec-clips';
-const JUMPS: { id: string; label: string }[] = [
-  { id: 'm-sec-teams', label: 'Your teams' },
-  { id: JUMP_TODAY, label: RECOMMENDED_TODAY.title },
-  { id: JUMP_CLIPS, label: CLIP_TEXT.title },
-  { id: 'm-sec-games', label: 'All games' },
-  { id: 'm-sec-channels', label: 'Channels' },
-];
+/** The rail of All games. "All live" is every game, the ones that are on first (the locked design). */
+const RAIL_LISTS = {
+  all: 'All live',
+  live: 'Live only',
+  later: 'Upcoming',
+  final: 'Final',
+} as const satisfies Record<LiveFilters['status'], string>;
+
+/** The same four in the Filters sheet, each with its count. */
+const SHEET_LISTS = {
+  all: 'All',
+  live: 'Live',
+  later: 'Upcoming',
+  final: 'Final',
+} as const satisfies Record<LiveFilters['status'], string>;
 
 function confLabel(id: string): string {
   if (id === 'all') return 'All';
@@ -181,88 +50,197 @@ function confLabel(id: string): string {
   return id;
 }
 
-export function PhoneFilterBar({
+/** Live's rail: the sports, then a conference that is picked, then the rest of the filters. */
+export function SportRail({
+  tabs,
+  filters,
+  onChange,
+  onFilters,
+}: {
+  tabs: readonly SportTab[];
+  filters: LiveFilters;
+  onChange: (next: LiveFilters) => void;
+  onFilters: () => void;
+}) {
+  return (
+    <ChipRail label="Filters for this page">
+      {tabs.length > 1 && (
+        <span role="group" aria-label="Sport">
+          {tabs.map((tab) => (
+            <RailChip
+              key={tab}
+              on={filters.sport === tab}
+              onClick={() => onChange({ ...filters, sport: tab, conf: 'all' })}
+            >
+              {SPORT_TAB_SHORT[tab]}
+            </RailChip>
+          ))}
+        </span>
+      )}
+      <PickedConf filters={filters} onChange={onChange} />
+      <FiltersChip onClick={onFilters} />
+    </ChipRail>
+  );
+}
+
+/** All games' rail: back to Live, which games, then the filters that are on. */
+export function GamesRail({
+  filters,
+  onChange,
+  onBack,
+  onFilters,
+}: {
+  filters: LiveFilters;
+  onChange: (next: LiveFilters) => void;
+  onBack: () => void;
+  onFilters: () => void;
+}) {
+  const lists: LiveFilters['status'][] = filters.status === 'live' ? ['all', 'live'] : ['all'];
+  return (
+    <ChipRail label="Filters for this page">
+      <RailChip name="Back to Live" onClick={onBack}>
+        <span aria-hidden="true">‹</span> Live
+      </RailChip>
+      <span role="group" aria-label="Status">
+        {[...lists, 'final' as const, 'later' as const].map((id) => (
+          <RailChip
+            key={id}
+            tone="amber"
+            on={filters.status === id}
+            onClick={() => onChange({ ...filters, status: id })}
+          >
+            {RAIL_LISTS[id]}
+          </RailChip>
+        ))}
+      </span>
+      {filters.sport !== 'all' && (
+        <RemoveChip
+          label={SPORT_TAB_SHORT[filters.sport]}
+          onClick={() => onChange({ ...filters, sport: 'all', conf: 'all' })}
+        />
+      )}
+      <PickedConf filters={filters} onChange={onChange} />
+      <FiltersChip onClick={onFilters} />
+    </ChipRail>
+  );
+}
+
+function PickedConf({ filters, onChange }: { filters: LiveFilters; onChange: (next: LiveFilters) => void }) {
+  if (filters.conf === 'all') return null;
+  return <RemoveChip label={confLabel(filters.conf)} onClick={() => onChange({ ...filters, conf: 'all' })} />;
+}
+
+function FiltersChip({ onClick }: { onClick: () => void }) {
+  return (
+    <RailChip menu onClick={onClick}>
+      <Icon name="sliders" /> Filters
+    </RailChip>
+  );
+}
+
+export interface PhoneGamesView {
+  group: GroupMode;
+  density: Density;
+  mineFirst: boolean;
+}
+
+/** Everything the page can be narrowed by, and how All games is laid out. */
+export function FilterSheet({
   tabs,
   filters,
   counts,
   conferences,
-  today = false,
-  clips = false,
+  games,
+  view,
+  filtered,
   onChange,
-  onJump,
+  onView,
+  onClear,
+  onClose,
 }: {
   tabs: readonly SportTab[];
   filters: LiveFilters;
   counts: { all: number; live: number; later: number; final: number };
   conferences: readonly string[];
-  /** Recommended today is on the page, so its jump link has somewhere to go. */
-  today?: boolean;
-  /** The Clips section is on the page. */
-  clips?: boolean;
+  /** The games on the page. Without a conference in them, grouping by one is not offered. */
+  games: readonly GameView[];
+  view: PhoneGamesView;
+  filtered: boolean;
   onChange: (next: LiveFilters) => void;
-  onJump: (id: string) => void;
+  onView: (next: PhoneGamesView) => void;
+  onClear: () => void;
+  onClose: () => void;
 }) {
-  const status: { id: LiveFilters['status']; name: string }[] = [
-    { id: 'all', name: `All ${counts.all}` },
-    { id: 'live', name: `Live ${counts.live}` },
-    { id: 'later', name: `Later ${counts.later}` },
-    { id: 'final', name: `Final ${counts.final}` },
+  const conf = groupControlLabel(games) === 'Conference';
+  const modes: { id: GroupMode; label: string }[] = [
+    { id: 'league', label: 'League' },
+    { id: 'status', label: 'Status' },
+    ...(conf ? [{ id: 'conf' as const, label: 'Conference' }] : []),
+    { id: 'time', label: 'Start time' },
   ];
   return (
-    <>
-      <section className="m-fbar" aria-label="Filters for this page">
-        {tabs.length > 1 && (
-          <div className="m-fbar-row tabs" role="group" aria-label="Sport">
-            {tabs.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                aria-pressed={filters.sport === tab}
-                onClick={() => onChange({ ...filters, sport: tab, conf: 'all' })}
-              >
-                {SPORT_TAB_LABELS[tab]}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="m-fbar-row">
-          <span role="group" aria-label="Status">
-            {status.map((row) => (
-              <button
-                key={row.id}
-                type="button"
-                aria-pressed={filters.status === row.id}
-                onClick={() => onChange({ ...filters, status: row.id })}
-              >
-                {row.name}
-              </button>
-            ))}
-          </span>
-          <span className="m-fbar-sep" aria-hidden="true" />
-          <span role="group" aria-label="League or conference">
-            {conferences.map((id) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={filters.conf === id}
-                onClick={() => onChange({ ...filters, conf: id })}
-              >
-                {confLabel(id)}
-              </button>
-            ))}
-          </span>
-        </div>
-      </section>
-      {/* Under the sticky chips, so the bar stays two rows high while it is stuck. */}
-      <nav className="m-fbar-jump" aria-label="Jump to a section">
-        {JUMPS.filter((j) => (today || j.id !== JUMP_TODAY) && (clips || j.id !== JUMP_CLIPS)).map((j) => (
-          <button key={j.id} type="button" onClick={() => onJump(j.id)}>
-            {j.label}
-          </button>
-        ))}
-      </nav>
-    </>
+    <Sheet id="m-filters" title="Filters" kicker="Live" onClose={onClose} className="m-insheet">
+      {tabs.length > 1 && (
+        <Choices
+          label="Sport"
+          options={tabs.map((id) => ({ id, label: SPORT_TAB_LABELS[id] }))}
+          value={filters.sport}
+          onPick={(sport) => onChange({ ...filters, sport, conf: 'all' })}
+        />
+      )}
+      <Choices
+        label="League or conference"
+        options={conferences.map((id) => ({ id, label: confLabel(id) }))}
+        value={filters.conf}
+        onPick={(id) => onChange({ ...filters, conf: id })}
+      />
+      <Choices
+        label="Games in All games"
+        options={(['all', 'live', 'later', 'final'] as const).map((id) => ({
+          id,
+          label: `${SHEET_LISTS[id]} ${counts[id]}`,
+        }))}
+        value={filters.status}
+        onPick={(status) => onChange({ ...filters, status })}
+      />
+      <Choices
+        label="Group by"
+        options={modes}
+        value={groupMode(games, view.group)}
+        onPick={(group) => onView({ ...view, group })}
+      />
+      <Choices
+        label="Density"
+        options={[
+          { id: 'cards', label: 'Cards' },
+          { id: 'rows', label: 'Rows' },
+        ]}
+        value={view.density}
+        onPick={(density) => onView({ ...view, density })}
+      />
+      <div className="m-fset">
+        <Switch
+          label="Your teams first"
+          sub="Games of the teams you follow lead All games"
+          checked={view.mineFirst}
+          onChange={(mineFirst) => onView({ ...view, mineFirst })}
+        />
+      </div>
+      <div className="m-fset-end">
+        <button type="button" className="m-btn sm ghost" disabled={!filtered} onClick={onClear}>
+          Clear filters
+        </button>
+        <button type="button" className="m-btn sm pri" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </Sheet>
   );
+}
+
+/** As on the desktop: without conferences in the games, that choice would only repeat League. */
+function groupMode(games: readonly GameView[], group: GroupMode): GroupMode {
+  return group === 'conf' && groupControlLabel(games) !== 'Conference' ? 'league' : group;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -302,14 +280,15 @@ export function PhoneChannels({
   useFitNames(list, rows.map((row) => row.channel.name).join('\n'));
   return (
     <section className="m-lsec" id="m-sec-channels" aria-labelledby="m-ch-h">
-      <h2 id="m-ch-h" className="m-cardh">
-        Channels{' '}
-        {channels.length > 0 && (
-          <small>
-            {channels.length} {channels.length === 1 ? 'channel' : 'channels'}
-          </small>
-        )}
-      </h2>
+      <SectionHead
+        id="m-ch-h"
+        title="Channels"
+        note={
+          channels.length > 0
+            ? `${channels.length} ${channels.length === 1 ? 'channel' : 'channels'}`
+            : undefined
+        }
+      />
       {channels.length === 0 ? (
         <div className="m-lnote">
           <p>Save an add-on in Settings › Sources. Its channels are listed here.</p>
@@ -321,12 +300,12 @@ export function PhoneChannels({
       ) : (
         <>
           <div className="m-chips" role="group" aria-label="Which channels">
-            <button type="button" aria-pressed={!pinnedOnly} onClick={() => onPinnedOnly(false)}>
+            <RailChip tone="amber" on={!pinnedOnly} onClick={() => onPinnedOnly(false)}>
               All
-            </button>
-            <button type="button" aria-pressed={pinnedOnly} onClick={() => onPinnedOnly(true)}>
+            </RailChip>
+            <RailChip tone="amber" on={pinnedOnly} onClick={() => onPinnedOnly(true)}>
               Pinned {pinned.length}
-            </button>
+            </RailChip>
           </div>
           {rows.length === 0 && <p className="m-empty">No channel matches these filters.</p>}
           <ul ref={list} className="m-chlist" role="list">
@@ -356,7 +335,7 @@ export function PhoneChannels({
 }
 
 // ---------------------------------------------------------------------------------------------
-// Your teams · Recommended today
+// Recommended today · Your teams · Clips
 // ---------------------------------------------------------------------------------------------
 
 function gameForTeam(team: FavoriteTeam, games: readonly GameView[]): GameView | undefined {
@@ -367,15 +346,27 @@ function gameForTeam(team: FavoriteTeam, games: readonly GameView[]): GameView |
 }
 
 /**
- * A sideways row of TV cards. Touch replaces controller focus on the phone (no focus navigation
+ * A sideways row of cards. Touch replaces controller focus on the phone (no focus navigation
  * runs there), so the row and its cards carry no `data-focus-*` stops.
  */
-function PhoneCardRow({ children }: { children: ReactNode }) {
+export function CardRow({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLUListElement>(null);
   useRowScroll(ref);
   return (
     <ul ref={ref} className="m-gcards m-row">
       {children}
+    </ul>
+  );
+}
+
+/** Two cards side by side, three in landscape. */
+function CardGrid({ games, c }: { games: readonly GameView[]; c: LiveCtx }) {
+  const looks = rowLooks(games.map((g) => g.id));
+  return (
+    <ul className="m-cardgrid">
+      {games.map((g, i) => (
+        <PhoneGameCard key={g.id} g={g} c={c} look={looks[i] ?? 0} />
+      ))}
     </ul>
   );
 }
@@ -392,18 +383,16 @@ export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: Li
   const looks = rowLooks(cards.map((g) => g.id));
   return (
     <section className="m-lsec" id="m-sec-teams" aria-labelledby="m-teams-h">
-      <h2 id="m-teams-h" className="m-cardh">
-        Your teams <small>starred</small>
-      </h2>
+      <SectionHead id="m-teams-h" title="Your teams" note="starred" />
       {c.favorites.length === 0 ? (
-        <p className="m-empty">Star a team on a game card to follow it here.</p>
+        <p className="m-empty">Favorite a team in a game’s … menu to follow it here.</p>
       ) : null}
       {cards.length > 0 ? (
-        <PhoneCardRow>
+        <CardRow>
           {cards.map((g, i) => (
-            <PhoneGameCard key={g.id} g={g} c={c} col={i} look={looks[i] ?? 0} />
+            <PhoneGameCard key={g.id} g={g} c={c} look={looks[i] ?? 0} />
           ))}
-        </PhoneCardRow>
+        </CardRow>
       ) : null}
     </section>
   );
@@ -415,8 +404,8 @@ export interface PhoneFollow {
   onGoWatch: () => void;
 }
 
-/** Under a list's title: watch it in the multiview, or go to it and stop while it is followed. */
-function FollowRow({
+/** Beside a list's title: watch it in the multiview, or go to it and stop while it is followed. */
+function FollowLinks({
   scope,
   title,
   list,
@@ -425,12 +414,12 @@ function FollowRow({
 }: PhoneFollow & { scope: ListScope; title: string }) {
   const on = list.followed != null && sameScope(list.followed.scope, scope);
   return (
-    <div className="m-gsec-a">
+    <span className="m-gsec-a">
       {on ? (
         <>
           <button
             type="button"
-            className="m-btn sm pri"
+            className="m-linkb on"
             aria-label={`${FOLLOW_TEXT.watching} ${title}, go to the multiview`}
             onClick={onGoWatch}
           >
@@ -438,7 +427,7 @@ function FollowRow({
           </button>
           <button
             type="button"
-            className="m-btn sm"
+            className="m-linkb"
             aria-label={`${FOLLOW_TEXT.stop} following ${title}`}
             onClick={list.stop}
           >
@@ -448,23 +437,24 @@ function FollowRow({
       ) : (
         <button
           type="button"
-          className="m-btn sm"
+          className="m-linkb"
           aria-label={`${FOLLOW_TEXT.watch}: ${title}`}
           onClick={() => onWatch(scope)}
         >
           {FOLLOW_TEXT.watch}
         </button>
       )}
-    </div>
+    </span>
   );
 }
 
-/** Recommended today (ez-021): one sideways row of cards for each part of the day. */
+/** Recommended today (ez-021): a grid of cards for each part of the day, right under the hero. */
 export function PhoneDayLists({
   lists,
   c,
   follow = null,
   chips = { sport: 'all', conf: 'all' },
+  onAllGames,
 }: {
   lists: readonly DayList[];
   c: LiveCtx;
@@ -472,30 +462,90 @@ export function PhoneDayLists({
   follow?: PhoneFollow | null;
   /** The page's sport and conference chips. */
   chips?: Pick<ListScope, 'sport' | 'conf'>;
+  onAllGames?: () => void;
 }) {
   if (lists.length === 0) return null;
+  const playing = c.snap.tiles.filter((t) => t.source);
   return (
-    <section className="m-lsec" id="m-sec-today" aria-labelledby="m-today-h">
-      <h2 id="m-today-h" className="m-cardh">
-        {RECOMMENDED_TODAY.title} <small>{RECOMMENDED_TODAY.phoneNote}</small>
-      </h2>
-      {lists.map((list) => {
-        const looks = rowLooks(list.games.map((g) => g.id));
-        return (
-          <section key={list.id} className="m-gsec" aria-label={list.title}>
-            <h3 className="m-gsec-h">
+    <section className="m-lsec m-today" id="m-sec-today" aria-labelledby="m-today-h">
+      <SectionHead
+        id="m-today-h"
+        title={RECOMMENDED_TODAY.title}
+        note={RECOMMENDED_TODAY.phoneNote}
+        action={onAllGames ? { label: 'All games', onClick: onAllGames } : null}
+      />
+      {lists.map((list) => (
+        <section key={list.id} className="m-gsec" aria-label={list.title} {...listAttrs(list.games, playing)}>
+          <div className="m-gsec-h">
+            <h3>
               {list.title} <small>{dayListCount(list)}</small>
             </h3>
-            {follow && <FollowRow scope={{ list: list.id, ...chips }} title={list.title} {...follow} />}
-            <PhoneCardRow>
-              {list.games.map((g, i) => (
-                <PhoneGameCard key={g.id} g={g} c={c} col={i} look={looks[i] ?? 0} />
-              ))}
-            </PhoneCardRow>
-          </section>
-        );
-      })}
+            {follow && <FollowLinks scope={{ list: list.id, ...chips }} title={list.title} {...follow} />}
+          </div>
+          <CardGrid games={list.games} c={c} />
+        </section>
+      ))}
     </section>
+  );
+}
+
+/** In its place when nothing is on or still to come today: the first few of all the games. */
+export function PhoneSomeGames({
+  games,
+  c,
+  onAllGames,
+}: {
+  games: readonly GameView[];
+  c: LiveCtx;
+  onAllGames: () => void;
+}) {
+  if (games.length === 0) return null;
+  return (
+    <section
+      className="m-lsec m-today"
+      id="m-sec-games"
+      aria-labelledby="m-some-h"
+      {...listAttrs(
+        games,
+        c.snap.tiles.filter((t) => t.source),
+      )}
+    >
+      <SectionHead
+        id="m-some-h"
+        title="All games"
+        note={games.length}
+        action={{ label: 'See all', name: 'See all games', onClick: onAllGames }}
+      />
+      <CardGrid games={games.slice(0, GAME_LIST_CAP.phoneCards)} c={c} />
+    </section>
+  );
+}
+
+/** One clip: its art, its title and its line. The same card on Live and on News. */
+export function ClipCard({
+  clip,
+  games,
+  now,
+  look,
+  width = PHONE_CLIP.w,
+  onPlay,
+}: {
+  clip: Clip;
+  games: readonly GameView[];
+  now: number;
+  look?: number;
+  /** The width its art is drawn for. */
+  width?: number;
+  onPlay: (id: string) => void;
+}) {
+  return (
+    <li className="m-clipcard">
+      <button type="button" className="m-clip" aria-label={clipName(clip)} onClick={() => onPlay(clip.id)}>
+        <ClipArt clip={clip} game={games.find((g) => g.id === clip.gameId)} width={width} look={look} />
+        <span className="clip-title">{clip.title}</span>
+        <small className="clip-sub">{clipLine(clip, now)}</small>
+      </button>
+    </li>
   );
 }
 
@@ -506,6 +556,7 @@ export function PhoneClips({
   games,
   now,
   onPlay,
+  onAll,
   onSettings,
 }: {
   strip: ClipStrip;
@@ -513,6 +564,8 @@ export function PhoneClips({
   games: readonly GameView[];
   now: number;
   onPlay: (id: string) => void;
+  /** The list of all of them (News › Clips). Omitted where this is it. */
+  onAll?: () => void;
   /** Settings › News & clips. */
   onSettings: () => void;
 }) {
@@ -520,31 +573,20 @@ export function PhoneClips({
   const looks = rowLooks(clips.map((c) => c.id));
   return (
     <section className="m-lsec" id="m-sec-clips" aria-labelledby="m-clips-h">
-      <h2 id="m-clips-h" className="m-cardh">
-        {CLIP_TEXT.title} {strip === 'list' ? <small>{CLIP_TEXT.phoneNote}</small> : null}
-      </h2>
+      <SectionHead
+        id="m-clips-h"
+        title={CLIP_TEXT.title}
+        note={strip === 'list' ? CLIP_TEXT.phoneNote : undefined}
+        action={
+          strip === 'list' && onAll ? { label: 'See all', name: 'See all clips', onClick: onAll } : null
+        }
+      />
       {strip === 'list' ? (
-        <PhoneCardRow>
+        <CardRow>
           {clips.map((clip, i) => (
-            <li key={clip.id} className="m-tv">
-              <button
-                type="button"
-                className="m-clip"
-                aria-label={clipName(clip)}
-                onClick={() => onPlay(clip.id)}
-              >
-                <ClipArt
-                  clip={clip}
-                  game={games.find((g) => g.id === clip.gameId)}
-                  width={PHONE_ART.w}
-                  look={looks[i]}
-                />
-                <span className="clip-title">{clip.title}</span>
-                <small className="clip-sub">{clipLine(clip, now)}</small>
-              </button>
-            </li>
+            <ClipCard key={clip.id} clip={clip} games={games} now={now} look={looks[i]} onPlay={onPlay} />
           ))}
-        </PhoneCardRow>
+        </CardRow>
       ) : (
         <div className="m-lnote">
           <p>{CLIP_TEXT.empty}</p>
@@ -558,14 +600,8 @@ export function PhoneClips({
 }
 
 // ---------------------------------------------------------------------------------------------
-// All games: Group by, Cards or Rows, Your teams first, capped groups
+// All games: its own view of the Live tab, in capped groups
 // ---------------------------------------------------------------------------------------------
-
-export interface PhoneGamesView {
-  group: GroupMode;
-  density: Density;
-  mineFirst: boolean;
-}
 
 export function PhoneAllGames({
   games,
@@ -575,10 +611,8 @@ export function PhoneAllGames({
   filtered,
   offSeason = [],
   c,
-  onView,
   onExpand,
   onClear,
-  tray,
 }: {
   games: readonly GameView[];
   view: PhoneGamesView;
@@ -588,16 +622,10 @@ export function PhoneAllGames({
   /** Followed leagues with no games today, as a plain strip in League mode. */
   offSeason?: readonly LeagueTab[];
   c: LiveCtx;
-  onView: (next: PhoneGamesView) => void;
   onExpand: (key: string) => void;
   onClear: () => void;
-  /** The "N on screen · Open" tray, sticky at the bottom of this section. */
-  tray?: ReactNode;
 }) {
-  // As on the desktop: without conferences in the games, that choice would only repeat League.
-  const conferences = groupControlLabel(games) === 'Conference';
-  const group: GroupMode = view.group === 'conf' && !conferences ? 'league' : view.group;
-  const groups = groupBy(games, group, {
+  const groups = groupBy(games, groupMode(games, view.group), {
     mineFirst: view.mineFirst,
     sport,
     favorites: c.favorites,
@@ -605,62 +633,13 @@ export function PhoneAllGames({
     offSeason,
   });
   const playing = c.snap.tiles.filter((t) => t.source);
-  const cap = view.density === 'rows' ? GAME_LIST_CAP.phoneRows : GAME_LIST_CAP.phoneCards;
-  const modes: { id: GroupMode; label: string }[] = [
-    { id: 'league', label: 'League' },
-    { id: 'status', label: 'Status' },
-    ...(conferences ? [{ id: 'conf' as const, label: 'Conference' }] : []),
-    { id: 'time', label: 'Start time' },
-  ];
+  const cards = view.density === 'cards';
+  const cap = cards ? GAME_LIST_CAP.phoneCards : GAME_LIST_CAP.phoneRows;
   return (
-    <section className="m-games m-lsec" id="m-sec-games" aria-labelledby="m-games-t">
-      <h2 className="m-cardh" id="m-games-t">
-        All games <small>{games.length}</small>
-      </h2>
-      <div className="m-gtool">
-        <div className="m-chips" role="group" aria-label="Group by">
-          {modes.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              aria-pressed={group === m.id}
-              onClick={() => onView({ ...view, group: m.id })}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-        <div className="m-chips">
-          <button
-            type="button"
-            aria-pressed={view.mineFirst}
-            onClick={() => onView({ ...view, mineFirst: !view.mineFirst })}
-          >
-            Your teams first
-          </button>
-          <span role="group" aria-label="Density">
-            <button
-              type="button"
-              aria-pressed={view.density === 'cards'}
-              onClick={() => onView({ ...view, density: 'cards' })}
-            >
-              Cards
-            </button>
-            <button
-              type="button"
-              aria-pressed={view.density === 'rows'}
-              onClick={() => onView({ ...view, density: 'rows' })}
-            >
-              Rows
-            </button>
-          </span>
-          {filtered && (
-            <button type="button" onClick={onClear}>
-              Clear filters
-            </button>
-          )}
-        </div>
-      </div>
+    <section className="m-games" id="m-sec-games" aria-labelledby="m-games-t">
+      <h1 className="sr-only" id="m-games-t">
+        All games
+      </h1>
       {games.length === 0 &&
         (filtered ? (
           <div className="m-lnote">
@@ -689,112 +668,38 @@ export function PhoneAllGames({
         const { shown, rest } = GAME_LIST_CAP.enabled
           ? capGroup(grp.games, cap, open)
           : { shown: grp.games, rest: 0 };
-        const looks = rowLooks(shown.map((g) => g.id));
-        const cards = view.density === 'cards';
+        const more = rest > 0 ? `Show ${rest} more` : open && grp.games.length > cap ? 'Show fewer' : null;
         return (
           <section key={grp.key} className="m-gsec" aria-label={grp.title} {...listAttrs(grp.games, playing)}>
-            <h3 className="m-gsec-h">
-              {grp.title} <small>{grp.games.length}</small>
-            </h3>
+            <div className="m-gsec-h">
+              <h2>{grp.title}</h2>
+              <span className="m-gsec-a">
+                {more && (
+                  <button
+                    type="button"
+                    className="m-linkb"
+                    aria-expanded={open}
+                    aria-label={`${more} · ${grp.title}`}
+                    onClick={() => onExpand(grp.key)}
+                  >
+                    {more}
+                  </button>
+                )}
+                <small>{grp.games.length}</small>
+              </span>
+            </div>
             {cards ? (
-              <PhoneCardRow>
-                {shown.map((g, i) => (
-                  <PhoneGameCard key={g.id} g={g} c={c} col={i} look={looks[i] ?? 0} />
-                ))}
-              </PhoneCardRow>
+              <CardGrid games={shown} c={c} />
             ) : (
-              <ul>
+              <ul className="m-growlist">
                 {shown.map((g) => (
                   <PhoneGameRow key={g.id} g={g} c={c} />
                 ))}
               </ul>
             )}
-            {rest > 0 && (
-              <button type="button" className="m-btn sm ghost m-gmore" onClick={() => onExpand(grp.key)}>
-                Show {rest} more · {grp.title}
-              </button>
-            )}
-            {open && grp.games.length > cap && (
-              <button type="button" className="m-btn sm ghost m-gmore" onClick={() => onExpand(grp.key)}>
-                Show fewer
-              </button>
-            )}
           </section>
         );
       })}
-      {tray}
     </section>
-  );
-}
-
-function PhoneGameRow({ g, c }: { g: GameView; c: LiveCtx }) {
-  const tile = tileOf(c.snap, g);
-  const on = tile ? c.shown.includes(tile.index) : false;
-  const hide = g.status === 'scheduled' || !!g.scorePending;
-  const team = (tm: GameView['home'], s: number, o: number) => (
-    <span className={`tm${!hide && s < o ? ' trail' : ''}`}>
-      <TeamLogo team={tm} size={24} />
-      {tm.rank ? <sup>{tm.rank}</sup> : null}
-      <b>{tm.abbr}</b>
-      <s>{hide ? '' : s}</s>
-    </span>
-  );
-  const tag = g.redZone ? 'Red zone' : g.breakState === 'break' ? 'Break' : null;
-  return (
-    <li className={`m-grow${on ? ' on' : ''}${c.selected.has(g.id) ? ' picked' : ''}`}>
-      <SelectBox g={g} c={c} />
-      <button type="button" className="m-grow-teams" onClick={() => c.a.onDetails(g)}>
-        {team(g.away, g.awayScore, g.homeScore)}
-        {team(g.home, g.homeScore, g.awayScore)}
-        <span className="sr-only">
-          Details for {g.away.abbr}–{g.home.abbr}
-        </span>
-      </button>
-      <span className="m-grow-st">
-        <b>{g.status === 'scheduled' ? kickoffLabel(g.startsAt) : statusLine(g, tile, c.snap.now)}</b>
-        {tag && <span className={`m-tag${tag === 'Break' ? ' ghost' : ''}`}>{tag}</span>}
-        {c.addsAtStart?.(g) && <span className="m-tag am">{ADD_AT_START.tag}</span>}
-      </span>
-      <GameAction g={g} c={c} />
-    </li>
-  );
-}
-
-function PhoneGameCard({ g, c, col, look }: { g: GameView; c: LiveCtx; col: number; look: number }) {
-  const tile = tileOf(c.snap, g);
-  const on = tile ? c.shown.includes(tile.index) : false;
-  return (
-    <li
-      className={`m-tv${on ? ' on' : ''}${c.selected.has(g.id) ? ' picked' : ''}`}
-      data-col={col}
-      data-look={look}
-    >
-      <MarqueeArt game={g} look={look} width={PHONE_ART.w} height={PHONE_ART.h} now={c.snap.now} />
-      <p className="m-tv-names">
-        <span>
-          {g.away.rank ? <sup>{g.away.rank}</sup> : null}
-          <span>{g.away.name}</span>
-        </span>
-        <span>
-          {g.home.rank ? <sup>{g.home.rank}</sup> : null}
-          <span>{g.home.name}</span>
-        </span>
-      </p>
-      {c.addsAtStart?.(g) && <span className="m-tag am m-tv-start">{ADD_AT_START.tag}</span>}
-      <div className="m-tv-f">
-        <SelectBox g={g} c={c} />
-        <StarBtn team={g.away} g={g} c={c} />
-        <StarBtn team={g.home} g={g} c={c} />
-        <button
-          type="button"
-          className="m-btn xs ghost"
-          aria-label={`Details for ${g.away.abbr}–${g.home.abbr}`}
-          onClick={() => c.a.onDetails(g)}
-        >
-          Details
-        </button>
-        <GameAction g={g} c={c} />
-      </div>
-    </li>
   );
 }
