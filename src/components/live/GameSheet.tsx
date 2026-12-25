@@ -1,6 +1,7 @@
 import type { Bridge } from '../../bridge/types';
 import type { GameDetail, GameView, LinearChannel, NewsCard, TileScore } from '../../types';
 import { ADD_AT_START } from '../../lib/addAtStart';
+import { beforeStart, startsText } from '../../lib/beforeStart';
 import { directorScoreFor } from '../../lib/directorScore';
 import { sportLabel } from '../../lib/format';
 import { MATCHUP_TEXT, partsOf, phaseOf } from '../../lib/matchup';
@@ -18,7 +19,8 @@ import { StatsPanel } from './StatsPanel';
 
 /**
  * The game page (ez-023), opened from any game on Live. Before the start it is the matchup; once
- * the game is on or over, its numbers come first. Catch me up arrives with a later section.
+ * the game is on or over, its numbers come first. Catch me up arrives with a later section. Watch
+ * waits for the scheduled start (ez-035).
  */
 export function GameSheet({
   game,
@@ -64,6 +66,7 @@ export function GameSheet({
   const title = matchName(game);
   const detail = useGameDetail(bridge, game.id, detailRev) ?? held;
   const phase = phaseOf(game);
+  const early = beforeStart(game, now);
   const parts = partsOf(phase, detail?.matchup);
   const columns = (
     <>
@@ -80,7 +83,7 @@ export function GameSheet({
       onClose={onClose}
       surface="panel live-sheet"
       backLayer={BACK.gameSheet}
-      initialFocus=".gp-act .fbtn.pri:not(:disabled)"
+      initialFocus=".gp-act .fbtn:not(:disabled)"
     >
       <header className="gp-top">
         <p className="gp-kick">
@@ -101,8 +104,8 @@ export function GameSheet({
             Watching
           </button>
         ) : (
-          <button type="button" className="fbtn pri" disabled={pending} onClick={() => onPlay(game)}>
-            {pending ? 'Finding a stream' : 'Watch'}
+          <button type="button" className="fbtn pri" disabled={pending || early} onClick={() => onPlay(game)}>
+            {early ? startsText(game, now) : pending ? 'Finding a stream' : 'Watch'}
           </button>
         )}
         {atStart ? (

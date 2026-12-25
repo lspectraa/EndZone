@@ -183,7 +183,7 @@ describe('Add at game start on the desktop', () => {
     expect(screen.queryByText('Adds at start')).toBeNull();
     const sheet = await openSheet(user);
     expect(within(sheet).queryByRole('button', { name: 'Add at game start' })).toBeNull();
-    expect(within(sheet).getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: /^Starts / })).toBeDisabled();
     await push(board(started()));
     expect(bridge.watchGame).not.toHaveBeenCalled();
   });

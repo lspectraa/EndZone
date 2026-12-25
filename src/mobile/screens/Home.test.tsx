@@ -68,12 +68,6 @@ describe('phone Home: the featured game', () => {
     const hero = show(snapshot({ games, tiles }));
     expect(hero).toHaveAccessibleName(/BBB/);
     expect(within(hero).queryByText('Two-minute drill')).toBeNull();
-    const worth = screen.getByRole('region', { name: /Worth a look/ });
-    expect(
-      within(worth)
-        .getAllByText(/^Details for /)
-        .map((el) => el.textContent),
-    ).toEqual(['Details for CCC away at CCC home', 'Details for AAA away at AAA home']);
   });
 
   it('is a game that is on, ahead of an upcoming game with a better place', () => {
@@ -123,14 +117,15 @@ describe('phone Home: the top event before it starts (ez-023)', () => {
     expect(hero).not.toHaveTextContent('9-3');
   });
 
-  it('opens its page, which then has the summary to itself, with the list’s own Find', async () => {
+  it('opens its page, which then has the summary to itself, with the list’s own button', async () => {
     const { gameDetail } = await setup(soon);
     expect(gameDetail).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Catch me up' }));
     const sheet = screen.getByRole('dialog', { name: 'DDD away at DDD home' });
     // Its own answer is on its way; what the hero had is already there.
     expect(within(sheet).getByRole('region', { name: 'Recent results' })).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: 'Find a stream for DDD–HOM' })).toBeEnabled();
+    // It has not started, so there is nothing to find yet (ez-035).
+    expect(within(sheet).getByRole('button', { name: /^Starts .*: DDD–HOM$/ })).toBeDisabled();
     expect(gameDetail).toHaveBeenCalledTimes(2);
   });
 });

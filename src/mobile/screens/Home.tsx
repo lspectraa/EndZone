@@ -16,17 +16,10 @@ import type { StartAdds } from '../../lib/useAddAtStart';
 import { clipStrip } from '../../lib/clips';
 import { liveSummary, pickHero } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
-import { DAY_LIST_CAP, WORTH_A_LOOK_MAX } from '../../lib/liveConfig';
-import {
-  confChips,
-  heroPool,
-  slate,
-  statusCounts,
-  withStatus,
-  type LiveFilters,
-} from '../../lib/liveFilters';
+import { DAY_LIST_CAP } from '../../lib/liveConfig';
+import { confChips, slate, statusCounts, withStatus, type LiveFilters } from '../../lib/liveFilters';
 import { loadLiveView, loadPinned, PHONE_VIEW_DEFAULTS, saveLiveView, savePinned } from '../../lib/livePrefs';
-import { inRankOrder, recommendGames, topGame } from '../../lib/recommend';
+import { inRankOrder, topGame } from '../../lib/recommend';
 import { startParts } from '../../lib/matchup';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
@@ -46,7 +39,6 @@ import {
   PhoneClips,
   PhoneDayLists,
   PhoneFilterBar,
-  PhoneWorth,
   PhoneYourTeams,
   type LiveCtx,
   type PhoneFollow,
@@ -173,8 +165,6 @@ export function Home({
   const sportBoard = slate(snap.games, { ...active, conf: 'all', status: 'all' }, favorites, now);
   const counts = statusCounts(base);
   const listed = withStatus(base, active.status);
-  const pool = withStatus(heroPool(snap.games, active, favorites, now), 'live');
-  const picks = recommendGames(pool, new Set(hero ? [hero.id] : []), WORTH_A_LOOK_MAX);
   const todayLists = dayLists(listed, now, DAY_LIST_CAP.phone);
   const strip = clipStrip({
     clips: snap.clips,
@@ -410,7 +400,6 @@ export function Home({
           />
         </div>
       )}
-      <PhoneWorth picks={picks} c={ctx} />
       <PhoneYourTeams games={snap.games} c={ctx} />
       <PhoneDayLists
         lists={todayLists}

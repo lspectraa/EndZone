@@ -1,18 +1,13 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge/types';
 import type { Clip, EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import { pageScene, sceneAttrs, sceneOf } from '../lib/backdrop';
+import { beforeStart } from '../lib/beforeStart';
 import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
 import { dayLists } from '../lib/dayLists';
-import {
-  DAY_LIST_CAP,
-  LIVE_SECTION_ORDER,
-  RECOMMENDED_TODAY,
-  WORTH_A_LOOK_MAX,
-  type LiveSectionId,
-} from '../lib/liveConfig';
+import { DAY_LIST_CAP, LIVE_SECTION_ORDER, RECOMMENDED_TODAY, type LiveSectionId } from '../lib/liveConfig';
 import {
   confChips,
   heroPool,
@@ -31,7 +26,7 @@ import {
   savePinned,
 } from '../lib/livePrefs';
 import { phaseOf } from '../lib/matchup';
-import { inRankOrder, recommendGames, topGame } from '../lib/recommend';
+import { inRankOrder, topGame } from '../lib/recommend';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
 import type { ListScope } from '../lib/followList';
 import type { StartAdds } from '../lib/useAddAtStart';
@@ -53,7 +48,6 @@ import { GamesList, type GamesView } from './live/GamesList';
 import { LiveHead } from './live/LiveHead';
 import { OnMultiview } from './live/OnMultiview';
 import { Section } from './live/Section';
-import { WorthStrip } from './live/WorthStrip';
 import { YourTeams } from './live/YourTeams';
 import { channelKey, matchName, type OpenTile } from './live/bits';
 import { PAD_TRIGGER, padSkip } from '../lib/input/focusNav';
@@ -222,7 +216,6 @@ export function Home({
     pickHero(inRankOrder(liveGames), playing, top ? [top] : []) ?? upcomingHero(inRankOrder(pool), playing);
   // The sheet is a game page with a summary of its own; the hero stops asking while it is open.
   const detail = useGameDetail(bridge, heroAsks(hero?.game) ?? null, detailRev, sheet != null);
-  const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX);
   const todayLists = dayLists(listed, now, DAY_LIST_CAP.desktop);
   const summary = liveSummary(base);
   const soon = base.filter((g) => g.status === 'scheduled').length;
@@ -234,7 +227,7 @@ export function Home({
   const gamesFiltered = narrowed || active.status !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
   const selected = new Set(picked);
-  const chosen = games.filter((g) => selected.has(g.id));
+  const chosen = games.filter((g) => selected.has(g.id) && !beforeStart(g, now));
   const play1 = (game: GameView) => onPlay([game]);
   const toggle = (game: GameView) =>
     setPicked((cur) => (cur.includes(game.id) ? cur.filter((id) => id !== game.id) : [...cur, game.id]));
@@ -316,31 +309,29 @@ export function Home({
         )}
       </Section>
     ),
-    worth:
-      picks.length === 0 ? null : (
-        <Section
-          key="worth"
-          id="sec-worth"
-          headingId="home-rec-t"
-          title="Worth a look"
-          note="Close games and ranked matchups, while they’re in play."
-          collapsed={isCollapsed('worth')}
-          onToggle={() => toggleSection('worth')}
-        >
-          <WorthStrip
-            picks={picks}
-            selected={selected}
-            tiles={playing}
-            pendingId={pendingId}
-            onPlay={play1}
-            onToggle={toggle}
-            onGoWatch={onWatch}
-            favorites={favorites}
-            onToggleTeam={onToggleTeam}
-            onOpen={setSheet}
+    headlines:
+      hero && newsOnLive ? (
+        <section key="headlines" className="live-sec" aria-labelledby="home-hl-t">
+          <div className="live-sec-h">
+            <h2 id="home-hl-t">Headlines</h2>
+            <button type="button" className="hl-all" onClick={() => onAllNews?.()}>
+              All news <span aria-hidden="true">›</span>
+            </button>
+          </div>
+          <HeadlineRows
+            cards={news}
+            count={3}
+            variant="lane"
+            now={newsAt ?? now}
+            header={false}
+            onOpen={(id) => onOpenNews?.(id)}
+            onAll={() => onAllNews?.()}
           />
-        </Section>
-      ),
+          <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
+            Catch me up
+          </button>
+        </section>
+      ) : null,
     teams: (
       <Section
         key="teams"
@@ -525,37 +516,7 @@ export function Home({
           />
         )
       )}
-      {LIVE_SECTION_ORDER.map((id) =>
-        id === 'worth' ? (
-          <Fragment key="worth">
-            {sections.worth}
-            {hero && newsOnLive && (
-              <section className="live-sec" aria-labelledby="home-hl-t">
-                <div className="live-sec-h">
-                  <h2 id="home-hl-t">Headlines</h2>
-                  <button type="button" className="hl-all" onClick={() => onAllNews?.()}>
-                    All news <span aria-hidden="true">›</span>
-                  </button>
-                </div>
-                <HeadlineRows
-                  cards={news}
-                  count={3}
-                  variant="lane"
-                  now={newsAt ?? now}
-                  header={false}
-                  onOpen={(id) => onOpenNews?.(id)}
-                  onAll={() => onAllNews?.()}
-                />
-                <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
-                  Catch me up
-                </button>
-              </section>
-            )}
-          </Fragment>
-        ) : (
-          sections[id]
-        ),
-      )}
+      {LIVE_SECTION_ORDER.map((id) => sections[id])}
       {chosen.length > 0 && (
         // A controller presses it with the triggers, never with the D-pad (`padSkip`).
         <div className="tray home-pick" role="region" aria-label="Selected games" {...padSkip}>

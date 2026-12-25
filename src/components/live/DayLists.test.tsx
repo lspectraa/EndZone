@@ -86,14 +86,9 @@ describe('Recommended today on the desktop Live page', () => {
     expect(follows('sec-today', 'sec-games')).toBeTruthy();
   });
 
-  it('leaves the hero and Worth a look as they were', () => {
+  it('leaves the hero as it was', () => {
     render(page([named('a', { topRank: 2 }), named('b', { topRank: 1 }), named('c', { topRank: 3 })]));
     expect(screen.getByRole('article', { name: 'Top pick: b away at b home' })).toBeInTheDocument();
-    const worth = within(screen.getByRole('region', { name: 'Worth a look' })).getAllByRole('checkbox');
-    expect(worth.map((c) => c.getAttribute('aria-label'))).toEqual([
-      'Select a away at a home',
-      'Select c away at c home',
-    ]);
     expect(shown()).toEqual([['On now 3 games', ['b', 'a', 'c']]]);
   });
 

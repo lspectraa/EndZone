@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import type { GameView } from '../../types';
 import { ADD_AT_START } from '../../lib/addAtStart';
+import { beforeStart } from '../../lib/beforeStart';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { padSkip } from '../../lib/input/focusNav';
 import { cardLine } from '../../lib/thumb/copy';
@@ -14,7 +15,10 @@ import { MarqueeArt } from './MarqueeArt';
 import { gameMenu } from './menus';
 import { Star, WatchButton, matchName, sportIdOf, starred, teamVars, type OpenTile } from './bits';
 
-/** One TV card. Enter on the card watches a game still to be played and opens a final. */
+/**
+ * One TV card. Enter on the card watches the game. A final, and a game before its scheduled start
+ * (ez-035), opens its page instead.
+ */
 export function GameCard({
   game,
   tile,
@@ -54,6 +58,7 @@ export function GameCard({
   const over = game.status === 'final' || game.status === 'postponed';
   const upcoming = game.status === 'scheduled';
   const paused = game.status === 'halftime' || game.status === 'intermission' || game.status === 'delayed';
+  const early = tile == null && beforeStart(game, now ?? Date.now());
   const sportId = sportIdOf(game);
   const title = matchName(game);
   const tone = over ? ' is-final' : paused ? ' is-paused' : upcoming ? ' is-soon' : '';
@@ -64,7 +69,7 @@ export function GameCard({
   const build = () =>
     gameMenu({
       game,
-      live: !over && !upcoming,
+      live: !over && !upcoming && !early,
       watching: tile != null,
       pending,
       selected,
@@ -78,7 +83,7 @@ export function GameCard({
     });
   const menu = menuProps(build);
   const act = () => {
-    if (over) onOpen(game);
+    if (over || early) onOpen(game);
     else onPlay(game);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLLIElement>) => {
@@ -144,11 +149,12 @@ export function GameCard({
                 game={game}
                 watching={tile != null}
                 pending={pending}
+                now={now}
                 onPlay={onPlay}
                 onGoWatch={onGoWatch}
               />
             ) : null}
-            {!over ? (
+            {!over && !early ? (
               <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} />
             ) : null}
             <MenuButton title={title} build={build} />
@@ -156,7 +162,7 @@ export function GameCard({
         </div>
       </div>
       <p className="mq-hints" aria-hidden="true">
-        <span>A Watch</span>
+        <span>{early ? 'A Details' : 'A Watch'}</span>
         <span>Hold A</span>
         <span>Options</span>
         <span>R3 Pin</span>

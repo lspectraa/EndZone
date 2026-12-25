@@ -1,3 +1,4 @@
+import { beforeStart } from '../../lib/beforeStart';
 import { matchup, mmss } from '../../lib/format';
 import { directorLine } from '../../lib/reasons';
 import { statusOf } from '../../lib/liveFilters';
@@ -124,15 +125,16 @@ export function promotionText(
 
 /**
  * A game can join the multiview in a batch (the desktop's select mark on Live): it is in play, it
- * isn't on screen yet, and its stream plays here (or it has none yet, so one is looked up).
+ * isn't on screen yet, and its stream plays here (or it has none yet, so one is looked up, which
+ * waits for the scheduled start, ez-035).
  */
 export function selectable(
   g: GameView,
-  c: { snap: Pick<UiSnapshot, 'tiles'>; shown: readonly number[] },
+  c: { snap: Pick<UiSnapshot, 'tiles' | 'now'>; shown: readonly number[] },
 ): boolean {
   if (statusOf(g) !== 'live') return false;
   const t = c.snap.tiles.find((x) => x.gameId === g.id && x.source);
-  if (!t) return true;
+  if (!t) return !beforeStart(g, c.snap.now);
   return !c.shown.includes(t.index) && unplayable(t) === null;
 }
 

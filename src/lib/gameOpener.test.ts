@@ -41,6 +41,19 @@ describe('gameOpener', () => {
     await expect(opener.open('g')).resolves.toMatchObject({ tile: 1 });
   });
 
+  it('refuses a game that may not be opened yet, and looks nothing up (ez-035)', async () => {
+    const bridge = mockBridge();
+    vi.mocked(bridge.watchGame).mockResolvedValue(1);
+    let why: string | null = 'It starts at 7';
+    const opener = gameOpener(bridge, (id) => (id === 'g' ? why : null));
+    await expect(opener.open('g')).rejects.toThrow('It starts at 7');
+    expect(bridge.watchGame).not.toHaveBeenCalled();
+    expect(opener.busy('g')).toBe(false);
+    await expect(opener.open('other')).resolves.toMatchObject({ tile: 1 });
+    why = null;
+    await expect(opener.open('g')).resolves.toMatchObject({ tile: 1 });
+  });
+
   it('knows the games that landed until a snapshot shows them, or a few seconds pass', async () => {
     vi.useFakeTimers();
     const bridge = mockBridge();

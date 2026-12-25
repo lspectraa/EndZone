@@ -159,7 +159,7 @@ Presses are ignored while another window (or Steam's overlay) has focus.
 
 ## Card menus on the Live page
 
-Each game card (the hero, All games cards and rows, Worth a look, Recommended today) and each channel
+Each game card (the hero, All games cards and rows, Your teams, Recommended today) and each channel
 card has a menu (`src/components/ItemMenu.tsx`, `useItemMenu.ts`, `live/menus.tsx`):
 
 - **Game:** Watch (or Go to the multiview when it is on a tile), Select for the multiview, Favorite

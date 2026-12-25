@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { TeamLogo } from '../components/TeamLogo';
+import { beforeStart, startsText } from '../lib/beforeStart';
 import { FOLLOW_TEXT, sameScope, type ListScope } from '../lib/followList';
 import { QUALITIES, type Quality } from '../lib/multiview';
 import { PICTURE_MODES, pictureHint, pictureLabel, type PictureMode } from '../lib/picture';
@@ -462,14 +463,14 @@ export function SwapSheet({
           <ul className="m-picks" aria-label="Find a stream">
             {streamless.map((g) => (
               <li key={g.id}>
-                <button type="button" onClick={() => onFind(g)}>
+                <button type="button" disabled={beforeStart(g, snap.now)} onClick={() => onFind(g)}>
                   <span className="lgs" aria-hidden="true">
                     <TeamLogo team={g.away} size={22} />
                     <TeamLogo team={g.home} size={22} />
                   </span>
                   <span>
                     <b>{scoreLine(g)}</b>
-                    <small>Find a stream</small>
+                    <small>{beforeStart(g, snap.now) ? startsText(g, snap.now) : 'Find a stream'}</small>
                   </span>
                 </button>
               </li>

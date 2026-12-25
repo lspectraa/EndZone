@@ -86,15 +86,12 @@ describe('Recommended today on the phone', () => {
     expect(after('m-sec-games')).toBeTruthy();
   });
 
-  it('leaves the featured game and Worth a look as they were', () => {
+  it('leaves the featured game as it was, and there is no Worth a look (ez-029)', () => {
     render(page([named('a', { topRank: 2 }), named('b', { topRank: 1 })]));
     expect(screen.getByRole('article', { name: /^Featured: B–/ })).toBeInTheDocument();
-    const worth = screen.getByRole('region', { name: /Worth a look/ });
-    expect(
-      within(worth)
-        .getAllByText(/^Details for /)
-        .map((el) => el.textContent),
-    ).toEqual(['Details for a away at a home']);
+    expect(screen.queryByText(/Worth a look/)).toBeNull();
+    expect(document.getElementById('m-sec-worth')).toBeNull();
+    expect(shown()).toEqual([['On now 2 games', ['B', 'A']]]);
   });
 
   it('uses the engine clock: last night’s late games until 6:00 AM, then the new day', () => {

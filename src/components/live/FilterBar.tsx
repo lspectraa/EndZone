@@ -7,7 +7,6 @@ import type { LeagueChip } from '../../lib/sportTabs';
 const JUMP_TODAY = 'sec-today';
 const JUMP_CLIPS = 'sec-clips';
 const JUMPS: { id: string; label: string }[] = [
-  { id: 'sec-worth', label: 'Worth a look' },
   { id: 'sec-teams', label: 'Your teams' },
   { id: JUMP_TODAY, label: RECOMMENDED_TODAY.title },
   { id: JUMP_CLIPS, label: CLIP_TEXT.title },

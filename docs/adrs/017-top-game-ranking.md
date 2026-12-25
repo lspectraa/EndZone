@@ -48,7 +48,7 @@ desktop and the phone share it, and the tick already is a background worker with
 6. **Nothing is guessed.** An input no feed has keeps the spec's neutral value.
 7. **The hero follows the order, with no floor.** It is still the featured tile's game while that
    tile plays a stream. Otherwise the top game leads, even a starred team's rout. As before, a game
-   in a commercial or a break gives way to one in play, and Worth a look leaves routs out.
+   in a commercial or a break gives way to one in play.
 8. **The director is unchanged.** The ranking reads its thresholds, so the words mean one thing.
 
 ### Where each input comes from

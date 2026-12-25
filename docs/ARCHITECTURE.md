@@ -290,13 +290,17 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   set (`[data-theme='floodlight']`, layout in `src/styles/floodlight.css` and `settings.css`)
   over the Control Room defaults. Components use CSS custom properties only, so another look is
   a new token set. Fonts are bundled under `src/assets/fonts/` (SIL OFL).
+  Every button has a hover effect. The ones without a rule of their own get it from
+  `src/styles/hover.css`, and the phone's from the end of `mobile.css`, both only where the pointer
+  can hover, so a tap leaves nothing lit. `src/styles/hover.test.tsx` fails for a button that no
+  rule covers (ez-034).
 - **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
-  channel grid, Worth a look, Your teams, Recommended today, Clips and all games. One filter bar drives
+  channel grid, Your teams, Recommended today, Clips and all games. One filter bar drives
   the hero, the channels, Recommended today and the games. The hero is the featured tile's game
   while that tile plays a stream, else the core's top game, else, with nothing on, the best game of
-  the next day that has any, with its matchup (ez-023); Worth a look and Recommended today
-  follow the same order (`GameView.topRank`, ADR-017).
+  the next day that has any, with its matchup (ez-023); Recommended today follows the same order
+  (`GameView.topRank`, ADR-017).
   The director's order is not shown as a score.
 - **Recommended today (ez-021).** `dayLists` (`src/lib/dayLists.ts`) splits today's board into On now
   (every live status) and the later parts of the day by local start time. It only groups; the order
@@ -355,6 +359,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   final or postponed, or is missing from a working live feed for 10 minutes.
   `src/lib/gameOpener.ts` keeps one stream search per game, so Watch, Find and this never open the
   same game twice.
+- **No stream before the scheduled start (ez-035).** `Game::before_start` in the core is the rule: the
+  start time is still ahead and play has not begun (scheduled, postponed, or a delay before the first
+  period). A game the feed has in play is never held back, and one with no start time has nothing to
+  compare. The shell checks it in `watch_step` (Watch and Find), `another_search` (Find another stream)
+  and `watch_channel`, when the listing's own text is that game's matchup
+  (`matching::listing_game`). `src/lib/beforeStart.ts` is the same rule for the controls, which say
+  "Starts 7:00 PM" and are off until then. `App` and `MobileApp` also pass it to `gameOpener`, which every
+  way to open a game goes through, so a path without a control of its own is refused with a message.
+  The game page always opens.
 - **Watch a list in the multiview (ez-027).** Each Recommended today list has the action on desktop
   and phone, and the multiview has its own picker (the control bar's List button and `L`; Controls on
   the phone). The rules are pure functions in `src/lib/followList.ts`: `refreshList` keeps the list's

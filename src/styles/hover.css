@@ -1,0 +1,127 @@
+/*
+ * Hover for the buttons that had none (ez-034), in the look the others already have: an outlined
+ * button brightens its edge like the filter bar's, a filled one goes to the lighter amber, a text
+ * button turns amber. A button with its own hover rule keeps it, in its own stylesheet. The phone's
+ * own buttons are at the end of mobile.css.
+ *
+ * Only where the pointer can hover: a tap on a touch screen must not leave a button lit.
+ * `src/styles/hover.test.tsx` renders the screens and fails for a button that no hover rule covers.
+ */
+@media (hover: hover) and (pointer: fine) {
+  /* ---------- outlined ---------- */
+  .btn:not(.ib):hover:not(:disabled),
+  .gtool button:hover:not(:disabled),
+  .ch-tools button:not(.fbtn):hover:not(:disabled),
+  .live-sec-x:hover:not(:disabled),
+  .nf-seg button:hover:not(:disabled),
+  .nf-teams button:hover:not(:disabled),
+  .feed-more:hover:not(:disabled),
+  .feed-switch:hover:not(:disabled),
+  .feeds-where [role='switch']:hover:not(:disabled),
+  .add-ok [role='radio']:hover:not(:disabled),
+  .add-bad button:not(.fbtn):hover:not(:disabled),
+  .hl-fill-next:hover:not(:disabled),
+  .hl-fill-all:hover:not(:disabled),
+  .update-banner-actions .update-banner-later:hover:not(:disabled) {
+    color: var(--ink);
+    background: var(--surf-2);
+    border-color: var(--ink);
+  }
+  .set-screen .chips button:hover {
+    color: var(--ink);
+  }
+  .set-screen .chips button:hover::before {
+    border-color: var(--ink);
+  }
+
+  /* ---------- filled with amber: chosen, or the main action ---------- */
+  .gtool button[aria-pressed='true']:hover:not(:disabled),
+  .nf-seg button[aria-checked='true']:hover:not(:disabled),
+  .nf-teams button[aria-pressed='true']:hover:not(:disabled),
+  .add-ok [role='radio'][aria-checked='true']:hover:not(:disabled),
+  .update-banner-actions .update-banner-install:hover:not(:disabled) {
+    color: var(--amber-ink);
+    background: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+  .set-screen .chips button:is([aria-pressed='true'], [aria-checked='true']):hover {
+    color: var(--amber-ink);
+  }
+  .set-screen .chips button:is([aria-pressed='true'], [aria-checked='true']):hover::before,
+  .su-choice.on:hover::before,
+  [data-theme='floodlight'] .top .ib[aria-pressed='true']:not(.gear):hover::before {
+    background: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+  /* On, drawn as an amber outline. */
+  .feed-switch[aria-checked='true']:hover:not(:disabled),
+  .feeds-where [role='switch'][aria-checked='true']:hover:not(:disabled) {
+    color: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+
+  /* ---------- filled with paper: the chosen tab, row or card ---------- */
+  .nf-tabs button:hover {
+    color: var(--ink);
+    background: var(--surf-3);
+  }
+  .nf-tabs button[aria-selected='true']:hover,
+  .set-screen .pc[aria-checked='true']:hover,
+  .set-screen .tbtn[aria-pressed='true']:hover {
+    color: var(--on-paper);
+    background: var(--paper-2);
+  }
+  /* The list's entrance animation holds `transform`, so its own hover shift never shows. */
+  .set-menu button:hover::before {
+    background: var(--surf-3);
+  }
+  .set-menu button[aria-selected='true']:hover::before,
+  .crop-menu button[aria-checked='true']:hover::before,
+  .lopt[aria-checked='true']:hover::before,
+  .qopt[aria-checked='true']:hover::before,
+  [data-theme='floodlight'] .nav button[aria-current='page']:hover::before {
+    background: var(--paper-2);
+  }
+
+  /* ---------- switches: the knob ---------- */
+  .set-screen .bigsw:hover:not(:disabled)::after,
+  .dsw:hover .bigsw::after,
+  .set-screen .src-sw:hover:not(:disabled)::after {
+    background: var(--ink-2);
+  }
+  .set-screen .bigsw[aria-checked='true']:hover:not(:disabled)::after,
+  .set-screen .src-sw[aria-checked='true']:hover:not(:disabled) {
+    background: var(--amber-2);
+  }
+  .set-screen .src-sw[aria-checked='true']:hover:not(:disabled)::after {
+    background: var(--amber-ink);
+  }
+  .dsw[aria-checked='true']:hover .bigsw::after {
+    background: var(--tally);
+    filter: brightness(1.15);
+  }
+
+  /* ---------- text ---------- */
+  .mq-open:hover,
+  .ch-game:hover,
+  .grow > button:first-child:hover,
+  .set-screen .src-glink:hover,
+  .set-screen .src-chname:hover {
+    color: var(--amber);
+  }
+  .hl-all:hover,
+  .hl-lane .hl-all:hover,
+  .nc-open:hover,
+  .nf-manage:hover,
+  .set-screen .src-link:hover {
+    color: var(--amber-2);
+  }
+  .news-attn:hover {
+    color: var(--ink);
+  }
+  /* On the paper tray: a game you take out of the selection. */
+  .fl-home .tray li button:hover {
+    color: var(--amber-ink);
+    background: var(--amber);
+  }
+}

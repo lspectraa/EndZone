@@ -158,7 +158,7 @@ describe('the game page before the start', () => {
   it('stays quiet while it loads, when the read fails, and with no answer', async () => {
     const { sheet, view } = await show(soon(), new Promise<null>(() => undefined));
     expect(sheet).toHaveTextContent('The feed has no matchup info for this game yet.');
-    expect(within(sheet).getByRole('button', { name: 'Watch' })).toBeEnabled();
+    expect(within(sheet).getByRole('button', { name: 'Close' })).toBeEnabled();
     view.unmount();
     const failing = { gameDetail: vi.fn(() => Promise.reject(new Error('offline'))) } as unknown as Bridge;
     const again = await show(soon(), null, { bridge: failing });
@@ -254,13 +254,13 @@ describe.each<Sport>([
   'baseball',
 ])('%s', (sport) => {
   it('has a page before, during and after, whatever the feed leaves out', async () => {
-    for (const g of [
-      soon({ sport }),
-      game('g', { sport, situationLabel: '' }),
-      game('g', { sport, status: 'final' }),
-    ]) {
+    for (const [g, watch] of [
+      [soon({ sport }), /^Starts .*7:05/],
+      [game('g', { sport, situationLabel: '' }), 'Watch'],
+      [game('g', { sport, status: 'final' }), 'Watch'],
+    ] as const) {
       const { sheet, view } = await show(g, null);
-      expect(within(sheet).getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+      expect(within(sheet).getByRole('button', { name: watch })).toBeInTheDocument();
       expect(sheet).not.toHaveTextContent(PLACEHOLDERS);
       view.unmount();
     }
@@ -269,7 +269,7 @@ describe.each<Sport>([
 
 describe('what you can do on the game page', () => {
   it('watches, and goes to the tile once it is on', async () => {
-    const { props, user, sheet, view } = await show(soon(), pregameDetail());
+    const { props, user, sheet, view } = await show(game('g'), playedDetail());
     expect(within(sheet).getByRole('button', { name: 'Watch' })).toHaveFocus();
     await user.click(within(sheet).getByRole('button', { name: 'Watch' }));
     expect(props.onPlay).toHaveBeenCalledWith(props.game);
@@ -278,6 +278,27 @@ describe('what you can do on the game page', () => {
     view.rerender(<GameSheet {...props} watching />);
     await user.click(screen.getByRole('button', { name: 'Watching' }));
     expect(props.onGoWatch).toHaveBeenCalled();
+  });
+
+  it('opens before the start, with Watch off until then (ez-035)', async () => {
+    const atStart = { on: false, toggle: vi.fn() };
+    const { props, user, sheet, view } = await show(soon(), pregameDetail(), { atStart });
+    // What can be done now has the focus, for a controller and the keyboard.
+    expect(within(sheet).getByRole('button', { name: 'Add at game start' })).toHaveFocus();
+    const starts = within(sheet).getByRole('button', { name: /^Starts .*7:05/ });
+    expect(starts).toBeDisabled();
+    await user.click(starts);
+    expect(props.onPlay).not.toHaveBeenCalled();
+    expect(within(sheet).queryByRole('button', { name: 'Watch' })).toBeNull();
+    // The clock reaches the start with the page open; the feed may still say "scheduled".
+    view.rerender(<GameSheet {...props} now={props.game.startsAt!} />);
+    await user.click(within(sheet).getByRole('button', { name: 'Watch' }));
+    expect(props.onPlay).toHaveBeenCalledWith(props.game);
+  });
+
+  it('can be watched when the feed gives no start time', async () => {
+    const { sheet } = await show(soon({ startsAt: null }), pregameDetail());
+    expect(within(sheet).getByRole('button', { name: 'Watch' })).toBeEnabled();
   });
 
   it('adds at the start, pins the channel and tells why a game was not added', async () => {
@@ -359,7 +380,8 @@ describe('walking the page with the arrow keys or a D-pad', () => {
   };
 
   it('goes from Watch through every section, across the columns, and back up to Close', async () => {
-    const { sheet } = await show(soon(), pregameDetail());
+    // At its start, before the feed says it is on: still the matchup page, and Watch is on.
+    const { sheet } = await show(soon({ startsAt: NOW }), pregameDetail());
     lay(sheet);
     expect(here()).toBe('Watch');
     const seen: (string | null | undefined)[] = [];

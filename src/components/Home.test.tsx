@@ -272,50 +272,11 @@ describe('Home', () => {
         onWatch={noop}
       />,
     );
-    // The top recommendation leads in the featured-game hero; Picks lists the rest.
+    // The top game leads in the featured-game hero.
     const hero = screen.getByRole('article', { name: 'Top pick: Coldwater Tech at Ironwood State' });
     expect(within(hero).getByText(/Tied/)).toBeInTheDocument();
     expect(within(hero).getByText(/No\. 4/)).toBeInTheDocument();
     expect(within(hero).queryByText(/Granite Bluff/)).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Worth a look' })).toBeNull();
-  });
-
-  it('keeps the hero exclusive of Picks and shows the next-best games there', () => {
-    render(
-      <Home
-        games={[
-          game('blow', {
-            status: 'in_progress',
-            awayScore: 45,
-            homeScore: 3,
-            redZone: false,
-            homeWp: 0.97,
-            away: { id: 'g', abbr: 'GBU', name: 'Granite Bluff', color: '#123456', rank: null },
-            home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
-          }),
-          game('tied', {
-            status: 'in_progress',
-            awayScore: 14,
-            homeScore: 14,
-            away: { id: 'c', abbr: 'CWT', name: 'Coldwater Tech', color: '#123456', rank: 4 },
-            home: { id: 'i', abbr: 'IWS', name: 'Ironwood State', color: '#654321', rank: null },
-          }),
-          game('close', {
-            status: 'in_progress',
-            awayScore: 20,
-            homeScore: 17,
-            redZone: false,
-            away: { id: 'e', abbr: 'ER', name: 'Ember Ridge', color: '#123456', rank: null },
-            home: { id: 'l', abbr: 'LKS', name: 'Lakeshire', color: '#654321', rank: null },
-          }),
-        ]}
-        onPlay={noop}
-        onWatch={noop}
-      />,
-    );
-    const rec = screen.getByRole('region', { name: 'Worth a look' });
-    expect(within(rec).getAllByText('ER').length).toBeGreaterThan(0);
-    expect(within(rec).queryAllByText('CWT')).toHaveLength(0);
   });
 
   // `topRank` is the core's top-game order (ez-019).
@@ -332,14 +293,9 @@ describe('Home', () => {
     ];
     const ranked = (places: number[]) => slate.map((g, i) => ({ ...g, topRank: places[i] }));
 
-    it('leads with the first game and lists the next close ones in order', () => {
+    it('leads with the first game, even a rout', () => {
       render(<Home games={ranked([3, 2, 1])} onPlay={noop} onWatch={noop} />);
       expect(screen.getByRole('article', { name: 'Top pick: Granite Bluff at Marrow Valley' })).toBeVisible();
-      const picks = within(screen.getByRole('region', { name: 'Worth a look' })).getAllByRole('checkbox');
-      expect(picks.map((c) => c.getAttribute('aria-label'))).toEqual([
-        'Select Ember Ridge at Lakeshire',
-        'Select Coldwater Tech at Ironwood State',
-      ]);
     });
 
     it('keeps the program tile in front of the order', () => {
@@ -361,32 +317,32 @@ describe('Home', () => {
     });
   });
 
-  it('puts Worth a look above Headlines and drops the New chip', () => {
+  it('has no Worth a look section or jump link, and Headlines keeps its place (ez-029)', () => {
+    // An older version may have saved the section as collapsed.
+    localStorage.setItem('endzone.live.collapsed', JSON.stringify({ worth: true }));
     render(
       <Home
         games={[
-          game('tied', {
-            status: 'in_progress',
-            awayScore: 14,
-            homeScore: 14,
-          }),
-          game('close', {
-            status: 'in_progress',
-            awayScore: 20,
-            homeScore: 17,
-            redZone: false,
-          }),
+          game('tied', { status: 'in_progress', awayScore: 14, homeScore: 14 }),
+          game('close', { status: 'in_progress', awayScore: 20, homeScore: 17, redZone: false }),
         ]}
+        open={[{ index: 0, gameId: 'tied', sourceId: 's1', label: 'HLS stream', featured: true }]}
         news={[headline('n1', 'One headline')]}
         onPlay={noop}
         onWatch={noop}
       />,
     );
-    const worth = screen.getByRole('region', { name: 'Worth a look' });
+    expect(screen.queryByText(/Worth a look/)).toBeNull();
+    expect(document.getElementById('sec-worth')).toBeNull();
+    const order = ['On the multiview', 'Headlines', 'Your teams', 'Recommended today', 'All games'].map(
+      (name) => screen.getByRole('region', { name }),
+    );
+    order.slice(1).forEach((section, i) => {
+      expect(order[i]!.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
     const heads = screen.getByRole('region', { name: 'Headlines' });
-    expect(worth.compareDocumentPosition(heads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(heads).queryByText('New')).toBeNull();
-    expect(within(heads).getByRole('heading', { name: 'Headlines' })).toBeInTheDocument();
+    expect(within(heads).getByRole('button', { name: 'Catch me up' })).toBeInTheDocument();
   });
 
   it('sends the selected games to the multiview', async () => {
@@ -407,9 +363,9 @@ describe('Home', () => {
       />,
     );
     const hero = screen.getByRole('article', { name: /Coldwater Tech at Ironwood State/ });
-    const picks = screen.getByRole('region', { name: 'Worth a look' });
+    const all = screen.getByRole('region', { name: 'All games' });
     await user.click(within(hero).getByRole('checkbox', { name: 'Select Coldwater Tech at Ironwood State' }));
-    await user.click(within(picks).getByRole('checkbox', { name: 'Select Granite Bluff at Marrow Valley' }));
+    await user.click(within(all).getByRole('checkbox', { name: 'Select Granite Bluff at Marrow Valley' }));
     const bar = screen.getByRole('region', { name: 'Selected games' });
     expect(bar).toHaveTextContent('2 selected');
     expect(bar).not.toHaveTextContent('Selected games go to the multiview');
@@ -470,7 +426,9 @@ describe('Home', () => {
     expect(
       screen.getAllByRole('checkbox', { name: 'Select Ember Ridge at Lakeshire' }).length,
     ).toBeGreaterThan(0);
-    expect(screen.getAllByRole('checkbox', { name: /Coldwater Tech/ }).length).toBeGreaterThan(0);
+    // Not before its start (ez-035).
+    expect(screen.getAllByRole('button', { name: /^Open Coldwater Tech/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('checkbox', { name: /Coldwater Tech/ })).toBeNull();
   });
 
   it('lists a favorited team and the game they are in', async () => {
@@ -566,10 +524,12 @@ describe('Home', () => {
     expect(within(card).getByText('Ironwood State')).toBeInTheDocument();
     expect(within(card).getAllByText(when).length).toBeGreaterThan(0);
     expect(screen.getByText(/None live/)).toHaveTextContent('1 upcoming');
-    expect(within(card).getByRole('button', { name: /Watch Coldwater Tech/ })).toBeInTheDocument();
+    // Not before its start (ez-035).
+    expect(within(card).queryByRole('button', { name: /Watch Coldwater Tech/ })).toBeNull();
+    expect(within(card).getByRole('button', { name: /^Starts .*Coldwater Tech/ })).toBeDisabled();
     const yours = screen.getByRole('region', { name: 'Your teams' });
     expect(within(yours).getAllByText(when).length).toBeGreaterThan(0);
-    expect(within(yours).getByRole('button', { name: /Watch Coldwater Tech/ })).toBeInTheDocument();
+    expect(within(yours).getByRole('button', { name: /^Starts .*Coldwater Tech/ })).toBeDisabled();
   });
 
   it('shows delayed games as paused and postponed games without an open button', () => {

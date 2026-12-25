@@ -702,7 +702,7 @@ fn load_other(
 #[tauri::command]
 async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, String> {
     arg(&game_id, "game")?;
-    let step = state.lock().watch_step(&game_id)?;
+    let step = state.lock().watch_step(now_ms(), &game_id)?;
     match step {
         runtime::WatchStep::Playing(tile) => Ok(tile),
         runtime::WatchStep::Saved(id) => state.lock().assign_saved(now_ms(), &id),
@@ -754,7 +754,7 @@ async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, S
 /// address has not already played.
 #[tauri::command]
 async fn find_another_stream(state: State<'_, AppState>, tile: u8) -> Result<u8, String> {
-    let search = state.lock().another_search(tile)?;
+    let search = state.lock().another_search(now_ms(), tile)?;
     let ranked = blocking({
         let urls = with_catalogs_off(state.inner(), &search.urls);
         let game = search.game.clone();
@@ -1133,6 +1133,11 @@ async fn watch_channel(
     // A game whose mirror is named like a network stays a game, and a network that a game on
     // the board names as its broadcast is saved as a normal stream (same rule as Sources).
     let games = state.lock().slate_games();
+    if endzone_core::sources::matching::listing_game(&stream.label, &stream.match_text, &games)
+        .is_some_and(|g| g.before_start(now_ms()))
+    {
+        return Err(runtime::NOT_STARTED.into());
+    }
     let (open_name, linear) = endzone_core::sources::matching::channel_to_open(
         &name,
         &stream.label,

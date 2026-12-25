@@ -154,6 +154,8 @@
   --mut: #a8a8a0;
   --mut-2: #8e8e88;
   --paper: #f3efe6;
+  /* paper under the pointer, as --amber-2 is for amber */
+  --paper-2: #fffdf7;
   --on-paper: #0b0b0c;
   /* text on paper that is quieter than --on-paper (still ≥ 7:1 on paper) */
   --on-paper-mut: #3d3a35;

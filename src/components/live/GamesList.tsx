@@ -195,6 +195,7 @@ export function GamesList({
                   <GameRow
                     key={game.id}
                     game={game}
+                    now={now}
                     tile={tiles.find((t) => t.gameId === game.id)}
                     selected={selected.has(game.id)}
                     pending={pendingId === game.id}

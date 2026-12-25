@@ -235,6 +235,11 @@ pub struct Runtime {
     held: Option<Held>,
 }
 
+/// Why a stream did not open before the game's scheduled start (ez-035). The UI blocks the
+/// control and says the time; this is the shell's own answer when a command gets here anyway.
+pub const NOT_STARTED: &str =
+    "This game hasn't started yet. You can watch it from its scheduled start";
+
 /// How Watch opens one game. `Search` has not touched a stream list yet.
 pub enum WatchStep {
     Playing(u8),
@@ -910,14 +915,17 @@ impl Runtime {
 
     /// What Watch should do. A saved source is used as it is. A search is only
     /// the list of manifests; the stream list is fetched after the caller picks
-    /// one channel.
-    pub fn watch_step(&self, game_id: &str) -> Result<WatchStep, String> {
+    /// one channel. Nothing opens before the game's scheduled start (ez-035).
+    pub fn watch_step(&self, now: Millis, game_id: &str) -> Result<WatchStep, String> {
         let games = self.slate_games();
         let game = games
             .iter()
             .find(|g| g.id == game_id)
             .cloned()
             .ok_or_else(|| "That game isn't on the board".to_string())?;
+        if game.before_start(now) {
+            return Err(NOT_STARTED.into());
+        }
         if let Some(index) = self.tile_playing(game_id) {
             return Ok(WatchStep::Playing(index));
         }
@@ -936,7 +944,8 @@ impl Runtime {
     }
 
     /// Search the catalogs again for the game on this tile, skipping streams already shown.
-    pub fn another_search(&mut self, tile: u8) -> Result<AnotherSearch, String> {
+    /// Not before the game's scheduled start (ez-035).
+    pub fn another_search(&mut self, now: Millis, tile: u8) -> Result<AnotherSearch, String> {
         if self.is_demo() {
             return Err("No other stream for this game".into());
         }
@@ -963,6 +972,9 @@ impl Runtime {
             .find(|g| g.id == game_id)
             .cloned()
             .ok_or_else(|| "That game isn't on the board".to_string())?;
+        if game.before_start(now) {
+            return Err(NOT_STARTED.into());
+        }
         self.note_played(tile);
         let mut skip = self.tried_urls.get(&game_id).cloned().unwrap_or_default();
         let other_ids: Vec<String> = self
@@ -3389,7 +3401,7 @@ mod tests {
             t.matched_by = Some("manual".into());
             t.linear = false;
         }
-        let search = r.another_search(tile).unwrap();
+        let search = r.another_search(NOW + 2, tile).unwrap();
         assert_eq!(search.game.id, "801");
         assert!(search.skip.iter().any(|u| u.ends_with("/wrong.m3u8")));
         let next = stream("https://stream.example.org/right.m3u8", "Right");
@@ -3410,7 +3422,7 @@ mod tests {
             .get(playing.source_id.as_deref().unwrap())
             .unwrap();
         assert!(src.kind.playback_key().unwrap().ends_with("/right.m3u8"));
-        let again = r.another_search(tile).unwrap();
+        let again = r.another_search(NOW + 3, tile).unwrap();
         assert!(again.skip.iter().any(|u| u.ends_with("/wrong.m3u8")));
         assert!(again.skip.iter().any(|u| u.ends_with("/right.m3u8")));
         let same = stream("https://stream.example.org/right.m3u8", "Right");
@@ -5541,6 +5553,66 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// ez-035: no stream is looked up, reused or replaced before the scheduled start. From the
+    /// start on it works as before, whether or not the feed has moved on from "scheduled".
+    #[test]
+    fn no_stream_opens_before_the_scheduled_start() {
+        let start = NOW + 3_600_000;
+        let (mut r, d) = espn_live("before-start");
+        save_addon(
+            &mut r,
+            NOW,
+            "Example",
+            "https://addons.example.net/manifest.json",
+        );
+        let mut g = football("g", GameStatus::Scheduled);
+        g.period = 0;
+        g.starts_at = Some(start);
+        let mut tbd = football("tbd", GameStatus::Scheduled);
+        tbd.period = 0;
+        tbd.home.name = "Lakeshire".into();
+        tbd.home.abbr = "LKS".into();
+        tbd.away.name = "Ember Ridge".into();
+        tbd.away.abbr = "ERU".into();
+        on_board(&mut r, vec![g.clone(), tbd]);
+        let blocked = Some(NOT_STARTED.to_string());
+
+        assert_eq!(r.watch_step(NOW, "g").err(), blocked);
+        assert_eq!(r.watch_step(start - 1, "g").err(), blocked);
+        assert!(matches!(
+            r.watch_step(start, "g"),
+            Ok(WatchStep::Search { .. })
+        ));
+        // No start time in the feed: nothing says it is too early.
+        assert!(matches!(
+            r.watch_step(NOW, "tbd"),
+            Ok(WatchStep::Search { .. })
+        ));
+
+        // A stream saved for it already, then one that is on a tile.
+        let a = stream("https://stream.example.org/a.m3u8", "A");
+        let id = r
+            .save_addon_stream(&a, "Coldwater Tech at Ironwood State", "", &[], false, None)
+            .unwrap();
+        assert_eq!(r.watch_step(NOW, "g").err(), blocked);
+        assert!(matches!(
+            r.watch_step(start, "g"),
+            Ok(WatchStep::Saved(s)) if s == id
+        ));
+        let tile = r.assign_saved(start, &id).unwrap();
+        let t = r.stored.session.tiles.iter_mut().find(|t| t.index == tile);
+        t.unwrap().game_id = Some("g".into());
+        assert_eq!(r.another_search(NOW, tile).err(), blocked);
+        assert!(r.another_search(start, tile).is_ok());
+
+        // In play ahead of its listed time: the feed wins.
+        g.status = GameStatus::InProgress;
+        g.period = 1;
+        on_board(&mut r, vec![g]);
+        assert!(r.watch_step(NOW, "g").is_ok());
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

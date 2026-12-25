@@ -1,5 +1,6 @@
 import type { GameView } from '../../types';
 import { ADD_AT_START } from '../../lib/addAtStart';
+import { beforeStart } from '../../lib/beforeStart';
 import type { FavoriteTeam } from '../../lib/favorites';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { SelectMark } from '../Hero';
@@ -26,7 +27,7 @@ export function GameRow({
   selected,
   pending,
   favorites,
-
+  now = Date.now(),
   onPlay,
   onToggleSelect,
   onGoWatch,
@@ -39,6 +40,8 @@ export function GameRow({
   selected: boolean;
   pending: boolean;
   favorites: FavoriteTeam[];
+  /** The page clock, for a game before its scheduled start. */
+  now?: number;
   onPlay: (game: GameView) => void;
   onToggleSelect: (game: GameView) => void;
   onGoWatch: () => void;
@@ -50,13 +53,14 @@ export function GameRow({
   const hide = !!game.scorePending;
   const over = game.status === 'final' || game.status === 'postponed';
   const upcoming = game.status === 'scheduled';
+  const early = tile == null && beforeStart(game, now);
   const sportId = sportIdOf(game);
   const atStart = startAdds?.option(game, tile != null) ?? null;
   const menuProps = useItemMenu();
   const build = () =>
     gameMenu({
       game,
-      live: !over && !upcoming,
+      live: !over && !upcoming && !early,
       watching: tile != null,
       pending,
       selected,
@@ -97,11 +101,14 @@ export function GameRow({
       </span>
       {!over && !upcoming ? (
         <span className="grow-act">
-          <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} />
+          {early ? null : (
+            <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} />
+          )}
           <WatchButton
             game={game}
             watching={tile != null}
             pending={pending}
+            now={now}
             onPlay={onPlay}
             onGoWatch={onGoWatch}
           />

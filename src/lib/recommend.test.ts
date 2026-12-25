@@ -1,5 +1,6 @@
 import { baseballGame, game } from '../test/fixtures';
-import { breakNotice, inRankOrder, recommendGames, topGame } from './recommend';
+import type { GameView } from '../types';
+import { breakNotice, gameReason, inRankOrder, topGame } from './recommend';
 
 const team = (abbr: string, name: string, rank: number | null = null) => ({
   id: abbr.toLowerCase(),
@@ -9,142 +10,70 @@ const team = (abbr: string, name: string, rank: number | null = null) => ({
   rank,
 });
 
-describe('recommendGames', () => {
-  it('leads with a tied game and skips a blowout', () => {
-    const tied = game('tied', {
+// With no places from the core (an older snapshot, the browser preview) the board decides.
+describe('topGame without places', () => {
+  const on = (id: string, awayScore: number, homeScore: number, over: Partial<GameView> = {}) =>
+    game(id, {
       status: 'in_progress',
-      awayScore: 14,
-      homeScore: 14,
-      away: team('CWT', 'Coldwater Tech', 8),
-      home: team('IWS', 'Ironwood State', 12),
-    });
-    const blowout = game('blow', {
-      status: 'in_progress',
-      awayScore: 42,
-      homeScore: 7,
-      away: team('GBU', 'Granite Bluff'),
-      home: team('MVU', 'Marrow Valley'),
+      awayScore,
+      homeScore,
+      away: team('SAM', 'Saltmarsh'),
+      home: team('HPU', 'Harbor Point'),
       redZone: false,
-      homeWp: 0.96,
+      homeWp: null,
+      ...over,
     });
-    const picks = recommendGames([blowout, tied]);
-    expect(picks.map((p) => p.game.id)).toEqual(['tied']);
-    expect(picks[0]?.reason).toMatch(/Tied/);
-    expect(picks[0]?.reason).toMatch(/No\. 8/);
+
+  it('leads with a tied game over a blowout, and with none when all are blowouts', () => {
+    const blowout = on('blow', 42, 7);
+    expect(topGame([blowout, on('tied', 14, 14)])?.id).toBe('tied');
+    expect(topGame([blowout])).toBeNull();
   });
 
   it('puts a ranked one-score game ahead of an unranked one-score game', () => {
-    const ranked = game('ranked', {
-      status: 'in_progress',
-      awayScore: 21,
-      homeScore: 17,
-      period: 4,
-      away: team('ERU', 'Ember Ridge', 2),
-      home: team('LKS', 'Lakeshire'),
-      redZone: false,
-      homeWp: null,
-    });
-    const plain = game('plain', {
-      status: 'in_progress',
-      awayScore: 10,
-      homeScore: 7,
-      period: 2,
-      away: team('SAM', 'Saltmarsh'),
-      home: team('HPU', 'Harbor Point'),
-      redZone: false,
-      homeWp: null,
-    });
-    const picks = recommendGames([plain, ranked]);
-    expect(picks[0]?.game.id).toBe('ranked');
-    expect(picks[0]?.reason).toMatch(/One score/);
-    expect(picks[0]?.reason).toMatch(/No\. 2/);
-  });
-
-  it('leaves halftime, intermission and games already on a tile off the list', () => {
-    const live = game('live', { status: 'in_progress', awayScore: 7, homeScore: 7 });
-    const half = game('half', { status: 'halftime', awayScore: 7, homeScore: 7 });
-    const gap = game('gap', { status: 'intermission', awayScore: 1, homeScore: 1, sport: 'hockey' });
-    const picks = recommendGames([live, half, gap], new Set(['live']));
-    expect(picks).toEqual([]);
+    const ranked = on('ranked', 21, 17, { away: team('ERU', 'Ember Ridge', 2) });
+    expect(topGame([on('plain', 10, 7), ranked])?.id).toBe('ranked');
   });
 
   it('puts a close game ahead of a ranked team that is not close', () => {
-    const close = game('close', {
-      status: 'in_progress',
-      awayScore: 14,
-      homeScore: 14,
-      away: team('SAM', 'Saltmarsh'),
-      home: team('HPU', 'Harbor Point'),
-      redZone: false,
-      homeWp: null,
-    });
-    const ranked = game('ranked', {
-      status: 'in_progress',
-      awayScore: 35,
-      homeScore: 7,
-      period: 2,
+    const ranked = on('ranked', 35, 7, {
       away: team('ERU', 'Ember Ridge', 1),
       home: team('LKS', 'Lakeshire', 4),
       redZone: true,
-      homeWp: 0.08,
     });
-    const picks = recommendGames([ranked, close]);
-    expect(picks.map((p) => p.game.id)).toEqual(['close']);
+    expect(topGame([ranked, on('close', 14, 14)])?.id).toBe('close');
   });
 
-  it('leaves a commercial and an unconfirmed return off the list', () => {
-    const ad = game('ad', { status: 'in_progress', awayScore: 7, homeScore: 7, breakState: 'break' });
-    const back = game('back', {
-      status: 'in_progress',
-      awayScore: 7,
-      homeScore: 7,
-      returnConfirmed: false,
-    });
-    const live = game('live', { status: 'in_progress', awayScore: 10, homeScore: 7 });
-    const picks = recommendGames([ad, back, live]);
-    expect(picks.map((p) => p.game.id)).toEqual(['live']);
+  it('leaves out halftime, an intermission, a commercial and an unconfirmed return', () => {
+    const off = [
+      on('half', 7, 7, { status: 'halftime' }),
+      on('gap', 1, 1, { status: 'intermission', sport: 'hockey' }),
+      on('ad', 7, 7, { breakState: 'break' }),
+      on('back', 7, 7, { returnConfirmed: false }),
+    ];
+    expect(topGame(off)).toBeNull();
+    expect(topGame([...off, on('live', 10, 7)])?.id).toBe('live');
   });
 
-  it('treats a one-goal soccer game and a two-basket college game as close, late in the 2nd half', () => {
-    const picks = recommendGames([
-      game('pitch', {
-        sport: 'soccer',
-        status: 'in_progress',
-        period: 2,
-        awayScore: 1,
-        homeScore: 0,
-        homeWp: null,
-        redZone: false,
-      }),
-      game('hoops', {
-        sport: 'college_basketball',
-        status: 'in_progress',
-        period: 2,
-        awayScore: 60,
-        homeScore: 64,
-        homeWp: null,
-        redZone: false,
-      }),
-      game('rout', {
-        sport: 'soccer',
-        status: 'in_progress',
-        period: 2,
-        awayScore: 4,
-        homeScore: 0,
-        homeWp: null,
-        redZone: false,
-      }),
-    ]);
-    expect(picks.map((p) => p.game.id).sort()).toEqual(['hoops', 'pitch']);
-    expect(picks.find((p) => p.game.id === 'pitch')?.reason).toMatch(/One score/);
+  it('knows how close one score is in each sport', () => {
+    const lead = (g: GameView) => topGame([g])?.id ?? null;
+    expect(lead(on('pitch', 1, 0, { sport: 'soccer', period: 2 }))).toBe('pitch');
+    expect(lead(on('rout', 4, 0, { sport: 'soccer', period: 2 }))).toBeNull();
+    expect(lead(on('hoops', 60, 64, { sport: 'college_basketball', period: 2 }))).toBe('hoops');
+    expect(lead(baseballGame('b', { awayScore: 3, homeScore: 2, period: 8, redZone: false }))).toBe('b');
   });
+});
 
-  it('treats a one-run baseball game as close', () => {
-    const picks = recommendGames([
-      baseballGame('b', { awayScore: 3, homeScore: 2, period: 8, homeWp: 0.48, redZone: false }),
-    ]);
-    expect(picks).toHaveLength(1);
-    expect(picks[0]?.reason).toMatch(/One score/);
+describe('gameReason', () => {
+  it('says how close it is and who is ranked', () => {
+    const tied = { awayScore: 14, homeScore: 14, redZone: false };
+    expect(gameReason(game('t', { ...tied, away: team('CWT', 'Coldwater Tech', 8) }))).toBe('Tied · No. 8');
+    expect(gameReason(baseballGame('b', { awayScore: 3, homeScore: 2, redZone: false }))).toMatch(
+      /One score/,
+    );
+    expect(gameReason(game('p', { sport: 'soccer', awayScore: 1, homeScore: 0, redZone: false }))).toMatch(
+      /One score/,
+    );
   });
 });
 
@@ -153,16 +82,6 @@ describe('the core order', () => {
   const on = (id: string, topRank: number | null, awayScore = 14, homeScore = 14) =>
     game(id, { status: 'in_progress', topRank, awayScore, homeScore, redZone: false, homeWp: null });
   const ids = (games: readonly { id: string }[]) => games.map((g) => g.id);
-
-  it('orders the picks, whatever the closeness on the board says', () => {
-    const picks = recommendGames([on('tied', 3), on('field-goal', 1, 17, 14), on('touchdown', 2, 21, 14)]);
-    expect(ids(picks.map((p) => p.game))).toEqual(['field-goal', 'touchdown', 'tied']);
-  });
-
-  it('keeps a rout off the picks and puts a game without a place last', () => {
-    const picks = recommendGames([on('no-place', null), on('rout', 1, 45, 3), on('placed', 7, 17, 14)]);
-    expect(ids(picks.map((p) => p.game))).toEqual(['placed', 'no-place']);
-  });
 
   it('leads with the best-placed game, even a rout', () => {
     expect(topGame([on('tied', 2), on('rout', 1, 45, 3)])?.id).toBe('rout');
@@ -187,9 +106,8 @@ describe('the core order', () => {
   it('does not offer a game its boards dropped, with or without another game on', () => {
     const stuck = { ...on('stuck', null), offBoard: true };
     expect(topGame([stuck])).toBeNull();
-    expect(recommendGames([stuck])).toEqual([]);
     expect(topGame([stuck, on('close', null, 17, 14)])?.id).toBe('close');
-    expect(ids(recommendGames([stuck, on('close', 1, 17, 14)]).map((p) => p.game))).toEqual(['close']);
+    expect(topGame([stuck, on('close', 1, 17, 14)])?.id).toBe('close');
   });
 
   it('sorts by place and leaves the rest as they came', () => {

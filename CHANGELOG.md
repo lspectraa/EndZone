@@ -2,6 +2,18 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — No stream before the start, and hover on every button (ez-029, ez-034, ez-035, 2026-12-24)
+
+- **A game's stream opens from its scheduled start, not before.** Until then Watch and Find say when it
+  starts and can't be pressed, on Live, the game's page, News and the phone, Swap included. It can't be
+  selected for the multiview either. The game's page still opens, and Add at game start works as before.
+- A game that is already in play is never held back, and neither is one with no start time. A stream that
+  is already on a tile stays.
+- **Worth a look is gone from Live,** on the desktop and the phone. Recommended today and the other
+  recommendation lists cover it. Headlines stay where they were.
+- **Every button reacts to the mouse.** The ones that didn't now brighten their edge, go a lighter amber or
+  turn amber, like the others. Touch is unchanged: a tap leaves nothing lit.
+
 ## [Unreleased] — Clips without a key (ez-028, 2026-12-24)
 
 - **Clips work right away.** With live scores on, Live shows highlights from seven YouTube channels, one per

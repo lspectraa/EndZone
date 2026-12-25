@@ -2267,6 +2267,12 @@ li.m-mini {
   font: 800 10px var(--f-num);
   text-transform: uppercase;
 }
+/* "Starts" over the time: "10:30 AM" has to fit the 48 px button on a card (ez-035). */
+.m-gact.soon small {
+  font-size: 9.5px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
 .m-gact.on {
   background: var(--amber);
   color: var(--amber-ink);
@@ -2445,8 +2451,7 @@ li.m-mini {
   margin-left: -8px;
 }
 .m-grow.picked,
-.m-gcard.picked,
-.m-worth li.picked {
+.m-gcard.picked {
   box-shadow: inset 0 0 0 2px var(--amber);
 }
 .m-star {
@@ -2551,7 +2556,6 @@ li.m-mini {
   min-height: 48px;
   align-self: auto;
 }
-.m-worth,
 .m-favs,
 .m-chlist {
   list-style: none;
@@ -2559,55 +2563,6 @@ li.m-mini {
   padding: 0;
   display: grid;
   gap: 6px;
-}
-.m-worth li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  margin: 0 var(--m-pad);
-  padding: 0 0 0 10px;
-  background: var(--surf);
-}
-.m-worth-h {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-}
-.m-worth-b {
-  display: grid;
-  gap: 4px;
-  padding: 0 0 8px;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-}
-.m-worth-b small {
-  color: var(--mut);
-  font: 600 11px var(--f-num);
-}
-.m-wteams {
-  display: grid;
-  gap: 3px;
-}
-.m-wteams .ln {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.m-wteams .ln b {
-  flex: 1;
-  font: 800 15px var(--f-disp);
-}
-.m-wteams .ln s {
-  padding-right: 10px;
-  text-decoration: none;
-  font: 900 17px var(--f-disp);
-  font-variant-numeric: tabular-nums;
-}
-.m-wteams .trail {
-  color: var(--mut);
 }
 .m-favs li,
 .m-chlist li {
@@ -4209,4 +4164,153 @@ li.m-mini {
   bottom: auto;
   max-width: var(--hint-w, 60%);
   transform: translate(-50%, -100%);
+}
+
+/* ---------- hover (ez-034) ----------
+   The phone's buttons with a mouse or a trackpad, in the look of the desktop's. `hover` and `fine`
+   keep it off a touch screen, where a tap would leave the button lit. */
+@media (hover: hover) and (pointer: fine) {
+  /* skewed plates */
+  .m-btn:hover:not(:disabled)::before,
+  .m-ib:hover:not(:disabled)::before,
+  .m-seg button:hover:not(:disabled)::before {
+    background: var(--surf-3);
+    border-color: var(--ink);
+  }
+  .m-btn.pri:hover:not(:disabled)::before,
+  .m-ib.on:hover:not(:disabled)::before,
+  .m-seg button[aria-checked='true']:hover:not(:disabled)::before,
+  .m-l3-b:hover:not(:disabled)::before {
+    background: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+  .m-tray .m-btn.ghost:hover:not(:disabled)::before {
+    background: var(--amber);
+    border-color: var(--on-paper);
+  }
+  .m-l3-b.opt:hover:not(:disabled)::before,
+  .m-likely.sm:hover::before {
+    background: var(--surf-3);
+    filter: brightness(1.25);
+  }
+  .m-slab-i:hover:not(:disabled)::before {
+    background: var(--surf-3);
+  }
+  /* Focused or pressed it is paper with dark text already. */
+  .m-slab-i:is(:focus-visible, :active):hover:not(:disabled)::before {
+    background: var(--paper-2);
+  }
+  /* outlined boxes */
+  .m-chips button:hover:not(:disabled),
+  .m-fbar-row button:hover:not(:disabled),
+  .m-news-chips button:hover:not(:disabled),
+  .m-news-tabs button:hover:not(:disabled),
+  .m-hfill-next:hover:not(:disabled),
+  .m-story [role='tab']:hover:not(:disabled),
+  .m-gtabs [role='tab']:hover:not(:disabled),
+  button.m-chip2:hover:not(:disabled) {
+    color: var(--ink);
+    background: var(--surf-3);
+    border-color: var(--ink);
+  }
+  .m-gtabs [role='tab'][aria-selected='true']:hover:not(:disabled) {
+    border-color: var(--acc);
+  }
+  button.m-chip2.on:hover:not(:disabled) {
+    color: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+  /* chosen, or the main action */
+  .m-chips button[aria-pressed='true']:hover:not(:disabled),
+  .m-fbar-row button[aria-pressed='true']:hover:not(:disabled),
+  .m-news-teams button[aria-pressed='true']:hover:not(:disabled),
+  .m-news-chips button[aria-checked='true']:hover:not(:disabled),
+  .m-story [role='tab'][aria-selected='true']:hover:not(:disabled),
+  .m-gact.on:hover:not(:disabled),
+  .m-finplate button:hover:not(:disabled) {
+    color: var(--amber-ink);
+    background: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+  .m-fbar-row.tabs button[aria-pressed='true']:hover:not(:disabled),
+  .m-news-tabs button[aria-selected='true']:hover:not(:disabled) {
+    color: var(--on-paper);
+    background: var(--paper-2);
+    border-color: var(--paper-2);
+  }
+  .m-audb:hover .m-aud {
+    background: var(--amber-2);
+  }
+  .m-audb:hover .m-aud.off {
+    background: var(--chip-am-bg);
+    color: var(--amber-2);
+  }
+  /* rows and cards */
+  .m-hfill li button:hover,
+  .m-queue li button:hover:not(:disabled),
+  .m-picks button:hover:not(:disabled),
+  .m-setlist button:hover,
+  .m-srcrow:hover,
+  .m-mini-b:hover,
+  .m-gact:not(.on):hover:not(:disabled) {
+    background: var(--surf-3);
+  }
+  .m-ncard:hover {
+    border-color: var(--amber-deep);
+  }
+  /* text and glyphs */
+  .m-grow-teams:hover,
+  .m-clip:hover .clip-title,
+  .m-ib.bare:hover,
+  .m-star:hover,
+  .m-gact:not(.on):hover:not(:disabled) {
+    color: var(--amber);
+  }
+  .m-star.on:hover,
+  .m-chgame:hover,
+  .m-fbar-jump button:hover {
+    color: var(--amber-2);
+  }
+  .m-news-attn button:hover,
+  .m-nav button:not(.on):hover {
+    color: var(--ink);
+  }
+  .m-nav button.on:hover {
+    color: var(--amber-2);
+  }
+  .m-nav button.on:hover .m-nav-i::before {
+    background: var(--amber-2);
+  }
+  .m-railnav button:hover {
+    color: var(--amber);
+  }
+  .m-toast button:hover {
+    color: var(--on-paper);
+  }
+  /* check boxes and switches */
+  .m-sel:not([aria-disabled='true']):hover > span {
+    border-color: var(--amber);
+  }
+  .m-sel[aria-checked='true']:hover > span {
+    background: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+  .m-switch:hover:not(:disabled) .m-switch-k {
+    color: var(--ink);
+  }
+  .m-switch[aria-checked='true']:hover:not(:disabled) .m-switch-k {
+    color: var(--amber-ink);
+    background: var(--amber-2);
+  }
+  /* On the phone the plate of the small switch is its `::before`; the button is the touch area. */
+  [data-ui='mobile'] .m-app .set-screen .src-sw[aria-checked='true']:hover {
+    background: none;
+  }
+  [data-ui='mobile'] .m-app .set-screen button.src-sw[aria-checked='true']:hover::before {
+    background: var(--amber-2);
+  }
+  /* The phone keeps these cards still, so they show it on the edge. */
+  [data-ui='mobile'] .m-app .set-screen .pc:hover {
+    border-color: var(--ink);
+  }
 }

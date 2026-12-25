@@ -1,11 +1,11 @@
 /** Live page product calls (open with Spectra). Mockup defaults. Flip here only. */
 export type LiveSectionId =
-  'multiview' | 'channels' | 'worth' | 'teams' | 'today' | 'clips' | 'missed' | 'games';
+  'multiview' | 'channels' | 'headlines' | 'teams' | 'today' | 'clips' | 'missed' | 'games';
 
 /** Order under the hero. Channels sit last. Swap entries to flip. */
 export const LIVE_SECTION_ORDER: readonly LiveSectionId[] = [
   'multiview',
-  'worth',
+  'headlines',
   'teams',
   'today',
   'clips',
@@ -71,8 +71,6 @@ export const SPORT_TAB_NAMES = {
   soccer: 'Premier League',
   baseball: 'MLB',
 } as const;
-
-export const WORTH_A_LOOK_MAX = 3;
 
 /** Recommended today (ez-021, `dayLists`): the section's name and the line beside it. */
 export const RECOMMENDED_TODAY = {

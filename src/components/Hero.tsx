@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { GameDetail, GameView } from '../types';
 import { ADD_AT_START } from '../lib/addAtStart';
+import { beforeStart, startsText } from '../lib/beforeStart';
 import { sportLabel, wpPercents } from '../lib/format';
 import type { HeroPick } from '../lib/hero';
 import type { FavoriteTeam } from '../lib/favorites';
@@ -139,6 +140,8 @@ export function Hero({
   const name = `${g.away.name} at ${g.home.name}`;
   const paused = pausedWord(g.status);
   const upcoming = g.status === 'scheduled';
+  /** It can't be watched before its scheduled start (ez-035); Add at game start is still offered. */
+  const early = tile == null && beforeStart(g, now);
   const start = upcoming ? startParts(g, now) : null;
   const hide = !!g.scorePending;
   const theme = themeFor(g.sport);
@@ -183,7 +186,7 @@ export function Hero({
       {...menuProps(() =>
         gameMenu({
           game: g,
-          live: !upcoming,
+          live: !upcoming && !early,
           watching: tile != null,
           pending,
           selected,
@@ -266,13 +269,17 @@ export function Hero({
           </div>
         ) : null}
         <div className="act">
-          {onToggleSelect ? (
+          {onToggleSelect && !early ? (
             <SelectMark title={name} selected={selected} onToggle={() => onToggleSelect(g)} />
           ) : null}
           {tile ? (
             <button type="button" className="fbtn on" onClick={onWatch}>
               Watching · tile {tile}
               <span className="sr-only">: {name}</span>
+            </button>
+          ) : early ? (
+            <button type="button" className="fbtn pri" disabled aria-label={`${startsText(g, now)}: ${name}`}>
+              {startsText(g, now)}
             </button>
           ) : (
             <button
