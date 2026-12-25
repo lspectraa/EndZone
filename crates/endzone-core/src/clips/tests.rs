@@ -5,6 +5,7 @@ use crate::model::Sport;
 use crate::secret::Secret;
 
 const CHANNEL_FEED: &str = include_str!("../../fixtures/clips/channel.xml");
+const PICTURES_FEED: &str = include_str!("../../fixtures/clips/pictures.xml");
 const NOW: Millis = 1_794_679_200_000;
 const MIN: u64 = 60_000;
 const NBA: &str = "UCWJ2lWNubArHWmf3FIHbfcQ";
@@ -216,6 +217,59 @@ fn a_public_feed_becomes_clips_without_a_key() {
         Some("https://www.youtube.com/watch?v=full0000001")
     );
     assert_eq!(c.at, 1_794_657_600_000, "published, not updated");
+}
+
+#[test]
+fn a_clip_has_the_picture_its_entry_names() {
+    let clips = parse_feed(CHANNEL_FEED.as_bytes(), NOW).unwrap().clips;
+    let images: Vec<_> = clips.iter().map(|c| c.image.as_deref()).collect();
+    assert_eq!(
+        images,
+        [
+            Some("https://i1.ytimg.com/vi/full0000001/hqdefault.jpg"),
+            Some("https://i1.ytimg.com/vi/full-_00002/hqdefault.jpg"),
+        ]
+    );
+}
+
+#[test]
+fn a_clip_without_a_usable_picture_gets_the_one_every_video_has() {
+    let clips = parse_feed(PICTURES_FEED.as_bytes(), NOW).unwrap().clips;
+    let images: Vec<_> = clips
+        .iter()
+        .map(|c| (c.id.as_str(), c.image.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        images,
+        [
+            (
+                "own00000001",
+                "https://i3.ytimg.com/vi/own00000001/hqdefault.jpg"
+            ),
+            // None named, another site, no https, another video's picture.
+            (
+                "none0000002",
+                "https://i.ytimg.com/vi/none0000002/hqdefault.jpg"
+            ),
+            (
+                "host0000003",
+                "https://i.ytimg.com/vi/host0000003/hqdefault.jpg"
+            ),
+            (
+                "http0000004",
+                "https://i.ytimg.com/vi/http0000004/hqdefault.jpg"
+            ),
+            (
+                "other000005",
+                "https://i.ytimg.com/vi/other000005/hqdefault.jpg"
+            ),
+            // The first usable one of several.
+            (
+                "second00006",
+                "https://i2.ytimg.com/vi/second00006/mqdefault.jpg"
+            ),
+        ]
+    );
 }
 
 #[test]

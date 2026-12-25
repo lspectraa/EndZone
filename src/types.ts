@@ -592,6 +592,8 @@ export interface Clip {
   channel: string;
   videoId: string | null;
   url: string | null;
+  /** The video's picture: a local `ezimg:` URL. Absent until it is cached, and in the demo. */
+  image?: string | null;
   at: number;
 }
 

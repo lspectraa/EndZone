@@ -331,8 +331,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   content policy does not allow YouTube's own player script, so `src/lib/clipPlayer.ts` exchanges the
   same `postMessage` messages with the frame: state, errors, play, pause and volume. No answer for 20 s
   counts as a failure. A failed clip shows the reason and Open in browser in place of the frame. While
-  a clip is open the apps pass `masterMuted` to the live tiles; the saved mute does not change. Card
-  art is the news thumbnail painter's, because remote images are not allowed.
+  a clip is open the apps pass `masterMuted` to the live tiles; the saved mute does not change.
+- **Clip pictures (ez-036).** `Clip.image` in the core is the entry's `media:thumbnail`, when that is the
+  video's own picture on a YouTube image host (`media::feed_picture`), else `hqdefault.jpg` by video id
+  (`media::video_picture`). `Runtime::tick` swaps the address for the shell's `ezimg:` copy, or for nothing
+  until it has one, through the same cache, limits and mobile-data setting as news pictures. `ClipArt`
+  crops it to 16:9, which cuts off the bars YouTube puts above and below. Until it has loaded, when it
+  fails and in the demo, the card shows the news thumbnail painter's art.
 - **Home by league (Blitz ez-009).** Group by League (desktop default) puts ★ Your teams first, then
   one section per league in `LEAGUE_ORDER` (`src/lib/sportTabs.ts`). A league's name is the one
   its feed sent (`GameView.league`, from the ESPN scoreboard's league abbreviation), else
@@ -613,7 +618,7 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
 
 | Behavior | Where |
 |---|---|
-| Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback. News pictures use the same cache code (`src-tauri/src/imgcache.rs`) through the local `ezimg:` scheme. |
+| Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback. News and clip pictures use the same cache code (`src-tauri/src/imgcache.rs`) through the local `ezimg:` scheme. |
 | Empty sources list, authorized-use notice | `SourceList` starts empty (`SHIPS_EMPTY`). Settings › Sources shows `AUTHORIZED_NOTICE` ("Only add sources you're authorized to use.") |
 | Add-on playback | `sources::addon::parse_streams` accepts a plain `url`, `ytId`, or `externalUrl` even when the same result also has a peer-to-peer, usenet, or archive field. The plain URL is what playback uses. A result with nothing the player can open is skipped. `url.rs` still accepts only http(s) |
 | Never play/bypass DRM | Provider windows only (`externalUrl`), data-only detection, no frame capture; DRM tuner channels are refused (`SourceList::add_channel`) |

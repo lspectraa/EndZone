@@ -3,7 +3,7 @@
  * what the Live page shows when there is nothing to list, and the words for all of it.
  *
  * Playback is the official player only: a YouTube embed on youtube-nocookie.com, or a link that
- * opens in the browser. Nothing is downloaded or rehosted.
+ * opens in the browser. No video is downloaded or rehosted.
  */
 import { validateHttpUrl } from '../bridge/types';
 import type { Clip, ClipSourcePref, EngineMode } from '../types';

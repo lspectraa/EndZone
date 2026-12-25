@@ -1,4 +1,5 @@
-//! Highlight clips. Link-out and embedded-player ids only (never downloaded or rehosted).
+//! Highlight clips. Link-out and embedded-player ids only (no video is downloaded or rehosted), and
+//! where each video's picture is.
 //! Headlines live in `news`.
 
 use crate::http::{CallKind, Header, HttpRequest};
@@ -6,6 +7,7 @@ use crate::model::{GameId, Millis};
 use crate::news::date;
 use crate::secret::Secret;
 use crate::sources::addon::video_id_ok;
+use crate::sources::url::parse_http_url;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -21,8 +23,42 @@ pub struct Clip {
     pub video_id: Option<String>,
     /// Link-out URL.
     pub url: Option<String>,
+    /// The video's picture ([`feed_picture`], [`video_picture`]). The shell swaps the address for
+    /// its own `ezimg:` copy, or for nothing until it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     /// When the clip was published to its playlist, or when it was first seen.
     pub at: Millis,
+}
+
+/// The picture every video has: 480×360, for a 16:9 video with black bars above and below, which
+/// the cards crop off. The larger sizes are missing for some videos.
+const PICTURE_FILE: &str = "hqdefault.jpg";
+
+/// The picture of a video, from its id. `None` for an id that can't go in an address.
+pub fn video_picture(video_id: &str) -> Option<String> {
+    video_id_ok(video_id).then(|| format!("https://i.ytimg.com/vi/{video_id}/{PICTURE_FILE}"))
+}
+
+/// The picture a feed names for a video, when it is that video's own on one of YouTube's image
+/// hosts. The address is put together again from the parts that were checked.
+pub fn feed_picture(url: &str, video_id: &str) -> Option<String> {
+    let at = parse_http_url(url).ok()?;
+    let host = at.host.to_ascii_lowercase();
+    if at.scheme != "https" || at.port.is_some() || !is_picture_host(&host) {
+        return None;
+    }
+    let (id, file) = at.path.strip_prefix("/vi/")?.split_once('/')?;
+    let name_ok = file.strip_suffix(".jpg").is_some_and(video_id_ok);
+    (id == video_id && video_id_ok(id) && name_ok).then(|| format!("https://{host}/vi/{id}/{file}"))
+}
+
+/// `i.ytimg.com`, `i1.ytimg.com` to `i9.ytimg.com`, `img.youtube.com`.
+fn is_picture_host(host: &str) -> bool {
+    host == "img.youtube.com"
+        || host
+            .strip_suffix(".ytimg.com")
+            .is_some_and(|sub| matches!(sub.as_bytes(), [b'i'] | [b'i', b'1'..=b'9']))
 }
 
 #[derive(Debug, Deserialize)]
@@ -111,6 +147,7 @@ pub fn parse_playlist_items(body: &str, at: Millis) -> Result<Vec<Clip>, serde_j
                     .or(snippet.channel_title)
                     .unwrap_or_default(),
                 url: Some(format!("https://www.youtube.com/watch?v={vid}")),
+                image: video_picture(&vid),
                 video_id: Some(vid),
                 at: snippet
                     .published_at
@@ -172,6 +209,80 @@ mod tests {
             ok[0].url.as_deref(),
             Some("https://www.youtube.com/watch?v=a-B_9")
         );
+    }
+
+    #[test]
+    fn a_picture_address_is_built_only_for_an_id_that_fits_one() {
+        assert_eq!(
+            video_picture("a-B_9").as_deref(),
+            Some("https://i.ytimg.com/vi/a-B_9/hqdefault.jpg")
+        );
+        for bad in ["", "abc/../x", "abc?x=1", "a b", "é", &"a".repeat(65)] {
+            assert_eq!(video_picture(bad), None, "{bad:?}");
+        }
+        // The API's rows name no picture this app reads, so theirs comes from the id.
+        let c = &one(r#"{"title":"Clip","resourceId":{"videoId":"abcDEF12345"}}"#)[0];
+        assert_eq!(c.image, video_picture("abcDEF12345"));
+    }
+
+    #[test]
+    fn a_feed_picture_is_the_videos_own_on_a_youtube_image_host() {
+        const ID: &str = "abcDEF12345";
+        for host in [
+            "i.ytimg.com",
+            "i1.ytimg.com",
+            "i9.ytimg.com",
+            "img.youtube.com",
+        ] {
+            let url = format!("https://{host}/vi/{ID}/hqdefault.jpg");
+            assert_eq!(feed_picture(&url, ID).as_deref(), Some(url.as_str()));
+        }
+        // Only the checked parts are kept.
+        assert_eq!(
+            feed_picture(
+                " HTTPS://I2.ytimg.com/vi/abcDEF12345/mqdefault.jpg?x=1#y ",
+                ID
+            )
+            .as_deref(),
+            Some("https://i2.ytimg.com/vi/abcDEF12345/mqdefault.jpg")
+        );
+        for bad in [
+            "",
+            "hqdefault.jpg",
+            "http://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg",
+            "data:image/jpeg;base64,AAAA",
+            "https://i.ytimg.com:8443/vi/abcDEF12345/hqdefault.jpg",
+            "https://user:pw@i.ytimg.com/vi/abcDEF12345/hqdefault.jpg",
+            "https://i.ytimg.com@example.org/vi/abcDEF12345/hqdefault.jpg",
+            "https://i.ytimg.com.example.org/vi/abcDEF12345/hqdefault.jpg",
+            "https://evil-i.ytimg.com/vi/abcDEF12345/hqdefault.jpg",
+            "https://i0.ytimg.com/vi/abcDEF12345/hqdefault.jpg",
+            "https://i10.ytimg.com/vi/abcDEF12345/hqdefault.jpg",
+            "https://ytimg.com/vi/abcDEF12345/hqdefault.jpg",
+            "https://127.0.0.1/vi/abcDEF12345/hqdefault.jpg",
+            "https://i.ytimg.com/vi/otherVIDEO1/hqdefault.jpg",
+            "https://i.ytimg.com/vi/abcDEF12345/../../x.jpg",
+            "https://i.ytimg.com/vi/abcDEF12345/%2e%2e.jpg",
+            "https://i.ytimg.com/vi/abcDEF12345/hqdefault.svg",
+            "https://i.ytimg.com/vi/abcDEF12345/.jpg",
+            "https://i.ytimg.com/vi/abcDEF12345",
+            "https://i.ytimg.com/generate_204",
+        ] {
+            assert_eq!(feed_picture(bad, ID), None, "{bad}");
+        }
+        assert_eq!(
+            feed_picture("https://i.ytimg.com/vi/a b/hqdefault.jpg", "a b"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_clip_without_a_picture_says_nothing_about_one() {
+        let mut c = one(r#"{"title":"Clip","resourceId":{"videoId":"abcDEF12345"}}"#).remove(0);
+        c.image = None;
+        let text = serde_json::to_string(&c).unwrap();
+        assert!(!text.contains("image"), "{text}");
+        assert_eq!(serde_json::from_str::<Clip>(&text).unwrap(), c);
     }
 
     #[test]

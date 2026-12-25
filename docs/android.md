@@ -210,8 +210,8 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
 
 ## How it works
 
-- **News and data use.** On mobile data, feeds refresh every 30 minutes and no new pictures
-  download unless "Pictures on mobile data" is on (Settings › Playback, or Manage feeds › Where
+- **News and data use.** On mobile data, feeds refresh every 30 minutes and no new news or
+  clip pictures download unless "Pictures on mobile data" is on (Settings › Playback, or Manage feeds › Where
   stories show; off by default). With the app in the background, news and clip
   polling pause. Game numbers for basketball and hockey load only while the stats panel is open.
 - **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says

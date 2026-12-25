@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <title>Placeholder Sports</title>
+ <entry>
+  <id>yt:video:own00000001</id>
+  <yt:videoId>own00000001</yt:videoId>
+  <title>Its own picture</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=own00000001"/>
+  <author>
+   <name>Placeholder Sports</name>
+  </author>
+  <published>2026-11-14T12:00:00+00:00</published>
+  <media:group>
+   <media:title>Its own picture</media:title>
+   <media:thumbnail url="https://i3.ytimg.com/vi/own00000001/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Placeholder text.</media:description>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:none0000002</id>
+  <yt:videoId>none0000002</yt:videoId>
+  <title>No picture named</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=none0000002"/>
+  <author>
+   <name>Placeholder Sports</name>
+  </author>
+  <published>2026-11-14T11:00:00+00:00</published>
+  <media:group>
+   <media:title>No picture named</media:title>
+   <media:description>Placeholder text.</media:description>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:host0000003</id>
+  <yt:videoId>host0000003</yt:videoId>
+  <title>A picture on another site</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=host0000003"/>
+  <author>
+   <name>Placeholder Sports</name>
+  </author>
+  <published>2026-11-14T10:00:00+00:00</published>
+  <media:group>
+   <media:title>A picture on another site</media:title>
+   <media:thumbnail url="https://pictures.example.org/vi/host0000003/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Placeholder text.</media:description>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:http0000004</id>
+  <yt:videoId>http0000004</yt:videoId>
+  <title>A picture without https</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=http0000004"/>
+  <author>
+   <name>Placeholder Sports</name>
+  </author>
+  <published>2026-11-14T09:00:00+00:00</published>
+  <media:group>
+   <media:title>A picture without https</media:title>
+   <media:thumbnail url="http://i1.ytimg.com/vi/http0000004/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Placeholder text.</media:description>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:other000005</id>
+  <yt:videoId>other000005</yt:videoId>
+  <title>Another video's picture</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=other000005"/>
+  <author>
+   <name>Placeholder Sports</name>
+  </author>
+  <published>2026-11-14T08:00:00+00:00</published>
+  <media:group>
+   <media:title>Another video's picture</media:title>
+   <media:thumbnail url="https://i1.ytimg.com/vi/own00000001/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Placeholder text.</media:description>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:second00006</id>
+  <yt:videoId>second00006</yt:videoId>
+  <title>A bad picture, then its own</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=second00006"/>
+  <author>
+   <name>Placeholder Sports</name>
+  </author>
+  <published>2026-11-14T07:00:00+00:00</published>
+  <media:group>
+   <media:title>A bad picture, then its own</media:title>
+   <media:thumbnail url="https://pictures.example.org/a.jpg" width="480" height="360"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/second00006/mqdefault.jpg" width="480" height="360"/>
+   <media:description>Placeholder text.</media:description>
+  </media:group>
+ </entry>
+</feed>

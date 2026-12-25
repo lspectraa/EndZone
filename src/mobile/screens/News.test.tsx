@@ -3,7 +3,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { NewsFeedPref, NewsPage } from '../../types';
 import { publishNewsArt } from '../../lib/newsArtStore';
-import { clip } from '../../test/clips';
+import { clip, PICTURE, picture, settle, shows } from '../../test/clips';
 import { game, mockBridge, snapshot } from '../../test/fixtures';
 import type { NewsView } from '../../types';
 import { News } from './News';
@@ -397,6 +397,28 @@ describe('mobile News, the redesign (ez-033)', () => {
     expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
     await user.click(chip('Top stories'));
     expect(await screen.findByText('Story B')).toBeInTheDocument();
+  });
+
+  it('clips show the video’s own picture, and the app’s art when there is none or it fails (ez-036)', async () => {
+    const { user } = open({
+      clips: [clip('one', { image: PICTURE }), clip('two', { image: PICTURE }), clip('three')],
+    });
+    const cards = () => screen.getAllByRole('button', { name: /^Play clip/ });
+    await screen.findByRole('button', { name: 'See all clips' });
+    // The row between the stories, then the list of all of them.
+    for (const all of [false, true]) {
+      if (all) await user.click(screen.getByRole('button', { name: 'See all clips' }));
+      const [one, two, three] = cards();
+      expect(picture(one!)).toHaveAttribute('src', PICTURE);
+      expect(shows(one!)).toBe('art');
+      settle(one!, 'load');
+      settle(two!, 'error');
+      expect([one!, two!, three!].map(shows)).toEqual(['picture', 'art', 'art']);
+      expect(picture(two!)).toBeNull();
+      expect(picture(three!)).toBeNull();
+      for (const card of cards()) expect(card.querySelector('.nthumb')).not.toBeNull();
+      expect(one).toHaveTextContent('0:48');
+    }
   });
 
   it('a clip channel with no clips yet says so, and leads to its settings', async () => {

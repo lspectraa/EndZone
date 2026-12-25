@@ -268,9 +268,8 @@ are in `src/lib/clips.ts`.
 
 Not possible without a wider change, so not done:
 
-- **Real video thumbnails.** They are remote images, and the content policy allows only local ones. It
-  would take a cached scheme like `ezimg:`, or `https://i.ytimg.com` in `img-src`. Cards use the app's own
-  art.
+- **Real video thumbnails.** They are remote images, and the content policy allows only local ones.
+  **Since ez-036 the cards have them, through the `ezimg:` cache** (last section of this page).
 - **YouTube's own player script.** `script-src 'self'` blocks it. The app uses the same messages without
   it. They are not a documented interface: if YouTube changes them, clips fall back to Open in browser.
 - **macOS and Linux builds.** There the app's page has no web address, and YouTube refuses an embed that
@@ -624,3 +623,14 @@ Open:
   count on Live is 4.45:1.
 - **Not tried on a phone:** the reach of one thumb, TalkBack, the rail beside a camera cut-out, larger system
   text, and the battery saver (`docs/android.md`, items 41 and 43 to 47).
+
+## Real pictures on Clips cards: defaults to confirm (ez-036, 2026-12-25)
+
+Spectra asked for YouTube's own thumbnails, cropped to 16:9, with the app's art when one fails.
+
+| Question | Shipped default |
+|---|---|
+| Which size? | `hqdefault`, the one every video has and the one the feed names. After the crop it is 480 × 270, for cards 258 px wide (desktop) and up to 176 px (phone). The 1280 × 720 file is about ten times larger and some videos don't have it |
+| On mobile data? | As news pictures: none are downloaded unless "Pictures on mobile data" is on (off by default). Saved ones show, and the others keep the app's art |
+| How long are they kept? | In the news pictures' cache: read again after 7 days, 64 MiB for both together, oldest out first |
+| While one loads? | The app's art, then the picture takes its place. Nothing moves |
