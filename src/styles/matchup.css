@@ -68,6 +68,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 /* 1320px of desk, and the page's own side margins around it. */
 .gp-desk {

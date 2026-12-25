@@ -184,14 +184,19 @@ stops, and A ticks them.
 ## The game page on Live
 
 Details in a card's menu, a game's title, or Full matchup on an upcoming top event opens the game's page,
-a dialog. Focus starts on its first button, Watch, so A right after opening plays the game. Every section
-under the buttons is a stop, though A does nothing on it: the arrows and the D-pad go from one to the
-next, scroll it into view and cross between the two columns, so the whole page can be read without a
-mouse. Tab goes through them in reading order and each has a name for a screen reader. Up from the top
-row reaches Close. B, Esc, Close and a click outside close the page, and focus goes back to the game.
+a dialog that fills the window (ez-032). Focus starts on the first button that can be used: Watch, so A
+right after opening plays the game, then Add at game start before the start, or Back to Live when there
+is nothing to do yet. Every card under the buttons is a stop, though A does nothing on it: the arrows and
+the D-pad go from one to the next, scroll it into view and cross between the columns, so the whole page
+can be read without a mouse. Tab goes through them in reading order and each has a name for a screen
+reader. Up from the buttons reaches the top bar: Live, Multiview, News, Back to Live and ✕. B, Esc, Live,
+Back to Live and ✕ close the page, and focus goes back to the game.
 
-On the phone page the BOX, LEADERS and SCORING tabs keep Left and Right, with Home and End; Up and Down
-leave them.
+The ring on both game pages is `--gp-ring`: 3 px dark, 4 px amber and a glow, for the keyboard and a
+controller alike. Skewed buttons carry it on their `::before`, so it follows their shape.
+
+On the phone page the BOX SCORE, LEADERS and SCORING tabs keep Left and Right, with Home and End; Up and
+Down leave them, and Down goes to the first card of the tab.
 
 ## Following a list on the multiview
 

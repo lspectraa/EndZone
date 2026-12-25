@@ -354,7 +354,7 @@ a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the word
 | What does the top event show before the start? | "Up next", the start day and time where the score goes, records, the channel, then a short matchup: recent results, season stats (5 on desktop, 3 on the phone), the betting line, the weather, and injuries (2 names a team, then a count) or the season series |
 | Its actions | Add at game start, and Full matchup, which opens the page. **Since ez-035 Watch and Select wait for the scheduled start** |
 | Which click opens the page? | A card's title, a row, Details in a game's menu, and Full matchup on an upcoming top event. A click on a card's picture still plays the game, as before (**since ez-035 it opens the page until the scheduled start**). On the phone, Catch me up under the top event opens its page |
-| Tabs or sections on the page? | Sections on one scrolling page, two columns on desktop. The phone keeps its BOX, LEADERS and SCORING tabs for the numbers |
+| Tabs or sections on the page? | Sections on one scrolling page, in columns on desktop (**laid out again in ez-032**). The phone keeps its BOX, LEADERS and SCORING tabs for the numbers |
 | The page before the start | Recent results, season stats, season leaders; beside them the line, weather, injuries, series and the director score |
 | The page once the game is on | The score, the situation, win probability, the line score, team stats, leaders and scoring first. Under them the matchup without the season leaders |
 | The page after the final | The final numbers, recent results, the series and the pregame line. No injuries or weather |
@@ -362,7 +362,7 @@ a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the word
 | A postponed game | The matchup, with no start time |
 | How is the line shown? | The favorite and its spread ("CWT −6.5"), the total, and "To win" prices, with the name of the sportsbook the feed gives. "Betting line" before the start. After it "Pregame line", because it is the last line from before the start, not a live one. No links and no advice |
 | Hide betting lines? | No setting yet. They are information the feed already sends |
-| How many recent results? | Five, newest first, and none older than 120 days before the game, so a short list can't reach into an earlier season |
+| How many recent results? | Five (**three once the game is on, since ez-032**), newest first, and none older than 120 days before the game, so a short list can't reach into an earlier season |
 | How many injuries? | Up to 8 a team, in the feed's order. If only one team has a report the other says "None listed" |
 | When is weather shown? | Only when the scoreboard says the stadium is outdoors. The feed sends a forecast for domes too |
 | Units | °F and mph, as the feed sends them |
@@ -370,7 +370,7 @@ a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the word
 | Loading, errors and offline | Quiet. The page opens with what the scoreboard has (records, line, weather) and keeps the last answer if a later read fails |
 | How often is it fetched? | One game at a time: the open page, or the top event when no page is open. Every 10 minutes before the start, then as before: 60 s on desktop, 120 s on the phone, 180 s on mobile data. A final is fetched once. A football game the plays poll already covers is not fetched twice |
 | The demo | A made-up matchup for every game, from an "Example Sportsbook" with placeholder players |
-| Moving around the page | Focus starts on Watch, or on the first button that can be used while Watch is off. Each section is a stop, so the arrows and a D-pad walk and scroll the page. Esc, B, Back and Close leave it |
+| Moving around the page | Focus starts on Watch, or on the first button that can be used while Watch is off. Each section is a stop, so the arrows and a D-pad walk and scroll the page. Esc, B, Back to Live and ✕ leave it |
 
 What each sport's feed has (probed 2026-12-23, `docs/ESPN_DATA.md`):
 
@@ -395,7 +395,8 @@ Open or not done:
   still updates, as it did before ez-023. The page hides both. Should the hero as well?
 - **A click on a card's picture, or on the live top event.** On desktop the picture plays the game, and the
   live top event opens its page only from its menu. Should either open the page instead?
-- **A page that opens in its own route.** It is still a dialog over Live, so Back returns to the same spot.
+- **A page that opens in its own route.** It fills the window since ez-032, but it is still a dialog over Live, so
+  Back returns to the same spot.
 
 ## The followed list in the side panel: defaults to confirm (ez-031, 2026-12-23)
 
@@ -516,6 +517,38 @@ Open:
 
 - **Should there be an early window,** such as 15 minutes for the pregame show?
 - **Should a game with no start time be blocked** until the feed says it is on?
+
+## The full game page: defaults to confirm (ez-032, 2026-12-24)
+
+Spectra locked the design ("A · Broadcast Matchup Desk"), the full-width page and the phone's three tabs. Where
+the spec's text and its pictures differ, or a picture and the app do, this is what shipped. Spectra has not
+decided any of these.
+
+| Question | Shipped default |
+|---|---|
+| How wide is the desk? | 1320 px of cards with 60 px beside them at 1440 px, as the spec's text says. In the pictures the cards are 1264 px |
+| Watch before the start | Off, and it says "Starts 7:05 PM" (ez-035). The pictures show a Watch that can be pressed |
+| Season stats and injuries during a game | In a third row, because the page had them before (ez-023). The pictures leave them out |
+| Where do the weather and the season series go? | Rows of the line's card, as in the pictures. A game with no line has a card for each |
+| The weather on one line | Three short rows: Weather, Wind, and Rain or snow. The feed's real text is too long for one |
+| The place, twice | At the top of the hero and in the row of buttons, as in the pictures. A screen reader hears it once |
+| The words "Win probability" | Gone from the bar, as in the pictures. A screen reader still says them |
+| How many recent results? | Five before the start, three once the game is on. It says "Last 5 games" only when both teams have five |
+| The word beside Director | "Multiview rank" before the start, "Rotation" after. The pictures use both before a start |
+| Period columns in the box score | The periods the feed has sent. The pictures show all four with dashes |
+| A smaller window (under 1376 px, like a Steam Deck) | The same columns. The line's and the director's text may take two lines there |
+| The phone's hero | Keeps the down, the ball, win probability and the home or away record, which the pictures leave out |
+| The phone's recent results | Both teams, as before. The picture shows one |
+| The phone's main button | The same one as in the lists: Find, Add, or the tile it is on. The picture says Watch |
+| Runs in basketball | The team's short name is beside the run. Before, nothing said whose it was |
+
+Open:
+
+- **Two ways back.** Back to Live and ✕ do the same thing, side by side, as in the spec. Is one enough?
+- **Right on a controller from the last card in a row goes up to ✕,** as it did in the drawer. The rule is the
+  app's own (the nearest stop to the right, however far up), so changing it would touch every screen.
+- **Not tried on a phone, with a real controller, or in a Windows or macOS window.** The top bar, the ring and
+  the walk through the page were checked in Chrome and in tests.
 
 ## Channel cards: defaults to confirm (ez-030, 2026-12-24)
 

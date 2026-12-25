@@ -2,6 +2,23 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — A full game page (ez-032, 2026-12-24)
+
+- **A game's page fills the window now,** instead of a drawer on the right. The teams, the score and the
+  clock are across the top with the football field under them, and Watch, the channel, its star and the
+  stadium are in one row below.
+- **The numbers have room.** Once a game is on, the box score and team stats are on the left, with the leaders
+  and the scoring on the right. Recent results, the pregame line and the director are under them.
+- **Before the start** the recent results, season stats and season leaders are beside the betting line and
+  the injuries. The weather and the season series are now rows under the line.
+- **Nothing empty.** A section the feed has nothing for is left out, and the rest close up around it.
+- **Back to Live and ✕** are in the top bar, where Multiview and News still work. Esc and B go back too.
+- **On the phone** the page has the same look, with BOX SCORE, LEADERS and SCORING as three equal tabs. A
+  tab with nothing in it isn't there. The director cut message no longer covers the last card.
+- **The focus ring is easier to see** on both pages: amber with a dark gap, around the button's own shape.
+- Fixed: after leaving Live with a game's page open, the keyboard shortcuts on Multiview did nothing until you
+  went back to Live.
+
 ## [Unreleased] — Channel cards you can read across the room (ez-030, 2026-12-24)
 
 - **Channel cards look like the game cards now.** Each is a dark monitor with a light in the channel's own
