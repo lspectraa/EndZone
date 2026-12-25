@@ -1,186 +1,418 @@
-/* The game page and the pregame matchup (ez-023), on the desktop and the phone.
+/* The game page (ez-023, ez-032) and the pregame matchup, on the desktop and the phone.
    `gp-` is the desktop page's frame, `mu-` the pieces both share. Colours are theme tokens; the
    two teams' colours are `--a` and `--h`, set on the container. */
 
-/* ---------- the desktop page ---------- */
-.panel.live-sheet {
-  width: min(1040px, 100vw);
-  gap: 16px;
-  padding-top: 0;
+/* ---------- the desktop page: the whole window, with a centered desk ---------- */
+.game-page {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(900px 420px at 22% 0%, var(--gp-glow-warm), transparent 65%),
+    radial-gradient(800px 440px at 82% 0%, var(--gp-glow-cool), transparent 65%), var(--bg);
+  color: var(--gp-ink);
+  animation: gp-in calc(var(--k, 1) * 0.22s) var(--ease) both;
 }
-.live-sheet > * {
+@keyframes gp-in {
+  from {
+    opacity: 0;
+  }
+}
+.rm .game-page {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-page {
+    animation: none;
+  }
+}
+.game-page > .top {
   flex: none;
+  height: var(--top-h);
 }
-.gp-top {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
+.game-page > .top .ctrls {
+  gap: 10px;
+  margin-left: auto;
+}
+.game-page > .top .nav + .ctrls {
+  margin-left: 0;
+}
+.gp-back,
+.gp-x {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 -22px;
-  padding: 12px 22px 10px;
-  background: var(--panel-2);
-  border-bottom: 1px solid var(--line);
-}
-.gp-kick {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  margin: 0;
-  color: var(--ink-2);
-  font: 700 12px var(--f-ui);
-  letter-spacing: 0.04em;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  background: var(--gp-btn);
+  border: 1px solid var(--gp-line-2);
+  border-radius: 3px;
+  color: var(--gp-ink);
+  font: 700 12px/1 var(--f-ui);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
-.gp-kick b {
-  color: var(--amber);
-  font: 800 18px/1 var(--f-disp);
+.gp-x {
+  width: 30px;
+  padding: 0;
 }
-.gp-kick b[data-phase='live'] {
-  color: var(--tally-ink);
+.gp-x svg {
+  width: 14px;
+  height: 14px;
+}
+.gp-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* 1320px of desk, and the page's own side margins around it. */
+.gp-desk {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: calc(1320px + 56px);
+  margin: 0 auto;
+  padding: 12px 28px 14px;
+}
+
+/* ---------- the hero, with its buttons under it ---------- */
+.gp-hero {
+  border: 1px solid var(--gp-line-2);
+  border-radius: 5px;
+  background: var(--gp-panel);
+  box-shadow: 0 12px 32px var(--gp-drop);
 }
 .gp-act {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  gap: 8px 12px;
+  padding: 9px 22px;
+  background: var(--gp-strip);
+  border-top: 1px solid var(--gp-line);
+  border-radius: 0 0 4px 4px;
 }
 .gp-act p {
   margin: 0;
 }
+.gp-act .fbtn {
+  height: 32px;
+  padding: 0 18px;
+  color: var(--gp-ink);
+  font: 800 12px/1 var(--f-ui);
+  letter-spacing: 0.06em;
+}
+.gp-act .fbtn::before {
+  background: var(--gp-btn);
+  border-color: var(--gp-line-2);
+  border-radius: 2px;
+  transform: skewX(-10deg);
+}
+.gp-act .fbtn:hover:not(:disabled)::before {
+  border-color: var(--gp-ink);
+  transform: skewX(-10deg) scaleX(1.04);
+}
+.gp-act .fbtn.pri {
+  color: var(--amber-ink);
+  font-weight: 900;
+}
+.gp-act .fbtn.pri::before {
+  background: var(--amber);
+  border-color: var(--amber);
+  box-shadow: 0 2px 0 var(--gp-drop);
+}
+.gp-act .fbtn.pri:hover:not(:disabled)::before {
+  background: var(--amber-2);
+  border-color: var(--amber-2);
+}
+.gp-act .fbtn.on {
+  color: var(--amber);
+}
+.gp-act .fbtn.on::before {
+  background: transparent;
+  border-color: var(--amber-line);
+}
+.gp-act .fbtn svg {
+  width: 14px;
+  height: 14px;
+}
 .gp-chan {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin-left: 4px;
-  color: var(--ink-2);
-  font: 700 13px var(--f-ui);
+  gap: 8px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  background: var(--gp-row);
+  border: 1px solid var(--gp-line);
+  border-radius: 3px;
+  color: var(--gp-ink);
+  font: 700 12.5px/1 var(--f-ui);
 }
-.gp-note {
-  flex: 1 0 100%;
-  color: var(--mut);
-  font: 500 12.5px/1.4 var(--f-ui);
+.gp-chan:has(.gp-pin) {
+  padding-right: 4px;
 }
-.gp-body {
-  display: grid;
-  gap: 16px;
-  padding-bottom: 8px;
-}
-.gp-body > .stx {
-  margin: 0;
-  padding: 14px 16px 12px;
-  background: var(--surf);
-  border: 1px solid var(--line);
-}
-.gp-body > .stx > .gn {
-  margin: 0;
+.gp-pin {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border-top: 0;
+  background: var(--gp-btn);
+  border: 0;
+  border-radius: 2px;
+  color: var(--gp-mut);
 }
-.gp-cols {
+.gp-pin svg {
+  width: 13px;
+  height: 13px;
+}
+.gp-pin[aria-pressed='true'] {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+.gp-note,
+.gp-place {
+  color: var(--gp-mut);
+  font: 500 12px/1.3 var(--f-ui);
+}
+.gp-act .gp-place {
+  margin-left: auto;
+  font-weight: 600;
+}
+@media (hover: hover) and (pointer: fine) {
+  .gp-back:hover,
+  .gp-x:hover {
+    background: var(--gp-well);
+    border-color: var(--gp-ink);
+  }
+  .gp-pin:hover {
+    background: var(--gp-well);
+    color: var(--gp-ink);
+  }
+  .gp-pin[aria-pressed='true']:hover {
+    background: var(--amber-2);
+    color: var(--amber-ink);
+  }
+}
+
+/* ---------- the desk's rows ---------- */
+.gp-even,
+.gp-after,
+.gp-pair,
+.gp-split,
+.gp-rest {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 16px;
+  gap: 12px;
+}
+.gp-even {
+  grid-template-columns: 1fr 1fr;
+}
+.gp-even > :only-child {
+  grid-column: 1 / -1;
+}
+.gp-after {
+  grid-template-columns: 1fr 1.1fr;
+}
+.gp-pair {
+  grid-template-columns: 1.08fr 0.92fr;
+}
+/* Before the start, and a game with little to show: each card is as tall as what is in it. */
+.gp-split {
+  grid-template-columns: 1.55fr 1fr;
   align-items: start;
 }
+.gp-rest {
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+}
 .gp-col {
-  display: grid;
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
 }
-/* A column with nothing in it gives its room to the other one. */
-.gp-cols:has(> .gp-col:empty) {
-  grid-template-columns: minmax(0, 1fr);
+/* The two sides of the numbers end on one line. */
+.gp-even > .gp-col > :last-child {
+  flex: 1 0 auto;
 }
-.gp-col:empty {
-  display: none;
+/* One line each while the desk has its full width. */
+.gp-pair .mu-top :is(h3, p),
+.gp-pair .mu-facts dd,
+.gp-pair .dscore-n {
+  white-space: nowrap;
 }
-.gp-col .gn-story {
-  margin: 0;
-  padding: 0;
-  border-top: 0;
+/* A smaller window (a Steam Deck is 1280 wide) has less than that, so those lines may wrap. */
+@media (max-width: 1375px) {
+  .gp-even {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .gp-after {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  }
+  .gp-pair {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  }
+  .gp-split {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  }
+  .gp-pair .mu-facts dd,
+  .gp-pair .dscore-n {
+    white-space: normal;
+  }
 }
-@media (max-width: 900px) {
-  .gp-cols {
+@media (max-width: 1000px) {
+  .gp-even,
+  .gp-after,
+  .gp-split {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
+/* ---------- the focus ring: a dark gap and an amber ring around the control's own shape ---------- */
+:is(.game-page, .m-gsheet)
+  :is(.gp-back, .gp-x, .gp-pin, .mu-sec, .m-gchip, [role='tab']):is(:focus-visible, html.ez-pad :focus) {
+  position: relative;
+  z-index: 4;
+  outline: none;
+  box-shadow: var(--gp-ring);
+}
+/* The skewed buttons and the phone's close button draw their shape on ::before. */
+.game-page .gp-act .fbtn:is(:focus-visible, html.ez-pad :focus),
+.m-gsheet :is(.m-sheet-head .m-ib, .m-gsheet-do .m-gact):is(:focus-visible, html.ez-pad :focus) {
+  z-index: 4;
+  outline: none;
+  box-shadow: none;
+}
+.game-page .gp-act .fbtn:is(:focus-visible, html.ez-pad :focus)::before,
+.m-gsheet :is(.m-sheet-head .m-ib, .m-gsheet-do .m-gact):is(:focus-visible, html.ez-pad :focus)::before {
+  outline: none;
+  box-shadow: var(--gp-ring);
+}
+
 /* ---------- teams, records, start or score ---------- */
 .mu-head {
-  display: grid;
-  gap: 10px;
-  padding: 18px 18px 14px;
+  padding: 12px 22px 10px;
   background:
+    linear-gradient(125deg, var(--gp-sheen), transparent 32% 68%, var(--gp-sheen)),
     linear-gradient(
-      100deg,
-      color-mix(in srgb, var(--a) 34%, transparent) 0,
-      transparent 38% 62%,
-      color-mix(in srgb, var(--h) 34%, transparent) 100%
-    ),
-    var(--surf);
-  border: 1px solid var(--line);
+      115deg,
+      color-mix(in srgb, var(--a) 34%, var(--gp-stage)) 0,
+      var(--gp-stage) 38% 62%,
+      color-mix(in srgb, var(--h) 34%, var(--gp-stage)) 100%
+    );
+  border-radius: 4px 4px 0 0;
+}
+.mu-head p {
+  margin: 0;
+}
+.mu-over {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.mu-kick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--gp-ink-2);
+  font: 800 11.5px/1 var(--f-ui);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.mu-pill {
+  flex: none;
+  padding: 4px 10px;
+  background: var(--amber);
+  border: 1px solid transparent;
+  border-radius: 2px;
+  color: var(--amber-ink);
+  font: 900 11.5px/1 var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: skewX(-10deg);
+}
+.mu-pill > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transform: skewX(10deg);
+}
+.mu-pill i {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.mu-pill[data-phase='live'] {
+  background: var(--gp-live);
+  color: var(--gp-live-ink);
+}
+.mu-pill[data-phase='final'] {
+  background: var(--gp-final);
+  border-color: var(--gp-line-2);
+  color: var(--gp-ink);
+}
+.mu-place {
+  color: var(--gp-ink-2);
+  font: 600 12px/1.3 var(--f-ui);
 }
 .mu-vs {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 12px 18px;
+  gap: 20px;
   align-items: center;
 }
 .mu-team {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 2px 14px;
+  display: flex;
   align-items: center;
+  gap: 14px;
 }
 .mu-team > .lg {
-  grid-row: 1 / span 2;
+  flex: none;
+}
+.mu-team > div {
+  min-width: 0;
 }
 .mu-team[data-side='home'] {
-  grid-template-columns: minmax(0, 1fr) auto;
+  flex-direction: row-reverse;
   text-align: right;
 }
-.mu-team[data-side='home'] > .lg {
-  grid-column: 2;
-}
-.mu-team[data-side='home'] > p {
-  grid-column: 1;
-}
 .mu-name {
-  align-self: end;
-  margin: 0;
-  color: var(--ink);
-  font: 800 26px/1 var(--f-disp);
+  color: var(--gp-ink);
+  font: 900 32px/0.95 var(--f-disp);
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   overflow-wrap: anywhere;
 }
-.mu-name:last-child {
-  grid-row: 1 / span 2;
-  align-self: center;
-}
-.mu-name sup {
+.mu-rank {
   margin-right: 6px;
   color: var(--amber);
-  font: 700 13px var(--f-ui);
+  font-size: 22px;
 }
-.mu-rec {
-  align-self: start;
-  margin: 0;
-  color: var(--ink-2);
-  font: 700 14px var(--f-num);
+.mu-head .mu-rec {
+  margin-top: 4px;
+  color: var(--gp-ink);
+  font: 700 12.5px/1.2 var(--f-num);
 }
 .mu-rec small {
-  margin-left: 8px;
-  color: var(--ink-3);
-  font: 600 12px var(--f-ui);
+  margin-left: 7px;
+  color: var(--gp-ink-2);
+  font: 600 12.5px var(--f-ui);
 }
 .mu-mid {
   display: grid;
   justify-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 190px;
   text-align: center;
 }
 .mu-mid time {
@@ -188,41 +420,40 @@
   gap: 4px;
 }
 .mu-mid time b {
-  color: var(--ink);
-  font: 900 38px/0.95 var(--f-disp);
+  color: var(--gp-ink);
+  font: 900 56px/0.9 var(--f-disp);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
   white-space: nowrap;
-}
-.mu-mid time small {
-  color: var(--ink-2);
-  font: 700 13px var(--f-ui);
 }
 .mu-score {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 0;
-  color: var(--ink);
-  font: 900 60px/0.85 var(--f-disp);
+  gap: 14px;
+  color: var(--gp-ink);
+  font: 900 64px/0.88 var(--f-disp);
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 .mu-dash {
-  color: var(--mut);
-  font-size: 0.6em;
+  color: var(--gp-dash);
 }
-.mu-state {
-  color: var(--ink-2);
-  font: 700 13px var(--f-num);
+.mu-state,
+.mu-mid time small {
+  color: var(--amber);
+  font: 700 12.5px/1.2 var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
-.mu-place,
 .mu-sit,
 .mu-text,
 .mu-none {
   margin: 0;
-  color: var(--ink-2);
-  font: 600 13px/1.4 var(--f-ui);
+  color: var(--gp-ink-2);
+  font: 600 12.5px/1.4 var(--f-ui);
 }
-.mu-place,
-.mu-sit {
+.mu-head :is(.mu-sit, .mu-text) {
+  margin-top: 6px;
   text-align: center;
 }
 .mu-sit::first-letter {
@@ -230,71 +461,136 @@
 }
 .mu-head .sbar {
   justify-content: center;
-  margin: 0;
+  gap: 4px 14px;
+  margin: 6px 0 0;
+  color: var(--gp-ink-2);
+  font: 600 12.5px/1.3 var(--f-ui);
 }
-.mu-head .field-ind {
-  max-width: 640px;
-  margin: 0 auto;
+.mu-none {
+  padding: 2px;
+  color: var(--gp-mut);
+}
+/* Down, spot, clock and ball over the short field. */
+.mu-field {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  margin-top: 9px;
+}
+.mu-field .field-ind {
+  width: 320px;
+  max-width: 100%;
+}
+.mu-sits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+.mu-sits b {
+  padding: 4px 10px;
+  background: var(--gp-strip);
+  border: 1px solid var(--gp-line-2);
+  color: var(--gp-ink);
+  font: 800 11.5px/1 var(--f-ui);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: skewX(-10deg);
+}
+.mu-sits b > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transform: skewX(10deg);
+}
+.mu-sits [data-k='down'] {
+  background: var(--gp-ink);
+  border-color: var(--gp-ink);
+  color: var(--on-paper);
+}
+.mu-sits [data-k='ball'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.mu-sits [data-k='rz'] {
+  background: var(--gp-live);
+  border-color: var(--gp-live);
+  color: var(--gp-live-ink);
+}
+.mu-sits i {
+  border: 4px solid transparent;
+  border-right-width: 0;
+  border-left: 7px solid currentColor;
+}
+.mu-sits i[data-dir='left'] {
+  transform: scaleX(-1);
 }
 .mu-wp {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
-  color: var(--ink-2);
-  font: 700 12px var(--f-num);
+  margin-top: 10px;
+  color: var(--gp-ink-2);
+  font: 700 12px/1 var(--f-num);
 }
-.mu-wp small {
-  grid-column: 1 / -1;
-  margin-top: -6px;
-  color: var(--mut);
-  font: 600 12px var(--f-ui);
-  text-align: center;
-}
-.mu-none {
-  padding: 14px 16px;
-  color: var(--mut);
+.mu-wp .mu-bar {
+  grid-column: auto;
+  height: 6px;
 }
 
-/* ---------- sections ---------- */
+/* ---------- cards ---------- */
 .mu-sec {
+  box-sizing: border-box;
   min-width: 0;
-  padding: 14px 16px;
-  background: var(--surf);
-  border: 1px solid var(--line);
+  padding: 10px 14px;
+  background: var(--gp-panel);
+  border: 1px solid var(--gp-line);
+  border-radius: 4px;
+  color: var(--gp-ink);
 }
-.mu-sec .dscore,
-.m-gsheet .dscore {
-  margin: 0;
-  padding: 0;
-  border-top: 0;
+.gp-pair > .mu-sec {
+  min-width: auto;
 }
 .mu-top {
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 4px 12px;
-  margin-bottom: 10px;
+  margin-bottom: 7px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--gp-hair);
 }
 .mu-top p {
   margin: 0;
-  color: var(--mut);
-  font: 600 12px var(--f-ui);
+  color: var(--gp-mut);
+  font: 600 12px/1.1 var(--f-ui);
+  text-align: right;
 }
-.mu-top .mu-h,
-.mu-sum .mu-h {
+.mu-top .mu-kicker,
+.mu-kicker {
+  color: var(--amber);
+  font: 700 11.5px/1.1 var(--f-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mu-top .mu-h {
   display: block;
   margin: 0;
-  color: var(--ink);
-  font: 800 17px/1 var(--f-disp);
-  letter-spacing: 0.02em;
+  color: var(--gp-ink);
+  font: 900 17px/1 var(--f-disp);
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 .mu-sec h4 {
-  margin: 0 0 6px;
-  color: var(--ink-2);
-  font: 700 13px/1.2 var(--f-ui);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+  color: var(--gp-ink);
+  font: 700 12.5px/1.2 var(--f-ui);
 }
 .mu-sec ul,
 .mu-sum ul {
@@ -302,27 +598,45 @@
   padding: 0;
   list-style: none;
 }
+/* A team's colour beside its name. The hairline keeps a near-black one visible. */
+.mu-sw {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  background: var(--a);
+  border-radius: 1px;
+  box-shadow: 0 0 0 1px var(--gp-line-2);
+}
+[data-side='home'] .mu-sw {
+  background: var(--h);
+}
 .mu-pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 14px 28px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px 16px;
 }
 .mu-form li {
   display: grid;
-  grid-template-columns: 22px auto minmax(0, 1fr) auto;
-  gap: 10px;
+  grid-template-columns: 19px 58px minmax(0, 1fr) auto;
+  gap: 8px;
   align-items: center;
-  padding: 5px 0;
-  border-top: 1px solid var(--line);
-  color: var(--ink);
-  font: 600 13px var(--f-ui);
+  padding: 4px 0;
+  color: var(--gp-ink-2);
+  font: 500 12.5px/1.2 var(--f-ui);
+}
+.mu-form li + li,
+.mu-hurt li + li,
+.mu-facts > div + div {
+  border-top: 1px solid var(--gp-hair);
 }
 .mu-form time {
-  color: var(--mut);
-  font: 600 12px var(--f-ui);
+  color: var(--gp-mut);
+  font: 500 12px var(--f-ui);
 }
 .mu-num {
-  font: 700 13px var(--f-num);
+  color: var(--gp-ink);
+  font: 700 12.5px var(--f-num);
   font-variant-numeric: tabular-nums;
 }
 /* The letter says the result; a win is also the filled one, so it never rests on a colour. */
@@ -339,6 +653,21 @@
   background: var(--paper);
   border-color: var(--paper);
   color: var(--on-paper);
+}
+.mu-sec .mu-chip {
+  width: 19px;
+  height: 19px;
+  border: 0;
+  border-radius: 2px;
+  font: 800 11px/1 var(--f-num);
+}
+.mu-sec .mu-chip:not([data-r='W']) {
+  background: var(--gp-final);
+  color: var(--gp-loss-ink);
+}
+.mu-sec .mu-chip:is([data-r='D'], [data-r='T']) {
+  background: var(--gp-draw);
+  color: var(--amber);
 }
 .mu-sides {
   display: flex;
@@ -398,90 +727,284 @@
   background: var(--a, var(--amber));
   border-right: 2px solid var(--surf);
 }
-.mu-wp .mu-bar {
-  grid-column: auto;
+.mu-sec .mu-stats li {
+  gap: 4px 10px;
+  padding: 4px 0;
+}
+.mu-sec .mu-stats li > b {
+  color: var(--gp-ink);
+  font: 700 13px/1 var(--f-num);
+}
+.mu-sec .mu-stats li > span:not(.mu-bar) {
+  color: var(--gp-mut);
+  font: 600 12px/1 var(--f-ui);
+}
+:is(.mu-sec, .mu-head) .mu-bar {
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+:is(.mu-sec, .mu-head) .mu-bar i {
+  box-sizing: border-box;
+  border-right-color: var(--gp-panel);
 }
 .mu-leaders li {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 16px;
   padding: 7px 0;
-  border-top: 1px solid var(--line);
-  color: var(--ink);
-  font: 600 13px/1.35 var(--f-ui);
 }
-.mu-leaders li > span:last-child {
-  text-align: right;
+.mu-leaders li:first-child {
+  padding-top: 0;
 }
-.mu-leaders small,
-.mu-hurt small {
-  color: var(--mut);
-  font: 600 12px var(--f-ui);
+.mu-leaders li:last-child {
+  padding-bottom: 0;
 }
-.mu-leaders em {
-  display: block;
-  color: var(--ink-2);
-  font: 600 12px var(--f-num);
+.mu-leaders li + li {
+  border-top: 1px solid var(--gp-hair);
 }
 .mu-cat {
   grid-column: 1 / -1;
   color: var(--amber);
-  font: 700 12px var(--f-ui);
+  font: 800 11px/1 var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+/* Name and numbers on one line while they fit. */
+.mu-ldr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1px 8px;
+  color: var(--gp-ink);
+  font: 600 12.5px/1.25 var(--f-ui);
+}
+.mu-ldr b {
+  font-weight: 600;
+}
+.mu-ldr em {
+  margin-left: auto;
+  font: 700 12.5px/1.25 var(--f-num);
+}
+.mu-ldr small,
+.mu-hurt small {
+  color: var(--gp-mut);
+  font: 500 12.5px var(--f-ui);
 }
 .mu-hurt {
   display: grid;
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px 24px;
 }
 .mu-hurt p {
   margin: 0;
-  color: var(--mut);
-  font: 600 13px var(--f-ui);
+  color: var(--gp-mut);
+  font: 500 12.5px var(--f-ui);
 }
 .mu-hurt li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 4px 12px;
   padding: 5px 0;
-  border-top: 1px solid var(--line);
-  color: var(--ink);
-  font: 600 13px/1.35 var(--f-ui);
+  font: 600 12.5px/1.3 var(--f-ui);
 }
 .mu-hurt em {
   flex: none;
-  color: var(--ink-2);
-  font: 700 12px/1.45 var(--f-ui);
+  padding: 3px 6px;
+  background: var(--gp-btn);
+  border-radius: 2px;
+  color: var(--gp-ink-2);
+  font: 700 11px/1 var(--f-ui);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.mu-hurt em[data-tone='out'] {
+  background: var(--gp-out);
+  color: var(--gp-out-ink);
+}
+.mu-hurt em[data-tone='doubt'] {
+  background: var(--gp-doubt);
+  color: var(--gp-doubt-ink);
 }
 .mu-facts {
-  display: grid;
-  gap: 0;
   margin: 0;
 }
 .mu-facts > div {
   display: flex;
-  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 2px 12px;
+  gap: 14px;
   padding: 6px 0;
-  border-top: 1px solid var(--line);
 }
 .mu-facts dt {
-  color: var(--ink-2);
-  font: 600 13px var(--f-ui);
+  color: var(--gp-mut);
+  font: 500 12.5px/1.2 var(--f-ui);
 }
 .mu-facts dd {
   margin: 0;
-  color: var(--ink);
-  font: 700 13px var(--f-num);
+  color: var(--gp-ink);
+  font: 700 12.5px/1.2 var(--f-num);
+  text-align: right;
 }
 .mu-sec .mu-wx {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
-  color: var(--ink);
-  font: 600 13px/1.4 var(--f-ui);
+  align-items: baseline;
+  font: 600 12.5px/1.4 var(--f-ui);
 }
 .mu-wx li:first-child {
   font: 800 18px/1.1 var(--f-disp);
+}
+
+/* This game's numbers. */
+.mu-box {
+  overflow-x: auto;
+}
+.mu-box + .mu-stats {
+  margin-top: 8px;
+}
+.mu-box table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 600 13px/1 var(--f-num);
+  font-variant-numeric: tabular-nums;
+}
+.mu-box :is(th, td) {
+  padding: 7px 6px;
+  color: var(--gp-ink-2);
+  text-align: right;
+}
+.mu-box :is(th, td):last-child {
+  padding-right: 0;
+}
+.mu-box thead th {
+  padding-top: 1px;
+  color: var(--gp-mut);
+  font: 700 11.5px/1 var(--f-num);
+}
+.mu-box thead th:first-child {
+  text-transform: uppercase;
+}
+.mu-box tbody > tr > * {
+  border-top: 1px solid var(--gp-hair);
+}
+.mu-box th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.mu-box tbody th {
+  color: var(--gp-ink);
+  font: 800 13px/1 var(--f-ui);
+}
+.mu-box .mu-sw {
+  margin-right: 7px;
+}
+.mu-box .mu-tot {
+  color: var(--gp-ink);
+  font-weight: 800;
+  font-size: 14px;
+}
+.mu-sec .mu-plays {
+  display: grid;
+  gap: 6px;
+}
+.mu-text + .mu-plays {
+  margin-top: 6px;
+}
+.mu-plays li {
+  display: grid;
+  grid-template-columns: minmax(66px, auto) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 5px 8px;
+  background: var(--gp-row);
+  border-radius: 3px;
+  color: var(--gp-ink-2);
+  font: 500 12.5px/1.25 var(--f-ui);
+}
+.mu-when {
+  color: var(--gp-mut);
+  font: 700 12px/1 var(--f-num);
+  white-space: nowrap;
+}
+.mu-plays b {
+  padding: 3px 7px;
+  background: var(--gp-well);
+  border-radius: 2px;
+  color: var(--gp-ink);
+  font: 800 12px/1 var(--f-num);
+}
+
+/* The director's card, and this game's headline. */
+.dscore-v {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 0;
+  color: var(--amber);
+  font: 700 12.5px/1.35 var(--f-ui);
+}
+.dscore-v b {
+  font-weight: 800;
+}
+.dscore-v b::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.dscore ul {
+  display: grid;
+  gap: 5px;
+  margin-top: 7px;
+}
+.dscore li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 8px;
+  background: var(--gp-row);
+  border: 1px solid var(--gp-line);
+  border-radius: 3px;
+  font: 500 12.5px/1.2 var(--f-ui);
+}
+.dscore li b {
+  color: var(--gp-mut);
+  font: 700 11.5px/1 var(--f-ui);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.dscore li.up {
+  background: var(--gp-up);
+  border-color: var(--gp-up-line);
+}
+.dscore li.up b {
+  color: var(--gp-up-ink);
+}
+.dscore-n {
+  margin: 0;
+  color: var(--gp-mut);
+  font: 500 12.5px/1.4 var(--f-ui);
+}
+.mu-story {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+.mu-story p {
+  margin: 0;
+  color: var(--gp-ink);
+  font: 600 13px/1.4 var(--f-ui);
 }
 
 /* ---------- the top event before it starts ---------- */
@@ -511,7 +1034,12 @@
   padding: 6px 0;
 }
 .mu-sum .mu-h {
-  font-size: 14px;
+  display: block;
+  margin: 0;
+  color: var(--ink);
+  font: 800 14px/1 var(--f-disp);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 .mu-col {
   display: grid;
@@ -566,130 +1094,311 @@
 }
 
 /* ---------- the phone ---------- */
-.m-gsheet .mu-head,
-.m-gsheet .mu-sec,
-.m-gsheet .mu-none {
-  margin: 8px var(--m-pad);
-}
-.m-gsheet .mu-sec {
-  padding: 14px;
-}
-.m-gsheet .m-gsheet-page .gn-story {
-  margin: 0;
-  padding: 0;
+/* The whole screen above the tab bar, not a drawer: a header, then the cards. */
+.m-gsheet .m-sheet-body {
+  height: calc(100% - var(--m-top));
+  max-height: none;
+  background: var(--bg);
   border-top: 0;
 }
-.m-gsheet .m-gtabs > .gn-story {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+.m-gsheet .m-sheet-grab {
+  display: none;
 }
-.mu-head.mob {
-  padding: 14px;
+.m-gsheet .m-sheet-head {
+  align-items: center;
+  gap: 12px;
+  padding: 8px 6px 8px 14px;
+  background: var(--gp-stage);
+  border-bottom: 1px solid var(--gp-line);
 }
-.mu-head.mob .mu-vs {
+.m-gsheet .m-sheet-head > div {
+  min-width: 0;
+}
+.m-gsheet .m-sheet-title {
+  margin-top: 5px;
+  color: var(--gp-ink);
+  font: 900 19px/1 var(--f-disp);
+  letter-spacing: 0.02em;
+}
+.m-gsheet .mu-kick {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--amber);
+}
+/* A 30px button in a 48px touch area, so its ring has room beside the title. */
+.m-gsheet .m-sheet-head .m-ib {
+  position: relative;
+  flex: none;
+  width: var(--m-hit);
+  height: var(--m-hit);
+  background: none;
+  border: 0;
+  color: var(--gp-ink);
+  isolation: isolate;
+}
+.m-gsheet .m-sheet-head .m-ib::before {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  z-index: -1;
+  background: var(--gp-btn);
+  border: 1px solid var(--gp-line-2);
+  border-radius: 3px;
+  transform: none;
+}
+.m-gsheet .m-sheet-head .m-ib svg {
+  width: 15px;
+  height: 15px;
+}
+.m-gsheet .m-sheet-scroll {
+  flex: 1;
+  min-height: 0;
+  /* The tab bar's room is on the sheet. A toast over the page takes its own, so the last row still
+     scrolls clear of it. */
+  padding: 10px 12px calc(12px + var(--lane-s, 0px));
+}
+.m-gsheet-cols,
+.m-gsheet-page,
+.m-gtabs,
+.m-gtabs [role='tabpanel'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
-.mu-head.mob .mu-team,
-.mu-head.mob .mu-team[data-side='home'] {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  justify-items: center;
+.m-gsheet-cols {
+  margin-top: 10px;
+}
+.m-gsheet .m-gsheet-cols > .m-card {
+  margin: 0;
+  padding: 10px;
+  clip-path: none;
+  background: var(--gp-panel);
+  border: 1px solid var(--gp-line);
+  border-radius: 4px;
+}
+.m-gsheet .mu-sec {
+  padding: 11px 12px;
+}
+.mu-head.mob {
+  padding: 11px 12px;
+  border: 1px solid var(--gp-line-2);
+  border-radius: 4px;
+}
+.mu-head.mob .mu-vs {
+  gap: 8px;
+}
+.mu-head.mob .mu-team {
+  flex-direction: column;
   align-self: start;
+  gap: 4px;
   text-align: center;
 }
-.mu-head.mob .mu-team > .lg,
-.mu-head.mob .mu-team > p {
-  grid-column: 1;
-  grid-row: auto;
-}
 .mu-head.mob .mu-name {
-  font-size: 18px;
+  font-size: 17px;
+  line-height: 1;
+}
+.mu-head.mob .mu-rank {
+  margin-right: 3px;
+  font-size: inherit;
 }
 .mu-head.mob .mu-rec small {
   display: block;
   margin: 2px 0 0;
+  font-size: 12px;
+}
+.mu-head.mob .mu-mid {
+  min-width: 0;
 }
 .mu-head.mob .mu-mid time b {
-  font-size: 30px;
+  font-size: 34px;
 }
 .mu-head.mob .mu-score {
   gap: 6px;
-  font-size: 44px;
+  font-size: 40px;
 }
+.mu-head.mob :is(.mu-state, .mu-mid time small) {
+  color: var(--gp-ink-2);
+  font-size: 12px;
+  text-transform: none;
+}
+.mu-head.mob .mu-field .field-ind {
+  width: 100%;
+  max-width: 420px;
+}
+.mu-head.mob .mu-place {
+  margin-top: 9px;
+  text-align: center;
+}
+/* Where it is on, what you can do with it, and the two teams' stars. */
 .m-gsheet-do {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
+.m-gsheet-do > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.m-gsheet .m-gsheet-where {
+  color: var(--gp-ink);
+  font: 700 13.5px/1.25 var(--f-ui);
+}
+.m-gsheet-do small.m-gsheet-note,
+.m-gsheet .m-gsheet-note {
+  margin: 0;
+  color: var(--gp-mut);
+  font: 500 12px/1.35 var(--f-ui);
+}
 .m-gsheet-do .m-gact {
+  position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   width: auto;
-  min-width: 104px;
-  min-height: var(--m-hit);
-  padding: 0 16px;
+  min-width: 92px;
+  min-height: 44px;
+  padding: 0 18px;
+  background: none;
+  border: 0;
+  color: var(--amber-ink);
+  isolation: isolate;
 }
-.m-gsheet-do .m-gact small {
-  font: 800 13px var(--f-ui);
+.m-gsheet-do .m-gact::before {
+  content: '';
+  position: absolute;
+  inset: 5px 3px;
+  z-index: -1;
+  background: var(--amber);
+  border-radius: 2px;
+  transform: skewX(-10deg);
+}
+.m-gsheet-do .m-gact:is(:disabled, .off) {
+  color: var(--gp-ink-2);
+}
+.m-gsheet-do .m-gact:is(:disabled, .off)::before {
+  background: var(--gp-final);
+}
+.m-gsheet-do .m-gact svg {
+  width: 15px;
+  height: 15px;
+}
+.m-gsheet .m-gsheet-do .m-gact small {
+  color: inherit;
+  font: 900 12.5px/1 var(--f-ui);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.m-gsheet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.m-gchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 9px;
+  background: var(--gp-btn);
+  border: 1px solid var(--gp-line);
+  border-radius: 3px;
+  color: var(--gp-ink-2);
+  font: 700 12.5px/1 var(--f-ui);
+}
+.m-gchip svg {
+  width: 14px;
+  height: 14px;
+}
+.m-gchip[aria-pressed='true'] {
+  background: var(--gp-doubt);
+  border-color: var(--amber);
+  color: var(--amber);
 }
 .m-gtabs [role='tablist'] {
-  margin-bottom: 12px;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 5px;
 }
 .m-gtabs [role='tab'] {
-  flex: 1;
+  min-height: 44px;
+  padding: 0 4px;
+  background: var(--gp-panel);
+  border: 1px solid var(--gp-line);
+  border-radius: 3px;
+  color: var(--gp-mut);
+  font: 800 12px/1 var(--f-ui);
+  letter-spacing: 0.05em;
 }
-.m-gtabs p {
-  margin: 0 0 6px;
-  color: var(--ink-2);
-  font: 600 13px var(--f-ui);
+.m-gtabs [role='tab'][aria-selected='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
 }
-.m-gt-box {
-  margin-bottom: 8px;
-  overflow-x: auto;
-}
-.m-gt-box table {
-  width: 100%;
-  border-collapse: collapse;
-  font: 600 13px var(--f-num);
-  font-variant-numeric: tabular-nums;
-}
-.m-gt-box th,
-.m-gt-box td {
-  padding: 5px 6px;
-  color: var(--ink);
-  text-align: right;
-}
-.m-gt-box thead th {
-  color: var(--mut);
-  font-size: 11px;
-}
-.m-gt-box tbody > tr > * {
-  border-top: 1px solid var(--line);
-}
-.m-gt-box th:first-child {
-  text-align: left;
-}
-.m-gtabs ul {
+.m-gsheet .mu-sides {
   margin: 0;
-  padding: 0;
-  list-style: none;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--gp-hair);
+  color: var(--gp-mut);
 }
-.m-gt-tl li {
-  display: grid;
+.m-gsheet .mu-sides + .mu-leaders li:first-child {
+  padding-top: 9px;
+}
+/* The numbers follow the name on the left, and lead it on the right. */
+.m-gsheet .mu-ldr {
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.m-gsheet .mu-ldr[data-side='home'] {
+  flex-direction: row-reverse;
+}
+.m-gsheet .mu-ldr em {
+  margin: 0;
+  color: var(--gp-ink-2);
+  font-weight: 600;
+}
+.m-gsheet .mu-plays li {
+  gap: 9px;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: baseline;
-  padding: 7px 0;
-  border-top: 1px solid var(--line);
-  color: var(--ink);
-  font: 600 13px/1.35 var(--f-ui);
 }
-.m-gt-tl b {
-  font: 700 13px var(--f-num);
+@media (hover: hover) and (pointer: fine) {
+  .m-gsheet .m-sheet-head .m-ib:hover {
+    background: none;
+  }
+  .m-gsheet .m-sheet-head .m-ib:hover::before {
+    transform: none;
+    background: var(--gp-well);
+    border-color: var(--gp-ink);
+  }
+  .m-gsheet .m-gsheet-do .m-gact:hover:not(:disabled) {
+    background: none;
+    color: var(--amber-ink);
+  }
+  .m-gsheet .m-gsheet-do .m-gact:hover:not(:disabled, .off)::before {
+    background: var(--amber-2);
+  }
+}
+/* The director cut toast over the page: 10px in from the sides, 8px above the tab bar. */
+.m-app:has(.m-gsheet) .m-lane:not([data-over]) {
+  padding-right: calc(10px + var(--m-right));
+  padding-left: calc(10px + var(--m-left));
+}
+.m-app:has(.m-gsheet) .m-lane:not([data-over]) .m-toast {
+  background: var(--gp-toast);
+  border-left: 4px solid var(--amber);
+  border-radius: 3px;
+  box-shadow: 0 10px 28px var(--gp-drop);
+  clip-path: none;
+  color: var(--gp-toast-ink);
+}
+.m-app:has(.m-gsheet) .m-lane:not([data-over]) .m-toast button {
+  color: var(--gp-toast-act);
 }
 .m-hero.billboard .bb-start {
   display: grid;
@@ -721,6 +1430,10 @@
   grid-template-columns: 5ch auto;
   justify-content: start;
 }
+.m-app[data-rail='1']:has(.m-gsheet) .m-lane:not([data-over]) {
+  padding-left: calc(10px + var(--m-left) + var(--m-rail-w));
+}
+
 /* On its side the phone has the nav down the left: the page starts beside it, and needs no room for
    the bar at the bottom. A long page on a short, wide screen reads in two columns. */
 .m-app[data-rail='1'] .m-gsheet .m-sheet-body {
@@ -728,10 +1441,17 @@
   padding-left: calc(var(--m-left) + var(--m-rail-w));
 }
 .m-app[data-rail='1'] .m-gsheet-cols {
+  display: block;
   column-count: 2;
-  column-gap: 0;
+  column-gap: 10px;
 }
-.m-app[data-rail='1'] .m-gsheet-cols :is(.m-card, .mu-sec) {
+.m-app[data-rail='1'] .m-gsheet-page {
+  display: contents;
+}
+.m-app[data-rail='1'] .m-gsheet .m-gsheet-cols :is(.m-card, .mu-sec, .m-gtabs) {
   break-inside: avoid;
-  margin-top: 0;
+  margin: 0 0 10px;
+}
+.m-app[data-rail='1'] .m-gsheet .m-gsheet-cols .m-gtabs .mu-sec {
+  margin: 0;
 }

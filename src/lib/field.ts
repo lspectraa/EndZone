@@ -31,6 +31,15 @@ export function liveDown(label: string): LiveDown | null {
   };
 }
 
+/** "2nd & 7 · NRD 34" in its two parts. */
+export function situationParts(label: string): { head: string; spot: string } {
+  const parts = label
+    .split(' · ')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return { head: parts[0] ?? '', spot: parts.slice(1).join(' · ') };
+}
+
 /** Away attacks the right-hand goal line. No possession means no drive arrow. */
 export function driveDir(possession: 'away' | 'home' | null): DriveDir | null {
   if (possession === 'away') return 1;

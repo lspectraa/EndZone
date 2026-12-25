@@ -572,9 +572,16 @@ returns no detail and makes no request. The demo returns a fictional matchup and
 injuries, betting line, weather and series, each on its own, so one broken part never costs the others.
 The scoreboard's share (`Game.matchup_info`: records, line, weather) fills the gaps, and is the whole
 answer until a summary arrives. The feed drops some of it at the start; the engine keeps what it had. In
-the UI, `src/lib/matchup.ts` decides what a page shows (`PAGE_PARTS`), `MatchHead` and `MatchupSections`
-draw it for both the hero and the page, on desktop (`components/live/GameSheet.tsx`) and phone
-(`mobile/GameSheet.tsx`).
+the UI, `src/lib/matchup.ts` decides what a page shows (`PAGE_PARTS`), and `MatchupSections` draws it for
+both the hero and the page, on desktop (`components/live/GameSheet.tsx`) and phone (`mobile/GameSheet.tsx`).
+
+**The game page (ez-032).** On the desktop it is a modal `Dialog` that covers the window, over a Live page
+that stays mounted with its scroll and background. It draws the app's own `TopBar` (App passes it down as
+`pageBar`), because that bar is also the window's title bar; `controls` swaps Panel, Sources and Settings
+for the page's two ways back. `cardsOf` gives the cards a game has, and the weather and the series are rows
+of the line's card while there is one (`lineRows`). `MatchHead` is the hero, and `PageNumbers` this game's own
+numbers, for the desktop's cards and the phone's tabs. The Live hero keeps its own `GameNumbers`. The styles
+are in `styles/matchup.css`: `gp-` is the desktop's frame, `mu-` what both share, with `--gp-*` tokens.
 
 ## Where behavior is checked
 

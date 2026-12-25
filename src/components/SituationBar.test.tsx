@@ -11,6 +11,20 @@ function lineX(el: Element | null, attr: 'x1' | 'x2') {
 }
 
 describe('SituationBar', () => {
+  it('leaves the clock out where the page has its own (ez-032), and keeps the rest', () => {
+    const g = (over: Parameters<typeof game>[1]) =>
+      game('g', { away: eru, home: lks, clockLabel: 'Q4 3:12', situationLabel: '', ...over });
+    const { container, rerender } = render(
+      <SituationBar clock={false} game={g({ sport: 'basketball', possession: 'home' })} />,
+    );
+    expect(container).toHaveTextContent(/^LKS ball$/);
+    rerender(<SituationBar clock={false} game={g({ sport: 'soccer', detail: { yellow: [2, 1] } })} />);
+    expect(container).toHaveTextContent('ERU 2 LKS 1 yellow cards');
+    expect(container).not.toHaveTextContent('3:12');
+    rerender(<SituationBar game={g({ sport: 'basketball', possession: 'home' })} />);
+    expect(container).toHaveTextContent('Q4 3:12LKS ball');
+  });
+
   it('draws the sideline field, the ball on the line of scrimmage, and the red zone', () => {
     const { container } = render(<SituationBar game={game('g')} />);
     expect(screen.getByText('1ST & GOAL')).toBeInTheDocument();

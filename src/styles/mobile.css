@@ -2218,7 +2218,6 @@ li.m-mini {
 }
 .m-gsheet-where {
   margin: 0;
-  color: var(--ink-2);
 }
 .m-grow-teams .tm {
   display: flex;
@@ -2599,22 +2598,6 @@ li.m-mini {
   font: 700 11px var(--f-num);
   text-transform: uppercase;
 }
-.m-gsheet-stars {
-  flex-wrap: wrap;
-}
-.m-gsheet-start {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  align-items: center;
-  margin: 8px 0;
-}
-.m-gsheet-start small {
-  flex: 1 1 200px;
-  color: var(--mut);
-  font: 600 12px/1.35 var(--f-ui);
-}
-
 /* ---------- settings ---------- */
 .m-srcrow,
 .m-setlist button {
@@ -3915,22 +3898,6 @@ li.m-mini {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.m-gtabs [role='tablist'] {
-  display: flex;
-  gap: 8px;
-}
-.m-gtabs [role='tab'] {
-  min-height: var(--m-hit);
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--ink);
-  font: 800 12px var(--f-ui);
-}
-.m-gtabs [role='tab'][aria-selected='true'] {
-  border-color: var(--acc);
-  color: var(--ink);
-}
-
 /* ---------- landscape rail, home columns, hint inside one tile ---------- */
 .m-railnav {
   position: absolute;
@@ -4184,13 +4151,11 @@ li.m-mini {
   .m-hfill-next:hover:not(:disabled),
   .m-story [role='tab']:hover:not(:disabled),
   .m-gtabs [role='tab']:hover:not(:disabled),
+  .m-gchip:hover:not(:disabled),
   button.m-chip2:hover:not(:disabled) {
     color: var(--ink);
     background: var(--surf-3);
     border-color: var(--ink);
-  }
-  .m-gtabs [role='tab'][aria-selected='true']:hover:not(:disabled) {
-    border-color: var(--acc);
   }
   button.m-chip2.on:hover:not(:disabled) {
     color: var(--amber-2);
@@ -4202,6 +4167,8 @@ li.m-mini {
   .m-news-teams button[aria-pressed='true']:hover:not(:disabled),
   .m-news-chips button[aria-checked='true']:hover:not(:disabled),
   .m-story [role='tab'][aria-selected='true']:hover:not(:disabled),
+  .m-gtabs [role='tab'][aria-selected='true']:hover:not(:disabled),
+  .m-gchip[aria-pressed='true']:hover:not(:disabled),
   .m-gact.on:hover:not(:disabled),
   .m-finplate button:hover:not(:disabled) {
     color: var(--amber-ink);

@@ -1,24 +1,32 @@
 import type { ReactNode } from 'react';
 import type { Bridge } from '../bridge';
 import { DirectorScore } from '../components/live/DirectorScore';
-import { GameStory } from '../components/live/GameNumbers';
-import { MatchHead } from '../components/live/MatchHead';
-import { MatchupParts } from '../components/live/MatchupSections';
+import { MatchHead, StatusPill } from '../components/live/MatchHead';
+import { MatchCard } from '../components/live/MatchupSections';
+import { StoryCard } from '../components/live/PageNumbers';
 import { matchName, sportIdOf, starred, teamVars } from '../components/live/bits';
 import { ADD_AT_START } from '../lib/addAtStart';
-import type { FavoriteTeam } from '../lib/favorites';
 import { directorScoreFor } from '../lib/directorScore';
-import { hasNumbers, MATCHUP_TEXT, partsOf, phaseOf } from '../lib/matchup';
+import type { FavoriteTeam } from '../lib/favorites';
+import { sportLabel } from '../lib/format';
+import { hasNumbers, MATCHUP_TEXT, phaseOf, phoneCardsOf } from '../lib/matchup';
 import type { StartOption } from '../lib/useAddAtStart';
 import { useGameDetail } from '../lib/useGameDetail';
-import type { GameDetail, GameView, NewsCard, UiSnapshot } from '../types';
+import type { GameDetail, GameView, NewsCard, TileView, UiSnapshot } from '../types';
 import { GameNumbersTabs } from './GameNumbersTabs';
-import { statusLine } from './lib/view';
+import { isCommercial, statusLine } from './lib/view';
 import { Icon, Sheet } from './parts';
 
+/** Beside the status in the header: the clock, or what the picture is doing instead. */
+function headLine(game: GameView, tile: TileView | undefined, now: number): string {
+  const off = game.status === 'delayed' || (tile != null && isCommercial(tile));
+  const state = off ? statusLine(game, tile, now) : game.status === 'in_progress' ? game.clockLabel : '';
+  return [sportLabel(game.sport), state].filter(Boolean).join(' · ');
+}
+
 /**
- * The phone's game page (ez-023), opened from any game on Live: the two teams, where it is and what
- * you can do with it, then the matchup before the start or the numbers once it is on.
+ * The phone's game page (ez-023, ez-032), opened from any game on Live: the two teams, where it is
+ * and what you can do with it, then the matchup before the start or the numbers once it is on.
  */
 export function PhoneGameSheet({
   game,
@@ -55,13 +63,13 @@ export function PhoneGameSheet({
   const tile = snap.tiles.find((t) => t.gameId === game.id && t.source);
   const where = tile ? `On tile ${tile.index + 1}` : (game.broadcasts?.[0] ?? 'No channel listed');
   const phase = phaseOf(game);
-  const parts = partsOf(phase, detail?.matchup);
+  const parts = phoneCardsOf(phase, detail?.matchup);
   // Its numbers would give away a score the stream has not reached.
   const numbers = phase !== 'pregame' && !game.scorePending;
   const counted = numbers && hasNumbers(detail);
   const empty =
     phase === 'pregame'
-      ? parts.main.length + parts.side.length === 0
+      ? parts.length === 0
         ? MATCHUP_TEXT.noPregame
         : null
       : numbers && !counted
@@ -71,7 +79,12 @@ export function PhoneGameSheet({
     <Sheet
       id="m-game"
       title={matchName(game)}
-      kicker={statusLine(game, tile, snap.now) || 'Game'}
+      kicker={
+        <p className="mu-kick">
+          <StatusPill game={game} />
+          <span>{headLine(game, tile, snap.now)}</span>
+        </p>
+      }
       onClose={onClose}
       className="m-gsheet"
     >
@@ -79,64 +92,60 @@ export function PhoneGameSheet({
       <div className="m-gsheet-cols">
         <div className="m-card">
           <div className="m-gsheet-do">
-            <p className="m-gsheet-where">{where}</p>
+            <div>
+              <p className="m-gsheet-where">{where}</p>
+              {atStart ? (
+                <p id="m-game-start" className="m-gsheet-note">
+                  {atStart.on ? ADD_AT_START.on : ADD_AT_START.off}
+                </p>
+              ) : null}
+              {atStartNote ? <p className="m-gsheet-note">{atStartNote}</p> : null}
+            </div>
             {action}
           </div>
-          {atStart && (
-            <div className="m-gsheet-start">
-              <button
-                type="button"
-                className={`m-btn sm${atStart.on ? ' pri' : ''}`}
-                aria-pressed={atStart.on}
-                aria-describedby="m-game-start"
-                onClick={atStart.toggle}
-              >
-                <Icon name={atStart.on ? 'check' : 'plus'} />
-                {ADD_AT_START.label}
-              </button>
-              <small id="m-game-start">{atStart.on ? ADD_AT_START.on : ADD_AT_START.off}</small>
+          {atStart || onToggleTeam ? (
+            <div className="m-gsheet-chips">
+              {atStart ? (
+                <button
+                  type="button"
+                  className="m-gchip"
+                  aria-pressed={atStart.on}
+                  aria-describedby="m-game-start"
+                  onClick={atStart.toggle}
+                >
+                  <Icon name={atStart.on ? 'check' : 'plus'} />
+                  {ADD_AT_START.label}
+                </button>
+              ) : null}
+              {onToggleTeam
+                ? [game.away, game.home].map((t) => {
+                    const on = starred(favorites, sportId, t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className="m-gchip"
+                        aria-pressed={on}
+                        aria-label={`${on ? 'Unfavorite' : 'Favorite'} ${t.name}`}
+                        onClick={() => onToggleTeam({ id: t.id, name: t.name, abbr: t.abbr, sport: sportId })}
+                      >
+                        <Icon name={on ? 'starOn' : 'star'} />
+                        {t.abbr}
+                      </button>
+                    );
+                  })
+                : null}
             </div>
-          )}
-          {atStartNote && <p className="m-gsheet-where">{atStartNote}</p>}
-          {onToggleTeam && (
-            <div className="m-row2 m-gsheet-stars">
-              {[game.away, game.home].map((t) => {
-                const on = starred(favorites, sportId, t.id);
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={`m-btn xs${on ? ' pri' : ''}`}
-                    aria-pressed={on}
-                    aria-label={`${on ? 'Unfavorite' : 'Favorite'} ${t.name}`}
-                    onClick={() => onToggleTeam({ id: t.id, name: t.name, abbr: t.abbr, sport: sportId })}
-                  >
-                    <Icon name={on ? 'starOn' : 'star'} />
-                    {t.abbr}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          ) : null}
         </div>
         <div className="m-gsheet-page" style={teamVars(game)}>
-          {counted ? <GameNumbersTabs detail={detail} headlines={headlines} /> : null}
+          {counted ? <GameNumbersTabs detail={detail} /> : null}
           {empty ? <p className="mu-none">{empty}</p> : null}
-          <MatchupParts
-            parts={[...parts.main, ...parts.side]}
-            matchup={detail?.matchup}
-            game={game}
-            phase={phase}
-          />
-          {/* The numbers carry this game's headline themselves. */}
-          {counted || !headlines.some((card) => card.gameId === game.id) ? null : (
-            <div className="m-card">
-              <GameStory gameId={game.id} headlines={headlines} />
-            </div>
-          )}
-        </div>
-        <div className="m-card" tabIndex={0} role="group" aria-labelledby="m-game-ds">
-          <DirectorScore id="m-game-ds" view={directorScoreFor(snap.scores, game)} />
+          {parts.map((part) => (
+            <MatchCard key={part} part={part} m={detail?.matchup} game={game} phase={phase} />
+          ))}
+          <StoryCard gameId={game.id} headlines={headlines} />
+          <DirectorScore view={directorScoreFor(snap.scores, game)} phase={phase} />
         </div>
       </div>
     </Sheet>
