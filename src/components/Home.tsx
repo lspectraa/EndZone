@@ -26,7 +26,7 @@ import {
   saveLiveView,
   savePinned,
 } from '../lib/livePrefs';
-import { phaseOf } from '../lib/matchup';
+import { phaseOf, stadiumPlace } from '../lib/matchup';
 import { inRankOrder, topGame } from '../lib/recommend';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
 import type { ListScope } from '../lib/followList';
@@ -38,13 +38,12 @@ import { ClipCards } from './clips/ClipCards';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
 import { ItemMenuHost } from './ItemMenu';
-import { stadiumPlace } from './live/GameNumbers';
 import { StatsPanel } from './live/StatsPanel';
 import { TeamLogo } from './TeamLogo';
 import { ChannelGrid, channelRows } from './live/ChannelGrid';
 import { DayLists } from './live/DayLists';
 import { FilterBar } from './live/FilterBar';
-import { GameSheet } from './live/GameSheet';
+import { GameSheet, type PageBar } from './live/GameSheet';
 import { GamesList, type GamesView } from './live/GamesList';
 import { LiveHead } from './live/LiveHead';
 import { OnMultiview } from './live/OnMultiview';
@@ -86,6 +85,7 @@ export function Home({
   onToggleTeam,
   onTitlePlayed,
   onSheetChange,
+  pageBar,
   scores = [],
   news = [],
   newsAt,
@@ -127,6 +127,8 @@ export function Home({
   onTitlePlayed?: () => void;
   /** True while the game sheet is open, so the shell can ignore shortcut keys. */
   onSheetChange?: (open: boolean) => void;
+  /** The app's top bar, for the game page, which covers the one above Live. */
+  pageBar?: PageBar;
   /** Director rows from the snapshot. The game sheet shows a score from them. */
   scores?: TileScore[];
   /** Snapshot headlines. The lane shows three; an empty hero shows six. */
@@ -179,6 +181,8 @@ export function Home({
 
   useEffect(() => {
     onSheetChange?.(sheet != null);
+    // Leaving Live with a page open closes it too: Watching and the page's own tabs do that.
+    return () => onSheetChange?.(false);
   }, [sheet, onSheetChange]);
 
   useLayoutEffect(() => {
@@ -587,6 +591,7 @@ export function Home({
           held={sheetNow.id === hero?.game.id ? detail : null}
           headlines={news}
           now={now}
+          bar={pageBar}
           onClose={() => setSheet(null)}
           onPlay={play1}
           onGoWatch={onWatch}

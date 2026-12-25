@@ -2,9 +2,11 @@ import type {
   BettingLine,
   FormGame,
   GameDetail,
+  GameTimeline,
   GameView,
   Injury,
   Matchup,
+  Sport,
   StatRow,
   Team,
   Weather,
@@ -42,8 +44,14 @@ export function phaseOf(game: GameView): GamePhase {
 /** The summary has numbers from this game: a line score, team stats, leaders or a scoring play. */
 export function hasNumbers(detail: GameDetail | null): detail is GameDetail {
   if (!detail) return false;
-  if (detail.periodLabels.length > 0 || detail.teamStats.length > 0 || detail.leaders.length > 0) return true;
-  return hasTimeline(detail);
+  return (
+    hasLineScore(detail) || detail.teamStats.length > 0 || detail.leaders.length > 0 || hasTimeline(detail)
+  );
+}
+
+/** The score by period. A summary can have team stats and no line score yet. */
+export function hasLineScore(detail: GameDetail): boolean {
+  return detail.periodLabels.length > 0 || detail.linescore.some((row) => row.total !== '');
 }
 
 export function hasTimeline({ timeline }: GameDetail): boolean {
@@ -58,6 +66,35 @@ export function hasTimeline({ timeline }: GameDetail): boolean {
       return false;
     default: {
       const never: never = timeline;
+      return never;
+    }
+  }
+}
+
+/** Stadium and city, for the top-pick banner. */
+export function stadiumPlace(detail: GameDetail | null): string | null {
+  const venue = detail?.venue;
+  if (!venue) return null;
+  const parts = [venue.name, venue.place].filter((part) => part.length > 0);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** The game's own name, then its stadium and city. */
+export function placeOf(detail: GameDetail | null): string | null {
+  return [detail?.matchup?.note, stadiumPlace(detail)].filter(Boolean).join(' · ') || null;
+}
+
+/** The scoring card's title. */
+export function timelineTitle(kind: Exclude<GameTimeline['kind'], 'none'>): string {
+  switch (kind) {
+    case 'scoringPlays':
+      return 'Scoring plays';
+    case 'runs':
+      return 'Runs and lead changes';
+    case 'goals':
+      return 'Goals';
+    default: {
+      const never: never = kind;
       return never;
     }
   }
@@ -102,9 +139,35 @@ export function weatherCells(w: Weather): string[] {
   ].filter((c): c is string => c != null);
 }
 
+/** The weather as rows of the line's card (ez-032): each is short enough to stay on one line. */
+export function weatherRows(w: Weather): [label: string, value: string][] {
+  const now = [w.tempF == null ? null : `${w.tempF}°F`, w.sky].filter(Boolean).join(' · ');
+  const rows: [string, string | null][] = [
+    [MATCHUP_TEXT.weather, now || null],
+    [MATCHUP_TEXT.wind, w.gustMph == null ? null : `Gusts ${w.gustMph} mph`],
+    [MATCHUP_TEXT.precip, w.precipPct == null ? null : `${w.precipPct}%`],
+  ];
+  return rows.filter((r): r is [string, string] => r[1] != null);
+}
+
 /** "LT · Knee". */
 export function injuryNote(i: Injury): string {
   return [i.pos, i.part].filter(Boolean).join(' · ');
+}
+
+/** How an injury badge is coloured. The badge always has the feed's own word, so the colour only helps. */
+const INJURY_TONES: Readonly<Record<string, 'out' | 'doubt'>> = {
+  out: 'out',
+  doubtful: 'out',
+  'injured reserve': 'out',
+  suspension: 'out',
+  questionable: 'doubt',
+  probable: 'doubt',
+  'day-to-day': 'doubt',
+};
+
+export function injuryTone(status: string): 'out' | 'doubt' | null {
+  return INJURY_TONES[status.trim().toLowerCase()] ?? null;
 }
 
 const RESULT_WORDS: Readonly<Record<string, string>> = { W: 'Win', L: 'Loss', D: 'Draw', T: 'Tie' };
@@ -130,6 +193,28 @@ export function startParts(game: GameView, now: number): { day: string | null; t
   if (text == null) return null;
   const at = text.lastIndexOf(' · ');
   return at < 0 ? { day: null, time: text } : { day: text.slice(0, at), time: text.slice(at + 3) };
+}
+
+/** What the start of a game is called, under its time. */
+export function startWord(sport: Sport | undefined): string {
+  switch (sport) {
+    case 'basketball':
+    case 'college_basketball':
+      return 'Tip-off';
+    case 'hockey':
+      return 'Puck drop';
+    case 'baseball':
+      return 'First pitch';
+    case 'college_football':
+    case 'pro_football':
+    case 'soccer':
+    case undefined:
+      return 'Kickoff';
+    default: {
+      const never: never = sport;
+      return never;
+    }
+  }
 }
 
 /** "Dec 14", for a past result. */
@@ -188,6 +273,68 @@ export function partsOf(phase: GamePhase, m: Matchup | null | undefined) {
   return { main: main.filter((p) => hasPart(m, p)), side: side.filter((p) => hasPart(m, p)) };
 }
 
+/** Rows of the line's card while there is a line (ez-032). Without one each has a card of its own. */
+const LINE_ROWS: readonly MatchupPart[] = ['weather', 'series'];
+
+/** The cards this page has for this game, in reading order. Each part is drawn once. */
+export function cardsOf(phase: GamePhase, m: Matchup | null | undefined): MatchupPart[] {
+  const { main, side } = partsOf(phase, m);
+  const all = [...main, ...side];
+  return all.includes('line') ? all.filter((p) => !LINE_ROWS.includes(p)) : all;
+}
+
+/** The phone's one column (ez-032): the results and the line first, then the rest as on the desktop. */
+export function phoneCardsOf(phase: GamePhase, m: Matchup | null | undefined): MatchupPart[] {
+  const cards = cardsOf(phase, m);
+  const first = (['form', 'line'] as const).filter((p) => cards.includes(p));
+  return [...first, ...cards.filter((p) => p !== 'form' && p !== 'line')];
+}
+
+/** The rows of the line's card: the line, then the weather and the series where this page has them. */
+export function lineRows(phase: GamePhase, m: Matchup, sides: Sides): [label: string, value: string][] {
+  const { side } = partsOf(phase, m);
+  const rows: [string, string | null][] = m.line
+    ? [
+        [MATCHUP_TEXT.spread, spreadText(m.line, sides)],
+        [MATCHUP_TEXT.total, m.line.total == null ? null : String(m.line.total)],
+        [MATCHUP_TEXT.prices, pricesText(m.line, sides)],
+      ]
+    : [];
+  if (m.weather && side.includes('weather')) rows.push(...weatherRows(m.weather));
+  if (m.series && side.includes('series')) rows.push([m.series.label, m.series.text]);
+  return rows.filter((r): r is [string, string] => r[1] != null);
+}
+
+/** Past results on the page: all of them before the start, the last few once the game's own numbers lead. */
+export const FORM_SHOWN: Readonly<Record<GamePhase, number>> = { pregame: 5, live: 3, final: 3 };
+
+/** "Last 5 games" when both teams have that many, so a short list never claims more than it shows. */
+export function formNote(phase: GamePhase, m: Matchup): string {
+  const n = FORM_SHOWN[phase];
+  return phase === 'pregame' && m.form.every((f) => f.length >= n)
+    ? `Last ${n} games`
+    : MATCHUP_TEXT.formNote;
+}
+
+/** "45.5", "7/18" (made of attempted: the made count), "6". */
+export function statNumber(v: string): number {
+  const n = parseFloat(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** The scoreboard's short stat list, for a game whose summary has not arrived. */
+export function boardStats(game: GameView): StatRow[] {
+  return (game.teamStats ?? []).slice(0, 6).map(([label, away, home]) => ({
+    key: label,
+    label,
+    away,
+    home,
+    awayV: statNumber(away),
+    homeV: statNumber(home),
+    lowerIsBetter: false,
+  }));
+}
+
 /** The matchup has something for the hero's summary. Records show beside the names, and the season
  * leaders are on the page only. */
 export function hasPregame(m: Matchup | null | undefined): m is Matchup {
@@ -198,9 +345,11 @@ export function hasPregame(m: Matchup | null | undefined): m is Matchup {
 /** The words on the game page and in the hero's summary, for the desktop and the phone. */
 export const MATCHUP_TEXT = {
   form: 'Recent results',
+  formNote: 'Recent form',
   stats: 'Season stats',
   leaders: 'Season leaders',
   injuries: 'Injuries',
+  injuriesNote: 'Status report',
   noInjuries: 'None listed',
   /** The feed keeps the line from before the start, so it says so once the game is on. */
   line: 'Betting line',
@@ -209,6 +358,20 @@ export const MATCHUP_TEXT = {
   total: 'Total',
   prices: 'To win',
   weather: 'Weather',
+  wind: 'Wind',
+  precip: 'Rain or snow',
+  today: 'Today',
+  numbers: 'The game in numbers',
+  boxScore: 'Box score',
+  teamStats: 'Team stats',
+  boxAndStats: 'Box score & team stats',
+  gameLeaders: 'Leaders',
+  inOrder: 'Chronological',
+  headline: 'Headlines for this game',
+  director: 'Director',
+  /** Beside the director's card: its order of the games on the multiview. */
+  rank: 'Multiview rank',
+  rotation: 'Rotation',
   chance: 'Win probability',
   upNext: 'Up next',
   open: 'Full matchup',

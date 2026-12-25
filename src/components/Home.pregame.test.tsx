@@ -201,6 +201,21 @@ describe('the top event before it starts (ez-023)', () => {
 describe('the game page on Live', () => {
   beforeEach(() => localStorage.clear());
 
+  it('draws the app’s top bar, and says it is gone when Live goes with it open', async () => {
+    const onSheetChange = vi.fn();
+    const { user, view } = await show([soon()], pregameDetail(), {
+      onSheetChange,
+      pageBar: ({ controls }) => <header>The app’s bar{controls}</header>,
+    });
+    expect(onSheetChange).toHaveBeenLastCalledWith(false);
+    await user.click(screen.getAllByRole('button', { name: `Open ${NAME}` })[0]!);
+    expect(within(screen.getByRole('dialog', { name: NAME })).getByText('The app’s bar')).toBeInTheDocument();
+    expect(onSheetChange).toHaveBeenLastCalledWith(true);
+    // Watching, or a tab in that bar, leaves Live with the page still open.
+    view.unmount();
+    expect(onSheetChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('follows its game on the board: start, score and final', async () => {
     const { user, view, props } = await show([soon()]);
     await user.click(screen.getAllByRole('button', { name: `Open ${NAME}` })[0]!);

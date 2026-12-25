@@ -1,10 +1,15 @@
 import type { DirectorScoreView } from '../../lib/directorScore';
+import { MATCHUP_TEXT, type GamePhase } from '../../lib/matchup';
+import { PageSection } from './MatchupSections';
 
-/** The director's view in a game sheet: its place in the order and why, in words (no score). */
-export function DirectorScore({ view, id }: { view: DirectorScoreView; id: string }) {
+/** The director's view on the game page: the game's place in the order and why, in words (no score). */
+export function DirectorScore({ view, phase }: { view: DirectorScoreView; phase: GamePhase }) {
   return (
-    <section className="dscore" aria-labelledby={id} data-kind={view.kind}>
-      <h3 id={id}>Director</h3>
+    <PageSection
+      title={MATCHUP_TEXT.director}
+      kicker={phase === 'pregame' ? MATCHUP_TEXT.rank : MATCHUP_TEXT.rotation}
+      className="dscore"
+    >
       {view.kind === 'reason' ? (
         <>
           <p className="dscore-v">
@@ -31,6 +36,6 @@ export function DirectorScore({ view, id }: { view: DirectorScoreView; id: strin
       ) : (
         <p className="dscore-n">{view.note}</p>
       )}
-    </section>
+    </PageSection>
   );
 }

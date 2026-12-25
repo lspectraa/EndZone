@@ -11,8 +11,19 @@ function idle(g: GameView): string | null {
   return null;
 }
 
-/** The live situation under a hero. Extra rows appear only when the feed sent them. */
-export function SituationBar({ game, mob = false }: { game: GameView; mob?: boolean }) {
+/**
+ * The live situation under a hero. Extra rows appear only when the feed sent them. The game page has
+ * the clock under its score, so it asks for the rest without one (`clock={false}`).
+ */
+export function SituationBar({
+  game,
+  mob = false,
+  clock = true,
+}: {
+  game: GameView;
+  mob?: boolean;
+  clock?: boolean;
+}) {
   const theme = themeFor(game.sport);
   const quiet = idle(game);
   if (quiet) {
@@ -23,9 +34,9 @@ export function SituationBar({ game, mob = false }: { game: GameView; mob?: bool
     );
   }
   if (theme === 'football') return <Football game={game} mob={mob} />;
-  if (theme === 'hoops') return <Hoops game={game} mob={mob} />;
-  if (theme === 'hockey') return <Hockey game={game} mob={mob} />;
-  if (theme === 'soccer') return <Soccer game={game} mob={mob} />;
+  if (theme === 'hoops') return <Hoops game={game} mob={mob} clock={clock} />;
+  if (theme === 'hockey') return <Hockey game={game} mob={mob} clock={clock} />;
+  if (theme === 'soccer') return <Soccer game={game} mob={mob} clock={clock} />;
   return (
     <div className={`sbar sb-${theme}${mob ? ' mob' : ''}`}>
       <span>{game.clockLabel}</span>
@@ -51,16 +62,18 @@ function Football({ game, mob }: { game: GameView; mob: boolean }) {
   );
 }
 
-function Hoops({ game, mob }: { game: GameView; mob: boolean }) {
+function Hoops({ game, mob, clock }: { game: GameView; mob: boolean; clock: boolean }) {
   const d = game.detail;
   const side = d?.possession ?? game.possession;
   const who = side === 'home' ? game.home : side === 'away' ? game.away : null;
   return (
     <div className={`sbar sb-hoops${mob ? ' mob' : ''}`}>
-      <span>
-        {d?.shot ? <b>{d.shot}</b> : null}
-        {game.clockLabel}
-      </span>
+      {clock || d?.shot ? (
+        <span>
+          {d?.shot ? <b>{d.shot}</b> : null}
+          {clock ? game.clockLabel : null}
+        </span>
+      ) : null}
       {who ? <span className="sb-pos">{who.abbr} ball</span> : null}
       {d?.run ? (
         <span>
@@ -76,14 +89,16 @@ function Hoops({ game, mob }: { game: GameView; mob: boolean }) {
   );
 }
 
-function Hockey({ game, mob }: { game: GameView; mob: boolean }) {
+function Hockey({ game, mob, clock }: { game: GameView; mob: boolean; clock: boolean }) {
   const d = game.detail;
   const pp = d?.pp === 'home' ? game.home : d?.pp === 'away' ? game.away : null;
   return (
     <div className={`sbar sb-hockey${mob ? ' mob' : ''}`}>
-      <span>
-        <b>{game.clockLabel}</b>
-      </span>
+      {clock ? (
+        <span>
+          <b>{game.clockLabel}</b>
+        </span>
+      ) : null}
       {pp ? (
         <span className="sb-pp">
           {pp.abbr} {mob ? 'PP' : 'power play'}
@@ -100,15 +115,17 @@ function Hockey({ game, mob }: { game: GameView; mob: boolean }) {
 }
 
 /** The minute, stoppage time and cards. The clock never stops, so there is no ball or count. */
-function Soccer({ game, mob }: { game: GameView; mob: boolean }) {
+function Soccer({ game, mob, clock }: { game: GameView; mob: boolean; clock: boolean }) {
   const d = game.detail;
   const cards = (pair: [number, number], kind: string) =>
     `${game.away.abbr} ${pair[0]} ${game.home.abbr} ${pair[1]} ${kind}`;
   return (
     <div className={`sbar sb-soccer${mob ? ' mob' : ''}`}>
-      <span>
-        <b>{game.clockLabel}</b>
-      </span>
+      {clock ? (
+        <span>
+          <b>{game.clockLabel}</b>
+        </span>
+      ) : null}
       {d?.added ? <span className="sb-add">stoppage time</span> : null}
       {d?.red ? (
         <span className="sb-card" data-card="red">

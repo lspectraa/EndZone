@@ -1,16 +1,18 @@
 import { useId, type ReactNode } from 'react';
-import type { FormGame, GameView, Matchup, StatRow } from '../../types';
+import type { FormGame, GameView, LeaderRow, Matchup, StatRow } from '../../types';
 import {
   barShare,
+  FORM_SHOWN,
+  formNote,
   hasPart,
   hasPregame,
   injuryNote,
+  injuryTone,
+  lineRows,
   lineText,
   MATCHUP_TEXT as TEXT,
-  pricesText,
   resultText,
   shortDay,
-  spreadText,
   weatherCells,
   type GamePhase,
   type MatchupPart,
@@ -18,22 +20,26 @@ import {
 import { matchName, teamVars } from './bits';
 
 /**
- * The pregame matchup (ez-023): the hero's short summary and the game page's sections, for the
- * desktop and the phone. A part the feed did not send is not drawn.
+ * The pregame matchup (ez-023): the hero's short summary and the game page's cards, for the desktop
+ * and the phone. A part the feed did not send is not drawn.
  */
 
 /**
- * One section of the game page. It takes focus, so the arrow keys and a D-pad walk the page and
- * scroll it (docs/CONTROLLER.md); there is nothing in most of them to press.
+ * One card of the game page. It takes focus, so the arrow keys and a D-pad walk the page and scroll
+ * it (docs/CONTROLLER.md); there is nothing in most of them to press.
  */
 export function PageSection({
   title,
-  aside,
+  meta,
+  kicker,
   className = '',
   children,
 }: {
   title: string;
-  aside?: string | null;
+  /** Quiet words at the end of the header: a source, or what the rows are. */
+  meta?: string | null;
+  /** The same place in amber. */
+  kicker?: string | null;
   className?: string;
   children: ReactNode;
 }) {
@@ -44,7 +50,7 @@ export function PageSection({
         <h3 className="mu-h" id={id}>
           {title}
         </h3>
-        {aside ? <p>{aside}</p> : null}
+        {kicker ? <p className="mu-kicker">{kicker}</p> : meta ? <p>{meta}</p> : null}
       </div>
       {children}
     </section>
@@ -59,16 +65,26 @@ function Result({ f }: { f: FormGame }) {
   );
 }
 
+/** A team's name with its colour, over its own rows. */
+function TeamHead({ name }: { name: string }) {
+  return (
+    <h4>
+      <i className="mu-sw" aria-hidden="true" />
+      {name}
+    </h4>
+  );
+}
+
 /** Each team's last results, newest first. */
-function Form({ m, game }: { m: Matchup; game: GameView }) {
+function Form({ m, game, shown }: { m: Matchup; game: GameView; shown: number }) {
   return (
     <div className="mu-pair">
       {[game.away, game.home].map((team, i) => {
-        const results = m.form[i] ?? [];
+        const results = (m.form[i] ?? []).slice(0, shown);
         if (results.length === 0) return null;
         return (
           <div key={team.id} data-side={i === 0 ? 'away' : 'home'}>
-            <h4>{team.name}</h4>
+            <TeamHead name={team.name} />
             <ul className="mu-form">
               {results.map((f, n) => (
                 <li key={`${f.at ?? n}-${f.opponent ?? ''}`}>
@@ -92,7 +108,7 @@ function Form({ m, game }: { m: Matchup; game: GameView }) {
 }
 
 /** Which side is which, over a two-sided list. */
-function Sides({ game }: { game: GameView }) {
+export function Sides({ game }: { game: { away: { abbr: string }; home: { abbr: string } } }) {
   return (
     <p className="mu-sides" aria-hidden="true">
       <span data-side="away">{game.away.abbr}</span>
@@ -101,53 +117,52 @@ function Sides({ game }: { game: GameView }) {
   );
 }
 
-function Stats({ rows, game }: { rows: readonly StatRow[]; game: GameView }) {
+/** Two-sided stat rows: the season's, or this game's. A bar only where the two values compare. */
+export function StatBars({ rows }: { rows: readonly StatRow[] }) {
   return (
-    <>
-      <Sides game={game} />
-      <ul className="mu-stats">
-        {rows.map((row) => {
-          const share = barShare(row);
-          return (
-            <li key={row.key}>
-              <b>{row.away}</b>
-              <span>{row.label}</span>
-              <b>{row.home}</b>
-              {share != null ? (
-                <span className="mu-bar" aria-hidden="true">
-                  <i style={{ width: `${share}%` }} />
-                </span>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </>
+    <ul className="mu-stats">
+      {rows.map((row) => {
+        const share = barShare(row);
+        return (
+          <li key={row.key}>
+            <b>{row.away}</b>
+            <span>{row.label}</span>
+            <b>{row.home}</b>
+            {share != null ? (
+              <span className="mu-bar" aria-hidden="true">
+                <i style={{ width: `${share}%` }} />
+              </span>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-function Leaders({ m, game }: { m: Matchup; game: GameView }) {
+/** The best player of each team by category: the season's, or this game's. */
+export function LeaderRows({ rows, pos = false }: { rows: readonly LeaderRow[]; pos?: boolean }) {
   return (
-    <>
-      <Sides game={game} />
-      <ul className="mu-leaders">
-        {m.seasonLeaders.map((row) => (
-          <li key={row.key}>
-            <span className="mu-cat">{row.label}</span>
-            {[row.away, row.home].map((l, i) => (
-              <span key={i === 0 ? 'away' : 'home'}>
-                {l ? (
-                  <>
-                    <b>{l.name}</b>
-                    {l.pos ? <small> {l.pos}</small> : null} <em>{l.line}</em>
-                  </>
-                ) : null}
-              </span>
-            ))}
-          </li>
-        ))}
-      </ul>
-    </>
+    <ul className="mu-leaders">
+      {rows.map((row) => (
+        <li key={row.key}>
+          <span className="mu-cat">{row.label}</span>
+          {[row.away, row.home].map((l, i) => (
+            <span key={i === 0 ? 'away' : 'home'} className="mu-ldr" data-side={i === 0 ? 'away' : 'home'}>
+              {l ? (
+                <>
+                  <b>
+                    {l.name}
+                    {pos && l.pos ? <small> {l.pos}</small> : null}
+                  </b>{' '}
+                  <em>{l.line}</em>
+                </>
+              ) : null}
+            </span>
+          ))}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -160,7 +175,7 @@ function Injuries({ m, game }: { m: Matchup; game: GameView }) {
         const list = lists[i] ?? [];
         return (
           <div key={team.id} data-side={i === 0 ? 'away' : 'home'}>
-            <h4>{team.name}</h4>
+            <TeamHead name={team.name} />
             {list.length === 0 ? (
               <p>{TEXT.noInjuries}</p>
             ) : (
@@ -171,9 +186,9 @@ function Injuries({ m, game }: { m: Matchup; game: GameView }) {
                     <li key={`${p.name}-${note}`}>
                       <span>
                         <b>{p.name}</b>
-                        {note ? <small> {note}</small> : null}
+                        {note ? <small> · {note}</small> : null}
                       </span>
-                      <em>{p.status}</em>
+                      <em data-tone={injuryTone(p.status) ?? undefined}>{p.status}</em>
                     </li>
                   );
                 })}
@@ -186,61 +201,63 @@ function Injuries({ m, game }: { m: Matchup; game: GameView }) {
   );
 }
 
-/** A short list of facts: label, then value. Rows with no value are left out. */
-function Facts({ rows }: { rows: readonly (readonly [string, string | null])[] }) {
-  return (
-    <dl className="mu-facts">
-      {rows.map(([label, value]) =>
-        value ? (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ) : null,
-      )}
-    </dl>
-  );
-}
+const versus = (game: GameView, by: string) => `${game.away.abbr}${by}${game.home.abbr}`;
 
-function Part({ part, m, game, phase }: { part: MatchupPart; m: Matchup; game: GameView; phase: GamePhase }) {
-  if (!hasPart(m, part)) return null;
+/** One card of the matchup (`cardsOf`), or nothing when the feed did not send it. */
+export function MatchCard({
+  part,
+  m,
+  game,
+  phase,
+}: {
+  part: MatchupPart;
+  m: Matchup | null | undefined;
+  game: GameView;
+  phase: GamePhase;
+}) {
+  if (!m || !hasPart(m, part)) return null;
   switch (part) {
     case 'form':
       return (
-        <PageSection title={TEXT.form}>
-          <Form m={m} game={game} />
+        <PageSection title={TEXT.form} meta={formNote(phase, m)}>
+          <Form m={m} game={game} shown={FORM_SHOWN[phase]} />
         </PageSection>
       );
     case 'stats':
       return (
-        <PageSection title={TEXT.stats}>
-          <Stats rows={m.seasonStats} game={game} />
+        <PageSection title={TEXT.stats} meta={versus(game, ' vs ')}>
+          <StatBars rows={m.seasonStats} />
         </PageSection>
       );
     case 'leaders':
       return (
-        <PageSection title={TEXT.leaders}>
-          <Leaders m={m} game={game} />
+        <PageSection title={TEXT.leaders} meta={versus(game, ' · ')}>
+          <LeaderRows rows={m.seasonLeaders} pos />
         </PageSection>
       );
     case 'injuries':
       return (
-        <PageSection title={TEXT.injuries}>
+        <PageSection title={TEXT.injuries} meta={TEXT.injuriesNote}>
           <Injuries m={m} game={game} />
         </PageSection>
       );
     case 'line':
-      return m.line ? (
-        <PageSection title={phase === 'pregame' ? TEXT.line : TEXT.lineBefore} aside={m.line.source}>
-          <Facts
-            rows={[
-              [TEXT.spread, spreadText(m.line, game)],
-              [TEXT.total, m.line.total == null ? null : String(m.line.total)],
-              [TEXT.prices, pricesText(m.line, game)],
-            ]}
-          />
+      return (
+        <PageSection
+          title={phase === 'pregame' ? TEXT.line : TEXT.lineBefore}
+          meta={m.line?.source}
+          className="mu-line"
+        >
+          <dl className="mu-facts">
+            {lineRows(phase, m, game).map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
         </PageSection>
-      ) : null;
+      );
     case 'weather':
       return m.weather ? (
         <PageSection title={TEXT.weather}>
@@ -262,22 +279,6 @@ function Part({ part, m, game, phase }: { part: MatchupPart; m: Matchup; game: G
       return never;
     }
   }
-}
-
-/** The matchup's sections for one column of the page (`PAGE_PARTS`). */
-export function MatchupParts({
-  parts,
-  matchup,
-  game,
-  phase,
-}: {
-  parts: readonly MatchupPart[];
-  matchup: Matchup | null | undefined;
-  game: GameView;
-  phase: GamePhase;
-}) {
-  if (!matchup) return null;
-  return parts.map((part) => <Part key={part} part={part} m={matchup} game={game} phase={phase} />);
 }
 
 /** Season stat rows in the hero's summary. */
@@ -338,7 +339,8 @@ export function MatchupSummary({
       {rows.length > 0 ? (
         <div className="mu-col">
           <h3 className="mu-h">{TEXT.stats}</h3>
-          <Stats rows={rows} game={game} />
+          <Sides game={game} />
+          <StatBars rows={rows} />
         </div>
       ) : null}
       {line || weather || m.injuries || m.series || onOpen ? (

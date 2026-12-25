@@ -64,8 +64,13 @@ describe('GameNumbersTabs', () => {
       <GameNumbersTabs detail={detail('basketball', { kind: 'runs', runs: [], leadChanges: 4, ties: 0 })} />,
     );
     expect(screen.getByRole('tab', { name: 'RUNS' })).toBeInTheDocument();
-    rerender(<GameNumbersTabs detail={detail('hockey', { kind: 'goals', goals: [] })} />);
+    const goal = { period: '1', clock: '2:00', teamId: 'a', text: 'Arm', strength: '', away: 1, home: 0 };
+    rerender(<GameNumbersTabs detail={detail('hockey', { kind: 'goals', goals: [goal] })} />);
     expect(screen.getByRole('tab', { name: 'GOALS' })).toBeInTheDocument();
+    // None scored yet: there is nothing for the tab to show, so the first one is back.
+    rerender(<GameNumbersTabs detail={detail('hockey', { kind: 'goals', goals: [] })} />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['BOX SCORE', 'LEADERS']);
+    expect(screen.getByRole('tab', { name: 'BOX SCORE' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('has the numbers, not only the names', async () => {
@@ -83,15 +88,15 @@ describe('GameNumbersTabs', () => {
     );
     const panel = () => screen.getByRole('tabpanel');
     expect(panel()).toHaveTextContent('300Total yards200');
-    expect(screen.getByRole('table')).toHaveTextContent('1TAWY77HME33');
+    expect(screen.getByRole('table')).toHaveTextContent('Team1TAWY77HME33');
     await user.click(screen.getByRole('tab', { name: 'LEADERS' }));
     expect(panel()).toHaveTextContent('Passing');
     expect(panel()).toHaveTextContent('Alex Arm 200');
     await user.click(screen.getByRole('tab', { name: 'GOALS' }));
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      '2 8:41Alex Arm PP1–0',
+      '2 · 8:41Alex Arm PP1–0',
       // A shootout is not in the running score.
-      'SO 0:00Blair Bell ',
+      'SO · 0:00Blair Bell',
     ]);
   });
 
@@ -113,16 +118,36 @@ describe('GameNumbersTabs', () => {
     expect(tab('BOX SCORE')).toHaveFocus();
     await user.keyboard('{ArrowLeft}{Home}');
     expect(tab('BOX SCORE')).toHaveFocus();
-    // One tab stop for the row, then its panel.
+    // One tab stop for the row, then the cards of its panel.
     await user.tab();
-    expect(screen.getByRole('tabpanel', { name: 'BOX SCORE' })).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Box score' })).toHaveFocus();
+    expect(screen.getByRole('tabpanel', { name: 'BOX SCORE' })).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+    await user.tab();
+    expect(screen.getByRole('region', { name: 'Team stats' })).toHaveFocus();
   });
 
   it('has no tab for what the summary did not send, and nothing without numbers', () => {
     const only = { ...detail('baseball', { kind: 'none' as const }), leaders: [] };
     const { rerender, container } = render(<GameNumbersTabs detail={only} />);
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['BOX SCORE']);
-    rerender(<GameNumbersTabs detail={{ ...only, periodLabels: [], teamStats: [] }} />);
+    const [away, home] = only.linescore;
+    const bare = {
+      ...only,
+      periodLabels: [],
+      teamStats: [],
+      linescore: [
+        { ...away, periods: [], total: '' },
+        { ...home, periods: [], total: '' },
+      ] as GameDetail['linescore'],
+    };
+    // Leaders and no box score: there is no empty BOX SCORE tab before them.
+    rerender(<GameNumbersTabs detail={{ ...bare, leaders: detail('baseball', { kind: 'none' }).leaders }} />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['LEADERS']);
+    expect(screen.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Alex Arm 200');
+    rerender(<GameNumbersTabs detail={bare} />);
     expect(container).toBeEmptyDOMElement();
   });
 });

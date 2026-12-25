@@ -331,6 +331,41 @@
   --chn-crest-edge: rgba(255, 255, 255, 0.22);
   --chn-crest-drop: rgba(0, 0, 0, 0.45);
   --monogram-ink: #fff;
+  /* ez-032 A · the game page. Locked colours from the round 2 drawing. */
+  --gp-panel: #0e1015;
+  --gp-stage: #0b0c10;
+  --gp-strip: rgba(7, 8, 10, 0.92);
+  --gp-line: rgba(255, 255, 255, 0.11);
+  --gp-line-2: rgba(255, 255, 255, 0.18);
+  --gp-hair: rgba(255, 255, 255, 0.07);
+  --gp-row: rgba(255, 255, 255, 0.025);
+  --gp-btn: rgba(255, 255, 255, 0.06);
+  --gp-well: rgba(255, 255, 255, 0.1);
+  --gp-sheen: rgba(255, 255, 255, 0.05);
+  --gp-drop: rgba(0, 0, 0, 0.45);
+  --gp-glow-warm: rgba(255, 181, 71, 0.06);
+  --gp-glow-cool: rgba(76, 130, 220, 0.07);
+  --gp-ink: #f6f2ea;
+  --gp-ink-2: #dcd8cf;
+  --gp-mut: #b4b0a7;
+  --gp-dash: #928e85;
+  --gp-live: #ff5a4e;
+  --gp-live-ink: #140100;
+  --gp-final: #262933;
+  --gp-loss-ink: #b4b0a7;
+  --gp-draw: #383324;
+  --gp-out: rgba(255, 90, 78, 0.18);
+  --gp-out-ink: #ff9a92;
+  --gp-doubt: rgba(255, 181, 71, 0.16);
+  --gp-doubt-ink: #ffc46b;
+  --gp-up: rgba(74, 222, 128, 0.08);
+  --gp-up-line: rgba(74, 222, 128, 0.22);
+  --gp-up-ink: #4ade80;
+  --gp-toast: #f3ecdc;
+  --gp-toast-ink: #14110b;
+  --gp-toast-act: #8a5a00;
+  /* its focus ring: a 3px dark gap, a 4px amber ring and a soft glow */
+  --gp-ring: 0 0 0 3px #07080a, 0 0 0 7px #ffb547, 0 0 22px rgba(255, 181, 71, 0.38);
   /* type */
   --f-ui: 'EZ Geist', 'Geist', 'Inter', system-ui, sans-serif;
   --f-num: 'EZ Mono', 'Geist Mono', ui-monospace, monospace;

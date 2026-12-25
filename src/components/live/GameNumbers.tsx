@@ -10,14 +10,6 @@ function share(row: StatRow): number {
   return Math.round(shown * 100);
 }
 
-/** Stadium and city, for the top-pick banner. */
-export function stadiumPlace(detail: GameDetail | null): string | null {
-  const venue = detail?.venue;
-  if (!venue) return null;
-  const parts = [venue.name, venue.place].filter((part) => part.length > 0);
-  return parts.length > 0 ? parts.join(' · ') : null;
-}
-
 /** The third column's title, as on the SC1 / SN1 / SH1 frames. */
 function timelineTitle(timeline: GameTimeline): string | null {
   switch (timeline.kind) {
@@ -112,7 +104,7 @@ function TimelineBlock({ timeline }: { timeline: GameTimeline }) {
 }
 
 /** The newest headline tied to this game. */
-export function GameStory({ gameId, headlines }: { gameId: string; headlines: readonly NewsCard[] }) {
+function GameStory({ gameId, headlines }: { gameId: string; headlines: readonly NewsCard[] }) {
   const story = headlines.find((card) => card.gameId === gameId);
   return story ? (
     <p className="gn-story">

@@ -1,14 +1,9 @@
 import type { Bridge } from '../../bridge/types';
 import { useGameDetail } from '../../lib/useGameDetail';
 import type { GameDetail, GameView, NewsCard } from '../../types';
-import { hasNumbers, hasPregame, MATCHUP_TEXT, phaseOf } from '../../lib/matchup';
+import { hasNumbers, hasPregame, MATCHUP_TEXT, phaseOf, statNumber } from '../../lib/matchup';
 import { GameNumbers } from './GameNumbers';
 import { MatchupSummary } from './MatchupSections';
-
-function statNumber(v: string): number {
-  const n = parseFloat(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
 
 /**
  * Team stats under the top pick. ESPN summaries replace the short list. Before the game starts the
@@ -20,7 +15,6 @@ export function StatsPanel({
   headlines = [],
   bridge = null,
   detailRev = 0,
-  stop = false,
   onOpen,
 }: {
   game: GameView;
@@ -29,8 +23,6 @@ export function StatsPanel({
   headlines?: readonly NewsCard[];
   bridge?: Bridge | null;
   detailRev?: number;
-  /** On the game page the panel is a section to walk to, like the ones around it. */
-  stop?: boolean;
   /** The game page, from the pregame matchup. */
   onOpen?: () => void;
 }) {
@@ -43,7 +35,6 @@ export function StatsPanel({
     <section
       className="stx"
       aria-label={matchup ? 'Matchup' : 'Stats'}
-      tabIndex={stop ? 0 : undefined}
       style={{ ['--a' as string]: game.away.color, ['--h' as string]: game.home.color }}
     >
       {matchup ? (
@@ -55,7 +46,6 @@ export function StatsPanel({
       ) : (
         <ul>
           {rows.map(([label, away, home]) => {
-            // "45.5", "7/18" (made of attempted: the made count), "6".
             const a = statNumber(away);
             const b = statNumber(home);
             const pct = !(a + b) ? 50 : Math.round((a / (a + b)) * 100);

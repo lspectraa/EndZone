@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { KEY } from '../lib/keyShortcuts';
 import type { TitlebarPlatform } from '../lib/titlebar';
 import type { EngineMode } from '../types';
@@ -34,6 +35,8 @@ interface Props {
   /** Multiview: the LIVE plate shows or hides the score banner. Omitted on the other screens. */
   liveBanner?: boolean;
   onToggleLiveBanner?: () => void;
+  /** In place of Panel, Sources and Settings: the game page's ways back (ez-032). */
+  controls?: ReactNode;
 }
 
 export function TopBar(p: Props) {
@@ -103,25 +106,29 @@ export function TopBar(p: Props) {
         </button>
       </nav>
       <div className="ctrls">
-        <button className="btn ib" aria-pressed={p.railOpen} onClick={p.onToggleRail}>
-          Panel
-        </button>
-        <button className="btn ib" aria-haspopup="dialog" onClick={p.onSources}>
-          <PlugIcon />
-          Sources{' '}
-          <span className="count" aria-label={`${p.sourceCount} sources`}>
-            {p.sourceCount}
-          </span>
-        </button>
-        <button
-          className="btn ib gear"
-          id="open-settings"
-          aria-haspopup="dialog"
-          onClick={p.onSettings}
-          aria-label="Settings"
-        >
-          <GearIcon />
-        </button>
+        {p.controls ?? (
+          <>
+            <button className="btn ib" aria-pressed={p.railOpen} onClick={p.onToggleRail}>
+              Panel
+            </button>
+            <button className="btn ib" aria-haspopup="dialog" onClick={p.onSources}>
+              <PlugIcon />
+              Sources{' '}
+              <span className="count" aria-label={`${p.sourceCount} sources`}>
+                {p.sourceCount}
+              </span>
+            </button>
+            <button
+              className="btn ib gear"
+              id="open-settings"
+              aria-haspopup="dialog"
+              onClick={p.onSettings}
+              aria-label="Settings"
+            >
+              <GearIcon />
+            </button>
+          </>
+        )}
       </div>
       {titlebar === 'windows' && (
         <WindowControls

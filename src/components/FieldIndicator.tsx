@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { driveDir, lineToGain, liveDown, type DriveDir } from '../lib/field';
+import { driveDir, lineToGain, liveDown, situationParts, type DriveDir } from '../lib/field';
 import { fieldSpot, redZoneSpan } from '../lib/hero';
 import type { GameView } from '../types';
 
@@ -90,6 +90,25 @@ const MOB: Box = {
   line: 5.2,
 };
 
+/** The game page's field (ez-032): 320×58, with no plate row above the turf. */
+const PAGE: Box = {
+  ...DESK,
+  w: 320,
+  h: 58,
+  header: 0,
+  gap: 0,
+  inset: 13,
+  k: 0.8,
+  yard: 11,
+  ez: 11,
+  ballRx: 6,
+  ballRy: 3.8,
+  arrowGap: 7,
+  arrowLen: 15,
+  arrowHead: 7,
+  line: 2,
+};
+
 /** Plate words from the locked drawing. */
 const AT = 'AT';
 const BALL = 'BALL';
@@ -132,17 +151,21 @@ function tri(cx: number, cy: number, size: number, dir: DriveDir): string {
       ]);
 }
 
-function situationParts(label: string): { head: string; spot: string } {
-  const parts = label
-    .split(' · ')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return { head: parts[0] ?? '', spot: parts.slice(1).join(' · ') };
-}
-
-/** Perspective sideline field for one football game. */
-export function FieldIndicator({ game, mob = false }: { game: GameView; mob?: boolean }) {
-  const box = mob ? MOB : DESK;
+/**
+ * Perspective sideline field for one football game. `bare` is the game page's short field (ez-032):
+ * the page writes the down, spot and possession beside it, so the drawing has no plates. Its label
+ * still says them.
+ */
+export function FieldIndicator({
+  game,
+  mob = false,
+  bare = false,
+}: {
+  game: GameView;
+  mob?: boolean;
+  bare?: boolean;
+}) {
+  const box = bare ? PAGE : mob ? MOB : DESK;
   const gid = useId().replace(/:/g, '');
   const down = liveDown(game.situationLabel);
   const spot = fieldSpot(game);
@@ -181,17 +204,17 @@ export function FieldIndicator({ game, mob = false }: { game: GameView; mob?: bo
 
   const ball = live ? P(spot, 0.5) : null;
   const ph = box.header;
-  const downPlate = paper ? plate(box.down.x, 0, box.down.w, ph) : null;
-  const atPlate = at ? plate(box.at.x, 0, box.at.w, ph) : null;
-  const clockPlate = box.clock && game.clockLabel ? plate(box.clock.x, 0, box.clock.w, ph) : null;
-  const rzPlate = game.redZone ? plate(box.rz.x, 0, box.rz.w, ph) : null;
+  const downPlate = paper && !bare ? plate(box.down.x, 0, box.down.w, ph) : null;
+  const atPlate = at && !bare ? plate(box.at.x, 0, box.at.w, ph) : null;
+  const clockPlate = !bare && box.clock && game.clockLabel ? plate(box.clock.x, 0, box.clock.w, ph) : null;
+  const rzPlate = game.redZone && !bare ? plate(box.rz.x, 0, box.rz.w, ph) : null;
   const poss = plate(box.w, 0, box.possW, ph, 'r');
   const possArrowX = poss.x0 + (mob ? 26 : 13);
 
   const aria = [
     paper,
     at ? `at ${parts.spot}` : '',
-    `${who.abbr} ball`,
+    bare && dir == null ? '' : `${who.abbr} ball`,
     game.redZone ? RED_ZONE : '',
     !mob && game.clockLabel ? game.clockLabel : '',
   ]
@@ -200,7 +223,7 @@ export function FieldIndicator({ game, mob = false }: { game: GameView; mob?: bo
 
   return (
     <svg
-      className={`field-ind${mob ? ' mob' : ''}`}
+      className={`field-ind${mob ? ' mob' : ''}${bare ? ' bare' : ''}`}
       viewBox={`0 0 ${box.w} ${box.h}`}
       role="img"
       aria-label={aria}
@@ -429,20 +452,24 @@ export function FieldIndicator({ game, mob = false }: { game: GameView; mob?: bo
           </text>
         </>
       ) : null}
-      <polygon className="plate-poss" points={poss.points} fill={who.color} />
-      {dir != null ? (
-        <polygon className="plate-arrow" points={tri(possArrowX, ph / 2, box.possArrow, dir)} />
-      ) : null}
-      <text
-        className="t-poss"
-        x={dir != null ? poss.x0 + box.possText : poss.cx}
-        y={poss.cy}
-        textAnchor={dir != null ? 'start' : 'middle'}
-        dominantBaseline="central"
-        style={{ fontSize: box.possSize, letterSpacing: 0.5 }}
-      >
-        {who.abbr} {BALL}
-      </text>
+      {bare ? null : (
+        <>
+          <polygon className="plate-poss" points={poss.points} fill={who.color} />
+          {dir != null ? (
+            <polygon className="plate-arrow" points={tri(possArrowX, ph / 2, box.possArrow, dir)} />
+          ) : null}
+          <text
+            className="t-poss"
+            x={dir != null ? poss.x0 + box.possText : poss.cx}
+            y={poss.cy}
+            textAnchor={dir != null ? 'start' : 'middle'}
+            dominantBaseline="central"
+            style={{ fontSize: box.possSize, letterSpacing: 0.5 }}
+          >
+            {who.abbr} {BALL}
+          </text>
+        </>
+      )}
       {rzPlate ? (
         <>
           <polygon className="plate-rz" points={rzPlate.points} />

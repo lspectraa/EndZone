@@ -333,7 +333,8 @@ export function Sheet({
 }: {
   id: string;
   title: string;
-  kicker?: string;
+  /** Words over the title, or the page's own line there. */
+  kicker?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   className?: string;
@@ -345,7 +346,7 @@ export function Sheet({
         <div className="m-sheet-grab" aria-hidden="true" />
         <div className="m-sheet-head">
           <div>
-            {kicker ? <KickerLine label={kicker} decorative /> : null}
+            {typeof kicker === 'string' && kicker ? <KickerLine label={kicker} decorative /> : kicker}
             <h2 id={`${id}-t`} className="m-sheet-title">
               {title}
             </h2>

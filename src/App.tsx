@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { previewParams } from './bridge/browser';
 import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
@@ -1249,6 +1249,27 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     ...(snap?.toasts ?? []).map((t) => ({ id: `e-${t.id}`, text: t.text })),
   ];
 
+  const topBar: ComponentProps<typeof TopBar> = {
+    mode: snap?.mode ?? 'demo',
+    sourceCount,
+    onSources: openSources,
+    onSettings: openSettings,
+    onHome: () => setScreen('home'),
+    onWatch: () => setScreen('watch'),
+    onNews: () => setScreen('news'),
+    screen,
+    railOpen,
+    onToggleRail: toggleRail,
+    titlebar,
+    maximized: chrome.maximized,
+    windowFocused: chrome.focused,
+    onMinimize: chrome.minimize,
+    onToggleMaximize: chrome.toggleMaximize,
+    onClose: chrome.close,
+    liveBanner,
+    onToggleLiveBanner: screen === 'watch' ? () => setLiveBanner((on) => !on) : undefined,
+  };
+
   return (
     <div
       className={`app${rm ? ' rm' : ''}${railShown ? '' : ' rail-off'}${
@@ -1258,26 +1279,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       data-fullscreen={gameFullscreen ? '1' : undefined}
       data-app-fullscreen={appFullscreen ? '1' : undefined}
     >
-      <TopBar
-        mode={snap?.mode ?? 'demo'}
-        sourceCount={sourceCount}
-        onSources={openSources}
-        onSettings={openSettings}
-        onHome={() => setScreen('home')}
-        onWatch={() => setScreen('watch')}
-        onNews={() => setScreen('news')}
-        screen={screen}
-        railOpen={railOpen}
-        onToggleRail={toggleRail}
-        titlebar={titlebar}
-        maximized={chrome.maximized}
-        windowFocused={chrome.focused}
-        onMinimize={chrome.minimize}
-        onToggleMaximize={chrome.toggleMaximize}
-        onClose={chrome.close}
-        liveBanner={liveBanner}
-        onToggleLiveBanner={screen === 'watch' ? () => setLiveBanner((on) => !on) : undefined}
-      />
+      <TopBar {...topBar} />
       {(screen !== 'watch' || liveBanner) && (
         <Ticker
           games={games.filter((g) => showsOnHome(g))}
@@ -1370,6 +1372,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }
           onWatch={() => setScreen('watch')}
           onSheetChange={setLiveSheet}
+          pageBar={(page) => <TopBar {...topBar} {...page} />}
           news={snap.news}
           newsAt={snap.now}
           newsOnLive={settings.newsOnLive}

@@ -259,6 +259,7 @@ html.ez-pad .ticker:focus {
 /* Full-height overlays stop above the legend, so it stays readable everywhere. */
 .app.hints-on .set-screen,
 .app.hints-on .panel,
+.app.hints-on .game-page,
 .app.hints-on .scrim,
 .app.hints-on .sheet {
   bottom: var(--hints-h);
