@@ -1,11 +1,18 @@
 import { act, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { NewsFeedPref, NewsPage } from '../../types';
 import { publishNewsArt } from '../../lib/newsArtStore';
+import { clip } from '../../test/clips';
 import { game, mockBridge, snapshot } from '../../test/fixtures';
 import type { NewsView } from '../../types';
 import { News } from './News';
+
+/** The Filters sheet, opened from the top bar. */
+async function openFilters(user: UserEvent) {
+  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  return within(screen.getByRole('dialog', { name: 'Filters' }));
+}
 
 function item(over: Partial<NewsView> = {}): NewsView {
   return {
@@ -59,25 +66,28 @@ describe('mobile News', () => {
     const onFeeds = vi.fn();
     render(<News bridge={bridge} now={61_000} games={[]} onOpen={() => undefined} onFeeds={onFeeds} />);
     expect(await screen.findByText('Walk-on throws for three scores')).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'ALL' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'ESPN' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'YAHOO' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'ADDED BY YOU' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: '☆ MY TEAMS' })).toBeInTheDocument();
-    expect(screen.getByText('Walk-on throws for three scores')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'My teams' })).toBeInTheDocument();
     expect(screen.getByText('YOUR TEAM')).toBeInTheDocument();
     expect(screen.getByText('ON NOW')).toBeInTheDocument();
     expect(screen.getByText('+2 sources')).toBeInTheDocument();
     expect(screen.queryByText('This teaser stays off the phone card')).not.toBeInTheDocument();
     expect(screen.getByText(/feed needs attention/)).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: 'ADDED BY YOU' }));
+    const publisher = within((await openFilters(user)).getByRole('group', { name: 'Publisher' }));
+    expect(publisher.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'All',
+      'ESPN',
+      'Yahoo',
+      'Added by you',
+    ]);
+    await user.click(publisher.getByRole('button', { name: 'Added by you' }));
     expect(screen.getByText('A note I added')).toBeInTheDocument();
     expect(screen.queryByText('Walk-on throws for three scores')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(screen.getByRole('button', { name: 'Feeds' }));
     expect(onFeeds).toHaveBeenCalled();
   });
 
-  it('cards carry the 140 px B2 thumbnail, never the feed picture', async () => {
+  it('the big story and the 140 px cards carry the B2 thumbnail, never the feed picture', async () => {
     const bridge = mockBridge();
     bridge.getNews = async () => ({
       items: [
@@ -95,8 +105,8 @@ describe('mobile News', () => {
       <News bridge={bridge} now={61_000} games={[]} onOpen={() => undefined} onFeeds={() => undefined} />,
     );
     await screen.findByText('Star suspended two games');
-    const thumbs = [...document.querySelectorAll<HTMLElement>('.m-ncard .nthumb')];
-    expect(thumbs.map((t) => t.dataset.w)).toEqual(['140', '140', '140']);
+    const thumbs = [...document.querySelectorAll<HTMLElement>(':is(.m-nlead, .m-ncard) .nthumb')];
+    expect(thumbs.map((t) => t.dataset.w)).toEqual(['332', '140', '140']);
     expect(thumbs[0]?.querySelector('.nword')).toHaveTextContent('DISCIPLINE');
     expect(thumbs[1]?.querySelector('.nsport')).toHaveTextContent('NHL');
     expect(thumbs[1]?.dataset.look).not.toBe(thumbs[0]?.dataset.look);
@@ -133,8 +143,12 @@ describe('mobile News', () => {
       />,
     );
     expect(await screen.findByText('Dawgs story')).toBeInTheDocument();
-    expect(screen.getByText(/for your teams/).textContent).toBe('1 for your teams');
-    expect(screen.getByText(/stories$/).textContent).toBe('2 stories');
+    const counts = document.querySelector('.m-news-counts') as HTMLElement;
+    expect([...counts.children].map((c) => c.textContent)).toEqual([
+      '2 stories',
+      '2 feeds on',
+      '1 for your teams',
+    ]);
 
     await user.click(screen.getByRole('button', { name: /2 feeds need attention/ }));
     expect(onFeeds).toHaveBeenCalledTimes(1);
@@ -142,7 +156,7 @@ describe('mobile News', () => {
     await user.click(screen.getByRole('button', { name: 'Feed status' }));
     expect(onFeedStatus).toHaveBeenCalledTimes(1);
 
-    const teams = screen.getByRole('group', { name: 'Team' });
+    const teams = (await openFilters(user)).getByRole('group', { name: 'Team' });
     await user.click(within(teams).getByRole('button', { name: 'LSU Tigers' }));
     expect(within(teams).getByRole('button', { name: 'LSU Tigers' })).toHaveAttribute('aria-pressed', 'true');
     expect(queries.at(-1)?.team).toBe('LSU');
@@ -207,9 +221,10 @@ describe('mobile News', () => {
     vi.mocked(none.getNews).mockResolvedValue(page([item({ sport: 'hockey', headline: 'Only hockey' })]));
     render(<News bridge={none} now={1_000} games={[]} onOpen={() => undefined} onFeeds={vi.fn()} />);
     await screen.findByText('Only hockey');
-    await user.click(screen.getByRole('tab', { name: 'NCAA Football' }));
-    expect(screen.getByText(/No stories match/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await user.click((await openFilters(user)).getByRole('button', { name: 'NCAA Football' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    const note = screen.getByText(/No stories match/);
+    await user.click(within(note).getByRole('button', { name: 'Clear filters' }));
     expect(await screen.findByText('Only hockey')).toBeInTheDocument();
   });
 
@@ -229,12 +244,13 @@ describe('mobile News', () => {
     expect(screen.getByText('Updated 1 min ago')).toBeInTheDocument();
     // A later failure keeps the stories, and never says that none match.
     vi.mocked(bridge.getNews).mockRejectedValue(new Error('The news file could not be read'));
-    await user.click(screen.getByRole('tab', { name: 'NFL' }));
+    await user.click((await openFilters(user)).getByRole('button', { name: 'NFL' }));
     expect(await screen.findByText(/^Can't read the headlines/)).toBeInTheDocument();
     expect(screen.queryByText(/No stories match/)).toBeNull();
   });
 
   it('shows team names, never the numbers live scores use as ids (ez-025)', async () => {
+    const user = userEvent.setup();
     const bridge = mockBridge();
     const board = snapshot({
       games: [
@@ -254,12 +270,210 @@ describe('mobile News', () => {
     expect(card.querySelector('.m-ncard-s')).toHaveTextContent('LKS');
     // Team 99 is not on the board and not starred: it has no name, so it is left out.
     expect(card.querySelector('.m-ncard-s')?.textContent).not.toMatch(/\d{2}/);
-    const options = within(screen.getByRole('combobox', { name: 'Any team' })).getAllByRole('option');
+    const picker = (await openFilters(user)).getByRole('combobox', { name: 'Any team' });
+    const options = within(picker).getAllByRole('option');
     expect(options.map((o) => [o.getAttribute('value'), o.textContent])).toEqual([
       ['any', 'Any team'],
       ['10', 'LKS'],
     ]);
     act(() => publishNewsArt(null));
+  });
+});
+
+/** Now, on a day with an hour or more behind it in every time zone. */
+const NOON = new Date(2026, 9, 3, 12).getTime();
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+/** Five stories: four from today, one from yesterday. */
+const DAY = [
+  item({ id: 'a', headline: 'Lakeshire holds off Ember Ridge', at: NOON - 12 * MIN, alsoIn: [] }),
+  item({ id: 'b', headline: 'Story B', at: NOON - 28 * MIN, yourTeam: false, onTile: null, alsoIn: [] }),
+  item({ id: 'c', headline: 'Story C', at: NOON - HOUR, yourTeam: false, onTile: null, alsoIn: [] }),
+  item({ id: 'd', headline: 'Story D', at: NOON - 2 * HOUR, yourTeam: false, onTile: null, alsoIn: [] }),
+  item({ id: 'e', headline: 'Story E', at: NOON - 26 * HOUR, yourTeam: false, onTile: null, alsoIn: [] }),
+];
+
+/** The page, one word for each thing on it, top to bottom. */
+const outline = () =>
+  [...document.querySelectorAll('.m-nlead-h, .m-ncard-h, .m-shead h2')].map((el) =>
+    el.closest('.m-nlead') ? `lead ${el.textContent}` : (el.firstChild?.textContent ?? ''),
+  );
+
+describe('mobile News, the redesign (ez-033)', () => {
+  const open = (over: Partial<Parameters<typeof News>[0]> = {}, items = DAY) => {
+    const bridge = mockBridge();
+    vi.mocked(bridge.getNews).mockImplementation(async (query) =>
+      page(query?.myTeams ? items.filter((i) => i.yourTeam) : items),
+    );
+    const props = {
+      bridge,
+      now: NOON,
+      games: [],
+      clips: [clip('one'), clip('two')],
+      strip: 'list' as const,
+      onOpen: vi.fn(),
+      onFeeds: vi.fn(),
+      onPlayClip: vi.fn(),
+      onClipSettings: vi.fn(),
+      onFavorites: vi.fn(),
+      onSettings: vi.fn(),
+      ...over,
+    };
+    const view = render(<News {...props} />);
+    return { user: userEvent.setup(), bridge, props, view };
+  };
+  const chip = (name: string) => within(rail()).getByRole('button', { name });
+  const rail = () => screen.getByRole('region', { name: 'News pages' });
+
+  it('one rail: Top stories, Clips, My teams and Feeds, with Filters and Settings over it', async () => {
+    const { user, props } = open();
+    await screen.findByText('Story B');
+    expect(
+      within(rail())
+        .getAllByRole('button')
+        .map((b) => [b.textContent, b.getAttribute('aria-pressed')]),
+    ).toEqual([
+      ['Top stories', 'true'],
+      ['Clips', 'false'],
+      ['My teams', 'false'],
+      ['Feeds', 'false'],
+    ]);
+    expect(document.querySelectorAll('.m-chiprail')).toHaveLength(1);
+    // The old rows of tabs and radio buttons are gone from the page.
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(props.onSettings).toHaveBeenCalled();
+  });
+
+  it('opens on a big story, two more, the clips, then the days', async () => {
+    const { user, props } = open();
+    await screen.findByText('Story B');
+    expect(outline()).toEqual([
+      'lead Lakeshire holds off Ember Ridge',
+      'Story B',
+      'Story C',
+      'Clips',
+      'Today',
+      'Story D',
+      'Yesterday',
+      'Story E',
+    ]);
+    const lead = screen.getByRole('button', { name: /Lakeshire holds off/ });
+    expect(lead).toHaveTextContent('Top story');
+    expect(lead).toHaveTextContent('ESPN College Football · 12 min ago');
+    expect(lead).toHaveTextContent('YOUR TEAM');
+    expect(lead).toHaveTextContent('ON NOW');
+    await user.click(lead);
+    expect(props.onOpen).toHaveBeenCalledWith('a');
+    await user.click(screen.getByRole('button', { name: /Play clip: Clip two/ }));
+    expect(props.onPlayClip).toHaveBeenCalledWith('two');
+  });
+
+  it('without clips there is no Clips chip, and the first day is not parted', async () => {
+    open({ clips: [], strip: 'hidden' });
+    await screen.findByText('Story B');
+    expect(within(rail()).queryByRole('button', { name: 'Clips' })).toBeNull();
+    expect(outline()).toEqual([
+      'lead Lakeshire holds off Ember Ridge',
+      'Story B',
+      'Story C',
+      'Story D',
+      'Yesterday',
+      'Story E',
+    ]);
+  });
+
+  it('See all opens the Clips list, where nothing but clips is on the page', async () => {
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: 'See all clips' }));
+    expect(chip('Clips')).toHaveAttribute('aria-pressed', 'true');
+    const list = screen.getByRole('region', { name: /Clips/ });
+    expect(within(list).getAllByRole('button', { name: /^Play clip/ })).toHaveLength(2);
+    expect(list).toHaveTextContent('2 clips');
+    expect(screen.queryByText('Story B')).toBeNull();
+    // Sport, publisher and team are about stories.
+    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    await user.click(chip('Top stories'));
+    expect(await screen.findByText('Story B')).toBeInTheDocument();
+  });
+
+  it('a clip channel with no clips yet says so, and leads to its settings', async () => {
+    const { user, props, view } = open({ clips: [], strip: 'empty' });
+    await screen.findByText('Story B');
+    expect(screen.queryByText(/No clips yet/)).toBeNull();
+    await user.click(chip('Clips'));
+    expect(screen.getByText(/No clips yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open News & clips' }));
+    expect(props.onClipSettings).toHaveBeenCalled();
+    // The last channel is turned off: the page goes back to the stories.
+    view.rerender(<News {...props} strip="hidden" />);
+    expect(await screen.findByText('Story B')).toBeInTheDocument();
+    expect(chip('Top stories')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('My teams asks for those stories only, and helps when there are none', async () => {
+    const { user, bridge } = open();
+    await screen.findByText('Story B');
+    await user.click(chip('My teams'));
+    expect(vi.mocked(bridge.getNews).mock.lastCall?.[0]).toMatchObject({ myTeams: true });
+    expect(outline()).toEqual(['lead Lakeshire holds off Ember Ridge']);
+    expect(document.querySelector('.m-nlead')).not.toHaveTextContent('Top story');
+  });
+
+  it('My teams with no team starred opens Favorites; with one, it only waits', async () => {
+    const others = DAY.filter((story) => !story.yourTeam);
+    const { user, props, view } = open({}, others);
+    await screen.findByText('Story B');
+    await user.click(chip('My teams'));
+    expect(screen.getByText(/Star a team, and its stories are listed here/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open Favorites' }));
+    expect(props.onFavorites).toHaveBeenCalled();
+    view.rerender(
+      <News
+        {...props}
+        favorites={[{ id: '1', name: 'Lakeshire', abbr: 'LKS', sport: 'college_football' }]}
+      />,
+    );
+    expect(screen.getByText('No stories for your teams yet.')).toBeInTheDocument();
+  });
+
+  it('a filter shows as a chip over the stories that takes it off, and lights the Filters button', async () => {
+    const { user } = open();
+    await screen.findByText('Story B');
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
+    const sheet = await openFilters(user);
+    expect(sheet.getByRole('button', { name: 'Clear filters' })).toBeDisabled();
+    await user.click(sheet.getByRole('button', { name: 'NCAA Football' }));
+    await user.click(sheet.getByRole('button', { name: 'ESPN' }));
+    await user.click(sheet.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filters, 2 on' })).toBeInTheDocument();
+    const on = within(screen.getByRole('group', { name: 'Filters that are on' }));
+    expect(on.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Remove filter NCAA Football',
+      'Remove filter ESPN',
+    ]);
+    await user.click(on.getByRole('button', { name: 'Remove filter ESPN' }));
+    expect(screen.getByRole('button', { name: 'Filters, 1 on' })).toBeInTheDocument();
+  });
+
+  it('another list starts at its top', async () => {
+    const scroller = document.createElement('div');
+    scroller.className = 'm-page';
+    document.body.append(scroller);
+    const bridge = mockBridge();
+    vi.mocked(bridge.getNews).mockResolvedValue(page(DAY));
+    const view = render(<News bridge={bridge} now={NOON} games={[]} onOpen={vi.fn()} onFeeds={vi.fn()} />, {
+      container: scroller,
+    });
+    await screen.findByText('Story B');
+    scroller.scrollTop = 900;
+    await userEvent.setup().click(chip('My teams'));
+    expect(scroller.scrollTop).toBe(0);
+    view.unmount();
+    scroller.remove();
   });
 });
 

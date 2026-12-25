@@ -19,7 +19,7 @@ import { useFitNames } from '../../lib/useFitNames';
 import { useRowScroll } from '../../lib/useRowScroll';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
 import type { Clip, GameView, LinearChannel } from '../../types';
-import { ChipRail, RailChip, SectionHead } from '../chrome';
+import { ChipRail, Choices, RailChip, RemoveChip, SectionHead } from '../chrome';
 import { Icon, Sheet, Switch } from '../parts';
 import { PhoneGameCard, PhoneGameRow, type LiveCtx } from './GameCard';
 
@@ -130,15 +130,6 @@ function PickedConf({ filters, onChange }: { filters: LiveFilters; onChange: (ne
   return <RemoveChip label={confLabel(filters.conf)} onClick={() => onChange({ ...filters, conf: 'all' })} />;
 }
 
-/** A filter that is on. The tap takes it off. */
-function RemoveChip({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <RailChip tone="amber" name={`Remove filter ${label}`} onClick={onClick}>
-      {label} <Icon name="close" />
-    </RailChip>
-  );
-}
-
 function FiltersChip({ onClick }: { onClick: () => void }) {
   return (
     <RailChip menu onClick={onClick}>
@@ -151,32 +142,6 @@ export interface PhoneGamesView {
   group: GroupMode;
   density: Density;
   mineFirst: boolean;
-}
-
-/** One question and its answers in the Filters sheet. */
-function Choices<T extends string>({
-  label,
-  options,
-  value,
-  onPick,
-}: {
-  label: string;
-  options: readonly { id: T; label: string }[];
-  value: T;
-  onPick: (id: T) => void;
-}) {
-  return (
-    <section className="m-fset">
-      <h3 aria-hidden="true">{label}</h3>
-      <div className="m-fset-c" role="group" aria-label={label}>
-        {options.map((o) => (
-          <RailChip key={o.id} tone="amber" on={o.id === value} onClick={() => onPick(o.id)}>
-            {o.label}
-          </RailChip>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 /** Everything the page can be narrowed by, and how All games is laid out. */
@@ -562,23 +527,21 @@ export function ClipCard({
   games,
   now,
   look,
+  width = PHONE_CLIP.w,
   onPlay,
 }: {
   clip: Clip;
   games: readonly GameView[];
   now: number;
   look?: number;
+  /** The width its art is drawn for. */
+  width?: number;
   onPlay: (id: string) => void;
 }) {
   return (
     <li className="m-clipcard">
       <button type="button" className="m-clip" aria-label={clipName(clip)} onClick={() => onPlay(clip.id)}>
-        <ClipArt
-          clip={clip}
-          game={games.find((g) => g.id === clip.gameId)}
-          width={PHONE_CLIP.w}
-          look={look}
-        />
+        <ClipArt clip={clip} game={games.find((g) => g.id === clip.gameId)} width={width} look={look} />
         <span className="clip-title">{clip.title}</span>
         <small className="clip-sub">{clipLine(clip, now)}</small>
       </button>
@@ -593,6 +556,7 @@ export function PhoneClips({
   games,
   now,
   onPlay,
+  onAll,
   onSettings,
 }: {
   strip: ClipStrip;
@@ -600,6 +564,8 @@ export function PhoneClips({
   games: readonly GameView[];
   now: number;
   onPlay: (id: string) => void;
+  /** The list of all of them (News › Clips). Omitted where this is it. */
+  onAll?: () => void;
   /** Settings › News & clips. */
   onSettings: () => void;
 }) {
@@ -611,6 +577,9 @@ export function PhoneClips({
         id="m-clips-h"
         title={CLIP_TEXT.title}
         note={strip === 'list' ? CLIP_TEXT.phoneNote : undefined}
+        action={
+          strip === 'list' && onAll ? { label: 'See all', name: 'See all clips', onClick: onAll } : null
+        }
       />
       {strip === 'list' ? (
         <CardRow>

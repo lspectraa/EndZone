@@ -44,6 +44,22 @@ export function SettingsButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Filters beside Settings, on a page whose rail is already full. Amber while one is on. */
+export function FiltersButton({ on, onClick }: { on: number; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`m-ib sq${on > 0 ? ' on' : ''}`}
+      data-keep="1"
+      aria-label={on > 0 ? `Filters, ${on} on` : 'Filters'}
+      aria-haspopup="dialog"
+      onClick={onClick}
+    >
+      <Icon name="sliders" />
+    </button>
+  );
+}
+
 /** One row of slanted chips that scrolls sideways. A page has one at the most. */
 export function ChipRail({ label, children }: { label: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -85,6 +101,41 @@ export function RailChip({
     >
       {children}
     </button>
+  );
+}
+
+/** A filter that is on. The tap takes it off. */
+export function RemoveChip({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <RailChip tone="amber" name={`Remove filter ${label}`} onClick={onClick}>
+      {label} <Icon name="close" />
+    </RailChip>
+  );
+}
+
+/** One question and its answers in a Filters sheet. */
+export function Choices<T extends string>({
+  label,
+  options,
+  value,
+  onPick,
+}: {
+  label: string;
+  options: readonly { id: T; label: string }[];
+  value: T;
+  onPick: (id: T) => void;
+}) {
+  return (
+    <section className="m-fset">
+      <h3 aria-hidden="true">{label}</h3>
+      <div className="m-fset-c" role="group" aria-label={label}>
+        {options.map((o) => (
+          <RailChip key={o.id} tone="amber" on={o.id === value} onClick={() => onPick(o.id)}>
+            {o.label}
+          </RailChip>
+        ))}
+      </div>
+    </section>
   );
 }
 

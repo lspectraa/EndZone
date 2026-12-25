@@ -9,6 +9,9 @@ export type HeadlineVariant = 'lane' | 'rail' | 'phone';
 export const NEWS_CARD_THUMB = 232;
 /** The phone News tab card (P1). */
 export const PHONE_CARD_THUMB = 140;
+/** The phone News page's big story, until its box is measured, and its crests over the words (ez-033). */
+export const PHONE_LEAD_THUMB = 332;
+export const PHONE_LEAD_CRESTS = { y: 50, r: 20 } as const;
 /** The phone Multiview spare (P3). */
 export const PHONE_FILLER_THUMB = 128;
 /** The summary dialog's hero until its box is measured. */

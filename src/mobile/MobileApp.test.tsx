@@ -1344,18 +1344,41 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
   it('the News filters survive Manage feeds and other tabs', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /News/ }));
-    await user.click(await screen.findByRole('radio', { name: 'YAHOO' }));
-    await user.click(screen.getByRole('tab', { name: 'NCAA Football' }));
+    await user.click(await screen.findByRole('button', { name: 'My teams' }));
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
+    await user.click(sheet.getByRole('button', { name: 'Yahoo' }));
+    await user.click(sheet.getByRole('button', { name: 'NCAA Football' }));
+    await user.click(sheet.getByRole('button', { name: 'Done' }));
+    const kept = () => {
+      expect(screen.getByRole('button', { name: 'My teams' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Remove filter Yahoo' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Remove filter NCAA Football' })).toBeInTheDocument();
+    };
+    kept();
     await user.click(screen.getByRole('button', { name: 'Feeds' }));
     expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Feeds' })).toHaveAttribute('aria-pressed', 'true');
+    // The rail is the same one, so any of its lists is the way back.
     await user.click(
-      within(document.querySelector<HTMLElement>('.m-feeds')!).getByRole('button', { name: 'News' }),
+      within(document.querySelector<HTMLElement>('.m-feeds')!).getByRole('button', { name: 'My teams' }),
     );
-    expect(screen.getByRole('radio', { name: 'YAHOO' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('heading', { name: 'Feeds' })).toBeNull();
+    kept();
     await user.click(within(nav).getByRole('button', { name: /Live/ }));
     await user.click(within(nav).getByRole('button', { name: /News/ }));
-    expect(screen.getByRole('radio', { name: 'YAHOO' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('tab', { name: 'NCAA Football' })).toHaveAttribute('aria-selected', 'true');
+    kept();
+  });
+
+  it('News plays a clip, and My teams leads to Favorites (ez-033)', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /News/ }));
+    await user.click(await screen.findByRole('button', { name: /^Play clip: ERU 61-yd catch-and-run/ }));
+    expect(screen.getByRole('dialog', { name: 'Clip' })).toBeInTheDocument();
+    expect(backGesture()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'My teams' }));
+    await user.click(await screen.findByRole('button', { name: 'Open Favorites' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Favorites' })).toBeInTheDocument();
   });
 
   it('Feed status opens over News; back closes it, Manage feeds goes to Feeds', async () => {

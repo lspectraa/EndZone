@@ -69,20 +69,21 @@ import {
 } from './lib/view';
 import { newLivePlace } from './lib/livePlace';
 import { TAB_NAME, type Tab } from './lib/nav';
+import { NEWS_START, type PhoneNewsFilters } from './lib/news';
 import { BreakNote, PlayerBar, PlayerSwitches, ScoreCard } from './Player';
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, ListSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
 import { LandscapeRail } from './LandscapeRail';
 import { MobileHeadlineFiller } from './MobileHeadlineFiller';
-import type { OpenClip } from '../lib/clips';
+import { clipStrip, type OpenClip } from '../lib/clips';
 import { splitCards } from '../lib/stageFill';
 import { autoPresence } from '../lib/slots';
 import { ClipSheet } from './ClipSheet';
 import { FeedStatusSheet, NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
 import { Feeds } from './screens/Feeds';
-import { News, type PhoneNewsFilters } from './screens/News';
+import { News } from './screens/News';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
 import { Bench, OnScreenRows, type RowActions } from './Bench';
 import { PageChrome, TopBar } from './chrome';
@@ -271,11 +272,7 @@ export function MobileApp({
   const [clip, setClip] = useState<OpenClip | null>(null);
   const [feedStatus, setFeedStatus] = useState(false);
   // As on the desktop, the News filters outlive the page (Feeds, other tabs).
-  const [newsFilters, setNewsFilters] = useState<PhoneNewsFilters>({
-    sport: 'all',
-    chip: 'all',
-    team: 'any',
-  });
+  const [newsFilters, setNewsFilters] = useState<PhoneNewsFilters>(NEWS_START);
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
   // While a clip plays the game is silent, so two sounds never mix. The mute setting is not
   // touched. In the background the clip is paused, and the game can be heard again.
@@ -1343,6 +1340,7 @@ export function MobileApp({
       ? 4 - order.length
       : 0;
   const shares = splitCards(snap.news, spare).filter((share) => share.cards.length > 0);
+  const clipList = clipStrip({ clips: snap.clips, mode: snap.mode, sources: settings.clipSources });
   /** Upright 1+3 has two headline cells to a row. An odd one is first and as wide as the program. */
   const wideShare = layout === 'one_plus_three' && shares.length % 2 === 1 ? 0 : -1;
   const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
@@ -1825,11 +1823,20 @@ export function MobileApp({
               games={snap.games}
               feeds={settings.newsFeeds}
               favorites={settings.favoriteTeams}
+              clips={snap.clips}
+              strip={clipList}
               filters={newsFilters}
               onFilters={setNewsFilters}
               onOpen={setStoryId}
               onFeeds={() => setFeedsOpen(true)}
               onFeedStatus={() => setFeedStatus(true)}
+              onPlayClip={(id) => setClip({ clips: snap.clips, id })}
+              onClipSettings={openClipSettings}
+              onFavorites={() => {
+                setSettingsOpen(true);
+                setPage('fav');
+              }}
+              onSettings={() => setSettingsOpen(true)}
             />
           )}
         </div>
@@ -1842,8 +1849,13 @@ export function MobileApp({
             settings={settings}
             now={snap.now}
             newsRev={snap.newsRev}
+            clips={clipList !== 'hidden'}
             onChange={setSettings}
-            onBack={() => setFeedsOpen(false)}
+            onBack={(list) => {
+              setNewsFilters((cur) => ({ ...cur, list }));
+              setFeedsOpen(false);
+            }}
+            onSettings={() => setSettingsOpen(true)}
             onMessage={toast}
           />
         </div>

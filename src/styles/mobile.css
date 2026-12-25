@@ -4311,40 +4311,16 @@ button.m-mvbar-o::after {
   padding: 8px 16px;
 }
 
-/* ---------- phone news (PN1) ---------- */
-.m-news > :not(.m-head) {
-  padding-inline: var(--m-pad);
-}
-.m-news-bar,
-.m-news-chips,
-.m-news-tabs {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.m-news-bar {
-  justify-content: space-between;
-}
-.m-news-bar p {
-  margin: 0 auto 0 0;
-  font: 600 11px var(--f-num);
-  letter-spacing: 0.02em;
-  color: var(--news-meta);
-}
-.m-news-counts {
+/* ---------- phone news (ez-033) ---------- */
+/* The filters that are on, over the stories. */
+.m-news-on {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 0 0 6px;
-  font: 600 12px var(--f-ui);
-  color: var(--mut);
-}
-.m-news-counts b {
-  font: 800 13px var(--f-num);
-  color: var(--ink);
+  gap: 0 8px;
+  margin: 8px var(--m-pad) -4px;
 }
 .m-news-attn {
-  margin: 4px 0 0;
+  margin: 0 var(--m-pad) -8px;
 }
 .m-news-attn button {
   min-height: var(--m-hit);
@@ -4356,21 +4332,45 @@ button.m-mvbar-o::after {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.m-news-teams button[aria-pressed='true'] {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--amber-ink);
+/* How many stories, from how many feeds, and how the feeds are doing. */
+.m-news-foot {
+  margin: 20px var(--m-pad) 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--m-line);
+}
+.m-news-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font: 600 12px var(--f-ui);
+  color: var(--m-mut);
+}
+.m-news-counts b {
+  font: 800 13px var(--f-num);
+  color: var(--ink);
+}
+.m-news-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.m-news-bar p {
+  margin: 0;
+  font: 600 11px var(--f-num);
+  letter-spacing: 0.02em;
+  color: var(--news-meta);
 }
 .m-news-any {
   flex: none;
-  min-height: var(--m-hit);
+  height: 44px;
   max-width: 60vw;
   padding: 0 10px;
-  border: 1px solid var(--line-2, var(--line));
-  background: var(--surf, var(--panel));
+  border: 1px solid var(--m-line-2);
+  background: var(--m-chip);
   color: var(--ink);
-  font: 800 11px var(--f-ui);
-  letter-spacing: 0.04em;
+  font: 700 12px var(--f-ui);
 }
 .m-news-stale,
 .m-news-empty {
@@ -4452,85 +4452,94 @@ button.m-mvbar-o::after {
 .m-feedstat li.nf-aside-failing small {
   color: var(--tally-ink);
 }
-.m-news-tabs,
-.m-news-chips {
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  margin: 8px 0;
-  scrollbar-width: none;
-}
-.m-news-tabs button,
-.m-news-chips button {
-  scroll-snap-align: start;
-  flex: none;
-  min-height: var(--m-hit);
-  padding: 0 12px;
-  border: 1px solid var(--line-2, var(--line));
-  background: var(--surf, var(--panel));
-  color: var(--ink-2, var(--ink));
-  white-space: nowrap;
-}
-.m-news-tabs button {
-  font: 900 italic 17px var(--f-disp);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-.m-news-chips button {
-  font: 800 11px var(--f-ui);
-  letter-spacing: 0.04em;
-}
-.m-news-tabs button[aria-selected='true'] {
-  background: var(--paper);
-  border-color: var(--paper);
-  color: var(--on-paper);
-}
-.m-news-chips button[aria-checked='true'] {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--amber-ink);
-}
-.m-news section > h2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 14px 0 8px;
-  font: 900 italic 18px var(--f-disp);
-  text-transform: uppercase;
-}
-.m-news section > h2::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
 .m-news-list {
   list-style: none;
-  margin: 0;
+  margin: 0 var(--m-pad);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
-/* Phone News card (P1): the 140 px B2 thumbnail flush left, the copy beside it (ez-012). */
+.m-news-list.lead {
+  margin-top: 10px;
+}
+/* The newest story, on its own picture. The crests keep the top 72 px, so no headline reaches them. */
+.m-nlead {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 170px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--m-line-2);
+  background: var(--m-card);
+  color: var(--ink);
+  text-align: left;
+  isolation: isolate;
+}
+.m-nlead-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.m-nlead-art .nthumb {
+  width: 100%;
+  /* A long headline makes the card taller than its 16:9 picture, which ends without an edge. */
+  mask-image: linear-gradient(to bottom, var(--bg) 62%, transparent);
+}
+/* Its category is one of the labels, and its shade is the one behind the words. */
+.m-nlead-art :is(.nword, .nplate) {
+  display: none;
+}
+.m-nlead-b {
+  display: grid;
+  gap: 5px;
+  padding: 80px 12px 10px;
+  background: linear-gradient(
+    to bottom,
+    transparent 44px,
+    color-mix(in srgb, var(--bg) 70%, transparent) 104px,
+    color-mix(in srgb, var(--bg) 92%, transparent)
+  );
+}
+.m-nlead-h {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font: italic 800 20px/1.02 var(--f-head);
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.m-nlead-h.mid {
+  font-size: 17.5px;
+}
+.m-nlead-h.long {
+  font-size: 15.5px;
+}
+/* A story: the 140 px B2 thumbnail flush left, the copy beside it (ez-012). */
 .m-ncard {
   display: grid;
   grid-template-columns: 140px minmax(0, 1fr);
   align-items: start;
   width: 100%;
-  min-height: 80px;
+  min-height: 84px;
   overflow: hidden;
   text-align: left;
-  border: 1px solid var(--line);
-  background: var(--surf, var(--panel));
+  border: 1px solid var(--m-line);
+  background: var(--m-card);
   color: inherit;
   padding: 0;
 }
 .m-ncard-b {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
-  padding: 7px 10px 8px;
+  padding: 8px 10px;
 }
 .m-ncard-chips {
   display: flex;
@@ -4547,35 +4556,81 @@ button.m-mvbar-o::after {
   background: var(--amber-soft);
   color: var(--amber);
 }
-.m-ncard-chips span + span {
+.m-ncard-chips .now {
   background: color-mix(in srgb, var(--tally) 16%, transparent);
   color: var(--tally-ink);
+}
+/* Over a picture they are solid. */
+.m-nlead .m-ncard-chips span {
+  padding: 4px 7px;
+  font: 700 10px/1 var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+.m-nlead .m-ncard-chips :is(.top, .now) {
+  background: var(--m-live);
+  color: var(--m-live-ink);
+}
+.m-nlead .m-ncard-chips .cat {
+  background: var(--bg);
+  color: var(--cc);
 }
 .m-ncard-h {
   display: -webkit-box;
   -webkit-line-clamp: var(--hl-row-title-lines, 3);
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font: 800 14.5px/1.25 var(--f-ui);
+  font: 700 13.5px/1.25 var(--f-ui);
 }
 .m-ncard-m {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font: 700 10px var(--f-num);
-  letter-spacing: 0.04em;
+  display: flex;
+  white-space: pre;
+  font: 600 10px var(--f-num);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--news-meta);
+}
+.m-ncard-m > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-ncard-m > :last-child {
+  flex: none;
 }
 .m-ncard-s {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 2px 8px;
   color: var(--news-meta);
-  font: 600 11px var(--f-ui);
+  font: 500 11px var(--f-ui);
+}
+/* Every clip, two side by side. */
+.m-clipgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0 var(--m-pad);
+  list-style: none;
+}
+.m-clipgrid .m-clipcard {
+  background: var(--m-card);
+  border: 1px solid var(--m-line);
+}
+.m-clipgrid .clip-art {
+  height: auto;
+}
+.m-clipgrid .nthumb {
+  width: 100%;
+}
+.m-clipgrid .clip-sub {
+  white-space: normal;
 }
 /* ---------- phone feeds (PF1) ---------- */
-.m-feeds > :not(.m-head) {
+.m-feeds > :not(.m-chrome) {
   margin-inline: var(--m-pad);
 }
 .m-feedlist {
@@ -4586,15 +4641,20 @@ button.m-mvbar-o::after {
   flex-direction: column;
   gap: 6px;
 }
+/* The switch and the menu beside the name, the status under it. */
 .m-feedlist .feed-row {
-  gap: 6px 10px;
-  padding: 8px 10px 8px 8px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 6px 8px;
+  padding: 8px;
+  background: var(--m-card);
 }
 .m-feedlist .feed-st {
-  flex-basis: 100%;
+  grid-row: 2;
+  grid-column: 2 / -1;
 }
-.m-feedlist .feed-menu,
-.m-feedlist .feed-edit {
+.m-feedlist :is(.feed-menu, .feed-edit) {
+  grid-column: 1 / -1;
   padding-left: 0;
 }
 .m-feedband {
@@ -4618,9 +4678,12 @@ button.m-mvbar-o::after {
   gap: 10px;
   margin-block: 14px 0;
 }
-.m-feedhead h2 {
+.m-feedhead h2,
+.m-feedwhere h2 {
   margin: 0;
-  font: 900 italic 18px var(--f-disp);
+  color: var(--amber);
+  font: 700 11px/1.3 var(--f-num);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 .m-feedhead small {
@@ -4629,12 +4692,10 @@ button.m-mvbar-o::after {
   color: var(--mut);
 }
 .m-feedwhere {
-  margin-block: 16px 8px;
+  margin-block: 20px 8px;
 }
 .m-feedwhere h2 {
-  margin: 0 0 4px;
-  font: 900 italic 18px var(--f-disp);
-  text-transform: uppercase;
+  margin-bottom: 6px;
 }
 .m-feedadd {
   position: sticky;
@@ -4911,7 +4972,7 @@ button.m-mvbar-o::after {
   height: auto;
   padding: 0;
 }
-.m-app[data-rail='1'] .m-chrome :is(.m-wm, .m-sp, .m-ib.sq) {
+.m-app[data-rail='1'] .m-chrome :is(.m-wm, .m-sp, .m-ib.sq:not([data-keep])) {
   display: none;
 }
 .m-app[data-rail='1'] .m-landtitle {
@@ -4993,15 +5054,17 @@ button.m-mvbar-o::after {
 .m-app[data-rail='1'] .m-pagedock {
   padding: 8px var(--m-pad) 10px;
 }
-.m-app[data-rail='1'] .m-news-filters {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-}
 .m-app[data-rail='1'] .m-news-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 12px;
+  gap: 10px 12px;
+}
+/* The big story is as tall as the two beside it. */
+.m-app[data-rail='1'] .m-news-list.lead > :first-child:not(:only-child) {
+  grid-row: span 2;
+}
+.m-app[data-rail='1'] .m-nlead {
+  height: 100%;
 }
 .m-app[data-landscape='1'] .m-hintbar {
   left: var(--hint-x, 50%);
@@ -5072,8 +5135,6 @@ button.m-mvbar-o::after {
     background: var(--paper-2);
   }
   /* outlined boxes */
-  .m-news-chips button:hover:not(:disabled),
-  .m-news-tabs button:hover:not(:disabled),
   .m-hfill-next:hover:not(:disabled),
   .m-story [role='tab']:hover:not(:disabled),
   .m-gtabs [role='tab']:hover:not(:disabled),
@@ -5083,8 +5144,6 @@ button.m-mvbar-o::after {
     border-color: var(--ink);
   }
   /* chosen, or the main action */
-  .m-news-teams button[aria-pressed='true']:hover:not(:disabled),
-  .m-news-chips button[aria-checked='true']:hover:not(:disabled),
   .m-story [role='tab'][aria-selected='true']:hover:not(:disabled),
   .m-gtabs [role='tab'][aria-selected='true']:hover:not(:disabled),
   .m-gchip[aria-pressed='true']:hover:not(:disabled),
@@ -5092,11 +5151,6 @@ button.m-mvbar-o::after {
     color: var(--amber-ink);
     background: var(--amber-2);
     border-color: var(--amber-2);
-  }
-  .m-news-tabs button[aria-selected='true']:hover:not(:disabled) {
-    color: var(--on-paper);
-    background: var(--paper-2);
-    border-color: var(--paper-2);
   }
   .m-audb:hover .m-aud {
     background: var(--amber-2);
@@ -5120,7 +5174,8 @@ button.m-mvbar-o::after {
   button.m-mvbar:hover {
     border-color: var(--amber);
   }
-  .m-ncard:hover {
+  .m-ncard:hover,
+  .m-nlead:hover {
     border-color: var(--amber-deep);
   }
   /* text and glyphs */
