@@ -65,6 +65,8 @@ interface Props extends TileHandlers {
    * has only its LIVE mark, its number and the Picture button (ez-033).
    */
   plain?: boolean;
+  /** The score and the clock on the picture (Settings). Off leaves the tile's number. */
+  scorebug?: boolean;
   /** Audio follows the director, so the audio chip only shows where it is. */
   directorOn: boolean;
   /** How the picture is scaled (Picture menu); null for tiles without a picture. */
@@ -323,7 +325,7 @@ export function MobileTile(p: Props) {
           <Icon name="full" />
         </button>
       )}
-      {role !== 'pip' && !p.plain && g && <Bug t={t} g={g} small={small} />}
+      {role !== 'pip' && !p.plain && g && <Bug t={t} g={g} small={small} score={p.scorebug !== false} />}
       {role !== 'pip' && !p.plain && !g && t.source && (
         <div className="m-bug">
           <span className="num">{t.index + 1}</span>
@@ -400,8 +402,11 @@ export function MobileTile(p: Props) {
   );
 }
 
-/** Score bug: number (+ PGM), team slabs with marks and scores, clock; situation under it on big tiles. */
-function Bug({ t, g, small }: { t: TileView; g: GameView; small: boolean }) {
+/**
+ * Score bug: number (+ PGM), team slabs with marks and scores, clock; situation under it on big tiles.
+ * Without `score` it is the number alone, so a stream's own score box at the bottom stays clear.
+ */
+function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean; score: boolean }) {
   const hide = !!g.scorePending || g.status === 'scheduled';
   const st = t.brk.state;
   const clock = st === 'final' ? 'FINAL' : t.screenClock || g.clockLabel;
@@ -416,12 +421,21 @@ function Bug({ t, g, small }: { t: TileView; g: GameView; small: boolean }) {
     </span>
   );
   const sit = !small && st === 'live' && g.situationLabel && !g.scorePending ? g.situationLabel : '';
+  const num = (
+    <span className="num">
+      {t.featured && !small ? <em>PGM</em> : null}
+      {t.index + 1}
+    </span>
+  );
+  if (!score)
+    return (
+      <div className="m-bug" aria-hidden="true">
+        {num}
+      </div>
+    );
   return (
     <div className="m-bug" aria-hidden="true">
-      <span className="num">
-        {t.featured && !small ? <em>PGM</em> : null}
-        {t.index + 1}
-      </span>
+      {num}
       {team(g.away, g.awayScore, g.homeScore)}
       {team(g.home, g.homeScore, g.awayScore)}
       {!small && <span className="clk">{clock}</span>}

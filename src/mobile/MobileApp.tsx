@@ -14,7 +14,7 @@ import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { NoGamesOn } from '../components/NoGamesOn';
 import { useNoGamesCause } from '../lib/useNoGamesCause';
 import { Dialog } from '../components/Dialog';
-import { SettingsPanel } from '../components/SettingsPanel';
+import { SettingsSection } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
 import { useConnectQuiet } from '../lib/connectQuiet';
 import { busyText } from '../lib/addAtStart';
@@ -25,7 +25,15 @@ import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } 
 import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { webPlayable, type CapturedFrame } from '../players';
-import type { Command, GameView, LinearChannel, Settings, TileView, UiSnapshot } from '../types';
+import type {
+  Command,
+  GameView,
+  LinearChannel,
+  Settings,
+  SourcesState,
+  TileView,
+  UiSnapshot,
+} from '../types';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
 import { channelAddedText, channelKey } from '../lib/channels';
 import { useChannelTiles } from '../lib/useChannelTiles';
@@ -70,6 +78,7 @@ import {
 import { newLivePlace } from './lib/livePlace';
 import { TAB_NAME, type Tab } from './lib/nav';
 import { NEWS_START, type PhoneNewsFilters } from './lib/news';
+import { PAGE_SECTION, pageAbove, pageOfSection, settingsPage, type SettingsPage } from './lib/settingsPages';
 import { BreakNote, PlayerBar, PlayerSwitches, ScoreCard } from './Player';
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, ListSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
@@ -84,11 +93,21 @@ import { FeedStatusSheet, NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
 import { Feeds } from './screens/Feeds';
 import { News } from './screens/News';
-import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
+import {
+  AboutPage,
+  AlertsPage,
+  LookPage,
+  MultiviewPage,
+  PhonePage,
+  SettingsFrame,
+  SettingsList,
+} from './screens/Settings';
 import { Bench, OnScreenRows, type RowActions } from './Bench';
 import { PageChrome, TopBar } from './chrome';
 import { DirectorQueue, Dock, NavBar, ToastLane, Wall, type LaneToast, type WallTile } from './stage';
 import { publishNewsArt } from '../lib/newsArtStore';
+import { sourcesLine } from '../lib/sourcesText';
+import { updatesShown } from '../updater/platform';
 
 type Overlay =
   /** `tile`: the tile menu's Score sync opened it for that tile. */
@@ -161,7 +180,7 @@ const HINT_MS = 4_000;
 /** Browser-preview switches (`?mobile=1&tab=multiview&player=1…`) for screenshots and dev. */
 interface MobilePreview {
   tab: Tab | null;
-  /** `settings=1`, or the old `tab=settings`, opens Settings as a sheet on Live. */
+  /** `settings=1`, or the old `tab=settings`, opens Settings over Live. */
   settings: boolean;
   player: boolean;
   pip: boolean;
@@ -179,22 +198,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   const get = (k: string) => (browser ? q.get(k) : null);
   const tab = get('tab');
   const sheet = get('sheet');
-  const page = get('page');
-  const PAGES = [
-    'data',
-    'fav',
-    'dir',
-    'bb',
-    'brk',
-    'delay',
-    'news',
-    'time',
-    'upd',
-    'director',
-    'phone',
-    'sources',
-  ];
-  // The Games and Settings tabs are gone. Old links land on Live, and `tab=settings` opens the sheet.
+  // The Games and Settings tabs are gone. Old links land on Live, and `tab=settings` opens Settings.
   const settings = get('settings') === '1' || tab === 'settings';
   const mapped: Tab | null =
     tab === 'multiview'
@@ -210,7 +214,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
     player: get('player') === '1',
     pip: get('pip') === '1',
     sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' || sheet === 'picture' ? sheet : null,
-    page: page && PAGES.includes(page) ? (page as SettingsPage) : null,
+    page: settingsPage(get('page')),
     layout: layoutChoice(get('layout')),
     chrome: get('chrome') === 'hidden' ? 'hidden' : null,
     hint: get('hint') === '1',
@@ -261,7 +265,8 @@ export function MobileApp({
   const [quality, setQuality] = useState<Quality>('auto');
   const [infos, setInfos] = useState<LaneToast[]>([]);
   const [promoId, setPromoId] = useState<number | null>(null);
-  const [sourceCount, setSourceCount] = useState(0);
+  const [sources, setSources] = useState<SourcesState | null>(null);
+  const sourceCount = sources?.sources.length ?? 0;
   /** Games and channels whose stream is being found. There can be several at once. */
   const [finding, setFinding] = useState<ReadonlySet<string>>(() => new Set());
   const [hint, setHint] = useState(preview.hint);
@@ -310,12 +315,14 @@ export function MobileApp({
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
   }, [bridge, toast]);
+  /** Read again on the way in and out of Settings › Sources, so its card is up to date at once. */
+  const onSources = settingsOpen && page === 'sources';
   useEffect(() => {
     let stop = false;
     const pull = () =>
       void bridge
         .listSources()
-        .then((s) => !stop && setSourceCount(s.sources.length))
+        .then((s) => !stop && setSources(s))
         .catch(() => undefined);
     pull();
     const id = window.setInterval(pull, 5000);
@@ -323,7 +330,7 @@ export function MobileApp({
       stop = true;
       window.clearInterval(id);
     };
-  }, [bridge]);
+  }, [bridge, onSources]);
   useEffect(() => {
     const c = (navigator as Navigator & { connection?: EventTarget }).connection;
     const on = () => setNet(currentNet());
@@ -531,25 +538,24 @@ export function MobileApp({
 
   // ---- view and chrome ----
   const view: 'mv' | 'player' | 'pip' = pip ? 'pip' : player ? 'player' : 'mv';
-  const covered = view === 'mv' && tab !== 'multiview';
-  const settingsSection: SectionId | null =
-    page === 'sources' ? 'src' : page && page !== 'director' && page !== 'phone' ? page : null;
+  /** Live or News is over the multiview. */
+  const onPage = view === 'mv' && tab !== 'multiview';
+  /** Settings is a page too, over any tab and over the player. The small window shows only the game. */
+  const inSettings = settingsOpen && view !== 'pip';
+  const covered = onPage || inSettings;
+  const settingsSection = page ? PAGE_SECTION[page] : undefined;
+  const closeSettings = useCallback(() => {
+    setPage(null);
+    setSettingsOpen(false);
+  }, []);
   const viewRef = useRef(view);
   viewRef.current = view;
   useBackLayer(overlay != null, () => setOverlay(null), BACK.overlay);
-  useBackLayer(settingsOpen && settingsSection != null, () => setPage(null), BACK.settingsSection);
+  // Settings itself is a layer of its dialog's.
   useBackLayer(
-    settingsOpen && (page === 'director' || page === 'phone'),
-    () => setPage(null),
+    settingsOpen && page != null,
+    () => setPage((at) => (at ? pageAbove(at) : null)),
     BACK.settingsPage,
-  );
-  useBackLayer(
-    settingsOpen,
-    () => {
-      setPage(null);
-      setSettingsOpen(false);
-    },
-    BACK.settings,
   );
   useBackLayer(storyId != null, () => setStoryId(null), BACK.gameSheet);
   useBackLayer(clip != null, () => setClip(null), BACK.gameSheet);
@@ -608,7 +614,7 @@ export function MobileApp({
     enabled:
       view !== 'pip' &&
       !frozen &&
-      page == null &&
+      !settingsOpen &&
       // Upright, the player has its controls on its page and the tabs under it (ez-033).
       ((view === 'player' && landscape) || (view === 'mv' && tab === 'multiview')),
     holdOpen: overlay != null,
@@ -1524,12 +1530,12 @@ export function MobileApp({
   const backTo = TAB_NAME[tab];
   // Upright the tabs stay on every screen, the player too. The multiview's go with its controls.
   const navHidden = landscape || (onWall && !chromeUp);
-  const showRail = landscape && view === 'mv' && (!onWall || chromeUp);
+  const showRail = landscape && (inSettings || (view === 'mv' && (!onWall || chromeUp)));
   /** The upright player has its own buttons under the picture, and the tabs. */
   const hasDock = onWall || (view === 'player' && landscape);
-  const dockShown = hasDock && chromeUp;
+  const dockShown = hasDock && chromeUp && !inSettings;
   /** Sideways with its controls up, the multiview makes room for the rail, the bench and the dock. */
-  const framed = landscapeWatch && onWall && chromeUp;
+  const framed = landscapeWatch && onWall && chromeUp && !inSettings;
   const bench = onWall && layout !== 'single' ? benchRows(snap) : [];
   const heard =
     lt && shown.includes(lt.index) && (lt.audible || lt.brk.muted)
@@ -1537,6 +1543,34 @@ export function MobileApp({
         ? 'PGM'
         : `T${lt.index + 1}`
       : 'None';
+  /** One of the desktop's Settings sections, on the phone's page for it. */
+  const settingsPart = (section: SectionId) => (
+    <SettingsSection
+      key={section}
+      section={section}
+      onSection={(id) => setPage(pageOfSection(id))}
+      bridge={bridge}
+      settings={settings}
+      games={snap.games}
+      tiles={snap.tiles}
+      touch
+      onChange={(s) => {
+        settingsRef.current = s;
+        setSettings(s);
+      }}
+      onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
+      onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
+      onManageFeeds={() => {
+        closeSettings();
+        setStoryId(null);
+        // Settings can be open over the player; the News page is under it.
+        setPlayer(false);
+        setTab('news');
+        setFeedsOpen(true);
+      }}
+      appUpdate={appUpdate}
+    />
+  );
   const appStyle = {} as CSSProperties;
 
   return (
@@ -1625,6 +1659,7 @@ export function MobileApp({
             sampleMs,
             maxHeight,
             directorOn: snap.directorOn,
+            scorebug: prefs.scorebug,
             captions,
             listenTo: listenFor,
             onTap,
@@ -1710,7 +1745,7 @@ export function MobileApp({
         )}
       </main>
 
-      {hint && view === 'mv' && tab === 'multiview' && !finalUp && overlay?.kind !== 'controls' && (
+      {hint && onWall && !inSettings && !finalUp && overlay?.kind !== 'controls' && (
         <div
           className="m-hintbar"
           role="status"
@@ -1739,12 +1774,12 @@ export function MobileApp({
         />
       )}
 
-      {covered && (
+      {onPage && (
         <div
           className="m-page"
           key={tab}
-          aria-hidden={feedsPage ? true : undefined}
-          inert={feedsPage ? true : undefined}
+          aria-hidden={feedsPage || inSettings ? true : undefined}
+          inert={feedsPage || inSettings ? true : undefined}
         >
           {tab === 'home' && (
             <Home
@@ -1842,8 +1877,12 @@ export function MobileApp({
         </div>
       )}
       {/* Its own page over News: it opens at its top, and Back finds News where it was. */}
-      {covered && feedsPage && (
-        <div className="m-page">
+      {onPage && feedsPage && (
+        <div
+          className="m-page"
+          aria-hidden={inSettings ? true : undefined}
+          inert={inSettings ? true : undefined}
+        >
           <Feeds
             bridge={bridge}
             settings={settings}
@@ -2025,61 +2064,47 @@ export function MobileApp({
         />
       )}
 
-      {settingsOpen && !settingsSection && (
+      {inSettings && (
         <Dialog
-          surface="m-setsheet"
+          surface="m-page m-setpage"
           labelledBy="m-set-t"
-          onClose={() => {
-            if (page === 'director' || page === 'phone') setPage(null);
-            else {
-              setPage(null);
-              setSettingsOpen(false);
-            }
-          }}
+          scrim={false}
+          modal={false}
+          initialFocus="h1"
+          backLayer={BACK.settings}
+          onClose={closeSettings}
         >
-          <div className="m-setsheet-bar">
-            <button
-              type="button"
-              className="m-ib"
-              aria-label="Close settings"
-              onClick={() => {
-                setPage(null);
-                setSettingsOpen(false);
-              }}
-            >
-              <Icon name="close" />
-            </button>
-          </div>
-          {page !== 'director' && page !== 'phone' && (
-            <SettingsList
-              settings={settings}
-              prefs={prefs}
-              sourceCount={sourceCount}
-              appVersion={appUpdate.currentVersion}
-              onOpen={setPage}
-            />
-          )}
-          {page === 'director' && (
-            <>
-              <h2 id="m-set-t" className="sr-only">
-                Settings
-              </h2>
-              <DirectorPage
+          <SettingsFrame page={page} onPage={setPage} onClose={closeSettings}>
+            {page == null && (
+              <SettingsList
+                sources={sources ? sourcesLine(sources) : 'Loading your sources…'}
+                notes={{
+                  about: `v${appUpdate.currentVersion}${updatesShown() ? ', updates' : ''}`,
+                  ...(native.available
+                    ? { alerts: `Playback ${native.notifications === 'granted' ? 'allowed' : 'not allowed'}` }
+                    : {}),
+                }}
+                scorebug={prefs.scorebug}
+                onScorebug={(scorebug) => setPrefs({ scorebug })}
+                onOpen={setPage}
+              />
+            )}
+            {page === 'look' && (
+              <LookPage settings={settings} onDynamic={(on) => saveSetting('dynamicBackground', on)} />
+            )}
+            {page === 'director' && (
+              <MultiviewPage
                 settings={settings}
                 slots={slots}
                 directorOn={snap.directorOn}
+                layout={prefs.layout}
+                onLayout={(l) => setPrefs({ layout: l })}
                 onMargin={setMargin}
                 onDirector={(on) => void send({ type: 'set_director', on })}
                 onMore={() => setPage('dir')}
-                onBack={() => setPage(null)}
               />
-            </>
-          )}
-          {page === 'phone' && (
-            <>
-              <h2 id="m-set-t" className="sr-only">
-                Settings
-              </h2>
+            )}
+            {page === 'phone' && (
               <PhonePage
                 prefs={prefs}
                 settings={settings}
@@ -2094,46 +2119,17 @@ export function MobileApp({
                 }
                 onVolume={setVolume}
                 onMute={toggleMute}
-                onBack={() => setPage(null)}
               />
-            </>
-          )}
+            )}
+            {page === 'alerts' && <AlertsPage native={native} background={prefs.backgroundAudio} />}
+            {page === 'about' && (
+              <AboutPage version={appUpdate.currentVersion}>
+                {updatesShown() ? settingsPart('upd') : null}
+              </AboutPage>
+            )}
+            {settingsSection && settingsPart(settingsSection)}
+          </SettingsFrame>
         </Dialog>
-      )}
-
-      {settingsOpen && settingsSection && (
-        <SettingsPanel
-          bridge={bridge}
-          settings={settings}
-          games={snap.games}
-          tiles={snap.tiles}
-          initialTab={settingsSection}
-          closeLabel="Settings"
-          touch
-          onChange={(s) => {
-            settingsRef.current = s;
-            setSettings(s);
-          }}
-          onClose={() => {
-            setPage(null);
-            void bridge
-              .listSources()
-              .then((st) => setSourceCount(st.sources.length))
-              .catch(() => undefined);
-          }}
-          onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
-          onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
-          onManageFeeds={() => {
-            setPage(null);
-            setSettingsOpen(false);
-            setStoryId(null);
-            // Settings can be open over the player; the News page is under it.
-            setPlayer(false);
-            setTab('news');
-            setFeedsOpen(true);
-          }}
-          appUpdate={appUpdate}
-        />
       )}
       {appUpdate.bannerVisible && appUpdate.availableUpdate && (
         <AppUpdateBanner

@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Dialog } from '../components/Dialog';
-import { Heading, KickerLine } from '../components/Heading';
+import { KickerLine } from '../components/Heading';
 import { DRAG_SLOP } from '../lib/useRowScroll';
 
 // Small pieces shared by the phone screens. Icons are aria-hidden and always sit next to a label.
@@ -121,44 +121,7 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-/** Kicker line + Endline title (page heads). */
-export function PageHead({
-  kicker,
-  stat,
-  title,
-  id,
-  animate = false,
-  children,
-}: {
-  kicker: string;
-  stat?: string;
-  title: string;
-  id?: string;
-  animate?: boolean;
-  children?: ReactNode;
-}) {
-  return (
-    <header className="m-head">
-      <div className="m-head-t">
-        <KickerLine label={kicker} stat={stat} />
-        <Heading as="h1" id={id} lines={title} tone="amber" run={36} animate={animate} />
-      </div>
-      {children}
-    </header>
-  );
-}
-
-/** Section heading: paper slab with an amber edge. */
-export function Sec({ title, aside, id }: { title: string; aside?: ReactNode; id?: string }) {
-  return (
-    <div className="m-sec">
-      <h2 id={id}>{title}</h2>
-      {aside ? <small>{aside}</small> : null}
-    </div>
-  );
-}
-
-/** Material switch with Floodlight shapes. */
+/** A switch: its words, and a track whose knob is at the right when it is on (ez-033). */
 export function Switch({
   checked,
   onChange,
@@ -185,9 +148,7 @@ export function Switch({
         <b>{label}</b>
         {sub ? <small>{sub}</small> : null}
       </span>
-      <span className="m-switch-k" aria-hidden="true">
-        {checked ? 'On' : 'Off'}
-      </span>
+      <span className="m-switch-k" aria-hidden="true" />
     </button>
   );
 }

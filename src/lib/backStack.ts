@@ -9,7 +9,6 @@ import { useEffect, useRef } from 'react';
 export const BACK = {
   overlay: 100,
   sourceView: 85,
-  settingsSection: 80,
   settingsPage: 75,
   settings: 70,
   /** First-run setup (Blitz ez-007): under Settings, which Menu can open over it. */

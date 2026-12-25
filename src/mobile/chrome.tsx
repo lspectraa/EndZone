@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useRowScroll } from '../lib/useRowScroll';
 import { Icon } from './parts';
 
@@ -60,10 +60,32 @@ export function FiltersButton({ on, onClick }: { on: number; onClick: () => void
   );
 }
 
+/** How much of the next chip stays in view beside the pressed one (px). */
+const CHIP_PEEK = 48;
+
 /** One row of slanted chips that scrolls sideways. A page has one at the most. */
-export function ChipRail({ label, children }: { label: string; children: ReactNode }) {
+export function ChipRail({
+  label,
+  current,
+  children,
+}: {
+  label: string;
+  /** The page the pressed chip stands for. That chip is brought in whole, with some of its neighbour. */
+  current?: string;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useRowScroll(ref);
+  // A browser leaves a chip that is partly in view where it is.
+  useEffect(() => {
+    const row = ref.current;
+    const chip = current == null ? null : row?.querySelector('[aria-pressed="true"]');
+    if (!chip || !row) return;
+    const at = chip.getBoundingClientRect();
+    const view = row.getBoundingClientRect();
+    if (at.right + CHIP_PEEK > view.right) row.scrollLeft += at.right + CHIP_PEEK - view.right;
+    else if (at.left - CHIP_PEEK < view.left) row.scrollLeft -= view.left - at.left + CHIP_PEEK;
+  }, [current]);
   return (
     <section className="m-chiprail" aria-label={label} ref={ref}>
       {children}

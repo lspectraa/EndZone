@@ -5,7 +5,7 @@ import { FOLLOW_TEXT, sameScope, type ListScope } from '../lib/followList';
 import { QUALITIES, type Quality } from '../lib/multiview';
 import { PICTURE_MODES, pictureHint, pictureLabel, type PictureMode } from '../lib/picture';
 import type { ListFollow } from '../lib/useFollowList';
-import type { GameView, Settings, TileView, UiSnapshot } from '../types';
+import type { GameView, Settings, SlotsView, TileView, UiSnapshot } from '../types';
 import { Icon, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
 import type { NativeView } from './lib/useNativeMedia';
 import { MAX_MOBILE_TILES, type LayoutChoice } from './lib/tileSlots';
@@ -209,29 +209,7 @@ export function ControlsSheet({
         />
       </div>
       {syncTile == null && sync}
-      <div className="m-card">
-        <div className="m-card-h">
-          <b>Layout</b>
-          <small>
-            {snap.slots
-              ? `${snap.slots.order.length} of ${MAX_MOBILE_TILES} tiles · `
-              : `Up to ${MAX_MOBILE_TILES} tiles · `}
-            Auto follows rotation and how many games are on
-          </small>
-        </div>
-        <Segmented
-          label="Layout"
-          className="compact"
-          value={layout}
-          onChange={onLayout}
-          options={[
-            { value: 'auto', label: 'Auto', aria: 'Auto layout' },
-            { value: 'single', label: '1', aria: 'Single game' },
-            { value: 'one_plus_three', label: '1+3', aria: 'One plus three' },
-            { value: 'grid', label: '2×2', aria: 'Two by two' },
-          ]}
-        />
-      </div>
+      <LayoutCard slots={snap.slots ?? null} layout={layout} onLayout={onLayout} />
       <div className="m-card">
         <div className="m-card-h">
           <b>View</b>
@@ -253,6 +231,43 @@ export function ControlsSheet({
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** The multiview's layout, in Controls and in Settings › Multiview. */
+export function LayoutCard({
+  slots,
+  layout,
+  onLayout,
+}: {
+  slots: SlotsView | null;
+  layout: LayoutChoice;
+  onLayout: (l: LayoutChoice) => void;
+}) {
+  return (
+    <div className="m-card">
+      <div className="m-card-h">
+        <b>Layout</b>
+        <small>
+          {slots
+            ? `${slots.order.length} of ${MAX_MOBILE_TILES} tiles · `
+            : `Up to ${MAX_MOBILE_TILES} tiles · `}
+          Auto follows rotation and how many games are on
+        </small>
+      </div>
+      <Segmented
+        label="Layout"
+        className="compact"
+        value={layout}
+        onChange={onLayout}
+        options={[
+          { value: 'auto', label: 'Auto', aria: 'Auto layout' },
+          { value: 'single', label: '1', aria: 'Single game' },
+          { value: 'one_plus_three', label: '1+3', aria: 'One plus three' },
+          { value: 'grid', label: '2×2', aria: 'Two by two' },
+        ]}
+      />
+    </div>
   );
 }
 

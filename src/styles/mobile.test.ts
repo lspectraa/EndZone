@@ -105,13 +105,7 @@ describe('phone stylesheet: messages and sheets (ez-025)', () => {
 
   it('with a sheet open the message lane is on top of it, and presses go through to the sheet', () => {
     const over = rule(phone, ".m-lane[data-over='1']");
-    for (const surface of [
-      '.m-setsheet',
-      '.m-sheet',
-      '.m-slab',
-      "[data-ui='mobile'] .m-app .set-screen",
-      "[data-ui='mobile'] .m-app .panel",
-    ])
+    for (const surface of ['.m-sheet', '.m-slab', "[data-ui='mobile'] .m-app .panel"])
       expect(Number(over['z-index']), surface).toBeGreaterThan(z(surface));
     expect(over['pointer-events']).toBe('none');
     expect(over.bottom).toBe('var(--m-bot)');
@@ -492,9 +486,10 @@ describe('phone stylesheet: the player (ez-033)', () => {
   });
 });
 
-describe('phone stylesheet: Settings (ez-025)', () => {
+describe('phone stylesheet: Settings (ez-025, ez-033)', () => {
   const SET = "[data-ui='mobile'] .m-app .set-screen";
   const SIDEWAYS = "[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen";
+  const RAIL = ".m-app[data-rail='1']";
   const settings = read('settings.css');
 
   it('no desktop line runs through the text or past the edge, where the page would scroll sideways', () => {
@@ -502,12 +497,28 @@ describe('phone stylesheet: Settings (ez-025)', () => {
     expect(rule(settings, '.set-screen::after').content).toBe("''");
     expect(rule(read('app.css'), '.eh .ln::after').content).toBe("''");
     expect(rule(phone, `${SET}::after`).display).toBe('none');
-    expect(rule(phone, `${SET} .ph-head .eh .ln::after`).display).toBe('none');
+    // The title is the page's own, so the section's (with its line) is there to be heard only.
+    expect(rule(phone, `${SET} .ph-head .eh-h`)).toMatchObject({
+      position: 'absolute',
+      width: '1px',
+      overflow: 'hidden',
+    });
   });
 
-  it('leaves out the desktop menu’s numbers and the keys', () => {
-    for (const part of ['.set-menu button .n', '.ph-head .kick', '.set-keys'])
+  it('leaves out the desktop’s section numbers and the keys', () => {
+    for (const part of ['.ph-head :is(.art, .big, .kick)', '.set-keys'])
       expect(rule(phone, `${SET} ${part}`).display, part).toBe('none');
+  });
+
+  it('a section is part of the phone’s page: no screen of its own over the tabs', () => {
+    expect(rule(settings, '.set-screen').position).toBe('fixed');
+    expect(rule(phone, SET)).toMatchObject({ position: 'static', background: 'none' });
+    // Its cards are the phone's.
+    expect(rule(phone, `${SET} .box`)).toMatchObject({
+      background: 'var(--m-card)',
+      'border-color': 'var(--m-line-2)',
+    });
+    expect(rule(phone, '.m-setbody .m-card').background).toBe('var(--m-card)');
   });
 
   it('the delay dial has the page’s width, and its text beside it only sideways', () => {
@@ -525,12 +536,21 @@ describe('phone stylesheet: Settings (ez-025)', () => {
     });
   });
 
-  it('sideways, the way back and the sections share one line', () => {
-    expect(rule(phone, `${SIDEWAYS} .set-side`)['flex-direction']).toBe('row');
-    // The same height, drawn whole: its shape is not inset like the other buttons'.
-    expect(rule(phone, `${SIDEWAYS} .set-side .back`)['min-height']).toBe('44px');
-    expect(rule(phone, `${SET} .set-menu button`)['min-height']).toBe('44px');
-    expect(rule(phone, `${SET} .set-side .back::before`).inset).toBe('0');
+  it('sideways, the way back, the name and the group’s pages share one line', () => {
+    // The bar is that line, and the head's parts stand on it themselves.
+    expect(rule(phone, `${RAIL} .m-chrome .m-sethead`).display).toBe('contents');
+    const order = (part: string) => Number(rule(phone, `${RAIL} ${part}`).order ?? 0);
+    expect(order('.m-sethead > .m-ib.bare')).toBe(0);
+    expect(order('.m-sethead h1')).toBe(1);
+    expect(order('.m-chiprail')).toBe(2);
+    expect(order('.m-sethead > .m-ib.sq')).toBe(3);
+    expect(rule(phone, `${RAIL} .m-chiprail`).height).toBe('44px');
+  });
+
+  it('sideways, the list stands beside the sources, and its rows are still 44 px', () => {
+    expect(rule(phone, `${RAIL} .m-setbody[data-page='list']`).display).toBe('grid');
+    expect(parseInt(rule(phone, `${RAIL} .m-setlist button`)['min-height']!)).toBeGreaterThanOrEqual(44);
+    expect(parseInt(rule(phone, '.m-setlist button')['min-height']!)).toBeGreaterThanOrEqual(44);
   });
 
   it.each([

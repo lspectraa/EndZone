@@ -140,6 +140,15 @@ async function openMore(user: User, name: string) {
   return within(screen.getByRole('dialog', { name: `More for ${name}` }));
 }
 
+/** The phone's Settings is six groups; a group's other pages are chips on it (ez-033). */
+async function openSettings(user: User, group?: string | RegExp, chip?: string) {
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  const settings = within(screen.getByRole('dialog', { name: 'Settings' }));
+  if (group) await user.click(settings.getByRole('button', { name: group }));
+  if (chip) await user.click(settings.getByRole('button', { name: chip }));
+  return settings;
+}
+
 /** One Android back gesture. `act` flushes the layer it closes. */
 const backGesture = () => {
   let handled = false;
@@ -155,14 +164,13 @@ describe('MobileApp', () => {
     failPlayback.tile = null;
   });
 
-  it('opens on Live with two tabs; the gear opens Settings as a sheet', async () => {
+  it('opens on Live with three tabs; the gear opens Settings', async () => {
     const { user, nav } = await setup();
     expect(within(nav).getAllByRole('button')).toHaveLength(3);
     expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).queryByRole('button', { name: /Games/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Settings' });
-    expect(within(dialog).getByRole('button', { name: /Sources/ })).toBeInTheDocument();
+    const settings = await openSettings(user);
+    expect(settings.getByRole('button', { name: /Add-on sources/ })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
   });
@@ -423,10 +431,9 @@ describe('MobileApp', () => {
     expect(await screen.findByText('Tile 3 off screen · the next best game fills it')).toBeInTheDocument();
   });
 
-  it('Director page: the switch margin is the shared directorMargin setting, no sensitivity dial', async () => {
+  it('Multiview page: the switch margin is the shared directorMargin setting, no sensitivity dial', async () => {
     const { user, bridge } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByRole('button', { name: /Director/ }));
+    await openSettings(user, /Multiview/);
     const group = screen.getByRole('group', { name: 'Switch margin' });
     expect(within(group).getByText('12')).toBeInTheDocument();
     await user.click(within(group).getByRole('button', { name: 'Larger switch margin' }));
@@ -578,8 +585,7 @@ describe('MobileApp', () => {
     expect(backGesture()).toBe(true);
     expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByRole('button', { name: /Data/ }));
+    await openSettings(user, /Live & Scores/);
     expect(screen.getByRole('heading', { level: 3, name: 'Data' })).toBeInTheDocument();
     expect(backGesture()).toBe(true);
     expect(screen.queryByRole('heading', { level: 3, name: 'Data' })).not.toBeInTheDocument();
@@ -1299,12 +1305,9 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
   });
   afterEach(cleanupAll);
 
-  it('Settings › News & clips opens the shared section; Manage feeds goes to Feeds', async () => {
+  it('Settings › General › News & clips opens the shared section; Manage feeds goes to Feeds', async () => {
     const { user } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /News & clips/ }),
-    );
+    await openSettings(user, /General/, 'News & clips');
     expect(await screen.findByRole('heading', { level: 3, name: 'News & clips' })).toBeInTheDocument();
     expect(screen.getByLabelText('Video API key')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'YouTube channel or playlist link' })).toBeInTheDocument();
@@ -1314,12 +1317,9 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
     expect(screen.getByRole('region', { name: 'Where stories show' })).toBeInTheDocument();
   });
 
-  it('Settings › Phone has Pictures on mobile data', async () => {
+  it('Settings › Playback › Phone has Pictures on mobile data', async () => {
     const { bridge, user } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Phone/ }),
-    );
+    await openSettings(user, /Playback Phone/);
     const pictures = screen.getByRole('switch', { name: /Pictures on mobile data/ });
     expect(pictures).toHaveAttribute('aria-checked', 'false');
     expect(pictures).toHaveTextContent(/no new feed pictures download on mobile data/);
@@ -1327,13 +1327,10 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsImagesOnMetered: true });
   });
 
-  it('Settings › Phone: a refused Pictures on mobile data save shows why (2026-12-12 E6)', async () => {
+  it('Settings › Playback › Phone: a refused Pictures on mobile data save shows why (2026-12-12 E6)', async () => {
     const { bridge, user } = await setup();
     vi.mocked(bridge.saveSettings).mockRejectedValue(new Error('Settings could not be saved'));
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Phone/ }),
-    );
+    await openSettings(user, /Playback Phone/);
     const pictures = screen.getByRole('switch', { name: /Pictures on mobile data/ });
     await user.click(pictures);
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsImagesOnMetered: true });
@@ -1399,7 +1396,7 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
   });
 });
 
-describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
+describe('MobileApp updates (TM2 banner and Settings › About)', () => {
   beforeEach(() => {
     localStorage.removeItem(PREFS_KEY);
   });
@@ -1407,26 +1404,27 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
     localStorage.removeItem('endzone.simulateUpdate');
   });
 
-  it('a plain browser has no Updates row and no banner', async () => {
+  it('a plain browser has no Updates and no banner', async () => {
     const { user } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Settings' });
-    expect(within(dialog).queryByRole('button', { name: /Updates/ })).toBeNull();
+    const settings = await openSettings(user);
+    const about = settings.getByRole('button', { name: /About/ });
+    expect(about).not.toHaveTextContent(/updates/i);
+    await user.click(about);
+    expect(settings.queryByRole('heading', { name: 'Updates' })).toBeNull();
+    expect(settings.queryByRole('button', { name: /updates/i })).toBeNull();
+    expect(settings.getByRole('heading', { level: 2, name: 'EndZone' })).toBeInTheDocument();
     expect(screen.queryByText('Update available')).toBeNull();
   });
 
-  it('simulate mode: the launch check shows the banner, and Settings lists Updates as row 10', async () => {
+  it('simulate mode: the launch check shows the banner, and Settings › About has Updates', async () => {
     localStorage.setItem('endzone.simulateUpdate', '1');
     const { user } = await setup();
     expect(await screen.findByText('Update available', {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Install and restart/ })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Dismiss update' }));
     expect(screen.queryByText('Update available')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const row = within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', {
-      name: /Updates/,
-    });
-    expect(row).toHaveTextContent('10');
+    const row = (await openSettings(user)).getByRole('button', { name: /updates/ });
+    expect(row).toHaveTextContent(/^06 About v\d+\.\d+\.\d+, updates$/);
     await user.click(row);
     expect(await screen.findByRole('heading', { level: 3, name: 'Updates' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Check for updates/ })).toBeInTheDocument();
@@ -1935,7 +1933,9 @@ describe('MobileApp phone audit (ez-025)', () => {
     await user.keyboard('{ContextMenu}');
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^\d*Sources/ }));
     expect(await screen.findByRole('heading', { level: 3, name: 'Sources' })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: /News & clips/ }));
+    await user.click(screen.getByRole('button', { name: 'Back to settings' }));
+    await user.click(screen.getByRole('button', { name: /General/ }));
+    await user.click(screen.getByRole('button', { name: 'News & clips' }));
     await user.click(await screen.findByRole('button', { name: 'Manage feeds' }));
     expect(app()).toHaveAttribute('data-view', 'mv');
     expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
@@ -1991,8 +1991,7 @@ describe('MobileApp phone audit (ez-025)', () => {
     vi.mocked(bridge.saveSettings).mockImplementation(
       (patch) => new Promise((r) => replies.push(() => r({ ...DEFAULT_SETTINGS, ...patch }))),
     );
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByRole('button', { name: /Director/ }));
+    await openSettings(user, /Multiview/);
     const margin = within(screen.getByRole('group', { name: 'Switch margin' }));
     const larger = margin.getByRole('button', { name: 'Larger switch margin' });
     await user.click(larger);
@@ -2085,12 +2084,9 @@ describe('MobileApp phone audit (ez-025)', () => {
     }
   });
 
-  it('Settings › Stream delay can be set by touch', async () => {
+  it('Settings › Playback › Stream delay can be set by touch', async () => {
     const { user, bridge } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Stream delay/ }),
-    );
+    await openSettings(user, /Playback Phone/, 'Stream delay');
     const steps = await screen.findByRole('group', { name: 'Change the delay for tile 1' });
     const later = within(steps).getByRole('button', { name: '+5 s' });
     // The delay follows the picture until the switch hands it over. The dial itself answers keys only.

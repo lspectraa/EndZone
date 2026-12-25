@@ -43,6 +43,8 @@ export function Wall({
     sampleMs: (role: TileRole, tile: TileView) => number | null;
     maxHeight: number | null;
     directorOn: boolean;
+    /** The score and the clock on the pictures (Settings). */
+    scorebug?: boolean;
     captions: boolean;
     /** The break band's "Listen to …" game for this tile. */
     listenTo: (tile: number) => { tile: number; label: string } | null;
@@ -74,6 +76,7 @@ export function Wall({
           promoted={w.promoted}
           crop={w.crop}
           directorOn={common.directorOn}
+          scorebug={common.scorebug}
           captions={common.captions}
           listenTo={common.listenTo(w.tile.index)}
           onTap={common.onTap}

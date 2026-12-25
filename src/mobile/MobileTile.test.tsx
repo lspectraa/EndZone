@@ -84,6 +84,17 @@ describe('MobileTile on the upright player (ez-033)', () => {
   });
 });
 
+describe('the scorebug switch (ez-033)', () => {
+  it('off, a tile has its number and no score; the program is still named', () => {
+    render(<MobileTile {...props(tile(2, 'g1', { featured: true }), { role: 'main', scorebug: false })} />);
+    expect(document.querySelector('.m-bug .num')).toHaveTextContent('3');
+    expect(document.querySelector('.m-bug')).toHaveTextContent('PGM');
+    expect(document.querySelector('.m-bug .tm')).toBeNull();
+    // A screen reader is told the score either way.
+    expect(screen.getByRole('button', { name: /^Tile 3:.*17/ })).toBeInTheDocument();
+  });
+});
+
 describe('MobileTile', () => {
   it('compact final countdown', () => {
     render(
