@@ -2,6 +2,14 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Real pictures on Clips cards (ez-036, 2026-12-25)
+
+- **Clips show the video's own YouTube thumbnail** on the desktop and the phone, cropped to a clean 16:9 with
+  no black bars. It needs no YouTube key. The title, the play mark and the length are where they were.
+- **When there is no picture** or it can't be loaded, the card keeps the app's own art, as before.
+- The app downloads each picture once and keeps it with the news pictures. On the phone, "Pictures on mobile
+  data" covers these too: with it off, new ones wait for Wi-Fi.
+
 ## [Unreleased] — The phone, redesigned around one Watch button (ez-033, 2026-12-25)
 
 The desktop looks and works as before. Nothing here was tried on a real phone yet.

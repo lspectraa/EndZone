@@ -1,4 +1,5 @@
-//! Highlight clips. Link-out and embedded-player ids only (never downloaded or rehosted).
+//! Highlight clips. Link-out and embedded-player ids only (no video is downloaded or rehosted), and
+//! where each video's picture is.
 //! Headlines live in `news`.
 
 use crate::http::{CallKind, Header, HttpRequest};

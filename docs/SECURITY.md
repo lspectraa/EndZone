@@ -169,8 +169,10 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
   ADR-003 amendment of 2026-11-17) are downloaded by the shell, not the webview, and served from
   the local cache through the `ezlogo:` URI scheme (`http://ezlogo.localhost` is the same scheme
   as Windows/Android webviews spell it). News pictures follow the same rules through `ezimg:`
-  (1 MiB per file, 64 MiB total, https only, no SVG). Those two schemes are the only `img-src`
-  additions. Earlier builds allowed `img-src https:` so feed logos could load straight from the
+  (1 MiB per file, 64 MiB total, https only, no SVG). So do the clips' pictures (ez-036), in the
+  same cache: the core only names a video's own picture on a YouTube image host
+  (`media::feed_picture`, `media::video_picture`), and the UI's `localImage` only accepts the
+  cache's own URLs. Those two schemes are the only `img-src` additions. Earlier builds allowed `img-src https:` so feed logos could load straight from the
   feed's image host; that allowance is gone.
 - **Logo cache** (`src-tauri/src/logos.rs`): https only on every hop (at most 3 redirects, each
   re-checked by the core URL rules: no credentials, no local hosts), no cookies, 10 s timeout,
@@ -380,7 +382,7 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
   dependencies haven't been scanned. Run it before release.
 - A user-added feed whose public host name resolves to a private address is fetched; there is
   no resolve-time check, as for every other user URL today.
-- **Picture downloads (logos and news pictures) connect to public addresses only** (through a
+- **Picture downloads (logos, news and clip pictures) connect to public addresses only** (through a
   proxy, best effort: see the next item). A host name is checked when it resolves
   (`imgcache::PublicDns`, Dec 10 E10). The HTTP client dials an IP literal without asking the
   resolver, so `data::parse::https_logo` refuses a non-public literal itself
