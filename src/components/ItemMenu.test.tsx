@@ -87,6 +87,41 @@ describe('card menus on the Live page (right-click, the ContextMenu key, hold A)
     expect(within(grid).getAllByRole('listitem')[0]).toHaveTextContent('Beta Net');
   });
 
+  it('has Add to Multiview, and Remove from Multiview once the channel is on a tile (ez-030)', async () => {
+    const user = userEvent.setup();
+    const onToggleChannel = vi.fn();
+    const home = (onTile: string | null, pendingId: string | null = null) => (
+      <Home
+        games={[game('g')]}
+        channels={channels}
+        pendingId={pendingId}
+        onPlay={noop}
+        onWatch={noop}
+        channelInGrid={(ch) => ch.id === onTile}
+        onToggleChannel={onToggleChannel}
+      />
+    );
+    const open = () => fireEvent.contextMenu(screen.getByRole('listitem', { name: 'Beta Net' }));
+    const { rerender } = render(home(null));
+    open();
+    expect(items()).toEqual(['Watch', 'Add to Multiview', 'Pin']);
+    await user.click(within(menu()!).getByRole('menuitem', { name: 'Add to Multiview' }));
+    expect(onToggleChannel).toHaveBeenLastCalledWith(channels[1]);
+    rerender(home('b'));
+    open();
+    expect(items()).toEqual(['Watch', 'Remove from Multiview', 'Pin']);
+    await user.click(within(menu()!).getByRole('menuitem', { name: 'Remove from Multiview' }));
+    expect(onToggleChannel).toHaveBeenCalledTimes(2);
+    // Another channel is being looked up: nothing that needs a lookup, but a tile can still go.
+    rerender(home('b', 'ch:https://example.invalid/a:a'));
+    open();
+    expect(items()).toEqual(['Remove from Multiview', 'Pin']);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    rerender(home(null, 'ch:https://example.invalid/a:a'));
+    open();
+    expect(items()).toEqual(['Pin']);
+  });
+
   it('marks the pins and stars a controller skips (the menu has them); select boxes stay stops', () => {
     render(
       <Home games={[game('g1')]} channels={channels} onPlay={noop} onWatch={noop} onToggleTeam={noop} />,

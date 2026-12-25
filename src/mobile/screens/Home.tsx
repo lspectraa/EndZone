@@ -74,6 +74,8 @@ export function Home({
   onFull,
   onToggleTeam,
   onWatchChannel,
+  channelInGrid,
+  onToggleChannel,
   onShow,
   onRemoveTile,
   onQueuePick,
@@ -115,6 +117,10 @@ export function Home({
   onFull?: (room: number) => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
   onWatchChannel?: (ch: LinearChannel) => void;
+  /** This channel is on screen in the multiview (ez-030). */
+  channelInGrid?: (ch: LinearChannel) => boolean;
+  /** Put a channel on screen without leaving Live, or take it off. */
+  onToggleChannel?: (ch: LinearChannel) => void;
   /** On the multiview: make this tile the program and open Multiview. */
   onShow?: (tile: number) => void;
   onRemoveTile?: (tile: number) => void;
@@ -466,7 +472,9 @@ export function Home({
           })
         }
         onPinnedOnly={setPinnedOnly}
+        inGrid={channelInGrid}
         onWatch={(ch) => onWatchChannel?.(ch)}
+        onMultiview={onToggleChannel}
         onDetails={(g) => setSheet(g.id)}
         onSources={onSources}
       />

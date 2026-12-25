@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { TeamLogo } from '../../components/TeamLogo';
-import { channelAbbr, matchName, sportIdOf, starred } from '../../components/live/bits';
+import { matchName, sportIdOf, starred } from '../../components/live/bits';
+import { ChannelCard } from '../../components/live/ChannelCard';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
 import { ClipArt } from '../../components/clips/ClipArt';
@@ -19,6 +20,7 @@ import type { Density } from '../../lib/livePrefs';
 import { rowLooks } from '../../lib/thumb/looks';
 import { PHONE_ART } from '../../lib/thumb/sizes';
 import type { ListFollow } from '../../lib/useFollowList';
+import { useFitNames } from '../../lib/useFitNames';
 import { useRowScroll } from '../../lib/useRowScroll';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
 import type { Clip, GameView, LinearChannel, TileView, UiSnapshot } from '../../types';
@@ -273,9 +275,11 @@ export function PhoneChannels({
   pinned,
   pinnedOnly,
   finding,
+  inGrid,
   onPin,
   onPinnedOnly,
   onWatch,
+  onMultiview,
   onDetails,
   onSources,
 }: {
@@ -287,9 +291,15 @@ export function PhoneChannels({
   onPin: (key: string) => void;
   onPinnedOnly: (on: boolean) => void;
   onWatch: (ch: LinearChannel) => void;
+  /** On screen in the multiview (ez-030). */
+  inGrid?: (ch: LinearChannel) => boolean;
+  /** Put it on screen without leaving Live, or take it off. */
+  onMultiview?: (ch: LinearChannel) => void;
   onDetails: (g: GameView) => void;
   onSources: () => void;
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  useFitNames(list, rows.map((row) => row.channel.name).join('\n'));
   return (
     <section className="m-lsec" id="m-sec-channels" aria-labelledby="m-ch-h">
       <h2 id="m-ch-h" className="m-cardh">
@@ -319,47 +329,23 @@ export function PhoneChannels({
             </button>
           </div>
           {rows.length === 0 && <p className="m-empty">No channel matches these filters.</p>}
-          <ul className="m-chlist">
+          <ul ref={list} className="m-chlist" role="list">
             {rows.map((row) => {
               const ch = row.channel;
-              const pin = pinned.includes(row.key);
-              const pending = finding.has(row.key);
-              const game = row.now ?? row.next;
               return (
-                <li key={row.key} className={pin ? 'pin' : undefined}>
-                  <TeamLogo
-                    team={{ abbr: channelAbbr(ch.name), color: 'var(--surf-3)', logo: ch.logo }}
-                    size={32}
-                  />
-                  <span className="t">
-                    <b>{ch.name}</b>
-                    {game ? (
-                      <button type="button" className="m-chgame" onClick={() => onDetails(game)}>
-                        {game.status === 'scheduled' ? 'Next' : 'Live'} {matchName(game)}
-                      </button>
-                    ) : (
-                      <small>{row.status === 'none' ? 'Nothing listed today' : 'Schedule not known'}</small>
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    className={`m-ib${pin ? ' on' : ''}`}
-                    aria-pressed={pin}
-                    aria-label={`${pin ? 'Unpin' : 'Pin'} ${ch.name}`}
-                    onClick={() => onPin(row.key)}
-                  >
-                    <Icon name="pin" />
-                  </button>
-                  <button
-                    type="button"
-                    className="m-btn xs pri"
-                    disabled={finding.size > 0}
-                    aria-label={pending ? `Finding ${ch.name}` : `Watch ${ch.name}`}
-                    onClick={() => onWatch(ch)}
-                  >
-                    {pending ? '…' : 'Watch'}
-                  </button>
-                </li>
+                <ChannelCard
+                  key={row.key}
+                  phone
+                  row={row}
+                  pinned={pinned.includes(row.key)}
+                  inGrid={inGrid?.(ch) ?? false}
+                  pending={finding.has(row.key)}
+                  busy={finding.size > 0}
+                  onPin={() => onPin(row.key)}
+                  onWatch={() => onWatch(ch)}
+                  onMultiview={onMultiview && (() => onMultiview(ch))}
+                  onOpen={onDetails}
+                />
               );
             })}
           </ul>

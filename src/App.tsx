@@ -37,6 +37,8 @@ import type { ListScope } from './lib/followList';
 import { DAY_LIST_CAP } from './lib/liveConfig';
 import { useAddAtStart } from './lib/useAddAtStart';
 import { useFollowList, type ListFollow } from './lib/useFollowList';
+import { channelAddedText, channelKey } from './lib/channels';
+import { useChannelTiles } from './lib/useChannelTiles';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
 import { gameLeagueName } from './lib/sportTabs';
@@ -69,6 +71,9 @@ import { publishNewsArt } from './lib/newsArtStore';
 /** Wipe timing (mockup: 0.62 s shard pass, screen swaps at 0.3 s, gone by 0.72 s). */
 const WIPE_MID_MS = 300;
 const WIPE_MS = 720;
+
+/** Before the first snapshot. One value, so nothing that reads the tiles runs again for it. */
+const NO_TILES: UiSnapshot['tiles'] = [];
 
 const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -598,20 +603,28 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     [opener, send, toast],
   );
 
-  const watchChannel = useCallback(
-    async (ch: LinearChannel) => {
-      setPendingId(`ch:${ch.manifestUrl}:${ch.id}`);
+  const { tileOf: channelTileOf, open: openChannel } = useChannelTiles(bridge, snap?.tiles ?? NO_TILES);
+  /** Look a channel's stream up and put it on a tile, then `then` with the tile. */
+  const findChannel = useCallback(
+    async (ch: LinearChannel, then: (tile: number) => void | Promise<void>) => {
+      setPendingId(channelKey(ch));
       try {
-        const tile = await bridge.watchChannel(ch.manifestUrl, ch.id, ch.type, ch.name);
-        await send({ type: 'feature', tile });
-        setScreen('watch');
+        await then(await openChannel(ch));
       } catch (e) {
         toast(e instanceof Error ? e.message : `No stream for ${ch.name}`);
       } finally {
         setPendingId(null);
       }
     },
-    [bridge, send, toast],
+    [openChannel, toast],
+  );
+  const watchChannel = useCallback(
+    (ch: LinearChannel) =>
+      findChannel(ch, async (tile) => {
+        await send({ type: 'feature', tile });
+        setScreen('watch');
+      }),
+    [findChannel, send],
   );
 
   const removeTile = useCallback(
@@ -811,6 +824,15 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       toast(`Tile ${tile + 1} removed`);
     },
     [removeTile, toast],
+  );
+  /** A channel card's Multiview button (ez-030): a tile for it, or its tile away. Live stays open. */
+  const toggleChannel = useCallback(
+    (ch: LinearChannel) => {
+      const tile = channelTileOf(ch);
+      if (tile != null) removeWithToast(tile);
+      else void findChannel(ch, (at) => toast(channelAddedText(ch, at)));
+    },
+    [channelTileOf, findChannel, removeWithToast, toast],
   );
   const openGame = useCallback(
     async (gameId: string, replacing: number, final: boolean): Promise<number | null> => {
@@ -1311,6 +1333,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           channels={channels}
           onPlay={(list) => void play(list)}
           onWatchChannel={(ch) => void watchChannel(ch)}
+          channelInGrid={(ch) => channelTileOf(ch) != null}
+          onToggleChannel={toggleChannel}
           startAdds={startAdds}
           follow={follow}
           onFollow={(scope) => {

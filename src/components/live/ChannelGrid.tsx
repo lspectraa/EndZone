@@ -1,12 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { GameView, LinearChannel } from '../../types';
-import { CHANNEL_SCHEDULE_SOURCE } from '../../lib/liveConfig';
-import { channelStatus, familyOf, nowNext, type ChannelStatus } from '../../lib/channels';
-import { DetailsIcon, PinIcon, PinOutlineIcon, PlayIcon, UnpinIcon } from '../icons';
+import { CHANNEL_CARD, CHANNEL_SCHEDULE_SOURCE } from '../../lib/liveConfig';
+import { channelKey, channelStatus, nowNext, type ChannelStatus } from '../../lib/channels';
+import { CloseIcon, DetailsIcon, GridIcon, PinOutlineIcon, PlayIcon, UnpinIcon } from '../icons';
 import { useItemMenu, type MenuItem } from '../useItemMenu';
-import { TeamLogo } from '../TeamLogo';
-import { PAD_PIN, padSkip } from '../../lib/input/focusNav';
-import { channelAbbr, channelKey, matchName } from './bits';
+import { matchName } from './bits';
+import { ChannelCard } from './ChannelCard';
 
 export interface ChannelRow {
   channel: LinearChannel;
@@ -44,15 +43,6 @@ export function channelRows(
   return rows.sort((a, b) => Number(pin.has(b.key)) - Number(pin.has(a.key)));
 }
 
-function line(game: GameView | undefined, empty: string, onOpen: (game: GameView) => void) {
-  if (!game) return <span className="ch-empty">{empty}</span>;
-  return (
-    <button type="button" className="ch-game" onClick={() => onOpen(game)}>
-      {game.status === 'scheduled' ? 'Next' : 'Live'} {matchName(game)}
-    </button>
-  );
-}
-
 /** Two-row sideways channel grid. Pinning keeps the scroll position. */
 export function ChannelGrid({
   rows,
@@ -60,9 +50,11 @@ export function ChannelGrid({
   pinnedOnly,
   pendingId,
   finalEmpty,
+  inGrid,
   onPin,
   onPinnedOnly,
   onWatch,
+  onMultiview,
   onOpen,
 }: {
   rows: readonly ChannelRow[];
@@ -71,9 +63,13 @@ export function ChannelGrid({
   pendingId: string | null;
   /** The Final chip: channels have no "what's on" then. */
   finalEmpty: boolean;
+  /** It plays on a multiview tile. */
+  inGrid?: (channel: LinearChannel) => boolean;
   onPin: (key: string) => void;
   onPinnedOnly: (on: boolean) => void;
   onWatch: (channel: LinearChannel) => void;
+  /** Add it to the multiview, or take it off (ez-030). */
+  onMultiview?: (channel: LinearChannel) => void;
   onOpen: (game: GameView) => void;
 }) {
   const scroller = useRef<HTMLUListElement>(null);
@@ -95,12 +91,20 @@ export function ChannelGrid({
     left.current = scroller.current?.scrollLeft ?? left.current;
     onPin(key);
   };
-  /** A channel card's menu: watch, pin, and the games it carries. */
+  /** A channel card's menu: watch, the multiview, pin, and the games it carries. */
   const channelMenu = (row: ChannelRow) => {
     const ch = row.channel;
     const held = pinSet.has(row.key);
     const items: MenuItem[] = [];
-    if (pendingId == null) items.push({ label: 'Watch', icon: <PlayIcon />, onSelect: () => onWatch(ch) });
+    const on = inGrid?.(ch) ?? false;
+    if (pendingId == null)
+      items.push({ label: CHANNEL_CARD.watch, icon: <PlayIcon />, onSelect: () => onWatch(ch) });
+    if (onMultiview && (on ? pendingId !== row.key : pendingId == null))
+      items.push({
+        label: on ? CHANNEL_CARD.remove : CHANNEL_CARD.add,
+        icon: on ? <CloseIcon /> : <GridIcon />,
+        onSelect: () => onMultiview(ch),
+      });
     items.push({
       label: held ? 'Unpin' : 'Pin',
       icon: held ? <UnpinIcon /> : <PinOutlineIcon />,
@@ -151,51 +155,21 @@ export function ChannelGrid({
             left.current = scroller.current?.scrollLeft ?? 0;
           }}
         >
-          {rows.map((row) => {
-            const ch = row.channel;
-            const pending = pendingId === row.key;
-            const held = pinSet.has(row.key);
-            return (
-              <li key={row.key} className="ch-card" {...menuProps(() => channelMenu(row))}>
-                <div className="ch-name">
-                  <TeamLogo
-                    team={{ abbr: channelAbbr(ch.name), color: 'var(--surf-3)', logo: ch.logo }}
-                    size={52}
-                  />
-                  <span>
-                    <b>{ch.name}</b>
-                    <small>{familyOf(ch)}</small>
-                  </span>
-                  <button
-                    type="button"
-                    className="fbtn sm pin icon"
-                    {...padSkip}
-                    {...{ [PAD_PIN]: '' }}
-                    aria-pressed={held}
-                    aria-label={`${held ? 'Unpin' : 'Pin'} ${ch.name}`}
-                    onClick={() => pin(row.key)}
-                  >
-                    {held ? <PinIcon /> : <PinOutlineIcon />}
-                  </button>
-                </div>
-                {CHANNEL_SCHEDULE_SOURCE === 'games_feed' ? (
-                  <>
-                    {line(row.now, 'Nothing live', onOpen)}
-                    {line(row.next, 'No more today', onOpen)}
-                  </>
-                ) : null}
-                <button
-                  type="button"
-                  className="fbtn sm pri ch-watch"
-                  aria-label={pending ? `Finding a stream for ${ch.name}` : `Watch ${ch.name}`}
-                  disabled={pending || pendingId != null}
-                  onClick={() => onWatch(ch)}
-                >
-                  {pending ? 'Finding a stream' : 'Watch'}
-                </button>
-              </li>
-            );
-          })}
+          {rows.map((row) => (
+            <ChannelCard
+              key={row.key}
+              row={row}
+              pinned={pinSet.has(row.key)}
+              inGrid={inGrid?.(row.channel) ?? false}
+              pending={pendingId === row.key}
+              busy={pendingId != null}
+              menu={menuProps(() => channelMenu(row))}
+              onPin={() => pin(row.key)}
+              onWatch={() => onWatch(row.channel)}
+              onMultiview={onMultiview && (() => onMultiview(row.channel))}
+              onOpen={onOpen}
+            />
+          ))}
         </ul>
       )}
       <div id="watch-later-slot" />

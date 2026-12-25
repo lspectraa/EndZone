@@ -1,0 +1,549 @@
+/*
+ * Channel cards (ez-030, locked direction B "Marquee Control-Room Monitor"): one component for the
+ * desktop's sideways grid and the phone's two columns (`.is-phone`). Colours are the `--chn-*`
+ * tokens; the light's hue and saturation come from the channel's name (`channelLight`).
+ *
+ * The buttons are the app's own (`.fbtn`, the phone's `.m-btn` and `.m-ib`), so their hover, press,
+ * disabled and focus-ring rules apply. This file sets their size and a 10° slant.
+ */
+
+/* ---------- the desktop's two rows, scrolled sideways ---------- */
+.ch-grid {
+  display: grid;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: 300px;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  /* Room for the focus frame (4px, 3px out), its glow and the hover lift: the scroller clips. */
+  margin: 0 -10px;
+  padding: 10px 10px 14px;
+  scroll-padding-inline: 10px;
+}
+
+/* ---------- the monitor ---------- */
+.ch-card {
+  --ch-crest: 46px;
+  --ch-throw: 255px;
+  --ch-s: var(--ch-sat);
+  --ch-glow: 0.62;
+  --ch-spill: 0.2;
+  --ch-lit: 40%;
+  --ch-scan: var(--chn-scan);
+  --ch-bezel:
+    inset 0 1px 0 var(--chn-shine), inset 0 0 0 4px var(--chn-bezel), inset 0 0 0 5px var(--chn-hairline),
+    inset 0 -14px 24px var(--chn-shade);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  height: 224px;
+  color: var(--chn-ink);
+  background:
+    linear-gradient(180deg, transparent 35%, var(--chn-vignette)),
+    repeating-linear-gradient(180deg, var(--ch-scan) 0 1px, transparent 1px 4px),
+    linear-gradient(113deg, transparent 47%, var(--chn-sheen-0) 47%, var(--chn-sheen) 59%, transparent 59%),
+    radial-gradient(
+      circle var(--ch-throw) at 78% -15%,
+      hsl(var(--ch-hue) var(--ch-s) var(--ch-lit) / var(--ch-glow)),
+      hsl(var(--ch-hue) var(--ch-s) var(--ch-lit) / var(--ch-spill)) 55%,
+      hsl(var(--ch-hue) var(--ch-s) var(--ch-lit) / 0)
+    ),
+    var(--chn-glass);
+  border: 1px solid var(--chn-edge);
+  border-radius: 3px;
+  box-shadow:
+    var(--ch-bezel),
+    0 10px 22px var(--chn-drop);
+  scroll-snap-align: start;
+  transition:
+    transform calc(var(--k) * 0.22s) var(--ease),
+    border-color calc(var(--k) * 0.2s),
+    box-shadow calc(var(--k) * 0.2s);
+}
+/* No row gives way: what doesn't fit is cut in the text, never in a button. */
+.ch-card > * {
+  flex-shrink: 0;
+}
+/* Nothing live: the studio light goes down. The name and the buttons stay as they are. */
+.ch-card.is-idle,
+.ch-card.is-bare {
+  --ch-s: 10%;
+  --ch-lit: 30%;
+  --ch-glow: 0.34;
+  --ch-spill: 0.11;
+  --ch-scan: var(--chn-scan-idle);
+}
+.ch-card.is-pinned {
+  border-color: var(--chn-edge-pinned);
+}
+
+/* ---------- tally light, state, pin ---------- */
+.ch-head {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 12px 12px 0 14px;
+}
+.ch-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ch-tally {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--chn-tally);
+  box-shadow:
+    0 0 0 2px var(--chn-tally-ring),
+    0 0 10px 2px var(--chn-tally-glow);
+}
+.ch-pill {
+  padding: 3px 7px;
+  background: var(--chn-live);
+  color: var(--chn-live-ink);
+  font: 800 10px/1.2 var(--f-ui);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: skewX(-10deg);
+}
+.ch-pill > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transform: skewX(10deg);
+}
+.ch-pill > span::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.is-idle .ch-tally {
+  background: var(--chn-tally-idle);
+  box-shadow: inset 0 0 0 1px var(--chn-line);
+}
+.is-idle .ch-pill {
+  padding: 2px 6px;
+  background: var(--chn-well);
+  color: var(--chn-idle-ink);
+  border: 1px solid var(--chn-line);
+}
+.is-idle .ch-pill > span::before {
+  display: none;
+}
+.ch-pin {
+  margin-left: auto;
+}
+
+/* ---------- crest and callsign ---------- */
+.ch-sign {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 6px 14px 0;
+}
+.ch-crest {
+  display: grid;
+  flex: none;
+  width: var(--ch-crest);
+  height: var(--ch-crest);
+  border-radius: 3px;
+  background: linear-gradient(160deg, var(--chn-crest-1), var(--chn-crest-2));
+  box-shadow:
+    inset 0 0 0 1px var(--chn-crest-edge),
+    inset 0 1px 0 var(--chn-shine),
+    0 2px 6px var(--chn-crest-drop);
+}
+.ch-crest .lg {
+  width: 100%;
+  height: 100%;
+}
+.ch-crest .lg img {
+  width: 76%;
+  height: 76%;
+}
+/* The letters sit on the crest itself, without the team mark's slanted plate. */
+.ch-crest .lg b {
+  background: none;
+  clip-path: none;
+  font-size: calc(var(--ch-crest) * 0.42);
+  letter-spacing: 0.03em;
+}
+.ch-crest[data-len='3'] .lg b {
+  font-size: calc(var(--ch-crest) * 0.34);
+}
+.ch-crest[data-len='4'] .lg b {
+  font-size: calc(var(--ch-crest) * 0.29);
+}
+.ch-call {
+  flex: 1;
+  min-width: 0;
+}
+.ch-call b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  font: 900 25px/1 var(--f-disp);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.ch-call small {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--chn-family);
+  font: 700 11px/1.2 var(--f-ui);
+  letter-spacing: 0.09em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* No schedule source: no light, no lines. The callsign takes the middle. */
+.ch-card.is-bare {
+  --ch-crest: 54px;
+}
+.is-bare .ch-sign {
+  flex: 1;
+  padding-top: 0;
+  padding-bottom: 4px;
+}
+
+/* ---------- schedule ---------- */
+.ch-bay {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  margin: 10px 14px 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--chn-divider);
+}
+.ch-game,
+.ch-empty {
+  height: 19px;
+  font: 600 12.5px/19px var(--f-ui);
+}
+.ch-game {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--chn-ink);
+  text-align: left;
+}
+.ch-game b {
+  flex: none;
+  font-weight: 800;
+}
+.ch-game .is-live {
+  color: var(--chn-now);
+}
+.ch-game .is-next {
+  color: var(--chn-next);
+}
+.ch-match {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ch-chev {
+  flex: none;
+  width: 6px;
+  height: 9px;
+  opacity: 0.6;
+}
+.ch-empty {
+  color: var(--chn-quiet);
+}
+
+/* ---------- Multiview and Watch ---------- */
+.ch-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+  /* The slanted corners stay clear of the bezel. */
+  padding: 6px 16px 14px;
+}
+.ch-card .fbtn {
+  height: 28px;
+}
+.ch-card .ch-acts button {
+  gap: 6px;
+  letter-spacing: 0.06em;
+}
+.ch-card .ch-acts svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.ch-card :is(.fbtn, .m-btn, .m-ib)::before {
+  transform: skewX(-10deg);
+}
+.ch-card .ch-pin.fbtn {
+  width: 26px;
+  height: 26px;
+}
+.ch-card .ch-pin svg {
+  width: 14px;
+  height: 14px;
+}
+.ch-card :is(.ch-mv, .ch-pin)::before {
+  background: var(--chn-well);
+  border: 1px solid var(--chn-line);
+}
+.ch-card .ch-pin[aria-pressed='true']::before {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.ch-card .ch-pin[aria-pressed='true'] {
+  color: var(--amber-ink);
+}
+.ch-card .ch-watch::before {
+  border: 0;
+  box-shadow: 0 2px 0 var(--chn-shade-hard);
+}
+/* On the multiview: lit, not filled. Watch stays the one filled button. */
+.ch-card .ch-mv.is-in {
+  color: var(--amber);
+}
+.ch-card .ch-mv.is-in::before {
+  background: var(--amber-soft);
+  border-color: var(--amber-line);
+}
+/* Its stream is being looked up. The words need the room, so Multiview keeps only its sign. */
+.ch-card .ch-watch.pri:disabled {
+  cursor: progress;
+}
+.is-pending .ch-watch.pri:disabled {
+  opacity: 1;
+  color: var(--chn-finding-ink);
+}
+.is-pending .ch-watch.pri::before {
+  background: var(--chn-finding);
+  box-shadow: inset 0 0 0 1px var(--chn-finding-line);
+}
+.is-pending .ch-mv > span {
+  display: none;
+}
+
+/* ---------- hover: only where the pointer can ---------- */
+@media (hover: hover) and (pointer: fine) {
+  .ch-card:hover {
+    --ch-glow: 0.76;
+    --ch-spill: 0.27;
+    border-color: var(--amber-line);
+    box-shadow:
+      var(--ch-bezel),
+      0 16px 28px var(--soft-shadow);
+    transform: translateY(-4px);
+  }
+  .ch-card:is(.is-idle, .is-bare):hover {
+    --ch-glow: 0.46;
+    --ch-spill: 0.16;
+  }
+  .ch-card :is(.fbtn, .m-btn, .m-ib):hover:not(:disabled)::before {
+    transform: skewX(-10deg) scaleX(1.03);
+  }
+  .ch-card :is(.ch-mv, .ch-pin[aria-pressed='false']):hover:not(:disabled) {
+    color: var(--chn-ink);
+  }
+  .ch-card :is(.ch-mv, .ch-pin[aria-pressed='false']):hover:not(:disabled)::before {
+    background: var(--surf-3);
+    border-color: var(--ink);
+  }
+  .ch-card .ch-mv.is-in:hover:not(:disabled) {
+    color: var(--amber-2);
+  }
+  .ch-card .ch-mv.is-in:hover:not(:disabled)::before {
+    border-color: var(--amber-2);
+  }
+  .ch-card .ch-pin[aria-pressed='true']:hover::before {
+    background: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+  .ch-game:hover .ch-chev {
+    opacity: 1;
+  }
+}
+
+/* ---------- focus: the amber marquee frame ---------- */
+/* The controls inside keep the app's own ring, so the card and what is in it never look the same. */
+[data-theme='floodlight'] .ch-card:focus-visible,
+html.ez-pad .ch-card:focus {
+  z-index: 3;
+  outline: 4px solid var(--amber);
+  outline-offset: 3px;
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 26px 2px var(--chn-focus-glow),
+    var(--ch-bezel);
+}
+.ch-hints {
+  position: absolute;
+  right: 16px;
+  bottom: 8px;
+  display: none;
+  gap: 10px;
+  margin: 0;
+  color: var(--focus);
+  font: 700 9.5px/1 var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+html.ez-pad .ch-card:focus .ch-hints {
+  display: flex;
+}
+html.ez-pad .ch-card:focus .ch-acts {
+  padding: 2px 16px 22px;
+}
+
+/* ---------- reduced motion: colour and focus still change, nothing moves ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .ch-card:hover,
+  .ch-card button:is(:hover, :active) {
+    transform: none !important;
+  }
+}
+.rm .ch-card:hover,
+.rm .ch-card button:is(:hover, :active) {
+  transform: none !important;
+}
+
+/* ---------- the phone: two columns ---------- */
+.m-chlist {
+  display: grid;
+  /* Two at every phone width, more sideways. */
+  grid-template-columns: repeat(auto-fill, minmax(min(158px, calc(50% - 6px)), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 4px var(--m-pad) 12px;
+  list-style: none;
+}
+.ch-card.is-phone {
+  --ch-crest: 34px;
+  --ch-throw: 150px;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 236px;
+}
+.is-phone .ch-head {
+  height: 34px;
+  padding: 9px 8px 0 10px;
+}
+/* 48px to press, 24px to see. */
+.ch-card.is-phone .ch-pin {
+  margin: -12px -12px -12px auto;
+}
+.ch-card.is-phone .ch-pin::before {
+  inset: 12px;
+}
+.is-phone .ch-pill {
+  letter-spacing: 0.05em;
+}
+/* The longer words share 158px with the pin. */
+.is-phone.is-idle .ch-state {
+  gap: 5px;
+}
+.is-phone.is-idle .ch-pill {
+  padding: 2px 5px;
+  letter-spacing: 0.02em;
+}
+.is-phone .ch-sign {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 0;
+  padding: 2px 10px 0;
+}
+.is-phone .ch-call {
+  flex: none;
+  width: 100%;
+}
+.is-phone .ch-call b {
+  font-size: 19px;
+  line-height: 1.02;
+}
+/* useFitNames: smaller before any word is lost. */
+.is-phone .ch-call b[data-fit='1'] {
+  font-size: 16.5px;
+}
+.is-phone .ch-call b[data-fit='2'] {
+  font-size: 14.5px;
+}
+.is-phone .ch-call small {
+  font-size: 9.5px;
+}
+.ch-card.is-phone.is-bare {
+  --ch-crest: 40px;
+}
+.is-phone.is-bare .ch-sign {
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 6px;
+  text-align: center;
+}
+.is-phone .ch-bay {
+  margin: 6px 10px 0;
+  padding-top: 6px;
+}
+.is-phone :is(.ch-game, .ch-empty) {
+  height: auto;
+  min-height: 17px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.is-phone .ch-game {
+  position: relative;
+  align-items: flex-start;
+}
+/* 44px to press: into the space above, and below up to the buttons, which lie over it. */
+.is-phone .ch-game::after {
+  content: '';
+  position: absolute;
+  inset: -13px 0 -14px;
+}
+.is-phone .ch-match {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+.is-phone .ch-chev {
+  margin-top: 3px;
+}
+/* The buttons are 36px with a 28px plate (`.m-btn`), so the plates sit where the drawing has them. */
+.is-phone .ch-acts {
+  padding: 1px 14px 8px;
+}
+.is-phone .ch-watch {
+  flex: 1;
+}
+.ch-card.is-phone .ch-mv {
+  width: 36px;
+  padding: 0;
+}
+.ch-card.is-phone .ch-mv::after {
+  inset: -4px;
+}
+.ch-card.is-phone .ch-mv svg {
+  width: 15px;
+  height: 15px;
+}

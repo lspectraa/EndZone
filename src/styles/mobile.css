@@ -2556,16 +2556,14 @@ li.m-mini {
   min-height: 48px;
   align-self: auto;
 }
-.m-favs,
-.m-chlist {
+.m-favs {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: 6px;
 }
-.m-favs li,
-.m-chlist li {
+.m-favs li {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2574,27 +2572,21 @@ li.m-mini {
   padding: 4px 4px 4px 10px;
   background: var(--surf);
 }
-.m-chlist li.pin {
-  border-left: 3px solid var(--pinned-bg);
-}
-.m-favs .t,
-.m-chlist .t {
+.m-favs .t {
   flex: 1;
   min-width: 0;
   display: grid;
   gap: 2px;
 }
-/* The text column only: a team or channel monogram is a <b> too. */
-.m-favs .t b,
-.m-chlist .t b {
+/* The text column only: a team monogram is a <b> too. */
+.m-favs .t b {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 800 15px var(--f-disp);
   text-transform: uppercase;
 }
-.m-favs .t small,
-.m-chlist .t small {
+.m-favs .t small {
   color: var(--mut);
   font: 600 11px var(--f-num);
 }
@@ -2606,22 +2598,6 @@ li.m-mini {
   color: var(--mut);
   font: 700 11px var(--f-num);
   text-transform: uppercase;
-}
-.m-chgame {
-  position: relative;
-  justify-self: start;
-  min-height: 32px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--amber);
-  font: 700 12px var(--f-ui);
-  text-align: left;
-}
-.m-chgame::after {
-  content: '';
-  position: absolute;
-  inset: -6px 0;
 }
 .m-gsheet-stars {
   flex-wrap: wrap;
@@ -4267,7 +4243,6 @@ li.m-mini {
     color: var(--amber);
   }
   .m-star.on:hover,
-  .m-chgame:hover,
   .m-fbar-jump button:hover {
     color: var(--amber-2);
   }

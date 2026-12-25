@@ -2,6 +2,22 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Channel cards you can read across the room (ez-030, 2026-12-24)
+
+- **Channel cards look like the game cards now.** Each is a dark monitor with a light in the channel's own
+  colour, a big name, its logo when the add-on has one, and its initials when it doesn't. The red light
+  and LIVE say a game is on. With nothing live the light goes grey and the card dims, but the name and
+  the buttons don't.
+- **Multiview is on the card.** It puts the channel on a tile and you stay on Live. The button then says In
+  Grid, and pressing it again takes the channel off. It is in the card's menu as well (right-click, or
+  hold A).
+- **A card is one stop for a controller or the keyboard:** A or Enter watches, hold A opens the menu, R3 pins.
+  The amber frame around it is no longer cut off at the edges of the list.
+- **On the phone** the channels are in two columns, with one line for the game that is on or next. A long
+  name gets a little smaller before any of it is left out.
+- Watch works as before, and so does the rule about games that haven't started: a channel is always open, but
+  a listing that is really one game waits for its start.
+
 ## [Unreleased] — No stream before the start, and hover on every button (ez-029, ez-034, ez-035, 2026-12-24)
 
 - **A game's stream opens from its scheduled start, not before.** Until then Watch and Find say when it

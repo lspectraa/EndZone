@@ -81,6 +81,7 @@ function knownSettings(raw: unknown): Settings {
   return clampSettings(next);
 }
 import { placeholderLogo } from '../lib/placeholderLogo';
+import { MAX_DESKTOP_TILES } from '../lib/slots';
 import {
   applySlots,
   initialSlotOverrides,
@@ -240,7 +241,10 @@ export interface PreviewParams {
   channels: boolean;
   /** `sources=demo`: Settings › Sources starts with placeholder entries (one failing). */
   sources: boolean;
-  /** `checks=slow`: demo Check / Refresh take a few seconds, to capture the loading line. */
+  /**
+   * `checks=slow`: demo Check / Refresh and a channel's lookup take a few seconds, to capture their
+   * loading states.
+   */
   slowChecks: boolean;
   /** `favs=demo`: with no starred teams saved, star two of the demo slate's (team pills, Your teams). */
   favs: boolean;
@@ -255,8 +259,8 @@ export interface PreviewParams {
 /**
  * Capture controls for the browser preview (used by scripts/screenshots.mjs and the review
  * captures): `?frame=N` starts the demo timeline at frame N, `&freeze=1` holds it there,
- * `&logos=demo` gives the fictional teams generated placeholder logos (the demo slate has none,
- * so the monogram fallback shows by default). The tile switches mirror the multiview mockup's.
+ * `&logos=demo` gives the fictional teams (and three demo channels) generated placeholder logos (the
+ * demo slate has none, so the monogram fallback shows by default). The tile switches mirror the multiview mockup's.
  * Placeholder data only.
  */
 export function previewParams(search: string): PreviewParams {
@@ -744,14 +748,14 @@ const DEMO_CHANNELS: LinearChannel[] = [
   {
     id: 'northline',
     type: 'linear',
-    name: 'Northline',
+    name: 'Northline Sports Network',
     description: 'League & regional',
     manifestUrl: 'https://example.invalid/northline.m3u8',
   },
   {
     id: 'westbend',
     type: 'linear',
-    name: 'Westbend',
+    name: 'Westbend Regional Sports Channel',
     description: 'League & regional',
     manifestUrl: 'https://example.invalid/westbend.m3u8',
   },
@@ -763,6 +767,48 @@ const DEMO_CHANNELS: LinearChannel[] = [
     manifestUrl: 'https://example.invalid/clearwater.m3u8',
   },
 ];
+
+/** Drawn marks for three of the demo channels (`logos=demo`); the others keep their monogram. */
+const DEMO_CHANNEL_MARKS: Readonly<Record<string, string>> = {
+  'harbor-2':
+    '<path d="M4 16c5-9 19-9 24 0-5 9-19 9-24 0z" fill="none" stroke="#e9e5dc" stroke-width="2"/><circle cx="16" cy="16" r="4.2" fill="#e9e5dc"/><path d="M6 5h20M6 27h20" stroke="#e9e5dc" stroke-width="1.6"/>',
+  pine: '<path d="M16 3l11 6v14l-11 6L5 23V9z" fill="none" stroke="#e9e5dc" stroke-width="2"/><path d="M16 9v14M11 12l5-3 5 3M11 20l5 3 5-3" fill="none" stroke="#e9e5dc" stroke-width="1.8"/>',
+  westbend:
+    '<path d="M3 21c4-7 8-7 13 0s9 7 13 0M3 13c4-7 8-7 13 0s9 7 13 0" fill="none" stroke="#e9e5dc" stroke-width="2.4" stroke-linecap="round"/>',
+};
+
+function withChannelMark(ch: LinearChannel): LinearChannel {
+  const mark = DEMO_CHANNEL_MARKS[ch.id];
+  if (!mark) return ch;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${mark}</svg>`;
+  return { ...ch, logo: `data:image/svg+xml;base64,${btoa(svg)}` };
+}
+
+/** The demo's channels that were put on a tile, as the shell shows one: no game, never in a break. */
+function withChannelTiles(s: UiSnapshot, on: ReadonlyMap<number, LinearChannel>): UiSnapshot {
+  const base = s.tiles[0];
+  if (on.size === 0 || !base) return s;
+  const channels = [...on].map(([index, ch]) => ({
+    ...base,
+    index,
+    gameId: null,
+    featured: false,
+    audible: false,
+    pinned: false,
+    redZone: false,
+    linear: true,
+    matchedBy: 'channel',
+    brk: forcedBreak(base.brk, 'live', s.now),
+    source: {
+      id: `demo-${ch.id}`,
+      label: `Add-on channel · ${ch.name}`,
+      typeLabel: 'Add-on channel',
+      detail: ch.name,
+      kind: { kind: 'demo' as const },
+    },
+  }));
+  return { ...s, tiles: [...s.tiles.filter((t) => !on.has(t.index)), ...channels] };
+}
 
 function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
   return {
@@ -826,6 +872,8 @@ export class BrowserBridge implements Bridge {
   private finalAt = new Map<number, number>();
   private lastAudio: number | null = null;
   private sources: SourcesState = { sources: [], tiles: [] };
+  /** Tile → the demo channel watched or added there. */
+  private onTiles = new Map<number, LinearChannel>();
   private demoSources = new DemoSources(() =>
     (this.frames[this.i]?.games ?? []).map((g) => ({ id: g.id, away: g.away.name, home: g.home.name })),
   );
@@ -877,7 +925,10 @@ export class BrowserBridge implements Bridge {
     if (!f) return null;
     let s = withDemoNewsTeams(
       applySlots(
-        this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile),
+        this.annotateFinals(
+          applyOverrides(withChannelTiles(withPreview(f, this.preview), this.onTiles), this.o),
+          f.audioTile,
+        ),
         this.slots,
       ),
     );
@@ -1158,6 +1209,12 @@ export class BrowserBridge implements Bridge {
   }
 
   async removeSource(id: string): Promise<SourcesState> {
+    for (const [tile, ch] of this.onTiles) {
+      if (id !== `demo-${ch.id}`) continue;
+      this.onTiles.delete(tile);
+      this.o.hidden.add(tile);
+      this.emit();
+    }
     this.sources = { ...this.sources, sources: this.sources.sources.filter((s) => s.id !== id) };
     return this.sources;
   }
@@ -1175,13 +1232,24 @@ export class BrowserBridge implements Bridge {
   }
 
   async listLinearChannels(): Promise<LinearChannel[]> {
-    if (this.preview.channels) return DEMO_CHANNELS;
+    if (this.preview.channels) return this.logos ? DEMO_CHANNELS.map(withChannelMark) : DEMO_CHANNELS;
     throw new BridgeError(DESKTOP_ONLY);
   }
 
-  async watchChannel(): Promise<number> {
-    if (this.preview.channels) return 4;
-    throw new BridgeError(DESKTOP_ONLY);
+  /** The shell's rule: the tile the channel is on already, else a free one. */
+  async watchChannel(_manifestUrl?: string, channelId?: string): Promise<number> {
+    if (!this.preview.channels) throw new BridgeError(DESKTOP_ONLY);
+    const ch = DEMO_CHANNELS.find((c) => c.id === channelId);
+    if (!ch) return 4;
+    for (const [tile, on] of this.onTiles) if (on.id === ch.id) return tile;
+    if (this.preview.slowChecks) await new Promise((r) => setTimeout(r, 6000));
+    const used = new Set(this.current()?.tiles.map((t) => t.index));
+    const free = Array.from({ length: MAX_DESKTOP_TILES }, (_, i) => i).find((i) => !used.has(i));
+    if (free == null) throw new BridgeError(`All ${MAX_DESKTOP_TILES} tiles are in use`);
+    this.onTiles.set(free, ch);
+    this.o.hidden.delete(free);
+    this.emit();
+    return free;
   }
 
   async assignSource(tile: number, sourceId: string | null): Promise<SourcesState> {

@@ -133,6 +133,9 @@ Presses are ignored while another window (or Steam's overlay) has focus.
   break, it's back, keep watching, swap in a live game, find another stream, remove and Sources.
   Closing it returns focus to the tile. The tile's own buttons (picture crop, the break band's "Not a
   break") are reached from the tile only when no other tile lies that way.
+- **A Live channel card is one stop too (ez-030).** A or Enter watches it, hold A opens its menu, R3 pins it,
+  and the focused card says so while a controller is the input. Multiview is in the menu. Tab still
+  goes to each button on the card.
 - In a text field, Left/Right move the caret until it reaches the end, then leave the field. Up/Down
   leave a one-line field. A textarea keeps every arrow.
 - **A slider takes A first.** To a controller a slider (the volume, the Settings meters, a tile's
@@ -164,7 +167,8 @@ card has a menu (`src/components/ItemMenu.tsx`, `useItemMenu.ts`, `live/menus.ts
 
 - **Game:** Watch (or Go to the multiview when it is on a tile), Select for the multiview, Favorite
   or Unfavorite each team, Details.
-- **Channel:** Watch, Pin or Unpin, Details for the game on now and the next one.
+- **Channel:** Watch, Add to Multiview (or Remove from Multiview when it is on a tile), Pin or Unpin,
+  Details for the game on now and the next one.
 
 It opens with a right-click, the ContextMenu key or Shift+F10, or by holding A for half a second
 (`HOLD_MS` in `useControllerInput.ts`, which sends the ContextMenu key to the focused control). A

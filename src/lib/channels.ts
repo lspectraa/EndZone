@@ -1,4 +1,4 @@
-import type { GameView, LinearChannel } from '../types';
+import type { GameView, LinearChannel, TileView } from '../types';
 import { CHANNEL_SCHEDULE_SOURCE } from './liveConfig';
 import { statusOf } from './liveFilters';
 
@@ -69,4 +69,41 @@ export function familyOf(ch: Pick<LinearChannel, 'name' | 'description'>): strin
   if (desc) return desc;
   const stripped = ch.name.replace(/\s*(\d+|\+)\s*$/u, '').trim();
   return stripped || ch.name;
+}
+
+/** Which channel this is, across the saved add-ons. */
+export function channelKey(ch: LinearChannel): string {
+  return `ch:${ch.manifestUrl}:${ch.id}`;
+}
+
+/**
+ * The tile a channel plays on, or null. A stream is saved under its channel's name, and the core
+ * takes two sources with one name (letters and digits) for the same channel (`saved_source_id`), so
+ * the tile's source name says which channel it is. `sourceId`: the source a card opened, for a
+ * listing that was saved under its game's title instead.
+ */
+export function channelTile(
+  ch: Pick<LinearChannel, 'name'>,
+  tiles: readonly Pick<TileView, 'index' | 'source'>[],
+  sourceId?: string,
+): number | null {
+  const name = normalizeNet(ch.name);
+  const opened = sourceId ? tiles.find((t) => t.source?.id === sourceId) : undefined;
+  const named = () => tiles.find((t) => name !== '' && normalizeNet(t.source?.detail ?? '') === name);
+  return (opened ?? named())?.index ?? null;
+}
+
+/**
+ * The studio light on a channel's card (ez-030): a hue and a saturation from its name (FNV-1a), so
+ * a channel keeps its colour between runs and on every device.
+ */
+export function channelLight(name: string): { hue: number; sat: number } {
+  let h = 0x811c9dc5;
+  for (const c of name.trim().toLowerCase()) h = Math.imul(h ^ (c.codePointAt(0) ?? 0), 0x01000193) >>> 0;
+  return { hue: h % 360, sat: 42 + ((h >>> 9) % 21) };
+}
+
+/** The message once a channel card's Multiview button has a tile (`addedText` is a game's). */
+export function channelAddedText(ch: Pick<LinearChannel, 'name'>, tile: number): string {
+  return `${ch.name} added · tile ${tile + 1}`;
 }
