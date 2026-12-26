@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
@@ -827,6 +827,33 @@ describe('Tile baseball bug', () => {
     );
     expect(c.querySelector('.bug .qc')).toHaveTextContent('Q3 12:04 · BRK');
     expect(c.querySelector('.bug .qc')).not.toHaveTextContent('Q4 2:11');
+  });
+
+  it('has PGM on the program and no tile number anywhere (ez-040)', () => {
+    const scores = { awayScore: 21, homeScore: 24, clockLabel: 'Half', situationLabel: '' };
+    const c = show(tile(6, 'g1', { featured: true }), game('g1', scores));
+    expect(c.querySelector('.bug .air')).toHaveTextContent(/^PGM$/);
+    expect(c.querySelector('.bug')).not.toHaveTextContent('7');
+    // It is still how the menus, the keys and a screen reader name a tile.
+    expect(screen.getByRole('button', { name: /^Tile 7:/ })).toBeInTheDocument();
+    cleanup();
+    const other = show(tile(6, 'g1'), game('g1', scores));
+    expect(other.querySelector('.bug .air')).toBeNull();
+    expect(other.querySelector('.bug')!.firstElementChild).toHaveClass('tm');
+    cleanup();
+    // A tile without a game has nothing to put there.
+    const empty = render(
+      <Tile
+        tile={tile(6, 'none')}
+        game={undefined}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        {...actions}
+      />,
+    ).container;
+    expect(empty.querySelector('.bug')).toBeNull();
   });
 
   it('adds nothing new to a football bug', () => {
