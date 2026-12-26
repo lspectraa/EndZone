@@ -19,6 +19,11 @@ report proposed several options; Spectra decided the points below, and they over
    `?mobile=1` / `localStorage` `endzone.ui`). The desktop UI is unchanged. Floodlight tokens in
    `src/theme/mobile.css`, angular slab menus with readable type, reduced motion respected, real
    logos with the monogram fallback.
+
+   *Amended 2026-12-26 (ez-040):* the phone has one Multiview. The Live page is the board under the games,
+   the player for one stream is gone, and a double tap shows one game on the same wall. Sideways the games
+   fill the screen and there is no navigation. Each way of holding the phone has a layout of its own, Auto
+   until the user picks one. The desktop keeps Live and Multiview apart.
 3. **No provider sign-in on the phone.** `open_provider_window` is desktop-only (cfg + the
    desktop capability); those tiles say "Opens on the desktop".
 4. **Streams are never blocked.** Cleartext is allowed in debug and release
@@ -50,6 +55,9 @@ report proposed several options; Spectra decided the points below, and they over
    separate "sensitivity 1–7" dial is gone; the swap margin is the existing `directorMargin`
    setting (default 12). Clock restarts reset the timers, suppressions outlive a blip in the
    candidate list, and a forced cut never bounces a fresh tile straight back.
+
+   *Amended 2026-12-26 (ez-040):* Keep is a button on the promoted game for 8 s, with the stamp. The lane at
+   the bottom of the screen is for errors only, as Spectra asked.
 7. **Volume:** the phone's standard media stream (`STREAM_MUSIC`, `USAGE_MEDIA`); no remote
    playback volume provider. One master EndZone volume + mute on top; auto-mute and unmute stay.
 8. **Background audio and PiP** through a Kotlin plugin: a foreground `mediaPlayback` service
@@ -59,6 +67,14 @@ report proposed several options; Spectra decided the points below, and they over
    before, and a JS event for the PiP layout.
 9. **Scorebug OCR on Android:** ML Kit Text Recognition v2 with the bundled Latin model, same
    bands and result shape as the desktop readers; the core reader is the fallback.
+
+   *Amended 2026-12-26 (ez-040):* the core reader is no longer the fallback on Android. In release builds R8
+   had removed the constructors ML Kit finds by reflection, so every read failed and the fallback read every
+   game, badly: `0:07` for `6:46`, and commercials during play. The keep rule is in `proguard-rules.pro`, and
+   a test reads it. A failed read now skips the frame, because no answer is better than a wrong clock.
+   That the core reader makes `:7` out of that `6:46` was tried on the phone's own screenshot. That R8 is why
+   ML Kit failed comes from the build's settings, the Android Gradle Plugin 9 release notes and the same
+   failure in other projects. A release build on a phone still has to confirm it.
 10. **Tooling:** `.vscode` launch/tasks extended (desktop entries kept), `scripts/android-dev.ps1`
     (PowerShell) and `scripts/android.mjs` (cross-platform), `adb reverse` + `adb install`, npm
     `android:*` scripts. Debug signing only in the repo; an optional, git-ignored

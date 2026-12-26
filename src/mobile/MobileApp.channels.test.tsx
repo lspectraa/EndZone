@@ -74,15 +74,13 @@ async function setup(first: UiSnapshot) {
 }
 const ADD = 'Add Harbor Network to Multiview';
 const ON = 'In Grid: remove Harbor Network from Multiview';
-const live = () =>
-  within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /Live/ });
 
 beforeEach(() => {
   for (const key of [PREFS_KEY, 'endzone.channels.pinned']) localStorage.removeItem(key);
 });
 
 describe('channel cards on the phone (ez-030)', () => {
-  it('Multiview finds the stream, puts it on screen once its tile is there, and stays on Live', async () => {
+  it('Multiview finds the stream, puts it on screen once its tile is there, and moves nothing', async () => {
     const { bridge, user, push, sent, section } = await setup(board([0, 1, 2]));
     await user.click(section.getByRole('button', { name: ADD }));
     expect(bridge.watchChannel).toHaveBeenCalledExactlyOnceWith(URL, 'hn', 'tv', 'Harbor Network');
@@ -90,9 +88,8 @@ describe('channel cards on the phone (ez-030)', () => {
     expect(sent('add_slot')).toEqual([]);
     await push(board([0, 1, 2], [channelTile(4)]));
     await waitFor(() => expect(sent('add_slot')).toEqual([{ type: 'add_slot', tile: 4 }]));
-    expect(await screen.findByText('Harbor Network added · tile 5')).toBeInTheDocument();
+    expect(await screen.findByText('Harbor Network added · tile 5')).toHaveClass('sr-only');
     expect(sent('feature')).toEqual([]);
-    expect(live()).toHaveAttribute('aria-current', 'page');
     await push(board([0, 1, 2, 4], [channelTile(4)]));
     expect(section.getByRole('button', { name: ON })).toBeEnabled();
     expect(sent('add_slot')).toHaveLength(1);

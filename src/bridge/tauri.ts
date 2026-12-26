@@ -85,7 +85,11 @@ export class TauriBridge implements Bridge {
       if (closed) u();
       else unlisten = u;
     });
-    void call<UiSnapshot>('get_snapshot').then((s) => !closed && onSnapshot(s));
+    // The poll loop sends the next one within a second, so a failed first read needs no retry.
+    void call<UiSnapshot>('get_snapshot').then(
+      (s) => !closed && onSnapshot(s),
+      () => undefined,
+    );
     return () => {
       closed = true;
       unlisten?.();

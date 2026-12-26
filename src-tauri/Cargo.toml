@@ -47,6 +47,8 @@ ndk-context = "0.1"
 sha2 = "0.10"
 
 [dev-dependencies]
+# A mock app, to check what is ready before `.setup()` runs (startup.rs).
+tauri = { version = "2.12.5", features = ["test"] }
 # The Android root-set helper is also compiled and tested on the host.
 webpki-root-certs = "1"
 rustls = { version = "0.23", default-features = false, features = ["std"] }

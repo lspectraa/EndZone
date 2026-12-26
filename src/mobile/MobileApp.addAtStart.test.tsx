@@ -117,10 +117,8 @@ const openSheet = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(within(allGames()).getByRole('button', { name: /Details for NFK–SFK/ }));
   return screen.getByRole('dialog', { name: 'North Fork at South Fork' });
 };
-const onLive = () =>
-  within(screen.getByRole('navigation', { name: 'Main' }))
-    .getByRole('button', { name: /Live/ })
-    .getAttribute('aria-current') === 'page';
+/** The board, still at the list it was at. */
+const onBoard = () => screen.queryByRole('heading', { level: 1, name: 'All games' }) != null;
 
 beforeEach(() => {
   config.autoAdd = true;
@@ -136,7 +134,7 @@ describe('Add at game start on the phone', () => {
     'hockey',
     'soccer',
     'baseball',
-  ])('%s: chosen in the game sheet, added to a free screen without leaving Live', async (sport) => {
+  ])('%s: chosen in the game sheet, added to a free screen without leaving the list', async (sport) => {
     const { bridge, user, push } = await setup(board(next({ sport })));
     const sheet = await openSheet(user);
     const option = within(sheet).getByRole('button', { name: 'Add at game start' });
@@ -154,8 +152,10 @@ describe('Add at game start on the phone', () => {
     await push({ ...withStream(on, 2, true), now: T0 + 1_000 });
     expect(commands(bridge)).toEqual([MAPPED]);
     expect(bridge.watchGame).toHaveBeenCalledTimes(1);
-    expect(onLive()).toBe(true);
-    expect(screen.getByText('NFK–SFK added · tile 3')).toBeInTheDocument();
+    expect(onBoard()).toBe(true);
+    // Done as asked: it is read out, and shows by being there (ez-040).
+    expect(screen.getByText('NFK–SFK added · tile 3')).toHaveClass('sr-only');
+    expect(document.querySelector('.m-toast')).toBeNull();
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(within(allGames()).queryByText('Adds at start')).toBeNull();
   });
@@ -193,8 +193,8 @@ describe('Add at game start on the phone', () => {
     await push(board(started(), on));
     expect(bridge.watchGame).not.toHaveBeenCalled();
     expect(commands(bridge)).toEqual([]);
-    expect(screen.getByText(BUSY)).toBeInTheDocument();
-    expect(onLive()).toBe(true);
+    expect(screen.getByText(BUSY).closest('.m-toast')).toHaveClass('error');
+    expect(onBoard()).toBe(true);
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(within(await openSheet(user)).getByText(BUSY)).toBeInTheDocument();
   });
@@ -259,7 +259,7 @@ describe('Add at game start on the phone', () => {
     // `feature` puts it on screen and makes it the program. Nothing asks for the screen twice.
     expect(commands(bridge)).toEqual([MAPPED, { type: 'feature', tile: 2 }]);
     await push({ ...withStream(on, 2, true, { featured: true }), featured: 2 });
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/NFK.*SFK/);
+    expect(document.querySelector('.m-tile.r-main')).toHaveAttribute('data-tile', '2');
   });
 
   it('no stream: one error message and no retry', async () => {

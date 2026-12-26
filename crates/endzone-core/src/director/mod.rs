@@ -146,6 +146,8 @@ pub enum ToastKind {
     /// A suggestion that didn't move the grid (director off or pinned).
     Suggestion,
     Info,
+    /// Something failed. The phone shows only these; the rest is read out (ez-040).
+    Error,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

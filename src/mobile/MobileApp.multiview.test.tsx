@@ -1,16 +1,18 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bridge } from '../bridge';
-import { NoNativeMedia } from '../bridge/mobileNative';
+import { NoNativeMedia, parseNativeState, type MediaCommand, type NativeMedia } from '../bridge/mobileNative';
 import { game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
 import type { SlotsView, TileView, UiSnapshot } from '../types';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
 
-// The phone's Multiview and player after their redesign (ez-033).
+// The phone's one Multiview (ez-040): the games on screen, with the game board under them upright and
+// nothing but the games sideways.
 
 const T0 = 1_000_000;
+let taps = 0;
 const NAMES = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE'];
 
 /** Five live games on five tiles, the first four on screen. Fictional teams. */
@@ -39,7 +41,7 @@ function board(
   };
 }
 
-async function open(first = board()) {
+async function open(first = board(), media: NativeMedia = new NoNativeMedia()) {
   const bridge = mockBridge(first);
   let send: (s: UiSnapshot) => void = () => undefined;
   (bridge as { subscribe: Bridge['subscribe'] }).subscribe = vi.fn((cb: (s: UiSnapshot) => void) => {
@@ -48,69 +50,196 @@ async function open(first = board()) {
     return () => undefined;
   });
   const user = userEvent.setup();
-  render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
-  await screen.findAllByRole('navigation');
-  await user.click(screen.getAllByRole('button', { name: /^Multiview/ })[0]!);
+  render(<MobileApp bridge={bridge} media={media} />);
+  await screen.findByRole('main', { name: 'Multiview' });
   return { bridge, user, push: (s: UiSnapshot) => act(() => send(s)) };
 }
 const sent = (bridge: Bridge) => vi.mocked(bridge.command).mock.calls.map(([c]) => c);
+const app = () => document.querySelector('.m-app')!;
+const stage = () => screen.getByRole('main', { name: 'Multiview' });
 const wall = () => document.querySelector('.m-wall');
+const nav = () => document.querySelector('.m-nav')!;
+const rail = () => screen.queryByRole('navigation', { name: 'Sections' });
+const lane = () => document.querySelector('.m-lane')!;
+const boardTitle = () => screen.queryByRole('heading', { level: 1, name: 'Multiview' });
 const dock = () => within(screen.getByRole('group', { name: 'Quick controls' }));
-const firstTile = () => screen.getByRole('button', { name: /^Tile 1:/ });
+const dockUp = () => !document.querySelector('.m-dock')!.hasAttribute('data-hidden');
+const gameTile = (n: number) => screen.getByRole('button', { name: new RegExp(`^Tile ${n}:`) });
+/** The tiles a person sees, in tile order. */
+const seen = () =>
+  [...document.querySelectorAll<HTMLElement>('.m-wall .m-tile:not(.r-hidden)')].map((el) =>
+    Number(el.dataset.tile),
+  );
+const saved = () => JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as { layouts?: unknown };
+/** One tap that is not the second half of a double tap. */
+const tapOn = async (user: ReturnType<typeof userEvent.setup>, el: HTMLElement) => {
+  const now = performance.now();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(now + (taps += 1_000));
+  await user.click(el);
+  clock.mockRestore();
+};
+const doubleTap = async (user: ReturnType<typeof userEvent.setup>, n: number) => {
+  gameTile(n).focus();
+  await user.keyboard('{Enter}{Enter}');
+};
+const tileMenu = async (user: ReturnType<typeof userEvent.setup>, n: number) => {
+  gameTile(n).focus();
+  await user.keyboard('{ContextMenu}');
+  return within(screen.getByRole('dialog', { name: new RegExp(`Tile ${n}`) }));
+};
+const back = () => {
+  let handled = false;
+  act(() => {
+    handled = (window as Window & { __endzoneBack?: () => boolean }).__endzoneBack?.() ?? false;
+  });
+  return handled;
+};
 
-function sideways() {
-  const mq = { matches: true, addEventListener() {}, removeEventListener() {} };
-  vi.stubGlobal('matchMedia', (q: string) => ({ ...mq, matches: q.includes('orientation') }));
+/** The phone's hold. Returns what turns it. */
+function hold(landscape: boolean) {
+  const on = new Set<() => void>();
+  const mq = {
+    matches: landscape,
+    addEventListener: (_: string, cb: () => void) => void on.add(cb),
+    removeEventListener: (_: string, cb: () => void) => void on.delete(cb),
+  };
+  const other = { matches: false, addEventListener() {}, removeEventListener() {} };
+  vi.stubGlobal('matchMedia', (q: string) => (q.includes('orientation') ? mq : other));
+  return (next: boolean) =>
+    act(() => {
+      mq.matches = next;
+      for (const cb of [...on]) cb();
+    });
 }
 
-beforeEach(() => localStorage.removeItem(PREFS_KEY));
+beforeEach(() => localStorage.clear());
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-describe('Multiview upright (ez-033)', () => {
-  it('has a top bar with the layout and an always visible way out', async () => {
-    const { user } = await open();
-    // Its controls are away until a tap. The way out is not.
-    expect(document.querySelector('.m-dock')).toHaveAttribute('data-hidden', '1');
-    expect(document.querySelector('.m-chrome')).toHaveTextContent('Layout 1 + 3');
-    await user.click(screen.getByRole('button', { name: 'Close Multiview' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Live' })).toBeInTheDocument();
+describe('one Multiview, upright (ez-040)', () => {
+  it('opens on it: the games on screen, then the board, on one page', async () => {
+    await open();
+    expect(stage()).toContainElement(wall() as HTMLElement);
+    expect(stage()).toContainElement(boardTitle());
+    expect(stage()).toContainElement(screen.getByRole('button', { name: 'All games' }));
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    const tabs = within(nav() as HTMLElement).getAllByRole('button');
+    expect(tabs.map((b) => b.querySelector('.m-nav-l')?.textContent)).toEqual(['Multiview', 'News']);
+    expect(tabs[0]).toHaveAttribute('aria-current', 'page');
   });
 
-  it('Swap in asks the core for a screen, and Edit lists every game', async () => {
+  it('has nothing under or over the games: no bench, no headlines, no layout chip', async () => {
+    // Two of four screens are free, and there are stories to fill them with.
+    const news = [
+      {
+        ...snapshot().news[0]!,
+        id: 'n1',
+        headline: 'Coldwater Tech names a starter',
+      },
+    ];
+    await open({ ...board({ order: [0, 1] }), news });
+    expect(seen()).toEqual([0, 1]);
+    expect(wall()!.children).toHaveLength(2);
+    expect(screen.queryByRole('region', { name: /bench/i })).toBeNull();
+    expect(document.querySelector('.m-chrome')).not.toHaveTextContent(/layout|1 ?\+ ?3|2 ?× ?2/i);
+    expect(screen.queryByRole('button', { name: 'Close Multiview' })).toBeNull();
+  });
+
+  it('keeps the tabs in reach whatever is done with the games', async () => {
+    const { user } = await open();
+    const there = () => {
+      expect(app()).toHaveAttribute('data-nav', '1');
+      expect(nav()).not.toHaveAttribute('data-hidden');
+      expect(nav()).not.toHaveAttribute('inert');
+    };
+    there();
+    await tapOn(user, gameTile(1));
+    expect(dockUp()).toBe(true);
+    there();
+    await tapOn(user, gameTile(1));
+    expect(dockUp()).toBe(false);
+    there();
+    await doubleTap(user, 1);
+    expect(seen()).toEqual([0]);
+    there();
+    fireEvent.scroll(stage());
+    there();
+  });
+
+  it('Watch on the board makes the game the program and goes up to it: no page of its own', async () => {
     const { bridge, user } = await open();
-    const bench = within(screen.getByRole('region', { name: 'Bench · 1 tile' }));
-    await user.click(bench.getByRole('button', { name: 'Swap in EEE–HOM, tile 5' }));
-    expect(sent(bridge)).toContainEqual({ type: 'add_slot', tile: 4 });
-    await user.click(bench.getByRole('button', { name: 'Edit the bench: add a game' }));
-    expect(screen.getByRole('dialog', { name: 'Add a game' })).toBeInTheDocument();
+    stage().scrollTop = 900;
+    await user.click(screen.getAllByRole('button', { name: 'Watch CCC–HOM, on screen' })[0]!);
+    expect(sent(bridge)).toContainEqual({ type: 'feature', tile: 2 });
+    expect(stage().scrollTop).toBe(0);
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('.m-page')).toBeNull();
   });
 
-  it('shows no game twice: what comes on leaves the bench', async () => {
-    const { push } = await open();
-    push(board({ order: [0, 1, 2, 4] }));
-    const bench = within(screen.getByRole('region', { name: 'Bench · 1 tile' }));
-    expect(bench.getByRole('button', { name: /^Swap in/ })).toHaveAccessibleName('Swap in DDD–HOM, tile 4');
-    expect(screen.getByRole('list', { name: 'On screen' }).children).toHaveLength(4);
+  it('a finger on the board sends the controls away and changes no game', async () => {
+    const { bridge, user } = await open();
+    await user.click(gameTile(1));
+    expect(dockUp()).toBe(true);
+    await user.click(boardTitle()!);
+    expect(dockUp()).toBe(false);
+    expect(sent(bridge).some((c) => c.type === 'feature')).toBe(false);
   });
 
-  it('Layout switches 1+3 and 2×2 with one tap, and is remembered', async () => {
+  it('News takes its place, and its tab brings back the games and the board', async () => {
     const { user } = await open();
-    await user.click(firstTile());
+    const tab = (name: RegExp) => within(nav() as HTMLElement).getByRole('button', { name });
+    await user.click(tab(/^News/));
+    expect(document.querySelector('.m-stage')).toHaveAttribute('inert');
+    // The streams play on under it.
+    expect(wall()!.children).toHaveLength(4);
+    expect(back()).toBe(true);
+    expect(document.querySelector('.m-stage')).not.toHaveAttribute('inert');
+    // From the Multiview, Back leaves the app.
+    expect(back()).toBe(false);
+  });
+
+  it('with nothing on screen it is the board alone, and says so to a screen reader only', async () => {
+    const { push } = await open();
+    push(board({ order: [], candidates: [] }));
+    expect(boardTitle()).toBeInTheDocument();
+    expect(document.querySelector('.m-dock')).toBeNull();
+    expect(wall()!.children).toHaveLength(0);
+    expect(await screen.findByText('No games on screen.')).toHaveClass('sr-only');
+    expect(lane()).toBeEmptyDOMElement();
+  });
+
+  it('a final offers its choices once, wherever it is', async () => {
+    await open(board({}, { 0: 'final', 1: 'final' }));
+    // Tile 1 is the big game: on its card. Tile 2 is small: its menu has them.
+    expect(screen.getAllByRole('button', { name: /^Keep watching/ })).toHaveLength(1);
+  });
+});
+
+describe('the quick controls on it (ez-033, ez-040)', () => {
+  it('Layout goes through Auto, 1 game, 1+3 and 2×2, and is remembered for this hold only', async () => {
+    const { user } = await open();
+    await user.click(gameTile(1));
+    const next = () => user.click(dock().getByRole('button', { name: /^Layout:/ }));
     expect(wall()).toHaveAttribute('data-view', 'p13');
-    await user.click(dock().getByRole('button', { name: 'Layout 1+3. Switch to 2×2' }));
+    expect(dock().getByRole('button', { name: /^Layout: Auto layout/ })).toBeInTheDocument();
+    await next();
+    expect(wall()).toHaveAttribute('data-view', 'single');
+    expect(saved().layouts).toEqual({ portrait: 'single', landscape: 'auto' });
+    await next();
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    await next();
     expect(wall()).toHaveAttribute('data-view', 'grid');
-    expect(document.querySelector('.m-chrome')).toHaveTextContent('Layout 2 × 2');
-    expect(JSON.parse(localStorage.getItem(PREFS_KEY)!)).toMatchObject({ layout: 'grid' });
-    await user.click(dock().getByRole('button', { name: 'Layout 2×2. Switch to 1+3' }));
-    expect(wall()).toHaveAttribute('data-view', 'p13');
+    expect(saved().layouts).toEqual({ portrait: 'grid', landscape: 'auto' });
+    await next();
+    expect(saved().layouts).toEqual({ portrait: 'auto', landscape: 'auto' });
   });
 
   it('Director and Audio are one tap; the volume bar is in Controls', async () => {
     const { bridge, user } = await open();
-    await user.click(firstTile());
+    await user.click(gameTile(1));
     await user.click(dock().getByRole('button', { name: /^Director/ }));
     expect(sent(bridge)).toContainEqual({ type: 'set_director', on: false });
     await user.click(dock().getByRole('button', { name: 'Audio, PGM · 100%. Mute all streams' }));
@@ -121,71 +250,159 @@ describe('Multiview upright (ez-033)', () => {
     expect(sheet.getByRole('slider', { name: 'EndZone volume' })).toBeInTheDocument();
   });
 
-  it('Audio names the tile when it is not the program', async () => {
+  it('Audio names the game that is heard when it is not the program', async () => {
     const s = board();
     const tiles = s.tiles.map((t) => ({ ...t, audible: t.index === 2 }));
     await open({ ...s, tiles, audioTile: 2 });
-    expect(dock().getByRole('button', { name: /^Audio, T3 · 100%/ })).toBeInTheDocument();
-  });
-
-  it('with nothing on there is no layout, no bench and nothing heard', async () => {
-    await open(board({ order: [], candidates: [] }));
-    expect(screen.getByRole('button', { name: 'Go to Home' })).toBeInTheDocument();
-    expect(document.querySelector('.m-chrome')).not.toHaveTextContent('Layout');
-    expect(screen.queryByRole('region', { name: /^Bench/ })).toBeNull();
-    expect(dock().getByRole('button', { name: /^Audio, None/ })).toBeInTheDocument();
-  });
-
-  it('a final offers its choices once, wherever it is', async () => {
-    await open(board({}, { 0: 'final', 1: 'final' }));
-    // Tile 1 is the big game: on its card. Tile 2 is small: in its row.
-    expect(screen.getAllByRole('button', { name: /^Keep watching/ })).toHaveLength(2);
+    expect(dock().getByRole('button', { name: /^Audio, CCC–HOM · 100%/ })).toBeInTheDocument();
   });
 });
 
-describe('Multiview sideways (ez-033)', () => {
-  const app = () => document.querySelector('.m-app');
-  const rail = () => screen.queryByRole('navigation', { name: 'Sections' });
-
-  it('a tap makes room for the rail, the bench and the controls; hidden, the games fill the screen', async () => {
-    sideways();
-    const { user } = await open();
-    expect(rail()).toBeNull();
-    expect(app()).not.toHaveAttribute('data-framed');
-    await user.click(firstTile());
-    expect(app()).toHaveAttribute('data-framed', '1');
-    expect(app()).toHaveAttribute('data-bench', '1');
-    expect(within(rail()!).getByRole('button', { name: /^Multiview/ })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    expect(document.querySelector('.m-dock')).not.toHaveAttribute('data-hidden');
-    await user.click(firstTile());
-    expect(rail()).toBeNull();
-    expect(app()).not.toHaveAttribute('data-framed');
+describe('one game out of several (ez-040)', () => {
+  it('a double tap shows only that game, and Back or a second one brings the others back', async () => {
+    const { bridge, user } = await open();
+    await doubleTap(user, 2);
+    // It is the program from the next snapshot on; the layout follows at once.
+    expect(sent(bridge)).toContainEqual({ type: 'feature', tile: 1 });
+    expect(wall()).toHaveAttribute('data-view', 'single');
+    // The others keep playing unseen, so they are back at once.
+    expect(wall()!.children).toHaveLength(4);
+    expect(back()).toBe(true);
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    await doubleTap(user, 1);
+    expect(seen()).toEqual([0]);
+    await doubleTap(user, 1);
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    // It is for now: the saved layout stays what it was.
+    expect(saved().layouts).toEqual({ portrait: 'auto', landscape: 'auto' });
   });
 
-  it('a double tap opens the game that was tapped, whatever has slid under the finger', async () => {
-    sideways();
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000);
+  it('a third quick tap does not undo it', async () => {
+    const { user } = await open();
+    gameTile(1).focus();
+    await user.keyboard('{Enter}{Enter}{Enter}');
+    expect(seen()).toEqual([0]);
+  });
+
+  it('the tile’s menu has it, and the dock then has the way back in the place of Layout', async () => {
+    const { user } = await open();
+    await user.click((await tileMenu(user, 1)).getByRole('button', { name: /^Show only this game/ }));
+    expect(seen()).toEqual([0]);
+    await user.click(gameTile(1));
+    expect(dock().queryByRole('button', { name: /^Layout/ })).toBeNull();
+    await user.click(dock().getByRole('button', { name: 'Show all games' }));
+    expect(seen()).toEqual([0, 1, 2, 3]);
+  });
+
+  it('ends when one game is left, so the next one that comes on is seen', async () => {
+    const { user, push } = await open();
+    await doubleTap(user, 1);
+    push(board({ order: [0] }));
+    push(board({ order: [0, 1] }));
+    expect(seen()).toEqual([0, 1]);
+  });
+});
+
+describe('sideways it is the games only (ez-040)', () => {
+  it('has no tabs, no rail, no top bar and no board: the games fill the screen', async () => {
+    hold(true);
+    await open();
+    expect(app()).toHaveAttribute('data-landscape', '1');
+    expect(app()).not.toHaveAttribute('data-nav');
+    expect(app()).not.toHaveAttribute('data-rail');
+    expect(nav()).toHaveAttribute('data-hidden', '1');
+    expect(nav()).toHaveAttribute('inert');
+    expect(rail()).toBeNull();
+    expect(document.querySelector('.m-chrome')).toBeNull();
+    expect(boardTitle()).toBeNull();
+    // Nothing else is in the page, so there is nothing to scroll to.
+    expect([...stage().children]).toEqual([wall()]);
+    expect(seen()).toEqual([0, 1, 2, 3]);
+  });
+
+  it('a page that was scrolled down is at the games again after a turn', async () => {
+    const turn = hold(false);
+    await open();
+    stage().scrollTop = 1_400;
+    turn(true);
+    expect(stage().scrollTop).toBe(0);
+    expect(boardTitle()).toBeNull();
+    turn(false);
+    expect(boardTitle()).toBeInTheDocument();
+  });
+
+  it('a tap brings the controls and no navigation; the next one sends them away', async () => {
+    hold(true);
     const { bridge, user } = await open();
+    expect(dockUp()).toBe(false);
+    await tapOn(user, gameTile(2));
+    expect(dockUp()).toBe(true);
+    expect(app()).toHaveAttribute('data-dock', '1');
+    expect(nav()).toHaveAttribute('data-hidden', '1');
+    expect(rail()).toBeNull();
+    await tapOn(user, gameTile(2));
+    expect(dockUp()).toBe(false);
+    expect(sent(bridge).some((c) => c.type === 'feature')).toBe(false);
+  });
+
+  it('has its own layout: 1 game only sideways leaves the upright one on Auto', async () => {
+    const turn = hold(true);
+    const { user, bridge } = await open();
+    expect(wall()).toHaveAttribute('data-view', 'grid');
+    await tapOn(user, gameTile(1));
+    await tapOn(user, dock().getByRole('button', { name: 'Layout: Auto layout. Switch to 1 game only' }));
+    expect(wall()).toHaveAttribute('data-view', 'single');
+    expect(seen()).toEqual([0]);
+    expect(saved().layouts).toEqual({ portrait: 'auto', landscape: 'single' });
+    turn(false);
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    turn(true);
+    expect(seen()).toEqual([0]);
+    // The other three play on for the way back, so no turn starts a stream again.
+    const screens = sent(bridge).flatMap((c) => (c.type === 'set_slots' ? [c.capacity] : []));
+    expect(new Set(screens)).toEqual(new Set([4]));
+  });
+
+  it('opens with the layout saved for it', async () => {
+    const layouts = { portrait: 'grid', landscape: 'one_plus_three' };
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ layouts }));
+    const turn = hold(true);
+    await open();
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    turn(false);
+    expect(wall()).toHaveAttribute('data-view', 'grid');
+  });
+
+  it('shares the height between the games beside the program', async () => {
+    hold(true);
+    // Auto with three games: the program and two that share its height.
+    await open(board({ order: [0, 1, 2] }));
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    expect((wall() as HTMLElement).style.getPropertyValue('--m-rows')).toBe('2');
+  });
+
+  it('a double tap is about the game that was tapped, whatever has slid under the finger', async () => {
+    hold(true);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000);
+    const { user } = await open();
     const tap = (target: Element, x: number) =>
       user.pointer([
         { keys: '[TouchA>]', target, coords: { clientX: x, clientY: 100 } },
         { keys: '[/TouchA]', target },
       ]);
-    await tap(firstTile(), 500);
+    await tap(gameTile(1), 500);
     clock.mockReturnValue(10_200);
-    await tap(screen.getByRole('button', { name: 'Swap in EEE–HOM, tile 5' }), 505);
-    expect(screen.getByRole('main', { name: 'Player' })).toBeInTheDocument();
-    expect(sent(bridge)).not.toContainEqual({ type: 'add_slot', tile: 4 });
+    // The controls are in: Director is where the finger comes down again.
+    await tap(dock().getByRole('button', { name: /^Director/ }), 505);
+    expect(seen()).toEqual([0]);
   });
 
   it.each([
     ['elsewhere on the screen', 700, 10_200],
     ['a moment later', 505, 10_600],
   ])('a second tap %s is a tap of its own', async (_, x, at) => {
-    sideways();
+    hold(true);
     const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000);
     const { bridge, user } = await open();
     const tap = (target: Element, clientX: number) =>
@@ -193,73 +410,136 @@ describe('Multiview sideways (ez-033)', () => {
         { keys: '[TouchA>]', target, coords: { clientX, clientY: 100 } },
         { keys: '[/TouchA]', target },
       ]);
-    await tap(firstTile(), 500);
+    await tap(gameTile(1), 500);
     clock.mockReturnValue(at);
-    await tap(screen.getByRole('button', { name: 'Swap in EEE–HOM, tile 5' }), x);
-    expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
-    expect(sent(bridge)).toContainEqual({ type: 'add_slot', tile: 4 });
+    await tap(dock().getByRole('button', { name: /^Director/ }), x);
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    expect(sent(bridge)).toContainEqual({ type: 'set_director', on: false });
+  });
+
+  it('a free screen is filled from the tile’s menu, since the board is not there', async () => {
+    const turn = hold(true);
+    const { user } = await open(board({ order: [0, 1] }));
+    await user.click((await tileMenu(user, 1)).getByRole('button', { name: /^Add a game/ }));
+    expect(await screen.findByRole('dialog', { name: 'Add a game' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    turn(false);
+    expect((await tileMenu(user, 1)).queryByRole('button', { name: /^Add a game/ })).toBeNull();
+  });
+
+  it('with nothing on screen it is the board, beside the rail', async () => {
+    hold(true);
+    await open(board({ order: [], candidates: [] }));
+    expect(app()).not.toHaveAttribute('data-landscape');
+    expect(rail()).toBeInTheDocument();
+    expect(boardTitle()).toBeInTheDocument();
+    expect(nav()).toHaveAttribute('data-hidden', '1');
+  });
+
+  it('takes the phone’s own bars away while games are up, and gives them back upright', async () => {
+    const asked: MediaCommand[] = [];
+    const phone: NativeMedia = {
+      available: true,
+      lastError: null,
+      command: vi.fn(async (c: MediaCommand) => {
+        asked.push(c);
+        return parseNativeState({ pipSupported: true, systemVolume: 7, systemMax: 15 });
+      }),
+      subscribe: () => () => undefined,
+    };
+    const immersive = () => asked.filter((c) => c.type === 'set_immersive').map((c) => c.on);
+    const turn = hold(false);
+    await open(board(), phone);
+    await act(async () => undefined);
+    expect(immersive()).toEqual([]);
+    turn(true);
+    await vi.waitFor(() => expect(immersive()).toEqual([true]));
+    turn(false);
+    await vi.waitFor(() => expect(immersive()).toEqual([true, false]));
   });
 });
 
-describe('the player (ez-033)', () => {
-  const watch = async (first = board()) => {
-    const all = await open(first);
-    firstTile().focus();
-    await all.user.keyboard('{Enter}{Enter}');
-    expect(screen.getByRole('main', { name: 'Player' })).toBeInTheDocument();
-    return all;
+describe('the bottom of the screen is for errors only (ez-040)', () => {
+  const toast = (kind: 'info' | 'error', text: string) => [{ id: 1, kind, text }] as UiSnapshot['toasts'];
+
+  it('shows what failed in the engine', async () => {
+    const { push } = await open();
+    push({ ...board(), toasts: toast('error', 'The score feed did not answer') });
+    expect(within(lane() as HTMLElement).getByText('The score feed did not answer')).toBeInTheDocument();
+    expect(lane()).toHaveAttribute('data-on', '1');
+    expect(app()).toHaveAttribute('data-toast', '1');
+  });
+
+  it('only reads out what went as asked', async () => {
+    const { push } = await open();
+    push({ ...board(), toasts: toast('info', 'Play is back on AAA–HOM') });
+    expect(lane()).toBeEmptyDOMElement();
+    expect(app()).not.toHaveAttribute('data-toast');
+    const said = screen.getByText('Play is back on AAA–HOM');
+    expect(said).toHaveClass('sr-only');
+    expect(said).toHaveAttribute('role', 'status');
+  });
+
+  it('a refused command is an error; the same one done is not', async () => {
+    const { bridge, user } = await open();
+    await user.click((await tileMenu(user, 3)).getByRole('button', { name: /^Remove tile/ }));
+    expect(await screen.findByText(/^CCC–HOM off screen/)).toHaveClass('sr-only');
+    expect(lane()).toBeEmptyDOMElement();
+    vi.mocked(bridge.command).mockResolvedValue({ ok: false, message: 'Unpin a tile first' });
+    await user.click((await tileMenu(user, 3)).getByRole('button', { name: /^Pin tile/ }));
+    expect(await within(lane() as HTMLElement).findByText('Unpin a tile first')).toBeInTheDocument();
+  });
+
+  it('a cut by the director shows on the game itself, with the way back on it for 8 s', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { bridge, push } = await open();
+      const last = { id: 7, at: T0 + 25_000, kind: 'margin' as const, incoming: 4, outgoing: 3 };
+      push({ ...board({ order: [0, 1, 2, 4], last }), now: T0 + 25_000 });
+      expect(lane()).toBeEmptyDOMElement();
+      expect(screen.getByText('Director: EEE–HOM in, DDD–HOM out')).toHaveClass('sr-only');
+      const keep = within(gameTile(5)).getByRole('button', { name: 'Keep DDD' });
+      fireEvent.click(keep);
+      expect(sent(bridge)).toContainEqual({ type: 'keep_slot', id: 7 });
+      expect(screen.queryByRole('button', { name: 'Keep DDD' })).toBeNull();
+      const later = { ...last, id: 8, at: T0 + 60_000 };
+      push({ ...board({ order: [0, 1, 2, 4], last: later }), now: T0 + 60_000 });
+      expect(screen.getByRole('button', { name: 'Keep DDD' })).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(8_100));
+      expect(screen.queryByRole('button', { name: 'Keep DDD' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('old links into the phone preview (ez-040)', () => {
+  afterEach(() => history.replaceState(null, '', '/'));
+  const openAt = async (query: string) => {
+    history.replaceState(null, '', `/?${query}`);
+    const bridge = mockBridge(board());
+    (bridge as { kind: string }).kind = 'browser';
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    await screen.findByRole('navigation', { name: 'Main' });
   };
-  const tabs = () => within(screen.getByRole('navigation', { name: 'Main' }));
 
-  it('upright keeps the tabs in reach, in the place of the dock', async () => {
-    const { user } = await watch();
-    expect(document.querySelector('.m-nav')).not.toHaveAttribute('data-hidden');
-    expect(document.querySelector('.m-dock')).toBeNull();
-    expect(tabs().getByRole('button', { name: /^Multiview/ })).toHaveAttribute('aria-current', 'page');
-    // Its own tab closes it; another one goes there.
-    await user.click(tabs().getByRole('button', { name: /^Multiview/ }));
-    expect(screen.getByRole('main', { name: 'Multiview' })).toBeInTheDocument();
+  it.each(['tab=home', 'tab=live', 'tab=games', 'tab=multiview', 'player=1', ''])(
+    '"%s" lands on the one Multiview',
+    async (query) => {
+      await openAt(query);
+      expect(boardTitle()).toBeInTheDocument();
+      expect(seen()).toEqual([0, 1, 2, 3]);
+      expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
+    },
+  );
+
+  it.each(['tab=settings', 'settings=1'])('"%s" opens Settings over it', async (query) => {
+    await openAt(query);
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
   });
 
-  it('opened from Live it goes back to Live', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'Close Multiview' }));
-    await user.click(screen.getAllByRole('button', { name: /^Watch AAA–HOM, tile 1/ })[0]!);
-    expect(tabs().getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
-    await user.click(screen.getByRole('button', { name: 'Back to Live' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Live' })).toBeInTheDocument();
-  });
-
-  it('says the score, the clock and the situation once', async () => {
-    await watch();
-    const player = screen.getByRole('main', { name: 'Player' });
-    const text = (sel: string) => [...player.querySelectorAll(sel)].map((e) => e.textContent).join(' ');
-    // The queue is about the other games.
-    const own = `${text('.m-ptab')} ${text('.m-tile.r-main')} ${text('.m-phero')}`;
-    expect(own.match(/Q4 2:11/g)).toHaveLength(1);
-    expect(own.match(/1st & Goal/g)).toHaveLength(1);
-    expect(own.match(/17 – 20/g)).toHaveLength(1);
-  });
-
-  it('`…` has the tile’s menu, with Controls in it; the corner has the Picture sheet', async () => {
-    const { user } = await watch();
-    await user.click(screen.getByRole('button', { name: 'More for tile 1, AAA–HOM' }));
-    const menu = within(screen.getByRole('dialog', { name: /Tile 1/ }));
-    expect(menu.queryByRole('button', { name: /Watch full screen/ })).toBeNull();
-    await user.click(menu.getByRole('button', { name: /^Controls ?Volume/ }));
-    expect(await screen.findByRole('dialog', { name: 'Controls' })).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Picture: Fit' }));
-    expect(screen.getByRole('dialog', { name: 'Picture' })).toBeInTheDocument();
-  });
-
-  it('sideways the picture fills the screen, and the dock has Back first', async () => {
-    sideways();
-    const { user } = await watch();
-    expect(document.querySelector('.m-ptab')).toBeNull();
-    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
-    expect(document.querySelector('.m-bug')).not.toBeNull();
-    await user.click(dock().getAllByRole('button')[0]!);
-    expect(screen.getByRole('main', { name: 'Multiview' })).toBeInTheDocument();
+  it('"layout=1" is one game both ways', async () => {
+    await openAt('layout=1');
+    expect(seen()).toEqual([0]);
   });
 });

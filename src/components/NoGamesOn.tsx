@@ -3,7 +3,6 @@ import type { NoGamesCause } from '../lib/useNoGamesCause';
 import { Heading } from './Heading';
 
 interface Props {
-  variant: 'desktop' | 'phone' | 'landscape';
   parked: number;
   firstRun: boolean;
   onHome: () => void;
@@ -16,8 +15,11 @@ function holdsFocus(el: Element | null): boolean {
   return !!el?.closest('input, textarea, select, [contenteditable="true"], dialog, [role="dialog"]');
 }
 
-/** The multiview when nothing is live and nothing is waiting out a commercial. */
-export function NoGamesOn({ variant, parked, firstRun, onHome, cause }: Props) {
+/**
+ * The desktop's multiview when nothing is live and nothing is waiting out a commercial. The phone has its
+ * game board there (ez-040).
+ */
+export function NoGamesOn({ parked, firstRun, onHome, cause }: Props) {
   const home = useRef<HTMLButtonElement>(null);
   const entry = useRef(cause);
   const [said, setSaid] = useState('');
@@ -35,7 +37,7 @@ export function NoGamesOn({ variant, parked, firstRun, onHome, cause }: Props) {
     return () => window.clearTimeout(id);
   }, []);
   return (
-    <section className={`nogames ${variant}`} aria-labelledby="nogames-title">
+    <section className="nogames" aria-labelledby="nogames-title">
       <p className="sr-only" aria-live="polite">
         {said}
       </p>
@@ -55,13 +57,7 @@ export function NoGamesOn({ variant, parked, firstRun, onHome, cause }: Props) {
         <button ref={home} type="button" className="fbtn pri" onClick={onHome}>
           Go to Home
         </button>
-        {firstRun && (
-          <p className="nogames-n">
-            {variant === 'desktop'
-              ? 'No sources yet. Press S to add one.'
-              : 'No sources yet. Add a source in Settings.'}
-          </p>
-        )}
+        {firstRun && <p className="nogames-n">No sources yet. Press S to add one.</p>}
       </div>
     </section>
   );

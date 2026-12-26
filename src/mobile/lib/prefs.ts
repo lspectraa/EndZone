@@ -1,11 +1,15 @@
-import { layoutChoice, MAX_MOBILE_TILES, type LayoutChoice } from './tileSlots';
+import { layoutChoice, MAX_MOBILE_TILES, type Layouts } from './tileSlots';
 
 /**
  * Phone-only preferences, stored on the phone (localStorage). Nothing here is secret. The swap
  * margin is not here: the phone uses the director's shared switch margin (`directorMargin`).
  */
 export interface MobilePrefs {
-  layout: LayoutChoice;
+  /**
+   * The multiview's layout, upright and sideways, each on its own (ez-040). Earlier builds saved one
+   * `layout` for both; it is not carried over, so both start on Auto.
+   */
+  layouts: Layouts;
   /** Screens that play on mobile data (Wi-Fi always plays 4). */
   cellularTiles: 1 | 2 | 4;
   /** Cap streams at 720p on mobile data. */
@@ -14,7 +18,7 @@ export interface MobilePrefs {
   backgroundAudio: boolean;
   /** Go to picture-in-picture when you leave the app while a game plays. */
   autoPip: boolean;
-  /** The score and the clock over the games (ez-033). Off, a tile only has its number. */
+  /** The score and the clock over the games (ez-033). */
   scorebug: boolean;
   /** The one-time "Tap the screen for controls" hint was shown. */
   hintSeen: boolean;
@@ -23,7 +27,7 @@ export interface MobilePrefs {
 export const PREFS_KEY = 'endzone.mobile.prefs';
 
 export const DEFAULT_PREFS: MobilePrefs = {
-  layout: 'auto',
+  layouts: { portrait: 'auto', landscape: 'auto' },
   cellularTiles: 2,
   cellularCap720: true,
   backgroundAudio: true,
@@ -47,8 +51,11 @@ export function parsePrefs(raw: string | null): MobilePrefs {
   }
   const bool = (k: keyof MobilePrefs) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_PREFS[k]);
   const ct = o.cellularTiles;
+  const saved = (o.layouts && typeof o.layouts === 'object' ? o.layouts : {}) as Record<string, unknown>;
+  const layoutFor = (k: keyof Layouts) =>
+    layoutChoice(typeof saved[k] === 'string' ? saved[k] : null) ?? DEFAULT_PREFS.layouts[k];
   return {
-    layout: layoutChoice(typeof o.layout === 'string' ? o.layout : null) ?? DEFAULT_PREFS.layout,
+    layouts: { portrait: layoutFor('portrait'), landscape: layoutFor('landscape') },
     cellularTiles: ct === 1 || ct === 2 || ct === 4 ? ct : DEFAULT_PREFS.cellularTiles,
     cellularCap720: bool('cellularCap720') as boolean,
     backgroundAudio: bool('backgroundAudio') as boolean,
@@ -76,8 +83,12 @@ export function savePrefs(p: MobilePrefs): void {
 
 export type NetKind = 'wifi' | 'cellular' | 'unknown';
 
-/** Screens that may play now. */
+/**
+ * Screens that may play now. "1 game only" both ways plays one stream. Picked for one way only, the
+ * other games keep playing unseen, or a turn of the phone would drop them and load others.
+ */
 export function capacityFor(p: MobilePrefs, net: NetKind): number {
+  if (p.layouts.portrait === 'single' && p.layouts.landscape === 'single') return 1;
   return net === 'cellular' ? p.cellularTiles : MAX_MOBILE_TILES;
 }
 

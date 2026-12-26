@@ -120,6 +120,7 @@ const ICONS = {
     />
   ),
   next: <path d="M9 5l7 7-7 7" {...S} />,
+  alert: <path d="M12 4l9.5 16h-19zM12 10v5M12 17.4v.2" {...S} />,
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -177,7 +178,7 @@ export function Segmented<T extends string | number>({
 }: {
   label: string;
   value: T;
-  options: { value: T; label: ReactNode; sub?: string; aria?: string }[];
+  options: readonly { value: T; label: ReactNode; sub?: string; aria?: string }[];
   onChange: (v: T) => void;
   className?: string;
 }) {

@@ -259,7 +259,7 @@ describe('useAddAtStart: tiles', () => {
     await push(snap([live('a'), live('b')], full));
     expect(bridge.watchGame).not.toHaveBeenCalled();
     expect(bridge.command).not.toHaveBeenCalled();
-    expect(toast).toHaveBeenCalledExactlyOnceWith('CWT–IWS and 1 more started · every tile is busy');
+    expect(toast).toHaveBeenCalledExactlyOnceWith('CWT–IWS and 1 more started · every tile is busy', true);
     expect(view.result.current.note('a')).toBe('CWT–IWS started · every tile is busy');
     await push(snap([live('a'), live('b')], { tiles: [] }));
     expect(bridge.watchGame).not.toHaveBeenCalled();
@@ -304,7 +304,7 @@ describe('useAddAtStart: streams and races', () => {
     for (let i = 0; i < 4; i++) await push(snap([live('g')], { now: NOW + i }));
     expect(bridge.watchGame).toHaveBeenCalledTimes(1);
     const text = 'CWT–IWS not added · No stream in your sources for this game';
-    expect(toast).toHaveBeenCalledExactlyOnceWith(text);
+    expect(toast).toHaveBeenCalledExactlyOnceWith(text, true);
     expect(view.result.current.note('g')).toBe(text);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
@@ -316,10 +316,13 @@ describe('useAddAtStart: streams and races', () => {
     mark(g);
     for (let i = 0; i < 5; i++) await push(snap([g], { now: NOW + 60_000 + i }));
     expect(bridge.watchGame).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenLastCalledWith('CWT–IWS not added · No stream · one more try when play begins');
+    expect(toast).toHaveBeenLastCalledWith(
+      'CWT–IWS not added · No stream · one more try when play begins',
+      true,
+    );
     for (let i = 0; i < 5; i++) await push(snap([live('g')], { now: NOW + 70_000 + i }));
     expect(bridge.watchGame).toHaveBeenCalledTimes(2);
-    expect(toast).toHaveBeenLastCalledWith('CWT–IWS not added · No stream');
+    expect(toast).toHaveBeenLastCalledWith('CWT–IWS not added · No stream', true);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
@@ -329,7 +332,7 @@ describe('useAddAtStart: streams and races', () => {
     vi.mocked(bridge.command).mockResolvedValue({ ok: false, message: null });
     mark(g);
     await push(snap([live('g')]));
-    expect(toast).toHaveBeenCalledExactlyOnceWith('CWT–IWS not added · Could not open CWT–IWS');
+    expect(toast).toHaveBeenCalledExactlyOnceWith('CWT–IWS not added · Could not open CWT–IWS', true);
     expect(onAdded).not.toHaveBeenCalled();
   });
 

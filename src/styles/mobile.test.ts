@@ -56,47 +56,98 @@ function block(css: string, head: string): string {
   return '';
 }
 
-describe('phone stylesheet: nothing is on (ez-025)', () => {
-  it('an empty wall takes no room, so the No games page starts at the top and can scroll', () => {
-    // It used to collapse only while a list was followed; every other time the page began below
-    // a full-height empty wall, off the screen, on a stage that does not scroll.
-    expect(rule(phone, ".m-wall[data-view='single']").height).toBe('100%');
-    expect(rule(phone, ".m-wall[data-view='single']:has(+ .nogames)").height).toBe('0');
-    expect(rule(phone, ".m-stage:has(.m-wall[data-view='single'] + .nogames)")['overflow-y']).toBe('auto');
-  });
-
-  it('sideways, the page keeps clear of the control bar and the camera cut-out', () => {
-    expect(rule(news, '.nogames.landscape')['padding-bottom']).toBe(
-      'calc(var(--m-dock-h, 0px) + var(--m-bot, 0px))',
-    );
-    const pad = rule(news, '.nogames.landscape .nogames-c').padding ?? '';
-    expect(pad).toContain('calc(var(--m-left, 0px) + var(--m-pad, 16px))');
-  });
-});
-
-describe('phone stylesheet: sideways playback (ez-025)', () => {
+describe('phone stylesheet: sideways playback fills the screen and never scrolls (ez-040)', () => {
   const LAND = ".m-app[data-landscape='1']";
 
-  it('what a game shows at its lower edge moves above the control bar', () => {
-    for (const part of ['.m-l3', '.m-likely', '.m-likely.sm', '.m-final', '.m-tile:not(.r-main) .m-audb'])
-      expect(rule(phone, part).bottom, part).toContain('var(--m-lift, 0px)');
-    expect(rule(phone, '.m-finplate').top).toContain('var(--m-lift, 0px)');
-    // Only the games along the bottom: the program, the third bench game, the second grid row.
-    expect(
-      rule(
-        phone,
-        `${LAND} .m-tile:is(.r-main, .r-bench[data-pos='30'], .r-grid[data-pos='20'], .r-grid[data-pos='30'])`,
-      )['--m-lift'],
-    ).toBe('var(--over-s)');
-    expect(rule(phone, LAND)['--over-s']).toBe('0px');
-    expect(rule(phone, `${LAND}[data-dock='1']`)['--over-s']).toBe('var(--m-dock-h)');
+  it('the stage has no room round it and cannot be scrolled, by a finger or by the focus', () => {
+    expect(rule(phone, `${LAND} .m-stage`)).toEqual({
+      bottom: 'var(--dock-s)',
+      padding: '0',
+      // `hidden` for a WebView without `clip`; the app puts the scroll position back to 0 there.
+      overflow: 'clip',
+    });
+    // No page under it can move the whole app either.
+    expect(rule(phone, '.m-app').overflow).toBe('clip');
+    expect(rule(phone, '.m-app').inset).toBe('0');
   });
 
-  it('messages sit above the control bar, and the bar above the phone’s own', () => {
-    expect(rule(phone, `${LAND} .m-lane:not([data-over])`).bottom).toBe('calc(var(--m-bot) + var(--over-s))');
+  it('the rows share the height there is, however many games are on', () => {
+    expect(rule(phone, `${LAND} .m-wall`)).toMatchObject({
+      height: '100%',
+      'min-height': '0',
+      'grid-auto-rows': 'minmax(0, 1fr)',
+    });
+    // The 16:9 shape would push the last row off the screen.
+    const tile = rule(phone, `${LAND} .m-tile:not(.r-hidden):not(.r-pip)`);
+    expect(tile).toMatchObject({ 'aspect-ratio': 'auto', 'min-height': '0' });
+  });
+
+  it('1+3 is the program and one column that the others share', () => {
+    const wall = `${LAND} .m-wall[data-view='p13']`;
+    expect(rule(phone, `${wall}:has(.r-bench)`)['grid-template-columns']).toBe(
+      'minmax(0, 1.65fr) minmax(0, 1fr)',
+    );
+    expect(rule(phone, `${wall}:has(.r-bench) .m-tile.r-main`)).toEqual({
+      'grid-column': '1',
+      'grid-row': '1 / span var(--m-rows, 3)',
+    });
+    expect(rule(phone, `${wall} .m-tile.r-bench`)['grid-column']).toBe('2');
+  });
+
+  it('there is no tab bar there: the games start at the screen’s own edge', () => {
+    expect(rule(phone, LAND)['--nav-s']).toBe('0px');
+    expect(rule(phone, LAND)['--dock-s']).toBe('0px');
+    expect(rule(phone, `${LAND}::after`).display).toBe('none');
+  });
+
+  it('the games make room for the control bar, so it lies over none of them', () => {
     const dock = rule(phone, `${LAND} .m-dock`);
     expect(dock.height).toBe('calc(var(--m-dock-h) + var(--m-bot))');
     expect(dock['padding-bottom']).toBe('var(--m-bot)');
+    expect(dock.bottom).toBe('0');
+    expect(rule(phone, `${LAND}[data-dock='1']`)['--dock-s']).toBe(dock.height);
+  });
+
+  it('an error sits above the bar, and what a game shows at its lower edge above the error', () => {
+    expect(rule(phone, `${LAND} .m-lane:not([data-over])`).bottom).toBe('max(var(--m-bot), var(--dock-s))');
+    expect(rule(phone, `${LAND}[data-toast='1'] .m-tile.r-main`)['--m-lift']).toBe('var(--m-lane-h)');
+    for (const part of ['.m-l3', '.m-likely', '.m-likely.sm', '.m-final', '.m-tile:not(.r-main) .m-audb'])
+      expect(rule(phone, part).bottom, part).toContain('var(--m-lift, 0px)');
+    expect(rule(phone, '.m-finplate').top).toContain('var(--m-lift, 0px)');
+  });
+
+  it('the pictures go under the camera, and what is written on them keeps clear of it', () => {
+    const at = (tiles: string) => rule(phone, `${LAND} .m-tile:is(${tiles})`);
+    expect(at(".r-main, .r-grid[data-pos='0'], .r-grid[data-pos='20']")['--m-in-l']).toBe('var(--m-left)');
+    expect(at(".bare, .r-bench, .r-grid[data-pos='10'], .r-grid[data-pos='30']")['--m-in-r']).toBe(
+      'var(--m-right)',
+    );
+  });
+});
+
+describe('phone stylesheet: the multiview upright (ez-040)', () => {
+  it('its games have no gutter, no frame and 2 px between them', () => {
+    // The stage keeps only the phone's own insets, which are 0 at the sides upright.
+    expect(rule(phone, '.m-stage').padding).toBe('var(--m-top) var(--m-right) 12px var(--m-left)');
+    const wall = rule(phone, '.m-wall');
+    expect(wall.gap).toBe('2px');
+    for (const side of ['margin', 'padding', 'padding-inline']) expect(wall[side], side).toBeUndefined();
+    const tile = rule(phone, '.m-tile');
+    for (const side of ['margin', 'border', 'clip-path', 'border-radius'])
+      expect(tile[side], side).toBeUndefined();
+  });
+
+  it('no tile has the slanted yellow corner', () => {
+    for (const part of ['.m-tile::before', '.m-tile.pgm::before', '.m-tile::after'])
+      expect(rule(phone, part)['clip-path'], part).toBeUndefined();
+    expect(phone).not.toMatch(/\.m-corner|\.m-tick/);
+  });
+
+  it('the tab bar keeps its place: the stage ends above it, controls or not', () => {
+    expect(rule(phone, '.m-stage').bottom).toBe('calc(var(--nav-s) + var(--dock-s) + var(--lane-s))');
+    expect(rule(phone, ".m-app[data-nav='1']")['--nav-s']).toBe('calc(var(--m-nav-h) + var(--m-bot))');
+    expect(rule(phone, '.m-dock').bottom).toBe('var(--nav-s)');
+    expect(rule(phone, '.m-nav')['grid-template-columns']).toBe('repeat(2, minmax(0, 1fr))');
   });
 });
 
@@ -156,8 +207,8 @@ describe('phone stylesheet: the volume bar (ez-025)', () => {
 describe('phone stylesheet: games on the wall (ez-025)', () => {
   it('on a tile narrower than the final plate, the plate is a strip along the bottom', () => {
     const small = block(phone, '@container (max-width: 220px)');
-    // Two games side by side on phones 360 to 460 px wide: gutters of 16 px and an 8 px gap.
-    for (const width of [360, 390, 412, 430, 460]) expect((width - 2 * 16 - 8) / 2).toBeLessThan(220);
+    // Two games side by side on phones 360 to 430 px wide, edge to edge with a 2 px gap.
+    for (const width of [360, 390, 412, 430]) expect((width - 2) / 2).toBeLessThan(220);
     const plate = rule(small, '.m-tile .m-finplate');
     expect(plate).toMatchObject({ left: '0', right: '0', top: 'auto', transform: 'none' });
     expect(plate.bottom).toBe('var(--m-lift, 0px)');
@@ -165,17 +216,6 @@ describe('phone stylesheet: games on the wall (ez-025)', () => {
     expect(rule(small, '.m-tile.is-final:not(.r-main) .m-aud').bottom).toBe(
       'calc(37px + var(--m-lift, 0px))',
     );
-  });
-
-  it('sideways, headlines in 1+3 fill the bench column, not the room of the big game', () => {
-    // Upright they share the rows under the games, two to a row (ez-033).
-    expect(rule(phone, ".m-wall[data-view='p13'] .m-hfill")['grid-column']).toBe('span 3');
-    expect(rule(phone, ".m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-hfill")['grid-column']).toBe(
-      '2',
-    );
-    expect(
-      rule(phone, ".m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-main")['grid-column'],
-    ).toBe('1');
   });
 });
 
@@ -222,7 +262,7 @@ describe('phone stylesheet: Live (ez-025)', () => {
     expect(Number(league['flex-shrink'])).toBeGreaterThan(1);
   });
 
-  it('the top bar and the docked bar cover the cards that scroll under them', () => {
+  it('the top bar, the filters and the picked games cover the cards that scroll under them', () => {
     const under = [
       ...['.nthumb .nword', '.nthumb .nglyph', '.nthumb .nsport'].map((x) => rule(news, x)['z-index']),
       rule(floodlight, '.mq-ov')['z-index'],
@@ -231,25 +271,18 @@ describe('phone stylesheet: Live (ez-025)', () => {
       rule(phone, '.m-tv-f')['z-index'],
     ].map(Number);
     expect(Math.min(...under)).toBeGreaterThan(0);
-    for (const bar of ['.m-chrome', '.m-pagedock']) {
-      expect(rule(phone, bar).position, bar).toBe('sticky');
+    for (const bar of ['.m-chrome', '.m-pickbar', ".m-app:not([data-rail='1']) .m-boardbar"]) {
+      // The filters are a second `.m-chrome`, so they stick like the first.
+      if (!bar.endsWith('.m-boardbar')) expect(rule(phone, bar).position, bar).toBe('sticky');
       expect(Number(rule(phone, bar)['z-index']), bar).toBeGreaterThan(Math.max(...under));
     }
   });
 
-  it('the first game on the multiview lines up with the page, not the screen edge', () => {
-    expect(rule(phone, '.m-hsc')).toMatchObject({
-      'scroll-snap-type': 'x mandatory',
-      'scroll-padding-inline': 'var(--m-pad)',
-    });
-  });
-
   it('sideways, the page and its messages start at the rail, with the cards beside the hero', () => {
     // The rail is past the camera cut-out already.
-    expect(rule(phone, `${RAIL} .m-page`)).toMatchObject({
-      left: 'calc(var(--m-left) + var(--m-rail-w))',
-      'padding-left': '0',
-    });
+    for (const page of ['.m-page', '.m-stage'])
+      expect(rule(phone, `${RAIL} ${page}`).left, page).toBe('calc(var(--m-left) + var(--m-rail-w))');
+    expect(rule(phone, `${RAIL} :is(.m-stage, .m-page)`)['padding-left']).toBe('0');
     // The rail covered the start of a message.
     expect(rule(phone, `${RAIL} .m-lane`).left).toBe('calc(var(--m-left) + var(--m-rail-w))');
     expect(rule(phone, `${RAIL} .m-lead:has(> .m-today)`)).toMatchObject({
@@ -283,7 +316,7 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
     return (hi + 0.05) / (lo + 0.05);
   };
 
-  it('has the locked heights: a 52 px top bar, a 46 px rail and docked bar, 62 px tabs, a 60 px side rail', () => {
+  it('has the locked heights: a 52 px top bar, a 46 px rail and picking bar, 62 px tabs, a 60 px side rail', () => {
     expect(token('--m-tab-h')).toBe('52px');
     expect(rule(phone, '.m-chiprail').height).toBe('46px');
     expect(rule(phone, '.m-mvbar').height).toBe('46px');
@@ -322,17 +355,9 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
     expect(rule(phone, ".m-app[data-covered='1'] .m-stage").opacity).toBe('0');
     expect(rule(phone, ".m-app[data-covered='1']::before").display).toBe('none');
     const opaque = /^(#[0-9a-f]{6}|var\(--bg\))$/;
-    for (const surface of ['.m-chrome', '.m-pagedock'])
+    for (const surface of ['.m-chrome', '.m-pickbar', '.m-stage'])
       expect(rule(phone, surface).background, surface).toMatch(opaque);
-    const cards = [
-      '.m-tv',
-      '.m-grow',
-      '.m-mini',
-      '.m-lnote',
-      '.m-nlead',
-      '.m-ncard',
-      '.m-feedlist .feed-row',
-    ];
+    const cards = ['.m-tv', '.m-grow', '.m-lnote', '.m-nlead', '.m-ncard', '.m-feedlist .feed-row'];
     const settings = [
       '.m-srccard',
       '.m-setlist',
@@ -356,12 +381,9 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
     // Held by its lower edge. By its upper one, the buttons of a tall card stayed under the screen.
     expect(hero).toMatchObject({ position: 'sticky', 'align-self': 'end' });
     expect(hero.top).toBeUndefined();
-    expect(hero.bottom).toContain('var(--hero-dock) - 4px');
-    // The room it fills is what the two bars leave.
+    expect(hero.bottom).toBe('calc(max(0px, var(--hero-room) - 300px) - 4px)');
+    // The room it fills is what the bar at the top leaves.
     const px = (value = '') => value.split(' ').map((n) => parseFloat(n) || 0);
-    const [over = 0, , under = 0] = px(rule(phone, `${RAIL} .m-pagedock`).padding);
-    const dock = over + parseFloat(rule(phone, '.m-mvbar').height ?? '') + under;
-    expect(rule(phone, `${RAIL} .m-home:has(> .m-pagedock)`)['--hero-dock']).toBe(`${dock}px`);
     const chrome = parseFloat(rule(phone, `${RAIL} .m-chrome`).height ?? '');
     const gap = px(rule(phone, `${RAIL} .m-lead:has(> .m-today)`).padding)[0] ?? 0;
     const room = rule(phone, `${RAIL} .m-home`)['--hero-room'];
@@ -452,7 +474,6 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
 
 describe('phone stylesheet: Multiview (ez-033)', () => {
   const LAND = ".m-app[data-landscape='1']";
-  const FRAMED = ".m-app[data-framed='1']";
   const height = (css: string, control: string, area = `${control}::after`) => {
     const look = rule(css, control);
     const [top = 0, , bottom = top] = (rule(css, area).inset ?? '').split(' ').map(parseFloat);
@@ -474,10 +495,16 @@ describe('phone stylesheet: Multiview (ez-033)', () => {
     expect(rule(phone, '.m-dockb')['clip-path']).toBeUndefined();
   });
 
-  it('Swap in is 32 px high (28 sideways) and hit in 44', () => {
+  it('a slanted button is 32 px high and hit in 44, and so is Keep on a game that was cut away', () => {
     expect(rule(phone, '.m-slant').height).toBe('32px');
     expect(height(phone, '.m-slant')).toBe(44);
-    expect(height(phone, `${FRAMED} .m-brow .m-slant`)).toBe(44);
+    const keep = rule(phone, '.m-stamp button');
+    const line = parseFloat(
+      /([\d.]+)px/.exec(rule(phone, '.m-tile:not(.r-main) .m-stamp')['font-size'] ?? '')![1]!,
+    );
+    const over = parseFloat(rule(phone, '.m-stamp button::after').inset ?? '');
+    expect(line + 2 * parseFloat(keep.padding ?? '') - 2 * over).toBeGreaterThanOrEqual(42);
+    expect(keep['pointer-events']).toBe('auto');
   });
 
   it('1+3 upright: the program, then one row that one, two or three small games fill', () => {
@@ -495,51 +522,36 @@ describe('phone stylesheet: Multiview (ez-033)', () => {
     expect(rule(phone, `${LAND} .m-tile:not(.r-hidden):not(.r-pip)`)['aspect-ratio']).toBe('auto');
   });
 
-  it('sideways with its controls up, they lie over no game and not over the bench', () => {
-    expect(rule(phone, `${FRAMED} .m-wall`)['margin-bottom']).toBe('var(--m-dock-h)');
-    // As specific as the bar that does lie over the games, and later in the file.
-    expect(rule(phone, `${FRAMED}[data-landscape='1'][data-dock='1']`)['--over-s']).toBe('0px');
-    expect(rule(phone, `${FRAMED} .m-dock`).right).toBe('calc(var(--m-right) + 12px + var(--m-bench-c))');
-    expect(rule(phone, `${FRAMED} .m-dock`).left).toBe('calc(var(--m-left) + var(--m-rail-w))');
-  });
-
-  it('a bench line breaks between its parts, never inside a score', () => {
-    expect(rule(phone, '.m-brow-t small > span')['white-space']).toBe('nowrap');
-  });
-
   it('three games in a row: names and scores fit a third of a phone', () => {
-    const third = (width: number) => (width - 2 * 14 - 2 * 6) / 3;
-    for (const width of [360, 390, 412, 430]) expect(third(width)).toBeLessThan(140);
-    expect(rule(block(phone, '@container (max-width: 140px)'), '.m-tile .m-bug .tm .lg').display).toBe(
+    const third = (width: number) => (width - 2 * 2) / 3;
+    for (const width of [360, 390, 412, 430, 448]) expect(third(width)).toBeLessThan(150);
+    expect(rule(block(phone, '@container (max-width: 150px)'), '.m-tile .m-bug .tm .lg').display).toBe(
       'none',
     );
-    expect(third(320)).toBeLessThan(100);
-    expect(rule(block(phone, '@container (max-width: 100px)'), '.m-tile .m-bug .num').display).toBe('none');
+  });
+
+  it('the tap hint is not drawn over a game’s page or menu, which open inside the board', () => {
+    const z = (selector: string) => Number(rule(phone, selector)['z-index']);
+    // The board is under the hint, and so is everything in it.
+    expect(z('.m-stage')).toBeLessThan(z('.m-hintbar'));
+    expect(rule(phone, '.m-app:has(.m-stage .m-sheet) .m-hintbar').display).toBe('none');
+  });
+
+  it('the smallest tiles: the Keep stamp does not lie on the break label, and It’s back stays', () => {
+    const tiny = block(phone, '@container (max-width: 150px)');
+    expect(rule(tiny, '.m-tile .m-stamp ~ .m-l3.sm > :not(.m-l3-b)').display).toBe('none');
   });
 
   it.each(['.m-l3.sm .m-l3-b', '.m-likely.sm', '.m-finplate button', '.m-note .m-btn'])(
     '%s is hit in at least 44 px on the smallest tiles too',
     (control) => {
-      const tiny = block(phone, '@container (max-width: 140px)');
+      const tiny = block(phone, '@container (max-width: 150px)');
       expect(height(tiny, `.m-tile ${control}`)).toBeGreaterThanOrEqual(44);
     },
   );
 });
 
-describe('phone stylesheet: the player (ez-033)', () => {
-  it('its bar is 64 px, sticks to the top, and its switches are 44 px high', () => {
-    expect(rule(phone, '.m-ptab').height).toBe('64px');
-    expect(rule(phone, '.m-tg').height).toBe('44px');
-    expect(rule(phone, '.m-tg')['clip-path']).toBeUndefined();
-    expect(rule(phone, '.m-fitb')).toMatchObject({ width: '44px', height: '44px' });
-  });
-
-  it('the program has its red line above and below the picture, upright only', () => {
-    const upright = ".m-app:not([data-landscape='1']) .m-wall[data-view='player'] .m-tile.bare.pgm::after";
-    expect(rule(phone, upright)['border-width']).toBe('3px 0');
-    expect(rule(phone, '.m-tile.bare.pgm::after').border).toBe('0');
-  });
-
+describe('phone stylesheet: the director’s queue (ez-033)', () => {
   it('a queue row is a 50 px card with its team’s colour on the edge', () => {
     expect(rule(phone, '.m-queue li button')).toMatchObject({
       'min-height': '50px',

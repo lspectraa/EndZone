@@ -32,7 +32,6 @@ const page = (games: GameView[], { now = NOW, ...over }: Partial<HomeProps> & { 
     sourceCount={0}
     finding={new Set()}
     onPlay={noop}
-    onMultiview={noop}
     onSources={noop}
     onSettings={noop}
     onRetry={noop}
@@ -138,7 +137,7 @@ describe('Recommended today on the phone', () => {
     render(page(DAY));
     await user.click(screen.getByRole('button', { name: 'All games' }));
     await pick(user, 'Status', /^Final$/);
-    await user.click(screen.getByRole('button', { name: 'Back to Live' }));
+    await user.click(screen.getByRole('button', { name: 'Back from All games' }));
     expect(shown()).toHaveLength(4);
     await pick(user, 'Sport', /^NHL$/);
     expect(shown()).toEqual([['This evening 1 game', ['SEVEN']]]);

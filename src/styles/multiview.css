@@ -166,31 +166,16 @@
 .tile .bug .qc {
   flex: 0 1 auto;
 }
-.bug .num {
+/* On the program only (ez-040: the tiles have no numbers). */
+.bug .air {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 12px 0 10px;
-  background: var(--black-plate);
-  color: var(--paper);
-  font: 900 19px var(--f-disp);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-}
-.bug .num em {
-  font: 800 10px var(--f-num);
-  font-style: normal;
+  padding: 0 14px 0 10px;
+  background: var(--tally);
+  color: var(--on-acc);
+  font: 800 11px var(--f-num);
   letter-spacing: 0.1em;
-  background: var(--tally);
-  color: var(--on-acc);
-  padding: 2px 5px;
-}
-.tile.pgm .bug .num {
-  background: var(--tally);
-  color: var(--on-acc);
-}
-.tile.pgm .bug .num em {
-  background: var(--black-plate);
-  color: var(--tally-ink);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
 }
 .bug .tm {
   display: flex;
@@ -202,6 +187,11 @@
   background: linear-gradient(100deg, var(--c), color-mix(in srgb, var(--c) 55%, var(--black-plate)));
   clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   color: var(--monogram-ink);
+}
+/* First in the bug its left edge is straight. */
+.bug > .tm:first-child {
+  margin-left: 0;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
 }
 .bug .tm sup {
   font: 700 10px var(--f-num);
@@ -1195,10 +1185,6 @@
   height: 28px;
   max-width: calc(100% - 64px);
 }
-.tile.s-cmp .bug .num {
-  font-size: 15px;
-  padding: 0 9px 0 7px;
-}
 .tile.s-cmp .bug .tm {
   padding: 0 9px 0 11px;
   gap: 4px;
@@ -1256,10 +1242,6 @@
 .tile.s-tiny .bug .tm .sc {
   font-size: 17px;
   min-width: 15px;
-}
-.tile.s-tiny .bug .num {
-  font-size: 14px;
-  padding: 0 8px 0 6px;
 }
 .tile.s-tiny .bug .qc {
   display: none;

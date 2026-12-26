@@ -36,7 +36,6 @@ function show(
       sourceCount={0}
       finding={new Set()}
       onPlay={noop}
-      onMultiview={noop}
       onSources={noop}
       onSettings={noop}
       onRetry={noop}
@@ -135,37 +134,22 @@ describe('phone Home: the top event before it starts (ez-023)', () => {
   });
 });
 
-describe('phone Home: what the page shows and when (ez-025)', () => {
+describe('phone board: what the page shows and when (ez-025)', () => {
   beforeEach(() => localStorage.clear());
-  const story = () => screen.queryByRole('region', { name: 'The story right now' });
 
-  it.each(['scheduled', 'postponed'] as const)('no score story for a %s game', (status) => {
-    // It said "Tied 0–0" about a game that had not been played.
-    const g = at('soon', 'DDD', { status, startsAt: 1_600_000, awayScore: 0, homeScore: 0, clockLabel: '' });
-    show(snapshot({ games: [g], tiles: [] }));
-    expect(story()).toBeNull();
-    expect(document.body).not.toHaveTextContent('Tied');
+  it('has no second card about the featured game between Headlines and Clips (ez-040)', () => {
+    const g = at('on', 'EEE', { awayScore: 21, homeScore: 24, clockLabel: 'Q2 4:13' });
+    show(snapshot({ games: [g, at('g2', 'BBB', {})], tiles: [tile(0, 'on', { featured: true })] }));
+    expect(screen.queryByRole('region', { name: 'The story right now' })).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(document.body).not.toHaveTextContent(/Situation|Key numbers/i);
   });
 
-  it('tells the story once a game is on, a real tie included', () => {
-    show(snapshot({ games: [at('on', 'EEE', { awayScore: 0, homeScore: 0 })], tiles: [] }));
-    expect(story()).toHaveTextContent('Tied 0–0');
-  });
-
-  it('offers the multiview from the list only when something is on it', async () => {
-    const games = [at('g1', 'AAA', {})];
-    const bar = () => screen.queryByRole('button', { name: /on screen.*Open MV/ });
-    show(snapshot({ games, tiles: [] }));
-    expect(bar()).toBeNull();
-    cleanup();
-    const onMultiview = vi.fn();
-    show(snapshot({ games, tiles: [tile(0, 'g1', { featured: true })] }), null, [0], DEFAULT_SETTINGS, {
-      onMultiview,
-    });
-    // The docked bar (ez-033): how many, and which one is the program.
-    expect(bar()).toHaveTextContent('1on screen · AAA–HOM PGMOpen MV');
-    await userEvent.click(bar()!);
-    expect(onMultiview).toHaveBeenCalledOnce();
+  it('is part of the multiview: it has no way to go there (ez-040)', () => {
+    const tiles = [tile(0, 'g1', { featured: true })];
+    show(snapshot({ games: [at('g1', 'AAA', {})], tiles }), null, [0]);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Multiview');
+    expect(screen.queryByRole('button', { name: /Open MV|^MV ·|on screen ·/ })).toBeNull();
   });
 
   it('groups by League, and by Conference only when a game has one', async () => {
@@ -195,8 +179,9 @@ describe('phone Home: what the page shows and when (ez-025)', () => {
   });
 });
 
-describe('phone Home: finding the way back (ez-033)', () => {
+describe('phone board: finding the way back (ez-033)', () => {
   beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
   const games = [at('g1', 'AAA', { topRank: 1 }), at('g2', 'BBB', { topRank: 2 })];
   const props = {
     snap: snapshot({ games, tiles: [] }),
@@ -205,7 +190,6 @@ describe('phone Home: finding the way back (ez-033)', () => {
     sourceCount: 0,
     finding: new Set<string>(),
     onPlay: noop,
-    onMultiview: noop,
     onSources: noop,
     onSettings: noop,
     onRetry: noop,
@@ -214,29 +198,35 @@ describe('phone Home: finding the way back (ez-033)', () => {
     onFind: noop,
   };
 
-  it('each view comes back where it was scrolled, also after the page was away', async () => {
+  it('each view comes back where it was scrolled, also after News (ez-040)', async () => {
     const place = { current: newLivePlace() };
-    const page = () => document.querySelector<HTMLElement>('.m-page')!;
+    const page = () => document.querySelector<HTMLElement>('.m-stage')!;
     const scroll = (top: number) => {
       page().scrollTop = top;
       page().dispatchEvent(new Event('scroll'));
     };
+    // jsdom has no layout: 600 px of games on screen over the board, and a 52 px top bar that stays.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.matches('.m-home')) return new DOMRect(0, 652 - page().scrollTop, 390, 2000);
+      return new DOMRect(0, 0, 390, this.matches('.m-chrome') ? 52 : 700);
+    });
     const live = (
-      <div className="m-page">
+      <div className="m-stage">
+        <div className="m-chrome" />
         <Home {...props} place={place} />
       </div>
     );
     render(live);
     scroll(400);
     await userEvent.click(screen.getByRole('button', { name: 'All games' }));
-    // A list that opens starts at its top.
-    expect(page().scrollTop).toBe(0);
+    // A list that opens starts at its top, right under the bar: not at the games on screen (ez-040).
+    expect(page().scrollTop).toBe(600);
     scroll(250);
-    await userEvent.click(screen.getByRole('button', { name: 'Back to Live' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back from All games' }));
     expect(page().scrollTop).toBe(400);
     await userEvent.click(screen.getByRole('button', { name: 'All games' }));
     scroll(120);
-    // The player opens over Live, and Back returns.
+    // News takes its place, and Multiview returns.
     cleanup();
     render(live);
     expect(screen.getByRole('heading', { level: 1, name: 'All games' })).toBeInTheDocument();

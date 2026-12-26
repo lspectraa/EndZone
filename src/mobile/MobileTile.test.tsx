@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { game, liveBrk, tile } from '../test/fixtures';
-import type { TileView } from '../types';
+import type { GameView, TileView } from '../types';
 import { MobileTile } from './MobileTile';
 
 const noop = () => undefined;
@@ -46,52 +46,66 @@ function props(t: TileView, over: Partial<Props> = {}): Props {
 
 const fin = { ...liveBrk, state: 'final' as const, muted: true };
 
-describe('MobileTile on the upright player (ez-033)', () => {
-  const player = (t: TileView, over: Partial<Props> = {}) =>
-    render(<MobileTile {...props(t, { role: 'main', bare: true, plain: true, crop: 'fit', ...over })} />);
+describe('the score bug (ez-040)', () => {
+  const bug = () => [...document.querySelectorAll('.m-bug > *')].map((el) => el.className.split(' ')[0]);
+  const main = (over: Partial<GameView>, more: Partial<Props> = {}, t = tile(1, 'g1', { featured: true })) =>
+    render(<MobileTile {...props(t, { role: 'main', game: game('g1', over), ...more })} />);
 
-  it('has its LIVE mark and number, and leaves the score to the card under it', () => {
-    player(tile(4, 'g1'));
-    expect(document.querySelector('.m-tchip')).toHaveTextContent('LiveT5');
-    expect(document.querySelector('.m-bug')).toBeNull();
+  it('has the program mark, the teams and the clock on a football game, and nothing else', () => {
+    main({ sport: 'college_football', situationLabel: '3rd & 4 · CWT 45' });
+    expect(bug()).toEqual(['air', 'tm', 'tm', 'clk']);
+    expect(document.querySelector('.m-bug')).not.toHaveTextContent('3rd & 4');
   });
 
-  it('is not called live when it is not', () => {
-    player(tile(4, 'g1'), { game: game('g1', { status: 'halftime' }) });
-    expect(document.querySelector('.m-tchip')).toHaveTextContent(/^T5$/);
+  it('leaves the down and distance out of the NFL too', () => {
+    main({ sport: 'pro_football', situationLabel: '4th & 1 · IWS 2' });
+    expect(document.querySelector('.m-bug .dd')).toBeNull();
   });
 
-  it('opens the Picture sheet from its corner', () => {
-    const onPicture = vi.fn();
-    player(tile(4, 'g1'), { onPicture });
-    fireEvent.click(screen.getByRole('button', { name: 'Picture: Fit' }));
-    expect(onPicture).toHaveBeenCalledExactlyOnceWith(4);
+  it('keeps the situation of a sport that has no down', () => {
+    main({ sport: 'baseball', situationLabel: '2 outs · Runner on 3rd' });
+    expect(document.querySelector('.m-bug .dd')).toHaveTextContent('2 outs · Runner on 3rd');
   });
 
-  it.each<[string, TileView, Partial<Props>]>([
-    ['a break', tile(4, 'g1', { brk: { ...liveBrk, state: 'break' } }), {}],
-    ['a final', tile(4, 'g1', { brk: fin }), {}],
-    ['a stream without a picture to scale', tile(4, 'g1'), { crop: null }],
-  ])('%s has no Picture button there', (_, t, over) => {
-    player(t, over);
-    expect(screen.queryByRole('button', { name: /^Picture/ })).toBeNull();
+  it.each(['main', 'bench', 'grid'] as const)('never has the tile’s number (%s)', (role) => {
+    main({ awayScore: 21, homeScore: 24, clockLabel: 'Half' }, { role }, tile(6, 'g1', { featured: true }));
+    expect(document.querySelector('.m-bug .num')).toBeNull();
+    expect(document.querySelector('.m-bug')).not.toHaveTextContent('7');
   });
 
-  it('sideways, and everywhere else, it keeps its score bug', () => {
-    player(tile(4, 'g1'), { plain: false });
-    expect(document.querySelector('.m-tchip')).toBeNull();
-    expect(document.querySelector('.m-bug .tm')).toHaveTextContent(/CWT17$/);
+  it('names the program only among other games', () => {
+    main({}, { bare: true });
+    expect(document.querySelector('.m-bug .air')).toBeNull();
+    expect(document.querySelectorAll('.m-bug .tm')).toHaveLength(2);
+  });
+});
+
+describe('a game the director just brought in (ez-040)', () => {
+  it('has the way back on its own picture, and no message at the bottom', () => {
+    const onKeepOut = vi.fn();
+    const onTap = vi.fn();
+    const over = { promoted: true, keep: 'Keep MVU–GBU', onKeepOut, onTap };
+    const { rerender } = render(<MobileTile {...props(tile(0, 'g1'), over)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep MVU–GBU' }));
+    expect(onKeepOut).toHaveBeenCalledOnce();
+    expect(onTap).not.toHaveBeenCalled();
+    rerender(<MobileTile {...props(tile(0, 'g1'), { ...over, keep: null })} />);
+    expect(screen.queryByRole('button', { name: /^Keep/ })).toBeNull();
+    expect(document.querySelector('.m-stamp')).toHaveTextContent('Director · in');
   });
 });
 
 describe('the scorebug switch (ez-033)', () => {
-  it('off, a tile has its number and no score; the program is still named', () => {
+  it('off, a tile has no score; the program is still named', () => {
     render(<MobileTile {...props(tile(2, 'g1', { featured: true }), { role: 'main', scorebug: false })} />);
-    expect(document.querySelector('.m-bug .num')).toHaveTextContent('3');
-    expect(document.querySelector('.m-bug')).toHaveTextContent('PGM');
-    expect(document.querySelector('.m-bug .tm')).toBeNull();
+    expect(document.querySelector('.m-bug')).toHaveTextContent(/^PGM$/);
     // A screen reader is told the score either way.
     expect(screen.getByRole('button', { name: /^Tile 3:.*17/ })).toBeInTheDocument();
+  });
+
+  it('off, another tile has nothing over its picture at all', () => {
+    render(<MobileTile {...props(tile(2, 'g1'), { scorebug: false })} />);
+    expect(document.querySelector('.m-bug')).toBeNull();
   });
 });
 

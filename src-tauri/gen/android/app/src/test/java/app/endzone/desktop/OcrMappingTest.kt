@@ -47,8 +47,10 @@ class OcrMappingTest {
   @Test
   fun bandSizesMatchTheShellLimits() {
     assertTrue(OcrMapping.validSize(1280, 800))
+    // The second read of a band is twice as large.
+    assertTrue(OcrMapping.validSize(2560, 1600))
     assertTrue(OcrMapping.validSize(8, 8))
-    assertFalse(OcrMapping.validSize(1281, 100))
+    assertFalse(OcrMapping.validSize(2561, 100))
     assertFalse(OcrMapping.validSize(100, 7))
   }
 }

@@ -1,4 +1,7 @@
-/** Where the landscape tap pill sits: the centre of one tile, 12 px above its bottom edge. */
+/**
+ * Where the tap pill sits: the middle of one tile, clear of the score bug at the top and the break strip
+ * at the bottom (ez-040).
+ */
 export interface HintRect {
   x: number;
   y: number;
@@ -15,7 +18,7 @@ export interface HintAnchor {
 export function hintAnchor(rect: HintRect): HintAnchor {
   return {
     x: rect.x + rect.width / 2,
-    y: rect.y + rect.height - 12,
+    y: rect.y + rect.height / 2,
     maxW: rect.width * 0.6,
   };
 }

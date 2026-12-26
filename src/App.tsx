@@ -41,6 +41,7 @@ import { channelAddedText, channelKey } from './lib/channels';
 import { useChannelTiles } from './lib/useChannelTiles';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
+import { loadSettings } from './lib/loadSettings';
 import { leagueMatchup } from './lib/sportTabs';
 import {
   autoBoard,
@@ -465,16 +466,19 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     const id = `local-${toastSeq.current}`;
     setLocalToasts((t) => [{ id, text }, ...t].slice(0, 5));
   }, []);
-  useEffect(() => {
-    void bridge
-      .getSettings()
-      .then((s) => {
-        settingsRef.current = s;
-        setSettings(s);
-        setSettingsReady(true);
-      })
-      .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
-  }, [bridge, toast]);
+  useEffect(
+    () =>
+      loadSettings(
+        bridge,
+        (s) => {
+          settingsRef.current = s;
+          setSettings(s);
+          setSettingsReady(true);
+        },
+        toast,
+      ),
+    [bridge, toast],
+  );
   // Leaving step 8 drops its try-box readout, so arriving (RB from step 7 included) shows Waiting.
   const setupStepWas = useRef(setupStep);
   useEffect(() => {
@@ -903,7 +907,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // #19: Esc on a focused Controls tab tucks it and puts focus back on the grid. Active only
   // while focus is inside that tab, so B / Esc elsewhere keeps its usual order.
   useBackLayer(screen === 'watch' && tabFocused, dismissFocusedTab, BACK.dockTab);
-  useBackLayer(screen === 'watch' && snap?.pinned != null, () => void send({ type: 'unpin' }), BACK.player);
+  useBackLayer(screen === 'watch' && snap?.pinned != null, () => void send({ type: 'unpin' }), BACK.oneGame);
   useBackLayer(screen === 'feeds', backToNews, BACK.feeds);
   useBackLayer(trailLen > 0 && screen !== 'feeds', backScreen, BACK.tab);
 

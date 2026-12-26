@@ -12,9 +12,9 @@ import { selectable, statusLine } from '../lib/view';
 import { tileOf, watchOff, watchState, watchWords, type WatchState } from '../lib/watch';
 import { Icon, Sheet, type IconName } from '../parts';
 
-/** What a game on Live can do on the phone. */
+/** What a game on the board can do on the phone. */
 export interface LiveActions {
-  /** Watch a tile full screen. */
+  /** Make this tile the program and show the games. */
   onOpenTile: (tile: number) => void;
   /** Find a stream and watch it (the one tap on Watch). */
   onPlay: (g: GameView) => void;
@@ -24,7 +24,7 @@ export interface LiveActions {
   onMore: (g: GameView) => void;
 }
 
-/** The phone's own Live context: what is on screen and which games are being looked up. */
+/** The board's context: what is on screen and which games are being looked up. */
 export interface LiveCtx {
   snap: UiSnapshot;
   shown: number[];
@@ -56,6 +56,7 @@ export function WatchButton({
   const state = watchState(g, {
     tiles: c.snap.tiles,
     now: c.snap.now,
+    shown: c.shown,
     finding: c.finding,
     atStart: option,
   });
@@ -66,7 +67,7 @@ export function WatchButton({
     else if (s.kind === 'add_feed') option?.toggle();
     else if (s.kind === 'details') c.a.onDetails(g);
   };
-  // The hero says "Watch · T1" on one line. Its other states keep their small words beside it.
+  // The hero says "Watch" alone. Its other states keep their small words beside it.
   const small = wide && state.kind === 'watch' ? null : words.sub;
   return (
     <button
@@ -201,7 +202,7 @@ interface MoreItem {
 
 /**
  * The `…` menu of a game (ez-033): everything the card used to carry beside its button. Switch stream
- * and the two stars, the multiview without leaving Live, picking several games, and the game page.
+ * and the two stars, on and off the screen from here, picking several games, and the game page.
  */
 export function GameMore({
   g,
@@ -221,10 +222,10 @@ export function GameMore({
   full: boolean;
   /** Another stream for the game on this tile. */
   onSwitch: (tile: number) => void;
-  /** Put a tile on screen, or take it off, without leaving Live. */
+  /** Put a tile on screen, or take it off. The page stays where it is. */
   onAdd: (tile: number) => void;
   onRemove: (tile: number) => void;
-  /** Find a stream and put it on screen, without leaving Live. */
+  /** Find a stream and put it on screen. The page stays where it is. */
   onFind: (g: GameView) => void;
   onSelect: (g: GameView) => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
@@ -256,7 +257,7 @@ export function GameMore({
     items.push({
       id: 'remove',
       label: 'Remove from Multiview',
-      sub: `Takes tile ${tile.index + 1} off screen`,
+      sub: 'Takes it off screen',
       icon: 'remove',
       run: () => onRemove(tile.index),
     });
@@ -264,7 +265,7 @@ export function GameMore({
     items.push({
       id: 'add',
       label: 'Add to Multiview',
-      sub: `Puts tile ${tile.index + 1} on screen · you stay on Live`,
+      sub: 'Puts it on screen · you stay here',
       icon: 'plus',
       run: () => onAdd(tile.index),
     });
@@ -272,7 +273,7 @@ export function GameMore({
     items.push({
       id: 'add',
       label: 'Add to Multiview',
-      sub: state.kind === 'finding' ? 'Finding a stream…' : 'Finds a stream · you stay on Live',
+      sub: state.kind === 'finding' ? 'Finding a stream…' : 'Finds a stream · you stay here',
       icon: 'plus',
       run: () => onFind(g),
       disabled: state.kind === 'finding',

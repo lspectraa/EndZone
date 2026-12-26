@@ -58,7 +58,8 @@ export function useAddAtStart({
    * which the snapshot may not show yet.
    */
   free: (snap: UiSnapshot, placed: ReadonlySet<number>) => number | null;
-  toast: (text: string) => void;
+  /** `failed`: it did not work. The phone shows only those messages. */
+  toast: (text: string, failed?: boolean) => void;
   /** The stream is on its tile (the phone still has to put it on screen). */
   onAdded?: (game: GameView, tile: number) => void;
 }): StartAdds {
@@ -131,13 +132,13 @@ export function useAddAtStart({
           if (again) tried.current.add(g.id);
           else unmark(g.id);
           fail(g, text);
-          latest.current.toast(text);
+          latest.current.toast(text, true);
         }
       }
     } finally {
       running.current = false;
     }
-    if (busy.length > 0) latest.current.toast(busyText(busy));
+    if (busy.length > 0) latest.current.toast(busyText(busy), true);
   }, [unmark]);
 
   useEffect(() => {

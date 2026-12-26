@@ -24,7 +24,10 @@ const external: Partial<TileView> = {
 
 describe('one Watch button for each game', () => {
   it('watches the tile that has its stream, on screen or not', () => {
-    expect(state({}, { tiles: [tile(2, 'g1')] })).toEqual({ kind: 'watch', tile: 2 });
+    const tiles = [tile(2, 'g1')];
+    expect(state({}, { tiles })).toEqual({ kind: 'watch', tile: 2, on: false });
+    expect(state({}, { tiles, shown: [0, 1] })).toEqual({ kind: 'watch', tile: 2, on: false });
+    expect(state({}, { tiles, shown: [2] })).toEqual({ kind: 'watch', tile: 2, on: true });
   });
 
   it('finds a stream when no tile has one', () => {
@@ -74,6 +77,7 @@ describe('one Watch button for each game', () => {
       expect(state(later, { tiles: [tile(3, 'g1')], atStart: { on: true } })).toEqual({
         kind: 'watch',
         tile: 3,
+        on: false,
       });
     });
 
@@ -111,8 +115,13 @@ describe('what the button says', () => {
   const words = (s: WatchState) => watchWords(s, g, NOW);
 
   it('uses the words of the locked design', () => {
-    expect(words({ kind: 'watch', tile: 0 })).toMatchObject({ icon: 'play', main: 'T1', sub: 'Watch' });
-    expect(words({ kind: 'watch', tile: 0 }).wide).toBe('Watch · T1');
+    const [off, on] = [
+      words({ kind: 'watch', tile: 0, on: false }),
+      words({ kind: 'watch', tile: 0, on: true }),
+    ];
+    expect(off).toMatchObject({ icon: 'play', main: 'Watch', sub: 'Ready', wide: 'Watch' });
+    // Not the tile's number (ez-040): whether it is on screen.
+    expect(on).toMatchObject({ icon: 'play', main: 'Watch', sub: 'On screen', wide: 'Watch' });
     expect(words({ kind: 'find' })).toMatchObject({ icon: 'play', main: 'Watch', sub: 'Auto-find' });
     expect(words({ kind: 'finding' })).toMatchObject({ main: 'Finding…', sub: null });
     expect(words({ kind: 'add_feed', on: false })).toMatchObject({
@@ -137,7 +146,8 @@ describe('what the button says', () => {
 
   it('gives each state a name that says which game it is for', () => {
     const states: WatchState[] = [
-      { kind: 'watch', tile: 1 },
+      { kind: 'watch', tile: 1, on: true },
+      { kind: 'watch', tile: 1, on: false },
       { kind: 'find' },
       { kind: 'finding' },
       { kind: 'add_feed', on: false },
@@ -148,7 +158,8 @@ describe('what the button says', () => {
       { kind: 'details', final: false },
     ];
     expect(states.map((s) => words(s).name)).toEqual([
-      'Watch CWT–IWS, tile 2',
+      'Watch CWT–IWS, on screen',
+      'Watch CWT–IWS, stream ready',
       'Watch CWT–IWS, auto-find a stream',
       'Finding a stream for CWT–IWS',
       'Add feed at game start: CWT–IWS, 7:00 PM',
@@ -158,6 +169,6 @@ describe('what the button says', () => {
       'Box score for CWT–IWS',
       'Game details for CWT–IWS, postponed',
     ]);
-    expect(states.map(watchOff)).toEqual([false, false, true, false, false, true, true, false, false]);
+    expect(states.map(watchOff)).toEqual([false, false, false, true, false, false, true, true, false, false]);
   });
 });

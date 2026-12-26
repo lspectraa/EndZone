@@ -239,7 +239,7 @@ describe('useFollowList: as games start', () => {
     expect(t.on()).toHaveLength(8);
     t.none.add('new');
     await t.push({ games: [live('new', 1), ...seven.slice(0, 6), seven[6]!] });
-    expect(t.toast).toHaveBeenLastCalledWith('NEW–X started · not opened · No stream found');
+    expect(t.toast).toHaveBeenLastCalledWith('NEW–X started · not opened · No stream found', true);
     await t.push();
     await t.push();
     // The game that made way goes back on.
@@ -688,7 +688,7 @@ describe('useFollowList beside Add at game start (ez-020)', () => {
     const t = setup([later('mark', 9)], { most: 1, mine: ['u'] });
     await t.start(ON_NOW);
     await t.push({ games: [live('mark', 9)] });
-    expect(t.toast).toHaveBeenLastCalledWith('MARK–X started · every tile is busy');
+    expect(t.toast).toHaveBeenLastCalledWith('MARK–X started · every tile is busy', true);
     expect(t.on()).toEqual(['u']);
   });
 });

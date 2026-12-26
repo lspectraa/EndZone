@@ -6,8 +6,10 @@
 //! requires both that read and a patch that held still. Other targets leave the read
 //! empty, and the core's built-in reader is used.
 //!
-//! On Android a failed or slow read (3 s) falls back to the core reader instead of skipping
-//! the frame, and five failures in a row switch the system read off for a minute.
+//! On Android a failed or slow read (3 s) skips the frame, as on Windows and macOS, and five
+//! failures in a row rest the system read for 15 s. The core's reader never stands in for it:
+//! that reader sees the 416-wide motion sample, where `6:46` came out as `:7`, and those times put
+//! false clocks and false commercials on the phone while ML Kit was failing (ez-040).
 //!
 //! A Windows PC with no OCR language installed has no text engine. Its frames go to the core
 //! reader too, and the engine is not looked for again for a minute (a language may be added
@@ -16,7 +18,8 @@
 //! Under a minute the scorebug writes `:51`. Windows OCR often misses that clock on the
 //! bottom band at its captured size, while the play clock beside it (`40`) is read. When the
 //! first read has no clock, the band is read again at twice the size, nearest neighbour, and
-//! only a clock word from that read is kept. A bare number is not a clock.
+//! only a clock word from that read is kept. A bare number is not a clock. Android does the same
+//! for a band that has a number on it.
 
 use endzone_core::breaks::picture::ScreenWord;
 use endzone_core::engine::OcrSample;
@@ -34,8 +37,8 @@ pub(crate) enum Outcome {
         allow(dead_code)
     )]
     Failed,
-    /// This build or PC has no system text engine (Windows: no OCR language installed), or,
-    /// on Android, it is resting after failures. The core's built-in reader takes the frame.
+    /// This build or PC has no system text engine (Windows: no OCR language installed). The
+    /// core's built-in reader takes the frame.
     Unavailable,
 }
 
@@ -69,19 +72,8 @@ pub(crate) fn recognize(sample: &OcrSample) -> Outcome {
     }
     #[cfg(target_os = "android")]
     {
-        use std::sync::Mutex;
-        static BREAKER: Mutex<Breaker> = Mutex::new(Breaker::new());
-        let lock = || BREAKER.lock().unwrap_or_else(|e| e.into_inner());
-        if !lock().allow(mono_ms()) {
-            return Outcome::Unavailable;
-        }
-        let out = recognize_sample(sample);
-        lock().record(!matches!(out, Outcome::Failed), mono_ms());
-        match out {
-            // The core's own reader still looks at the frame.
-            Outcome::Failed => Outcome::Unavailable,
-            other => other,
-        }
+        static BREAKER: std::sync::Mutex<Breaker> = std::sync::Mutex::new(Breaker::new());
+        read_or_rest(&BREAKER, mono_ms, || recognize_sample(sample))
     }
     #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
     {
@@ -276,13 +268,13 @@ fn scale_up(gray: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize, f32) {
     (out, nw, nh, 2.0)
 }
 
-/// Second Windows read of a band that came back with no clock. Nearest neighbour, so the
-/// doubled strokes stay the same pixels the first read saw.
+/// Second read (Windows and Android) of a band that came back with no clock. Nearest neighbour,
+/// so the doubled strokes stay the same pixels the first read saw.
 /// ADR-007: the game clock decides. See docs/adr/ADR-007-break-detector.md
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "android", test))]
 const OCR_RETRY_SCALE: f32 = 2.0;
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "android", test))]
 fn nearest_twice(gray: &[u8], w: usize, h: usize) -> Option<(Vec<u8>, usize, usize)> {
     if w == 0 || h == 0 || gray.len() != w.saturating_mul(h) {
         return None;
@@ -302,13 +294,54 @@ fn nearest_twice(gray: &[u8], w: usize, h: usize) -> Option<(Vec<u8>, usize, usi
     Some((out, nw, nh))
 }
 
+/// Android's second read, as on Windows, for a band that has a number and no clock. A band with
+/// no number has no scorebug on it, and the phone does not spend a read there.
+#[cfg(any(target_os = "android", test))]
+fn add_missed_clock<E>(
+    words: &mut Vec<RawWord>,
+    gray: &[u8],
+    w: usize,
+    h: usize,
+    read: impl FnOnce(&[u8], usize, usize) -> Result<Vec<RawWord>, E>,
+) {
+    let has_number = |t: &str| t.chars().any(|c| c.is_ascii_digit());
+    if !words.iter().any(|word| has_number(&word.text))
+        || words.iter().any(|word| looks_like_clock(&word.text))
+    {
+        return;
+    }
+    let Some((big, bw, bh)) = nearest_twice(gray, w, h) else {
+        return;
+    };
+    // The first read stands when this one fails.
+    let Ok(again) = read(&big, bw, bh) else {
+        return;
+    };
+    words.extend(
+        again
+            .into_iter()
+            .filter(|word| looks_like_clock(&word.text))
+            .map(|word| RawWord {
+                text: word.text,
+                x: word.x / OCR_RETRY_SCALE,
+                y: word.y / OCR_RETRY_SCALE,
+                w: word.w / OCR_RETRY_SCALE,
+                h: word.h / OCR_RETRY_SCALE,
+            }),
+    );
+}
+
 /// A clock word: `:51`, `.51`, `0:51`, `12:34`, `8.52`. Bare seconds are a play clock or a
-/// score until a colon is there, so `40` does not count.
-#[cfg(any(windows, test))]
+/// score until a colon is there, so `40` does not count. A colon with one digit after it is a
+/// clock that was only partly read.
+#[cfg(any(windows, target_os = "android", test))]
 fn looks_like_clock(text: &str) -> bool {
     let t = text.trim();
     if let Some(rest) = t.strip_prefix(':').or_else(|| t.strip_prefix('.')) {
-        return short_clock_secs(rest);
+        return rest.len() >= 2 && short_clock_secs(rest);
+    }
+    if t.split_once(':').is_some_and(|(_, rest)| rest.len() < 2) {
+        return false;
     }
     let Some((mins, rest)) = t.split_once(':').or_else(|| t.split_once('.')) else {
         return false;
@@ -319,7 +352,7 @@ fn looks_like_clock(text: &str) -> bool {
     short_clock_secs(rest)
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "android", test))]
 fn short_clock_secs(rest: &str) -> bool {
     let secs = match rest.split_once('.') {
         Some((secs, frac)) if frac.len() == 1 && frac.chars().all(|c| c.is_ascii_digit()) => secs,
@@ -457,7 +490,8 @@ struct Breaker {
 #[cfg(any(target_os = "android", test))]
 impl Breaker {
     const FAILS: u32 = 5;
-    const OFF_MS: u64 = 60_000;
+    /// Short: no frame is looked at while the reader rests.
+    const OFF_MS: u64 = 15_000;
 
     const fn new() -> Self {
         Self {
@@ -481,6 +515,22 @@ impl Breaker {
             self.open_until = now_ms.saturating_add(Self::OFF_MS);
         }
     }
+}
+
+/// One read behind the breaker. A failed read and a resting reader both skip the frame.
+#[cfg(any(target_os = "android", test))]
+fn read_or_rest(
+    breaker: &std::sync::Mutex<Breaker>,
+    now_ms: impl Fn() -> u64,
+    read: impl FnOnce() -> Outcome,
+) -> Outcome {
+    let lock = || breaker.lock().unwrap_or_else(|e| e.into_inner());
+    if !lock().allow(now_ms()) {
+        return Outcome::Failed;
+    }
+    let out = read();
+    lock().record(!matches!(out, Outcome::Failed), now_ms());
+    out
 }
 
 /// When to look for a missing system text engine again (Windows: no OCR language installed).
@@ -533,14 +583,10 @@ mod platform {
 
     pub(super) fn read_band(gray: &[u8], w: usize, h: usize) -> Result<Vec<RawWord>, ()> {
         let (pixels, sw, sh, scale) = super::scale_up(gray, w, h);
-        let args = serde_json::json!({
-            "width": sw,
-            "height": sh,
-            "gray": super::encode_b64(&pixels),
-        });
-        let answer = crate::mobile::android::recognize(args, TIMEOUT)?;
-        let mut found = super::parse_words(&answer);
-        if scale != 1.0 {
+        let mut found = recognize_pixels(&pixels, sw, sh)?;
+        if scale == 1.0 {
+            super::add_missed_clock(&mut found, gray, w, h, recognize_pixels);
+        } else {
             for word in &mut found {
                 word.x /= scale;
                 word.y /= scale;
@@ -549,6 +595,16 @@ mod platform {
             }
         }
         Ok(found)
+    }
+
+    fn recognize_pixels(gray: &[u8], w: usize, h: usize) -> Result<Vec<RawWord>, ()> {
+        let args = serde_json::json!({
+            "width": w,
+            "height": h,
+            "gray": super::encode_b64(gray),
+        });
+        let answer = crate::mobile::android::recognize(args, TIMEOUT)?;
+        Ok(super::parse_words(&answer))
     }
 }
 
@@ -774,8 +830,9 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_b64, encode_b64, looks_like_clock, nearest_twice, parse_words, place_word,
-        recognize_with, BandError, Breaker, EngineRest, Outcome, RawWord, OCR_RETRY_SCALE,
+        add_missed_clock, decode_b64, encode_b64, looks_like_clock, nearest_twice, parse_words,
+        place_word, read_or_rest, recognize_with, BandError, Breaker, EngineRest, Outcome, RawWord,
+        OCR_RETRY_SCALE,
     };
 
     #[test]
@@ -790,6 +847,78 @@ mod tests {
         assert!(!looks_like_clock("51"));
         assert!(!looks_like_clock("2ND"));
         assert!(!looks_like_clock("11-2"));
+        // A partly read clock is not one either, so the second read still looks for it.
+        assert!(!looks_like_clock(":7"));
+        assert!(!looks_like_clock("6:4"));
+        assert!(looks_like_clock(":7.3"));
+        assert!(looks_like_clock("7.3"));
+    }
+
+    /// The real-phone report (ez-040): with ML Kit failing on every frame, the 416-wide sample
+    /// went to the core's reader, which put `0:07` on a picture showing `6:46`.
+    #[test]
+    fn a_phone_read_that_fails_skips_the_frame_as_on_a_pc() {
+        let breaker = std::sync::Mutex::new(Breaker::new());
+        let mut reads = 0;
+        for _ in 0..8 {
+            let out = read_or_rest(
+                &breaker,
+                || 1_000,
+                || {
+                    reads += 1;
+                    Outcome::Failed
+                },
+            );
+            assert!(matches!(out, Outcome::Failed), "never the core's reader");
+        }
+        assert_eq!(reads, 5, "then it rests, and still skips");
+        let out = read_or_rest(&breaker, || 16_000, || Outcome::Words(Vec::new()));
+        assert!(matches!(out, Outcome::Words(_)));
+    }
+
+    fn raw(text: &str, x: f32) -> RawWord {
+        RawWord {
+            text: text.into(),
+            x,
+            y: 4.0,
+            w: 20.0,
+            h: 8.0,
+        }
+    }
+
+    #[test]
+    fn the_phone_reads_a_band_twice_when_the_clock_is_missing() {
+        let band = [0u8; 64 * 16];
+        let big = |gray: &[u8], w: usize, h: usize| {
+            assert_eq!((gray.len(), w, h), (128 * 32, 128, 32));
+            Ok::<_, ()>(vec![raw("6:46", 80.0), raw("24", 100.0)])
+        };
+        let mut words = vec![raw("MIA", 0.0), raw("7", 20.0)];
+        add_missed_clock(&mut words, &band, 64, 16, big);
+        let texts: Vec<_> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["MIA", "7", "6:46"],
+            "only the clock is taken from it"
+        );
+        let clock = &words[2];
+        assert_eq!(
+            (clock.x, clock.y, clock.w, clock.h),
+            (40.0, 2.0, 10.0, 4.0),
+            "in the band's own pixels"
+        );
+        // A clock that was read, a band with no number and a failed second read stay as they are.
+        let never =
+            |_: &[u8], _: usize, _: usize| -> Result<Vec<RawWord>, ()> { panic!("no second read") };
+        let mut words = vec![raw("7", 0.0), raw("6:46", 20.0)];
+        add_missed_clock(&mut words, &band, 64, 16, never);
+        let mut words = vec![raw("ESPN", 0.0)];
+        add_missed_clock(&mut words, &band, 64, 16, never);
+        let mut words = vec![raw("7", 0.0)];
+        add_missed_clock(&mut words, &band, 64, 16, |_, _, _| {
+            Err::<Vec<RawWord>, ()>(())
+        });
+        assert_eq!(words.len(), 1);
     }
 
     #[test]
@@ -910,7 +1039,7 @@ mod tests {
     }
 
     #[test]
-    fn five_failures_rest_the_system_read_for_a_minute() {
+    fn five_failures_rest_the_system_read_for_a_while() {
         let mut b = Breaker::new();
         assert!(b.allow(0));
         for _ in 0..4 {
@@ -922,8 +1051,8 @@ mod tests {
             b.record(false, 2_000);
         }
         assert!(!b.allow(2_000));
-        assert!(!b.allow(61_999));
-        assert!(b.allow(62_000));
+        assert!(!b.allow(16_999));
+        assert!(b.allow(17_000));
     }
 
     fn two_band_sample() -> endzone_core::engine::OcrSample {

@@ -241,13 +241,17 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Streams with no data show the tiles plus a toast that points to Settings.
   - Live tiles currently run **data-only** break detection, because the scorebug matcher has no
     frame sampler from the players yet.
+- **State first (ez-040).** `startup.rs` is a plugin whose setup hook manages `AppState` and `DisplayState`.
+  Tauri builds the windows between the plugins' hooks and the app's `.setup()`, so state managed in `.setup()`
+  can be missing when the page's first command arrives, and on Android it was. The page asks for its settings
+  until it has them (`src/lib/loadSettings.ts`).
 - **Loop.** A background thread asks the runtime for due jobs every `min(commercial check, 1 s)`
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   A picture sample (`observe_frame`) ticks the engine too, but its snapshot is emitted only
   when the tick changed something the viewer acts on (`UiSnapshot::decisions_differ`: a break
   call, a mute, a cut, a toast, the phone's screens); an early or quiet sample emits nothing,
   and the loop's next pass carries the clock text (ez-006).
-  Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
+  Errors become rate-limited toasts (`ToastKind::Error`) with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
 - **Commands** mirror `src/bridge/types.ts` and the phone bridge (46, the `COMMANDS` list in
   `build.rs`):
@@ -367,7 +371,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: favorite
   sports and extra scoreboards, plus the college board while no sport is picked, as that is what
   the ESPN adapter polls) with no games today show an "off" chip and a collapsed strip.
-- **Dynamic background (ez-026).** The picture behind the Live page, on desktop and phone, and behind
+- **Dynamic background (ez-026).** The picture behind the desktop's Live page and the phone's board, and behind
   the phone's News, Manage feeds and Settings (ez-033), in inline SVG and CSS. `src/lib/backdrop.ts`
   has the rules and no DOM: a game gives a scene (sport, slate state, two edge colours),
   `featuredGame` picks the game a list stands for by the hero's own rule, and `showScene` keeps it to
@@ -383,7 +387,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   anything with a gradient or the grain again when it inherits a new one. `glowColor` changes a
   team's colour in two cases: a dark one is brightened until it shows, and white is toned down so
   small text keeps 4.5:1. The phone's other pages have no games to follow, so `steadyScene`
-  (`src/mobile/lib/scene.ts`) gives them the picture at the top of Live, or of the sport picked in News,
+  (`src/mobile/lib/scene.ts`) gives them the picture at the top of the board, or of the sport picked in News,
   and they keep it (`PageBackdrop`, with a little more scrim for their small text). The phone's battery
   saver (`NativeState.powerSave`) keeps it still, as reduced motion does. `Settings.dynamicBackground`
   (core `Prefs::dynamic_background`, on by default) turns it off, and then nothing of it is rendered.
@@ -503,26 +507,31 @@ ADR-012; build and run steps in [`android.md`](android.md).
   add / remove are engine commands. The desktop never turns it on, so its snapshot has no
   `slots`. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser preview mirrors the
   commands approximately over the recorded frames (`src/bridge/browserSlots.ts`).
-- **Screens (ez-033).** Three tabs, Live, Multiview and News, along the bottom, or on a 60 px rail
-  sideways (`LandscapeRail.tsx`). Settings is not a tab: the gear opens it as a page over any of them, and
-  the tabs stay. `MobileApp.tsx` is the orchestrator. `chrome.tsx` is what every page shares, all of it
-  opaque: the top bar, one rail of chips under it, section heads and the docked "on screen" bar.
-  `stage.tsx` has the one persistent wall, ordered with CSS `order` so streams never remount, the quick
-  controls, the tabs and the toast lane; `MobileTile.tsx` a tile's player and overlays; `Bench.tsx` the
-  games that wait off screen (`lib/bench.ts`); `Player.tsx` the bar, the score and the switches of the
-  player; `overlays.tsx` the Controls sheet, the tile menu and the swap sheet. `screens/` has Live, with All
-  games as a view of its own, News, Manage feeds and Settings. Tokens in `src/theme/mobile.css`, layout in
-  `src/styles/mobile.css`. The stage ends above the nav, dock and toast lane, so the toast, the
-  final card and the dock never overlap. Sideways the dock lies over the wall, so what a bottom game
-  shows at its lower edge moves up by `--m-lift`. With the controls up in 1+3 the rail, the bench and the
-  dock stand beside the games instead (`data-framed`). With a sheet, a menu or Settings open the toast
-  lane sits on top of it (`data-over`), and presses go through it.
+- **One Multiview (ez-040).** Two tabs, Multiview and News, along the bottom while the phone is upright.
+  Multiview is the games and, under them, the board (`screens/Home.tsx`, with All games as a view of its own).
+  Settings is not a tab: the gear opens it as a page, and the tabs stay. `MobileApp.tsx` is the orchestrator.
+  `stage.tsx` has the one persistent wall, ordered with CSS `order` so streams never remount, the four quick
+  controls, the tabs and the error lane; `MobileTile.tsx` a tile's player and overlays; `overlays.tsx` the
+  Controls sheet, the tile menu and the swap sheet; `chrome.tsx` the opaque top bar, the rail of chips under
+  it and section heads. There is no page for one stream: a double tap shows one game on the wall, and the
+  others keep their players. Tokens in `src/theme/mobile.css`, layout in `src/styles/mobile.css`.
+- **Sideways (ez-040).** With a game on screen the wall is the whole screen, the page can't scroll, and there
+  is no navigation. The controls take their own strip under the wall for as long as they are up. With no game
+  on screen, and in News and Settings, the board or page is beside a 60 px rail (`LandscapeRail.tsx`).
+- **Layouts (ez-040).** `prefs.layouts` has one choice for `portrait` and one for `landscape`: `auto` (the
+  default), `single`, `1p3` or `grid`. `resolveLayout` in `src/mobile/lib/tileSlots.ts` turns it into the wall
+  for the number of games on. The core is told to play one game only when both are `single` (`capacityFor`), so
+  turning the phone never stops a stream.
+- **What the phone says (ez-040).** The lane at the bottom is for errors: the app's own (`fail`) and the
+  engine's `ToastKind::Error`. The engine's other toasts are not shown, and what went well is in a
+  screen-reader-only live region (`say`). A promotion is a stamp on its tile, with Keep on it for 8 s. With a
+  sheet, a menu or Settings open the lane sits on top of it (`data-over`), and presses go through it.
 - **One button on a game (ez-033).** `watchState` (`src/mobile/lib/watch.ts`) says what it does, in the lists,
   on the featured game and on the game's page: play the tile that has the stream, find a stream and play
   it, mark Add at game start (ez-020), or open the page. `beforeStart` (ez-035) and `unplayable` still
   decide what is held back. `GameCard.tsx` draws it with the `…` menu, which has everything else: put it on
-  screen and stay on Live, select several, switch its stream, favorite a team. When two games are being
-  found, the last one asked for opens the player.
+  screen or take it off, select several, switch its stream, favorite a team. Watch makes the game the program
+  and scrolls up to the wall. When two games are being found, the last one asked for is the program.
 - **Settings on the phone (ez-033).** `src/mobile/lib/settingsPages.ts` lists six groups; a group's pages are one
   rail of chips. `PAGE_SECTION` says which page is one of the desktop's sections, the others are in
   `screens/Settings.tsx`. A link in a shared section goes through `pageOfSection`. Breaks & display is not
@@ -537,7 +546,8 @@ ADR-012; build and run steps in [`android.md`](android.md).
   has the battery saver (`powerSave`), and a `power_save` event says when it changes.
 - **Scorebug OCR.** `ocr.rs` sends the same bands to `ScorebugOcrPlugin.kt` (ML Kit, bundled
   Latin model) through the inline plugin `endzone-ocr`, with a 3 s limit; on Android a failed
-  read falls back to the core reader and five failures rest the reader for 60 s.
+  read skips the frame and five in a row rest the reader for 15 s (ez-040, ADR-007). The core reader is not
+  used there. R8 must keep the constructors of ML Kit's `ComponentRegistrar`s (`proguard-rules.pro`).
 - **Network.** Cleartext and mixed content allowed (network security config: all domains,
   system + user CAs; owner decision). The shell's own requests use rustls with the bundled
   `webpki-root-certs` plus the phone's `AndroidCAStore` (system and user-added CAs, read once
@@ -596,8 +606,8 @@ the same way. Nothing in this path is an input to the director, slots, audio or 
 
 ## Multiview fillers
 
-Spare rectangles on the desktop stage and empty phone wall cells draw a headline list. The list
-is UI only: it is not a tile, it is not in `slots.order`, it does not play sound, and it does not
+Spare rectangles on the desktop stage draw a headline list. The phone has none (ez-040): its games fill the
+wall. The list is UI only: it is not a tile, it is not in `slots.order`, it does not play sound, and it does not
 change the layout. Row-fit shows only whole rows.
 
 ## Finals auto-close

@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { Dock } from './stage';
+import { Dock, ErrorLane, NavBar } from './stage';
 
 type Props = ComponentProps<typeof Dock>;
 function dock(over: Partial<Props> = {}) {
@@ -38,10 +38,12 @@ describe('the quick controls under the thumb (ez-033)', () => {
     expect(screen.queryByRole('slider')).toBeNull();
   });
 
+  // Every choice is one tap from the next, and the last goes back to Auto (ez-040).
   it.each<[Props['layout'], string, Props['layout']]>([
-    ['one_plus_three', 'Layout 1+3. Switch to 2×2', 'grid'],
-    ['grid', 'Layout 2×2. Switch to 1+3', 'one_plus_three'],
-    ['single', 'Layout 1. Switch to 1+3', 'one_plus_three'],
+    ['auto', 'Layout: Auto layout. Switch to 1 game only', 'single'],
+    ['single', 'Layout: 1 game only. Switch to One plus three', 'one_plus_three'],
+    ['one_plus_three', 'Layout: One plus three. Switch to Two by two', 'grid'],
+    ['grid', 'Layout: Two by two. Switch to Auto layout', 'auto'],
   ])('Layout on %s says what it is and what a tap gives', async (layout, name, next) => {
     const { p, user } = dock({ layout });
     await user.click(screen.getByRole('button', { name }));
@@ -57,8 +59,8 @@ describe('the quick controls under the thumb (ez-033)', () => {
   });
 
   it('Audio says what is heard and how loud, and mutes', async () => {
-    const { p, user } = dock({ heard: 'T3' });
-    await user.click(screen.getByRole('button', { name: 'Audio, T3 · 70%. Mute all streams' }));
+    const { p, user } = dock({ heard: 'BOS–LAL' });
+    await user.click(screen.getByRole('button', { name: 'Audio, BOS–LAL · 70%. Mute all streams' }));
     expect(p.onMute).toHaveBeenCalledOnce();
   });
 
@@ -69,16 +71,45 @@ describe('the quick controls under the thumb (ez-033)', () => {
     );
   });
 
-  it('in the player sideways the first one goes back', async () => {
-    const run = vi.fn();
-    const { user } = dock({ back: { to: 'Live', run } });
+  it('while one game is picked out, the first one brings the others back (ez-040)', async () => {
+    const one = vi.fn();
+    const { user } = dock({ one });
     expect(screen.queryByRole('button', { name: /^Layout/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Back to Live' }));
-    expect(run).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Show all games' }));
+    expect(one).toHaveBeenCalledOnce();
   });
 
   it('out of sight it takes no press', () => {
     dock({ hidden: true });
     expect(screen.getByRole('group', { hidden: true })).toHaveAttribute('inert');
+  });
+});
+
+describe('the bottom nav (ez-040)', () => {
+  it('has one Multiview and News: there is no Live page beside it', async () => {
+    const onTab = vi.fn();
+    render(<NavBar tab="multiview" onTab={onTab} playing={3} hidden={false} />);
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.querySelector('.m-nav-l')?.textContent)).toEqual(['Multiview', 'News']);
+    expect(buttons[0]).toHaveAttribute('aria-current', 'page');
+    expect(buttons[0]).toHaveAccessibleName(/^Multiview\s?3\s?playing$/);
+    await userEvent.setup().click(buttons[1]!);
+    expect(onTab).toHaveBeenCalledExactlyOnceWith('news');
+  });
+});
+
+describe('the error lane (ez-040)', () => {
+  it('is empty without an error, and has the words and an icon with one', () => {
+    const { container, rerender } = render(<ErrorLane error={null} over={false} />);
+    const lane = container.querySelector('.m-lane')!;
+    expect(lane).toBeEmptyDOMElement();
+    expect(lane).not.toHaveAttribute('data-on');
+    rerender(<ErrorLane error={{ id: 'e1', text: 'Not saved' }} over />);
+    expect(lane).toHaveAttribute('data-on');
+    expect(lane).toHaveAttribute('data-over');
+    expect(screen.getByText('Not saved').closest('.m-toast')).toHaveClass('error');
+    // It is read out, and never takes the focus.
+    expect(lane).toHaveAttribute('aria-live', 'polite');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

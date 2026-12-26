@@ -182,7 +182,7 @@ function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact:
   );
 }
 
-/** The per-tile score bug (top-left): number + PGM, team slabs with marks, clock, situation. */
+/** The per-tile score bug (top-left): PGM on the program, team slabs with marks, clock, situation. */
 function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string | null; size: TileSize }) {
   const st = t.brk.state;
   const live = st === 'live' || st === 'likely_break';
@@ -214,10 +214,7 @@ function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string |
   const dd = live && !size.compact && situation && !b && !g.scorePending ? situation : '';
   return (
     <div className="bug" aria-hidden="true" data-card={g.fightCard ? '' : undefined}>
-      <span className="num">
-        {t.index + 1}
-        {t.featured && !size.compact ? <em>PGM</em> : null}
-      </span>
+      {t.featured && !size.compact ? <span className="air">PGM</span> : null}
       {team(away, g.awayScore, g.homeScore, 'away')}
       {team(home, g.homeScore, g.awayScore, 'home')}
       {b && g.status === 'in_progress' ? (
@@ -580,12 +577,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         />
       )}
       {g && <Bug t={t} g={g} clock={st === 'final' ? null : t.screenClock} size={size} />}
-      {!g && (
+      {!g && t.featured && !size.compact && (
         <div className="bug" aria-hidden="true">
-          <span className="num">
-            {t.index + 1}
-            {t.featured && !size.compact ? <em>PGM</em> : null}
-          </span>
+          <span className="air">PGM</span>
         </div>
       )}
       <div className="tact">

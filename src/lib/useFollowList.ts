@@ -79,7 +79,8 @@ export function useFollowList({
   clock: (snap: UiSnapshot) => number;
   free: MoveInput['free'];
   startAdds: StartAdds;
-  toast: (text: string) => void;
+  /** `failed`: it did not work. The phone shows only those messages. */
+  toast: (text: string, failed?: boolean) => void;
   /** The stream is on its tile (the phone still has to put it on screen). */
   onAdded?: (gameId: string, tile: number) => void;
 }): ListFollow {
@@ -292,7 +293,7 @@ export function useFollowList({
           if (full) inVain.current.add(add.id);
           if (active()) {
             const why = e instanceof Error ? e.message : 'No stream found';
-            if (justStarted && !told.current.has(add.id)) latest.current.toast(noStreamText(add, why));
+            if (justStarted && !told.current.has(add.id)) latest.current.toast(noStreamText(add, why), true);
             told.current.add(add.id);
           }
           await putBack();

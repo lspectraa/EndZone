@@ -8,14 +8,34 @@ describe('parsePrefs', () => {
     expect(parsePrefs('{not json')).toEqual(DEFAULT_PREFS);
     expect(parsePrefs('[1,2]')).toEqual(DEFAULT_PREFS);
     expect(parsePrefs('"grid"')).toEqual(DEFAULT_PREFS);
-    expect(parsePrefs(JSON.stringify({ layout: 'single' })).layout).toBe('single');
-    expect(parsePrefs(JSON.stringify({ layout: 'nope' })).layout).toBe('auto');
+    for (const layouts of [null, 'grid', 4, []]) {
+      expect(parsePrefs(JSON.stringify({ layouts }))).toEqual(DEFAULT_PREFS);
+    }
+  });
+
+  it('keeps one layout upright and one sideways, each checked on its own (ez-040)', () => {
+    const layouts = (v: unknown) => parsePrefs(JSON.stringify({ layouts: v })).layouts;
+    expect(layouts({ portrait: 'one_plus_three', landscape: 'single' })).toEqual({
+      portrait: 'one_plus_three',
+      landscape: 'single',
+    });
+    expect(layouts({ landscape: 'grid' })).toEqual({ portrait: 'auto', landscape: 'grid' });
+    expect(layouts({ portrait: 'nope', landscape: 'grid' })).toEqual({
+      portrait: 'auto',
+      landscape: 'grid',
+    });
+  });
+
+  it('starts on Auto after the one layout an earlier build saved for both (ez-040)', () => {
+    const p = parsePrefs(JSON.stringify({ layout: 'grid', scorebug: false }));
+    expect(p).toEqual({ ...DEFAULT_PREFS, scorebug: false });
+    expect(p).not.toHaveProperty('layout');
   });
 
   it('keeps valid fields and drops bad ones one by one', () => {
     const p = parsePrefs(
       JSON.stringify({
-        layout: 'grid',
+        layouts: { portrait: 'grid', landscape: 'nope' },
         cellularTiles: 3,
         cellularCap720: false,
         backgroundAudio: 'yes',
@@ -26,7 +46,7 @@ describe('parsePrefs', () => {
     );
     expect(p).toEqual({
       ...DEFAULT_PREFS,
-      layout: 'grid',
+      layouts: { portrait: 'grid', landscape: 'auto' },
       cellularCap720: false,
       autoPip: false,
       hintSeen: true,
@@ -35,15 +55,15 @@ describe('parsePrefs', () => {
 
   it('drops a sensitivity saved by an earlier build (the dial is gone; the margin is shared)', () => {
     for (const sensitivity of [1, 4, 7, 'NaN']) {
-      const p = parsePrefs(JSON.stringify({ layout: 'grid', sensitivity }));
-      expect(p).toEqual({ ...DEFAULT_PREFS, layout: 'grid' });
+      const p = parsePrefs(JSON.stringify({ cellularTiles: 4, sensitivity }));
+      expect(p).toEqual({ ...DEFAULT_PREFS, cellularTiles: 4 });
       expect(p).not.toHaveProperty('sensitivity');
     }
   });
 
-  it('defaults: auto layout, two screens on mobile data with a 720p cap, background audio and PiP on', () => {
+  it('defaults: auto layout both ways, two screens on mobile data with a 720p cap, background audio and PiP on', () => {
     expect(DEFAULT_PREFS).toMatchObject({
-      layout: 'auto',
+      layouts: { portrait: 'auto', landscape: 'auto' },
       cellularTiles: 2,
       cellularCap720: true,
       backgroundAudio: true,
@@ -61,6 +81,14 @@ describe('capacityFor', () => {
     expect(capacityFor({ ...DEFAULT_PREFS, cellularTiles: 1 }, 'cellular')).toBe(1);
     expect(capacityFor({ ...DEFAULT_PREFS, cellularTiles: 4 }, 'cellular')).toBe(4);
   });
+
+  it('1 game only plays one stream when it is picked both ways, so a turn never drops a game (ez-040)', () => {
+    const held = (portrait: 'auto' | 'single', landscape: 'auto' | 'single') =>
+      capacityFor({ ...DEFAULT_PREFS, layouts: { portrait, landscape } }, 'wifi');
+    expect(held('auto', 'single')).toBe(MAX_MOBILE_TILES);
+    expect(held('single', 'auto')).toBe(MAX_MOBILE_TILES);
+    expect(held('single', 'single')).toBe(1);
+  });
 });
 
 describe('load and save', () => {
@@ -68,7 +96,8 @@ describe('load and save', () => {
 
   it('round-trips through localStorage', () => {
     expect(loadPrefs()).toEqual(DEFAULT_PREFS);
-    savePrefs({ ...DEFAULT_PREFS, layout: 'grid', cellularTiles: 1 });
-    expect(loadPrefs()).toEqual({ ...DEFAULT_PREFS, layout: 'grid', cellularTiles: 1 });
+    const layouts = { portrait: 'grid', landscape: 'single' } as const;
+    savePrefs({ ...DEFAULT_PREFS, layouts, cellularTiles: 1 });
+    expect(loadPrefs()).toEqual({ ...DEFAULT_PREFS, layouts, cellularTiles: 1 });
   });
 });

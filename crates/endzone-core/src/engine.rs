@@ -1253,9 +1253,14 @@ impl Engine {
         self.clips.truncate(MAX_CLIPS);
     }
 
-    /// Informational toast from the shell (data errors, mode changes).
+    /// Informational toast from the shell (mode changes).
     pub fn info(&mut self, now: Millis, text: impl Into<String>) {
         self.toast(now, ToastKind::Info, text.into());
+    }
+
+    /// Something failed in the shell (data errors).
+    pub fn error(&mut self, now: Millis, text: impl Into<String>) {
+        self.toast(now, ToastKind::Error, text.into());
     }
 
     fn toast(&mut self, now: Millis, kind: ToastKind, text: String) {
@@ -2467,6 +2472,25 @@ mod tests {
             image: None,
             at,
         }
+    }
+
+    #[test]
+    fn a_failure_is_told_apart_from_a_notice() {
+        // The phone shows errors and only reads out the rest (ez-040), so it needs the kind by name.
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        e.info(1, "Demo data");
+        e.error(2, "Scores: no answer");
+        let sent = serde_json::to_value(&e.tick(3).toasts).unwrap();
+        let kinds: Vec<_> = sent
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| (t["kind"].as_str().unwrap(), t["text"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [("error", "Scores: no answer"), ("info", "Demo data")]
+        );
     }
 
     #[test]

@@ -174,16 +174,10 @@ export function Feeds({
       <section className="m-feedwhere" aria-labelledby="m-feedwhere-t">
         <h2 id="m-feedwhere-t">Where stories show</h2>
         <Switch
-          label="Headlines on Live"
-          sub="A section on Live, and the Live page when nothing is in play."
+          label="Headlines on Multiview"
+          sub="A section on the board under your games."
           checked={settings.newsOnLive}
           onChange={(newsOnLive) => toggle({ newsOnLive })}
-        />
-        <Switch
-          label="Fill spare multiview tiles"
-          sub="A headline list in a tile no game is using. It never plays sound."
-          checked={settings.newsFillTiles}
-          onChange={(newsFillTiles) => toggle({ newsFillTiles })}
         />
         <Switch
           label="Pictures on mobile data"

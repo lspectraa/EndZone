@@ -2,6 +2,32 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Fixes from the first phone test (ez-040, 2026-12-26)
+
+Ten things Spectra found on a real phone. The fixes were checked with tests and in the browser preview; the
+clock and the saved settings still need a look on the phone itself, with a release build.
+
+- **The phone reads the scorebug's clock again.** In release builds the phone's text reader failed on every
+  frame, and a much weaker one took its place: `0:07` for `6:46`, and commercials during play. The reader works
+  again, a frame it can't read is skipped, and half of a time no longer counts as a clock (on any device).
+- **Saved settings load on the phone.** The app could ask for them before they were ready. It then showed
+  "state not managed for field `state` on command `get_settings`" and stayed on the defaults, so the ESPN
+  notice and the data choice looked lost.
+- **One Multiview on the phone.** Live, Multiview and the player are one page: the games on top, the board under
+  them. Watch puts a game on top. A double tap shows one game, and again shows them all. Fight cards are there
+  too.
+- **Sideways the games fill the screen.** Nothing scrolls and there is no navigation. Upright the tabs always
+  stay.
+- **A layout for each way of holding the phone.** Auto, 1 game only, 1 + 3 or 2 × 2. Everyone starts on Auto,
+  also if you had picked a layout before.
+- **More picture.** Games go from edge to edge. The corner line, the list of waiting games, the headlines beside
+  the games and the layout label are gone.
+- **The score on a game is shorter.** No down and distance on the phone, and no tile numbers on the phone or
+  the desktop. On the desktop the numbers are still in the side panel, and the keys 1 to 8 work as before.
+- **Only errors show at the bottom of the phone's screen.** Keep, after the director changes a game, is on that
+  game.
+- The card with "Score", "Situation" and "Key numbers" between Headlines and Clips is gone.
+
 ## [Unreleased] — UFC and PFL cards (ez-038, 2026-12-25)
 
 No card was on while this was built, so it has not been seen live yet. The first check is the UFC card of

@@ -7,16 +7,12 @@ import type { Bridge } from '../bridge';
 import { NoNativeMedia } from '../bridge/mobileNative';
 import { game, liveBrk, mockBridge, pflCard, slotsView, snapshot, tile, ufcCard } from '../test/fixtures';
 import type { GameView, TileView, UiSnapshot } from '../types';
-import { Bench } from './Bench';
 import { PhoneGameSheet } from './GameSheet';
-import { benchRows } from './lib/bench';
 import { PREFS_KEY } from './lib/prefs';
 import { promotionText, scoreLine, sessionLine, statusLine, tileName } from './lib/view';
 import { watchWords } from './lib/watch';
 import { MobileApp } from './MobileApp';
 import { MobileTile } from './MobileTile';
-import { PlayerBar, ScoreCard } from './Player';
-import { StoryRotator } from './StoryRotator';
 
 // MMA on the phone (ez-038): one card is one game, with its bouts on the page.
 
@@ -32,7 +28,7 @@ beforeEach(() => {
 });
 afterEach(() => void vi.useRealTimers());
 
-describe('MMA on the phone’s Live board', () => {
+describe('MMA on the phone’s game board', () => {
   const board = (games: GameView[], now = NOW): UiSnapshot => ({
     ...snapshot(),
     mode: 'live',
@@ -110,6 +106,25 @@ describe('MMA on the phone’s Live board', () => {
     expect(hero).not.toHaveTextContent(/Tied|undefined/);
     await user.click(within(hero).getByRole('button', { name: /^Details for UFC 900/ }));
     expect(screen.getByRole('dialog', { name: UFC })).toBeInTheDocument();
+  });
+
+  it('is watched on the one multiview like any other game (ez-040)', async () => {
+    const s = board([card('round')]);
+    const { bridge, user } = await setup({
+      ...s,
+      tiles: [tile(0, 'on0', { featured: true, audible: true }), tile(1, 'demo-ufc')],
+      slots: slotsView([90, 40], [0, 1]),
+    });
+    // Its tile is among the games on screen, over the board it is listed on.
+    const stage = screen.getByRole('main', { name: 'Multiview' });
+    expect(stage.querySelector('.m-wall [data-tile="1"]')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'All games' }));
+    await user.click(allGames().getByRole('button', { name: 'Watch UFC 900, on screen' }));
+    expect(bridge.command).toHaveBeenLastCalledWith({ type: 'feature', tile: 1 });
+    // No page of its own opens over them.
+    expect(screen.getByRole('main', { name: 'Multiview' })).toBe(stage);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('.m-page')).toBeNull();
   });
 
   it('can’t be watched before the card starts, and can from then on (ez-035)', async () => {
@@ -211,7 +226,7 @@ describe('the phone page of a card', () => {
   });
 });
 
-describe('a card on the phone’s tiles and player', () => {
+describe('a card on the phone’s tiles', () => {
   const noop = () => undefined;
   const tileProps = (
     t: TileView,
@@ -249,8 +264,7 @@ describe('a card on the phone’s tiles and player', () => {
     onStreamError: noop,
     ...over,
   });
-  const bug = () =>
-    [...document.querySelectorAll('.m-bug > :not(.num)')].map((el) => el.lastChild?.textContent);
+  const bug = () => [...document.querySelectorAll('.m-bug > *')].map((el) => el.lastChild?.textContent);
 
   it('the bug has the two in the bout, its clock and what it counts for, and no score', () => {
     render(<MobileTile {...tileProps(tile(1, 'demo-ufc'), { role: 'main' })} />);
@@ -271,68 +285,6 @@ describe('a card on the phone’s tiles and player', () => {
     expect(final.querySelector('.m-final-h')).toHaveTextContent('FinalAlder won');
     expect(final).not.toHaveTextContent('Tied');
   });
-
-  it('the player has the card on its bar and the bout on the card under the picture', () => {
-    const t = tile(1, 'demo-ufc');
-    const { unmount } = render(
-      <PlayerBar
-        t={t}
-        g={card('title')}
-        now={NOW}
-        directorOn
-        backTo="Live"
-        onBack={noop}
-        onMore={noop}
-        onPip={null}
-      />,
-    );
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^UFC 900$/);
-    expect(document.querySelector('.m-ptab-t small')).toHaveTextContent('R4 2:08 · T2');
-    unmount();
-    render(<ScoreCard g={card('title')} t={t} />);
-    const under = screen.getByRole('region', { name: 'UFC 900' });
-    expect(under).toHaveTextContent('Alder');
-    expect(under.querySelector('.big')).toHaveTextContent(/^R4 2:08$/);
-    expect(under.querySelector('.m-pill')).toHaveTextContent('Title fight · Championship rounds');
-  });
-
-  it('the story card has the bout, the card and the last result', async () => {
-    const user = userEvent.setup();
-    render(<StoryRotator game={card('title')} />);
-    const face = () => screen.getByRole('region', { name: 'The story right now' }).querySelector('p');
-    expect(face()).toHaveTextContent('R4 2:08 · Alder vs. Marchetti');
-    await user.click(screen.getByRole('tab', { name: 'Card' }));
-    expect(face()).toHaveTextContent('Bout 10 of 10 · Main event · Title fight · Lightweight');
-    await user.click(screen.getByRole('tab', { name: 'Last result' }));
-    expect(face()).toHaveTextContent('Lindqvist won · Decision');
-  });
-
-  it('waits on the bench under its own name, and says what it is waiting for once', () => {
-    const line = (g: GameView, brk: Partial<TileView['brk']> = {}) => {
-      const slots = slotsView([90, 40], [0]);
-      const s = snapshot({
-        now: NOW,
-        games: [game('g0'), g],
-        tiles: [tile(0, 'g0', { featured: true }), tile(1, g.id, { brk: { ...liveBrk, ...brk } })],
-        slots,
-      });
-      const { unmount } = render(<Bench rows={benchRows(s)} now={NOW} onSwapIn={noop} onEdit={noop} />);
-      const item = screen.getByRole('listitem');
-      expect(within(item).getByRole('button')).toHaveAccessibleName('Swap in UFC 900, tile 2');
-      const text = [item.querySelector('.m-brow-t b'), item.querySelector('small')].map((el) =>
-        el?.textContent?.trim(),
-      );
-      unmount();
-      return text;
-    };
-    const gap = { state: 'intermission' as const, since: NOW - 372_000 };
-    expect(line(card('round'))).toEqual(['UFC 900', 'R2 3:14 · Okonkwo vs. Carvalho']);
-    expect(line(card('gap'), gap)).toEqual(['UFC 900', 'Intermission · 6:12 · Lindqvist vs. Papadimitriou']);
-    // The feed is between two bouts, and the tile is not yet (the stream's delay).
-    expect(line(card('gap'))).toEqual(['UFC 900', 'Intermission · next: Lindqvist vs. Papadimitriou']);
-    expect(line(card('final'))).toEqual(['UFC 900', 'Final · Alder won · KO/TKO · R4 3:41']);
-    expect(line(card('hidden'))).toEqual(['UFC 900', '']);
-  });
 });
 
 describe('a card in one line', () => {
@@ -344,6 +296,7 @@ describe('a card in one line', () => {
     expect(statusLine(card('round'), t, NOW)).toBe('R2 3:14 · Okonkwo vs. Carvalho');
     expect(statusLine(card('gap'), t, NOW)).toBe('Intermission · next: Lindqvist vs. Papadimitriou');
     expect(statusLine(game('g', { status: 'intermission' }), t, NOW)).toBe('Intermission');
+    expect(statusLine(card('hidden'), t, NOW)).toBe('');
   });
 
   it('the media notification changes with the bout and not with the clock', () => {

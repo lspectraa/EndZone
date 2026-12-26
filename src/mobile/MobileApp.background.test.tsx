@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../bridge';
@@ -35,7 +35,7 @@ async function open(settings = DEFAULT_SETTINGS, media: NativeMedia = new NoNati
   const go = (name: string | RegExp) => user.click(screen.getAllByRole('button', { name })[0]!);
   /** Every page of the app that has the background, one after the other. */
   const pages: [string, () => Promise<void>][] = [
-    ['Live', async () => undefined],
+    ['the Multiview', async () => undefined],
     ['All games', () => go('All games')],
     ['News', () => user.click(tabs.getByRole('button', { name: /News/ }))],
     ['Manage feeds', () => go('Feeds')],
@@ -45,7 +45,7 @@ async function open(settings = DEFAULT_SETTINGS, media: NativeMedia = new NoNati
   return { user, tabs, go, pages };
 }
 /** The page in front. */
-const page = () => document.querySelector<HTMLElement>('.m-page:not([inert])');
+const page = () => document.querySelector<HTMLElement>(':is(.m-page, .m-stage):not([inert])');
 const lit = () => page()?.querySelector('.bgd-layer[data-on]');
 
 let watching: Watching[];
@@ -56,7 +56,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the dynamic background on the phone (ez-026, ez-033)', () => {
-  it('is behind Live, All games, News, Manage feeds and Settings, with the top of Live’s picture', async () => {
+  it('is behind the board, All games, News, Manage feeds and Settings, with the board’s picture', async () => {
     const { pages } = await open();
     for (const [name, visit] of pages) {
       await visit();
@@ -65,7 +65,7 @@ describe('the dynamic background on the phone (ez-026, ez-033)', () => {
     }
   });
 
-  it('follows the page on Live alone: the others keep their picture', async () => {
+  it('follows the page on the board alone: the others keep their picture', async () => {
     const { tabs, user, go } = await open();
     expect(watching.filter((w) => !w.stopped)).toHaveLength(1);
     await user.click(tabs.getByRole('button', { name: /News/ }));
@@ -75,12 +75,16 @@ describe('the dynamic background on the phone (ez-026, ez-033)', () => {
     expect(watching.filter((w) => !w.stopped)).toHaveLength(0);
   });
 
-  it('is not behind the games: Multiview and the player have none', async () => {
-    const { tabs, user } = await open();
-    await user.click(tabs.getByRole('button', { name: /Multiview/ }));
-    expect(document.querySelector('.bgd')).toBeNull();
-    await user.dblClick(screen.getByRole('button', { name: /^Tile 1:/ }));
-    expect(document.querySelector('.m-app')).toHaveAttribute('data-view', 'player');
+  it('is never behind the games: sideways there is none, upright it is the board’s (ez-040)', async () => {
+    await open();
+    const wall = document.querySelector('.m-wall')!;
+    expect(wall.querySelector('.bgd')).toBeNull();
+    expect(document.querySelector('.bgd')!.closest('.m-home')).not.toBeNull();
+    cleanup();
+    const mq = { matches: true, addEventListener() {}, removeEventListener() {} };
+    vi.stubGlobal('matchMedia', (q: string) => ({ ...mq, matches: q.includes('orientation') }));
+    await open();
+    expect(document.querySelector('.m-app')).toHaveAttribute('data-landscape', '1');
     expect(document.querySelector('.bgd')).toBeNull();
   });
 

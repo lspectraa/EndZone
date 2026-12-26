@@ -39,7 +39,7 @@ export const PREVIEW_CLIP_SOURCES: ClipSourcePref[] = PRESETS.filter(([, , on]) 
 export const CLIP_SOURCES_TEXT = {
   title: 'Clip channels',
   intro:
-    'Highlights on Live come from these YouTube channels and playlists. No key or account needed. Turn one off, rename it, or add your own.',
+    'Highlights come from these YouTube channels and playlists. No key or account needed. Turn one off, rename it, or add your own.',
   demo: 'The demo shows its own made-up clips. These are read once live scores are on (Settings › Data).',
   none: 'No clip channels. Add one below, or press a suggestion.',
   field: 'YouTube channel or playlist link',

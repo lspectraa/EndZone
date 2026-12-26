@@ -7,16 +7,17 @@
 // Same approach as scripts/screenshots.mjs: serves dist/, drives headless Chrome over the DevTools
 // protocol with Node's built-in WebSocket (Node >= 22), no extra dependencies. The browser preview
 // plays the demo timeline (`?frame=N&freeze=1` pins a frame) and `?mobile=1` forces the phone UI;
-// the phone preview switches (`tab=`, `player=1`, `pip=1`, `sheet=`, `page=`, `layout=`, `promo=1`,
-// `chrome=hidden`) pick the screen; `favs=demo`, `feeds=failing`, `channels=demo` and `slate=multi`
+// the phone preview switches (`tab=news`, `pip=1`, `sheet=`, `page=`, `layout=`, `promo=1`,
+// `chrome=hidden`) pick the screen; `fill=N` leaves N of the four screens empty; `favs=demo`, `feeds=failing`, `channels=demo` and `slate=multi`
 // seed the preview's data. `insets=s26` draws the 34 dp status bar and 24 dp gesture bar.
 // Placeholder data only. Device scale factor 2 (PNG is 824x1830).
 //
 // The audit fails the run when, on any shot:
-//   - the toast lane overlaps the dock, the nav, the stage, or a final card
+//   - the error lane overlaps the dock, the nav, the stage, or a final card
 //   - a final card overlaps the dock or the nav
 //   - the stage (tiles) runs under a visible dock, nav or side rail
-//   - the bar at the end of a page ("on screen", or the picked games) runs under the nav
+//   - upright, the nav is away, or a game does not reach the edges of the screen (ez-040)
+//   - sideways with games on, the nav or the rail shows, a game is off the screen, or the page can scroll
 //   - the page scrolls sideways, or text is clipped without an ellipsis or a line clamp
 //   - the overflow-hidden app shell itself scrolled (scrollIntoView does that; the nav moves)
 
@@ -60,12 +61,12 @@ const scrollTo = (sel, text) => `(async () => {
   return true;
 })()`;
 
-/** Setup: scroll the Live page so section `id` sits `gap` px below the top (room for the bars there). */
+/** Setup: scroll the board so section `id` sits `gap` px below the top (room for the bars there). */
 const scrollPage = (id, gap) => `(async () => {
-  const page = document.querySelector('.m-page');
+  const page = document.querySelector('.m-stage');
   const sec = document.getElementById(${JSON.stringify(id)});
   if (!page || !sec) return false;
-  page.scrollTop = sec.offsetTop - ${gap};
+  page.scrollTop += sec.getBoundingClientRect().top - page.getBoundingClientRect().top - ${gap};
   await new Promise((r) => setTimeout(r, 400));
   return true;
 })()`;
@@ -78,61 +79,78 @@ const clickText = (sel, text, done) => `(async () => {
   return Boolean(el && document.querySelector(${JSON.stringify(done)}));
 })()`;
 
-/** Setup: open All games from Live (ez-033: it is a view of its own), scrolled down by `y` px. */
+/** Setup: open All games from the board (ez-033: it is a view of its own), scrolled on by `y` px. */
 const allGames = (y) => `(async () => {
   const link = [...document.querySelectorAll('.m-shead-a')].find((e) => e.textContent.startsWith('All games'));
   link?.click();
   await new Promise((r) => setTimeout(r, 500));
-  const page = document.querySelector('.m-page');
+  const page = document.querySelector('.m-stage');
   if (!page || !document.getElementById('m-sec-games')) return false;
-  page.scrollTop = ${y};
+  page.scrollTop += ${y};
   await new Promise((r) => setTimeout(r, 400));
   return true;
 })()`;
 
+const REST = '&chrome=hidden';
+const LAND = [915, 412];
+
 const SHOTS = [
-  { name: 'home', q: '&tab=home' },
-  { name: 'home-scrolled-games', q: '&tab=home&slate=multi', setup: allGames(420) },
-  { name: 'all-games', q: '&tab=home&slate=multi', setup: allGames(0) },
+  { name: 'multiview', q: REST },
+  { name: 'board', q: REST, setup: scrollPage('m-home-t', 0) },
+  { name: 'board-end', q: REST, scrollStage: true },
+  { name: 'home-scrolled-games', q: `${REST}&slate=multi`, setup: allGames(420) },
+  { name: 'all-games', q: `${REST}&slate=multi`, setup: allGames(0) },
   {
     name: 'live-filters',
-    q: '&tab=home&slate=multi',
+    q: `${REST}&slate=multi`,
     setup: clickText('.m-chiprail button', 'Filters', '.m-sheet .m-fset'),
   },
   {
     name: 'game-menu',
-    q: '&tab=home&slate=multi',
+    q: `${REST}&slate=multi`,
     setup: clickText('.m-tv .m-more', '', '.m-sheet .m-moremenu'),
   },
-  { name: 'multiview-1plus3', q: '&tab=multiview&layout=1p3' },
-  { name: 'multiview-2x2', q: '&tab=multiview&layout=grid' },
-  { name: 'controls-revealed', q: '&tab=multiview&layout=1p3', scrollStage: true },
-  { name: 'controls-hidden', q: '&tab=multiview&layout=1p3&chrome=hidden' },
-  { name: 'controls-sheet', q: '&tab=multiview&layout=1p3&sheet=controls' },
-  { name: 'slab-menu', q: '&tab=multiview&layout=1p3&sheet=slab' },
-  { name: 'swap-sheet', q: '&tab=multiview&layout=1p3&sheet=swap' },
-  { name: 'picture-sheet', q: '&tab=multiview&layout=1p3&sheet=picture' },
+  { name: 'multiview-one-game', q: `&layout=single${REST}` },
+  { name: 'multiview-1plus3', q: `&layout=1p3${REST}` },
+  { name: 'multiview-2x2', q: `&layout=grid${REST}` },
+  { name: 'multiview-2-games', q: `&fill=2${REST}` },
+  { name: 'multiview-3-games', q: `&fill=3${REST}` },
+  { name: 'controls-revealed', q: '' },
+  { name: 'controls-sheet', q: '&sheet=controls' },
+  { name: 'slab-menu', q: '&sheet=slab' },
+  { name: 'swap-sheet', q: '&sheet=swap' },
+  { name: 'picture-sheet', q: '&sheet=picture' },
+  { name: 'controls-sheet-captions', q: '&sheet=controls', setup: scrollTo('.m-switch', 'Captions') },
+  { name: 'controls-sheet-layout', q: '&sheet=controls', setup: scrollTo('.m-card', 'Layout') },
+  { name: 'break', q: `&main=2&t2=break${REST}` },
+  { name: 'final-card', q: `&main=2&t2=final${REST}` },
+  { name: 'promotion', q: `&tiles=8&promo=1${REST}` },
   {
-    name: 'controls-sheet-captions',
-    q: '&tab=multiview&layout=1p3&sheet=controls',
-    setup: scrollTo('.m-switch', 'Captions'),
+    name: 'fight-card',
+    q: `&mma=round${REST}`,
+    // A UFC card opens as a game page with its bouts, over Multiview.
+    setup: `(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const card = [...document.querySelectorAll('.m-tv')].find((c) => c.textContent.includes('UFC'));
+      card?.querySelector('.m-more')?.click();
+      await wait(300);
+      document.querySelector('.m-moremenu [data-item="details"]')?.click();
+      await wait(500);
+      return Boolean(document.querySelector('.m-gsheet'));
+    })()`,
   },
-  { name: 'player', q: '&player=1' },
-  { name: 'break', q: '&player=1&main=2&t2=break' },
-  { name: 'final-card', q: '&tab=multiview&layout=1p3&main=2&t2=final' },
-  { name: 'promotion-toast', q: '&tab=multiview&layout=1p3&tiles=8&promo=1', scrollStage: true },
   { name: 'settings', q: '&settings=1' },
   { name: 'settings-director', q: '&settings=1&page=director' },
   { name: 'settings-phone', q: '&settings=1&page=phone' },
   { name: 'pip-layout', q: '&pip=1', size: [384, 216] },
   {
     name: 'live-filters-channels',
-    q: '&tab=home&slate=multi&channels=demo',
+    q: `${REST}&slate=multi&channels=demo`,
     setup: scrollPage('m-sec-channels', 130),
   },
   {
     name: 'live-multiselect',
-    q: '&tab=home&slate=multi',
+    q: `${REST}&slate=multi`,
     // Select for Multiview is in a game's … menu, for a game that is not on screen yet.
     setup: `(async () => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -152,7 +170,7 @@ const SHOTS = [
       return picked === 2 && Boolean(document.querySelector('.m-mvbar.pick'));
     })()`,
   },
-  { name: 'live-your-teams', q: '&tab=home&favs=demo', setup: scrollPage('m-sec-teams', 130) },
+  { name: 'live-your-teams', q: `${REST}&favs=demo`, setup: scrollPage('m-sec-teams', 130) },
   { name: 'news', q: '&tab=news' },
   { name: 'news-team-filter', q: '&tab=news&favs=demo&feeds=failing' },
   {
@@ -173,31 +191,19 @@ const SHOTS = [
     q: '&settings=1&page=phone',
     setup: scrollTo('.m-switch', 'Pictures on mobile data'),
   },
-  { name: 'multiview-2x2-fillers', q: '&tab=multiview&layout=grid&fill=2' },
-  { name: 'multiview-1plus3-fillers', q: '&tab=multiview&layout=1p3&fill=1' },
-  { name: 'no-games', q: '&tab=multiview&nogames=1' },
-  { name: 'landscape-home', q: '&tab=home', size: [915, 412] },
-  { name: 'landscape-news', q: '&tab=news', size: [915, 412] },
-  { name: 'landscape-multiview', q: '&tab=multiview&layout=grid&fill=2&chrome=hidden', size: [915, 412] },
-  { name: 'landscape-multiview-controls', q: '&tab=multiview&layout=1p3&slate=multi', size: [915, 412] },
-  { name: 'landscape-settings', q: '&tab=home&settings=1', size: [915, 412] },
-  {
-    name: 'landscape-final',
-    q: '&tab=multiview&layout=grid&final=countdown&chrome=hidden',
-    size: [915, 412],
-  },
-  { name: 'landscape-no-games', q: '&tab=multiview&nogames=1&chrome=hidden', size: [915, 412] },
-  {
-    name: 'landscape-stats',
-    q: '&tab=home',
-    size: [915, 412],
-    setup: `(async () => {
-      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      document.querySelector('.m-hero .bb-match')?.click();
-      await wait(700);
-      return Boolean(document.querySelector('[aria-label="The game in numbers"]'));
-    })()`,
-  },
+  { name: 'no-games', q: '&nogames=1' },
+  { name: 'landscape-multiview', q: REST, size: LAND },
+  { name: 'landscape-one-game', q: `&layout=single${REST}`, size: LAND },
+  { name: 'landscape-1plus3', q: `&layout=1p3${REST}`, size: LAND },
+  { name: 'landscape-2-games', q: `&fill=2${REST}`, size: LAND },
+  { name: 'landscape-3-games', q: `&fill=3${REST}`, size: LAND },
+  { name: 'landscape-multiview-controls', q: '', size: LAND },
+  { name: 'landscape-1plus3-controls', q: '&layout=1p3', size: LAND },
+  { name: 'landscape-controls-sheet', q: '&sheet=controls', size: LAND },
+  { name: 'landscape-news', q: '&tab=news', size: LAND },
+  { name: 'landscape-settings', q: '&settings=1', size: LAND },
+  { name: 'landscape-final', q: `&layout=1p3&main=2&t2=final${REST}`, size: LAND },
+  { name: 'landscape-no-games', q: '&nogames=1&slate=multi', size: LAND },
 ];
 
 function findChrome() {
@@ -323,24 +329,42 @@ function auditInPage() {
   const dock = q('.m-dock');
   const nav = q('.m-nav');
   const rail = q('.m-railnav');
-  const docked = q('.m-pagedock');
-  // Sideways with its controls up, the stage also has the bench and the dock's own room: the games count.
-  const stage =
-    q('.m-app[data-framed]:not([data-covered]) .m-wall') ?? q('.m-app:not([data-covered]) .m-stage');
+  const stage = q('.m-app:not([data-covered]) .m-stage');
+  const watching = document.querySelector('.m-app[data-landscape]:not([data-covered])');
   const finals = [...document.querySelectorAll('.m-final')].map(vis).filter(Boolean);
   const problems = [];
-  if (hit(toast, dock)) problems.push('toast overlaps the dock');
-  if (hit(toast, nav)) problems.push('toast overlaps the nav');
-  if (hit(toast, stage)) problems.push('toast overlaps the stage');
+  if (hit(toast, dock)) problems.push('the error lane overlaps the dock');
+  if (hit(toast, nav)) problems.push('the error lane overlaps the nav');
+  if (hit(toast, stage)) problems.push('the error lane overlaps the stage');
   for (const f of finals) {
-    if (hit(f, toast)) problems.push('final card overlaps the toast');
+    if (hit(f, toast)) problems.push('final card overlaps the error lane');
     if (hit(f, dock)) problems.push('final card overlaps the dock');
     if (hit(f, nav)) problems.push('final card overlaps the nav');
   }
   if (hit(stage, dock)) problems.push('stage runs under the dock');
   if (hit(stage, nav)) problems.push('stage runs under the nav');
   if (hit(stage, rail)) problems.push('stage runs under the side rail');
-  if (hit(docked, nav)) problems.push('the docked bar runs under the nav');
+  const games = [...document.querySelectorAll('.m-wall .m-tile:not(.r-hidden)')].map(vis).filter(Boolean);
+  if (watching) {
+    const st = document.querySelector('.m-stage');
+    if (nav || rail) problems.push('the tabs show over landscape playback');
+    if (st.scrollHeight > st.clientHeight + 1 || st.scrollWidth > st.clientWidth + 1 || st.scrollTop > 0)
+      problems.push('landscape playback can scroll');
+    if (
+      games.some((r) => r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)
+    )
+      problems.push('a game is off the screen');
+  }
+  if (stage && innerHeight > innerWidth && !document.querySelector('.m-app[data-view="pip"]') && !nav)
+    problems.push('the nav is away upright');
+  if (stage && games.length > 0) {
+    if (
+      Math.min(...games.map((r) => r.left)) > 0.5 ||
+      Math.max(...games.map((r) => r.right)) < innerWidth - 0.5
+    )
+      problems.push('the games do not reach the edges of the screen');
+    if (watching && Math.min(...games.map((r) => r.top)) > 0.5) problems.push('a margin over the games');
+  }
   if (document.documentElement.scrollWidth > innerWidth + 1) problems.push('page scrolls sideways');
   const shell = document.querySelector('.m-app');
   if (shell && (shell.scrollTop > 0 || shell.scrollLeft > 0))
@@ -351,7 +375,7 @@ function auditInPage() {
     if (
       cs.display === 'none' ||
       !el.textContent.trim() ||
-      el.closest('.m-chiprail, .m-chips, .m-row, .m-hsc, .set-menu')
+      el.closest('.m-chiprail, .m-chips, .m-row, .set-menu')
     )
       continue;
     if (el.closest('.m-tile.r-hidden, .sr-only, .lg')) continue;

@@ -14,6 +14,12 @@ export type { Promotion, SlotGuard, SlotsView };
 /** What the user saved. `auto` picks a screen arrangement as the phone moves. */
 export type LayoutChoice = 'auto' | 'single' | 'one_plus_three' | 'grid';
 
+/** How the phone is held. Each way has a layout of its own (ez-040). */
+export type Orientation = 'portrait' | 'landscape';
+export type Layouts = Record<Orientation, LayoutChoice>;
+
+export const ORIENTATION_TEXT: Record<Orientation, string> = { portrait: 'Upright', landscape: 'Sideways' };
+
 /** The arrangement actually drawn. */
 export type Layout = 'single' | 'one_plus_three' | 'grid';
 
@@ -38,8 +44,8 @@ export function layoutChoice(raw: string | null | undefined): LayoutChoice | nul
 }
 
 /**
- * Auto: one game fills the screen; sideways with more than one game is 2×2; upright is 1+3.
- * A saved choice stays put when the phone rotates.
+ * Auto: one game has the whole width (sideways, the whole screen). Upright, more than one is 1+3.
+ * Sideways, two are side by side and four are 2×2; three are 1+3, which leaves no empty cell.
  */
 export function resolveLayout(choice: LayoutChoice, landscape: boolean, shown: number): Layout {
   switch (choice) {
@@ -49,7 +55,7 @@ export function resolveLayout(choice: LayoutChoice, landscape: boolean, shown: n
       return choice;
     case 'auto':
       if (shown <= 1) return 'single';
-      return landscape ? 'grid' : 'one_plus_three';
+      return landscape && shown !== 3 ? 'grid' : 'one_plus_three';
     default: {
       const never: never = choice;
       return never;
@@ -57,12 +63,24 @@ export function resolveLayout(choice: LayoutChoice, landscape: boolean, shown: n
   }
 }
 
-/** A layout's short name, on the Controls sheet, the dock and the Multiview bar. */
-export const LAYOUT_TEXT: Record<Layout, string> = { single: '1', one_plus_three: '1+3', grid: '2×2' };
+/** Every choice, in the order the dock's Layout button goes through them. */
+export const LAYOUT_CHOICES: readonly { value: LayoutChoice; label: string; aria: string }[] = [
+  { value: 'auto', label: 'Auto', aria: 'Auto layout' },
+  { value: 'single', label: '1', aria: '1 game only' },
+  { value: 'one_plus_three', label: '1+3', aria: 'One plus three' },
+  { value: 'grid', label: '2×2', aria: 'Two by two' },
+];
 
-/** The dock's Layout button (ez-033): 1+3 and 2×2 in turn. Controls has the other choices. */
-export const nextLayout = (layout: Layout): Layout =>
-  layout === 'one_plus_three' ? 'grid' : 'one_plus_three';
+/** What a choice is called on the dock and in Controls. */
+export function choiceText(choice: LayoutChoice): { label: string; aria: string } {
+  return LAYOUT_CHOICES.find((c) => c.value === choice) ?? LAYOUT_CHOICES[0]!;
+}
+
+/** The dock's Layout button: the next choice for the way the phone is held. */
+export function nextChoice(choice: LayoutChoice): LayoutChoice {
+  const at = LAYOUT_CHOICES.findIndex((c) => c.value === choice);
+  return LAYOUT_CHOICES[(at + 1) % LAYOUT_CHOICES.length]!.value;
+}
 
 /** Wall `data-view` for a resolved layout. */
 export function wallView(layout: Layout): 'single' | 'p13' | 'grid' {
@@ -97,11 +115,6 @@ export function displayOrder(order: number[], program: number | null, layout: La
 /** Tile → slot score, for the bench rows, the grid rows and the director's queue. */
 export function slotScores(view: SlotsView | null | undefined): Map<number, number> {
   return new Map((view?.candidates ?? []).map((c) => [c.tile, c.score]));
-}
-
-/** The guard on a shown tile, or null when the director may replace it. */
-export function guardOf(view: SlotsView | null | undefined, tile: number): SlotGuard | null {
-  return view?.guards[tile] ?? null;
 }
 
 /** Tiles with a stream this device can't play (sent with `set_slots`), sorted. */

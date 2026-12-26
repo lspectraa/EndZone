@@ -22,6 +22,7 @@ const TAURI_CONF: &str = include_str!("../tauri.conf.json");
 const MAIN_ACTIVITY: &str =
     include_str!("../gen/android/app/src/main/java/app/endzone/desktop/MainActivity.kt");
 const APP_GRADLE: &str = include_str!("../gen/android/app/build.gradle.kts");
+const PROGUARD: &str = include_str!("../gen/android/app/proguard-rules.pro");
 const WRAPPER: &str = include_str!("../gen/android/gradle/wrapper/gradle-wrapper.properties");
 const GITIGNORE: &str = include_str!("../gen/android/.gitignore");
 
@@ -367,6 +368,25 @@ fn release_builds_need_a_keystore_or_an_explicit_debug_signing_opt_in() {
             "{f} must stay git-ignored"
         );
     }
+}
+
+/// ez-040: the release build is shrunk by R8, and ML Kit creates its registrars by reflection.
+/// With their constructors gone the text reader failed on every frame of every release APK, and
+/// nothing said so.
+#[test]
+fn a_shrunk_release_build_keeps_the_text_readers_constructors() {
+    assert!(APP_GRADLE.contains("com.google.mlkit:text-recognition:"));
+    let rules: Vec<&str> = PROGUARD
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+        .collect();
+    assert!(
+        rules.iter().any(|l| l.starts_with(
+            "-keep class * implements com.google.firebase.components.ComponentRegistrar"
+        ) && l.contains("<init>();")),
+        "proguard-rules.pro must keep the constructors of ML Kit's ComponentRegistrar classes"
+    );
 }
 
 #[test]

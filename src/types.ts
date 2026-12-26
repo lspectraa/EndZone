@@ -75,7 +75,7 @@ export type Stoppage =
   | 'between_bouts'
   | 'unknown';
 export type EngineMode = 'demo' | 'live' | 'replay';
-export type ToastKind = 'switch' | 'suggestion' | 'info';
+export type ToastKind = 'switch' | 'suggestion' | 'info' | 'error';
 
 export interface Team {
   id: string;

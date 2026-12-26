@@ -7,7 +7,13 @@ import type { ListFollow } from '../lib/useFollowList';
 import type { GameView, Settings, SlotsView, TileView, UiSnapshot } from '../types';
 import { Icon, Marks, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
 import type { NativeView } from './lib/useNativeMedia';
-import { MAX_MOBILE_TILES, type LayoutChoice } from './lib/tileSlots';
+import {
+  LAYOUT_CHOICES,
+  MAX_MOBILE_TILES,
+  ORIENTATION_TEXT,
+  type LayoutChoice,
+  type Orientation,
+} from './lib/tileSlots';
 import { gameFor, playableHere, scoreLine, statusLine, tileName } from './lib/view';
 
 /**
@@ -21,6 +27,7 @@ export function ControlsSheet({
   syncTile = null,
   captions,
   layout,
+  orientation,
   quality,
   native,
   onClose,
@@ -41,7 +48,9 @@ export function ControlsSheet({
   /** Score sync for this tile (the tile menu's Score sync); else the listening tile. */
   syncTile?: number | null;
   captions: boolean;
+  /** The layout of the way the phone is held. */
   layout: LayoutChoice;
+  orientation: Orientation;
   quality: Quality;
   native: NativeView;
   onClose: () => void;
@@ -69,7 +78,7 @@ export function ControlsSheet({
   const sync = st ? (
     <div className="m-card" data-card="sync">
       <div className="m-card-h">
-        <b>Score sync · T{st.index + 1}</b>
+        <b>Score sync · {tileName(st, gameFor(snap, st))}</b>
         <small>{st.delayLocked ? 'set by you' : 'auto'}</small>
       </div>
       <div className="m-sync">
@@ -113,7 +122,7 @@ export function ControlsSheet({
     <Sheet
       id="m-ctl"
       title="Controls"
-      kicker={lt ? `Audio · T${lt.index + 1} ${tileName(lt, lg)}` : 'Control room'}
+      kicker={lt ? `Audio · ${tileName(lt, lg)}` : 'Control room'}
       onClose={onClose}
     >
       {syncTile != null && sync}
@@ -186,7 +195,7 @@ export function ControlsSheet({
       </div>
       <div className="m-card">
         <div className="m-card-h">
-          <b>Audio{lt ? ` on T${lt.index + 1}` : ''}</b>
+          <b>Audio</b>
           <small>{snap.directorOn ? 'follows the director' : 'your pick'}</small>
         </div>
         <p className="m-hint">
@@ -208,7 +217,7 @@ export function ControlsSheet({
         />
       </div>
       {syncTile == null && sync}
-      <LayoutCard slots={snap.slots ?? null} layout={layout} onLayout={onLayout} />
+      <LayoutCard slots={snap.slots ?? null} layout={layout} orientation={orientation} onLayout={onLayout} />
       <div className="m-card">
         <div className="m-card-h">
           <b>View</b>
@@ -233,38 +242,38 @@ export function ControlsSheet({
   );
 }
 
-/** The multiview's layout, in Controls and in Settings › Multiview. */
+/**
+ * The multiview's layout for one way of holding the phone: in Controls the way it is held now, in
+ * Settings › Multiview both (ez-040).
+ */
 export function LayoutCard({
   slots,
   layout,
+  orientation,
   onLayout,
 }: {
   slots: SlotsView | null;
   layout: LayoutChoice;
+  orientation: Orientation;
   onLayout: (l: LayoutChoice) => void;
 }) {
   return (
     <div className="m-card">
       <div className="m-card-h">
-        <b>Layout</b>
+        <b>Layout · {ORIENTATION_TEXT[orientation].toLowerCase()}</b>
         <small>
           {slots
-            ? `${slots.order.length} of ${MAX_MOBILE_TILES} tiles · `
-            : `Up to ${MAX_MOBILE_TILES} tiles · `}
-          Auto follows rotation and how many games are on
+            ? `${slots.order.length} of ${MAX_MOBILE_TILES} games · `
+            : `Up to ${MAX_MOBILE_TILES} games · `}
+          Auto follows how many games are on
         </small>
       </div>
       <Segmented
-        label="Layout"
+        label={`Layout ${ORIENTATION_TEXT[orientation].toLowerCase()}`}
         className="compact"
         value={layout}
         onChange={onLayout}
-        options={[
-          { value: 'auto', label: 'Auto', aria: 'Auto layout' },
-          { value: 'single', label: '1', aria: 'Single game' },
-          { value: 'one_plus_three', label: '1+3', aria: 'One plus three' },
-          { value: 'grid', label: '2×2', aria: 'Two by two' },
-        ]}
+        options={LAYOUT_CHOICES}
       />
     </div>
   );
@@ -326,8 +335,6 @@ export function SlabMenu({
       <div className="m-slab-scrim" onClick={onClose} aria-hidden="true" />
       <div className="m-slab-body">
         <p className="kick" aria-hidden="true">
-          Tile {tile.index + 1}
-          <span className="hash" />
           <span className="m">{name}</span>
         </p>
         <h2 id="m-slab-t" className="sr-only">
@@ -426,9 +433,7 @@ export function SwapSheet({
           {g && <Marks g={g} />}
           <span className="t">
             <b>{g ? scoreLine(g) : tileName(t, g)}</b>
-            <small>
-              {statusLine(g, t, snap.now)} · tile {t.index + 1}
-            </small>
+            <small>{statusLine(g, t, snap.now)}</small>
           </span>
           {tag && <span className="m-tag ghost">{tag}</span>}
         </button>
@@ -438,7 +443,7 @@ export function SwapSheet({
   return (
     <Sheet
       id="m-swap"
-      title={tile == null ? 'Add a game' : liveOnly ? 'Swap in a live game' : `Swap tile ${tile + 1}`}
+      title={tile == null ? 'Add a game' : liveOnly ? 'Swap in a live game' : 'Swap game'}
       kicker="Pick a game"
       onClose={onClose}
     >
@@ -458,7 +463,7 @@ export function SwapSheet({
           <h3 className="m-picks-h">Off screen</h3>
           {required && tile != null && (
             <p className="m-hint m-listhint">
-              Tile {tile + 1} has the audio or is the program. The game you pick takes that over.
+              This game has the audio or is the program. The one you pick takes that over.
             </p>
           )}
           <ul className="m-picks" aria-label="Streams off screen">
@@ -515,12 +520,7 @@ export function PictureSheet({
   onClose: () => void;
 }) {
   return (
-    <Sheet
-      id="m-pic"
-      title="Picture"
-      kicker={`Tile ${tile.index + 1} · ${tileName(tile, game)}`}
-      onClose={onClose}
-    >
+    <Sheet id="m-pic" title="Picture" kicker={tileName(tile, game)} onClose={onClose}>
       <div className="m-picks m-radio" role="radiogroup" aria-label={`Picture, tile ${tile.index + 1}`}>
         {PICTURE_MODES.map((m) => (
           <button
