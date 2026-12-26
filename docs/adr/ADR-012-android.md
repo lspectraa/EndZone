@@ -72,6 +72,9 @@ report proposed several options; Spectra decided the points below, and they over
    had removed the constructors ML Kit finds by reflection, so every read failed and the fallback read every
    game, badly: `0:07` for `6:46`, and commercials during play. The keep rule is in `proguard-rules.pro`, and
    a test reads it. A failed read now skips the frame, because no answer is better than a wrong clock.
+   That the core reader makes `:7` out of that `6:46` was tried on the phone's own screenshot. That R8 is why
+   ML Kit failed comes from the build's settings, the Android Gradle Plugin 9 release notes and the same
+   failure in other projects. A release build on a phone still has to confirm it.
 10. **Tooling:** `.vscode` launch/tasks extended (desktop entries kept), `scripts/android-dev.ps1`
     (PowerShell) and `scripts/android.mjs` (cross-platform), `adb reverse` + `adb install`, npm
     `android:*` scripts. Debug signing only in the repo; an optional, git-ignored
