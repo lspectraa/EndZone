@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GameView, TileView } from '../types';
-import { gameOff } from '../lib/format';
+import { sidesNow } from '../lib/fightCard';
+import { gameOff, matchup } from '../lib/format';
 import { KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
 import { KEY } from '../lib/keyShortcuts';
@@ -28,7 +29,17 @@ interface Props {
   onClose: () => void;
 }
 
-const ab = (g: GameView) => `${g.away.abbr} at ${g.home.abbr}`;
+const ab = (g: GameView) => (g.fightCard ? matchup(g) : `${g.away.abbr} at ${g.home.abbr}`);
+/** Both marks: the two teams, or the two in the bout an MMA card is at. */
+function Pair({ g }: { g: GameView }) {
+  const { away, home } = sidesNow(g);
+  return (
+    <span className="pair">
+      <TeamLogo team={away} size={26} />
+      <TeamLogo team={home} size={26} />
+    </span>
+  );
+}
 const liveTile = (t: TileView) => t.brk.state === 'live' || t.brk.state === 'likely_break';
 const stateLabel = (t: TileView | undefined, g: GameView) => {
   switch (t?.brk.state) {
@@ -90,7 +101,11 @@ export function SwapPicker(p: Props) {
   }, []);
 
   const title = p.liveOnly ? 'Swap in a live game' : `Swap tile ${p.tile.index + 1}`;
-  const score = (g: GameView) => (g.scorePending ? '' : `${g.awayScore}–${g.homeScore} · `);
+  const score = (g: GameView) => {
+    if (g.scorePending) return '';
+    if (g.fightCard) return g.situationLabel ? `${g.situationLabel} · ` : '';
+    return `${g.awayScore}–${g.homeScore} · `;
+  };
   return (
     <div
       ref={ref}
@@ -116,7 +131,7 @@ export function SwapPicker(p: Props) {
     >
       <KickerLine
         label={title}
-        stat={`${p.game ? `${p.game.away.abbr}–${p.game.home.abbr}` : `Tile ${p.tile.index + 1}`}${p.liveOnly ? ' · final' : ''}`}
+        stat={`${p.game ? matchup(p.game) : `Tile ${p.tile.index + 1}`}${p.liveOnly ? ' · final' : ''}`}
         decorative
       />
       <div role="menu" aria-label="Games to swap in" className="sgl">
@@ -129,10 +144,7 @@ export function SwapPicker(p: Props) {
               className="sg"
               onClick={() => p.onPick({ tile: t.index })}
             >
-              <span className="pair">
-                <TeamLogo team={g.away} size={26} />
-                <TeamLogo team={g.home} size={26} />
-              </span>
+              <Pair g={g} />
               <span>
                 <b>{ab(g)}</b>
                 <small>
@@ -159,10 +171,7 @@ export function SwapPicker(p: Props) {
             className="sg"
             onClick={() => p.onPick({ gameId: g.id })}
           >
-            <span className="pair">
-              <TeamLogo team={g.away} size={26} />
-              <TeamLogo team={g.home} size={26} />
-            </span>
+            <Pair g={g} />
             <span>
               <b>{ab(g)}</b>
               <small>

@@ -1,8 +1,9 @@
 import type { ContentType, ReasonId } from '../types';
 
 /**
- * The director has 29 reasons (SPEC priority tiers P1–P9 plus the additive cues). The UI groups
- * them into a few families, each with one icon and one theme colour (`--r-*` in the tokens).
+ * The director has 35 reasons (SPEC priority tiers P1–P9, the additive cues, and one for each kind
+ * of MMA bout). The UI groups them into a few families, each with one icon and one theme colour
+ * (`--r-*` in the tokens).
  */
 export type ReasonFamily =
   | 'decider'
@@ -31,6 +32,7 @@ export function reasonFamily(reason: ReasonId): ReasonFamily {
     case 'overtime':
     case 'extra_innings':
     case 'close_late':
+    case 'championship_rounds':
       return 'late';
     case 'two_point_try':
     case 'onside_kick':
@@ -40,6 +42,7 @@ export function reasonFamily(reason: ReasonId): ReasonFamily {
     case 'red_zone':
     case 'fourth_down':
     case 'big_moment':
+    case 'knockdown':
       return 'scoring';
     case 'high_leverage':
     case 'tying_run_up':
@@ -53,6 +56,10 @@ export function reasonFamily(reason: ReasonId): ReasonFamily {
       return 'wp_swing';
     case 'favorite_team':
       return 'favorite';
+    case 'title_fight':
+    case 'main_event':
+    case 'fight_on':
+    case 'walkouts':
     case 'best_available':
       return 'best';
     case 'pinned':
@@ -132,6 +139,18 @@ export function reasonLabel(reason: ReasonId): string {
       return 'No-hit watch';
     case 'close_late':
       return 'Close & late';
+    case 'knockdown':
+      return 'Knockdown';
+    case 'championship_rounds':
+      return 'Championship rounds';
+    case 'title_fight':
+      return 'Title fight';
+    case 'main_event':
+      return 'Main event';
+    case 'fight_on':
+      return 'Fight on';
+    case 'walkouts':
+      return 'Walkouts';
     case 'upset':
       return 'Upset alert';
     case 'ranked':
@@ -171,7 +190,8 @@ export function directorLine(row: DirectorRowIn, clock?: string | null): string 
   if (row.excluded) return row.breakState === 'live' ? 'Not featured now' : 'In a break';
   const parts = [reasonLabel(row.reason)];
   const c = clock?.trim();
-  if (c) parts.push(c);
+  // During a fight card's entrances the clock says "Walkouts" too.
+  if (c && c !== parts[0]) parts.push(c);
   let line = parts.join(', ');
   const tags: string[] = [];
   const tag = contentTag(row.content);

@@ -4,7 +4,8 @@
 //! Inputs per tile: the break detector's state (a commercial, halftime or final is non-content),
 //! whether the tile has frame access at all, the scorebug read, and the watermark reader's
 //! state ([`crate::breaks::watermark`]: a REPLAY / HIGHLIGHT / LIVE tag, or the learned network
-//! mark, with confidence and hysteresis already applied). A short history smooths flicker: a
+//! mark, with confidence and hysteresis already applied). For a fight the engine sends the scorebug
+//! as up ([`crate::model::Sport::scorebug_stays_up`]). A short history smooths flicker: a
 //! new class must hold for `ContentConfig::smoothing_ms` before it replaces the old one, except
 //! that a commercial from the break detector applies at once.
 

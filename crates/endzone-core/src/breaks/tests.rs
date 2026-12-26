@@ -1,5 +1,7 @@
 use super::*;
-use crate::model::test_support::game;
+use crate::fight::test_support::{set, six_bouts};
+use crate::fight::BoutPhase;
+use crate::model::test_support::{card_game, game};
 use crate::model::{Play, Side};
 
 const T: u8 = 0;
@@ -1268,7 +1270,7 @@ fn releasing_a_commercial_clears_a_highlight_read_during_it() {
     );
 }
 
-// ---------- college basketball and soccer ----------
+// ---------- college basketball, soccer and a fight card ----------
 
 fn sport_setup(sport: Sport) -> (BreakDetector, Game) {
     let mut d = BreakDetector::new(BreakConfig::default());
@@ -1276,6 +1278,11 @@ fn sport_setup(sport: Sport) -> (BreakDetector, Game) {
     d.set_sport(T, sport);
     let mut g = match sport {
         Sport::Soccer => crate::model::test_support::soccer_at("g", 30),
+        Sport::Mma => {
+            let mut bouts = six_bouts();
+            set(&mut bouts[0], BoutPhase::InRound, 1, 200);
+            card_game("g", bouts)
+        }
         _ => crate::model::test_support::cbb_game("g"),
     };
     g.id = "g".into();
@@ -1364,10 +1371,9 @@ fn commercials_off_keeps_a_college_basketball_media_timeout_live() {
     assert_eq!(tick(&mut d, &half, 121_000).state, BreakState::Halftime);
 }
 
-/// Everything that calls a commercial on a clocked sport, on a soccer tile: a scorebug miss run,
-/// a stale network mark, a quiet picture, a period end in the feed, black frame and silence.
-fn soccer_commercial_cues(d: &mut BreakDetector, g: &Game) -> BreakState {
-    let soccer = Sport::Soccer;
+/// Everything that calls a commercial on a clocked sport: a scorebug miss run, a stale network
+/// mark, a quiet picture, a period end in the feed, black frame and silence.
+fn every_commercial_cue(d: &mut BreakDetector, g: &Game) -> BreakState {
     d.on_bug_sample(T, 1_000, true);
     for i in 0..10 {
         d.on_bug_sample(T, 2_000 + i * 1_000, false);
@@ -1384,7 +1390,7 @@ fn soccer_commercial_cues(d: &mut BreakDetector, g: &Game) -> BreakState {
             period: 2,
         },
         0,
-        soccer,
+        g.sport,
     );
     d.on_hint(T, 55_500, Hint::BlackFrame);
     d.on_hint(T, 55_600, Hint::Silence);
@@ -1395,7 +1401,7 @@ fn soccer_commercial_cues(d: &mut BreakDetector, g: &Game) -> BreakState {
 #[test]
 fn a_soccer_tile_never_calls_a_commercial_but_keeps_its_period_states() {
     let (mut d, g) = sport_setup(Sport::Soccer);
-    assert_eq!(soccer_commercial_cues(&mut d, &g), BreakState::Live);
+    assert_eq!(every_commercial_cue(&mut d, &g), BreakState::Live);
     assert!(!called_a_commercial(&d), "{:?}", d.transitions());
     assert!(
         !d.bug_on_screen(T),
@@ -1430,9 +1436,78 @@ fn a_soccer_tile_never_calls_a_commercial_but_keeps_its_period_states() {
 fn commercials_off_on_a_soccer_tile_also_drops_the_picture_samples() {
     let (mut d, g) = sport_setup(Sport::Soccer);
     d.set_commercials_off(T, true, 0);
-    assert_eq!(soccer_commercial_cues(&mut d, &g), BreakState::Live);
+    assert_eq!(every_commercial_cue(&mut d, &g), BreakState::Live);
     assert!(!called_a_commercial(&d));
     let mut half = g.clone();
     half.status = GameStatus::Halftime;
     assert_eq!(tick(&mut d, &half, 201_000).state, BreakState::Halftime);
+}
+
+#[test]
+fn the_gap_between_bouts_is_an_intermission_that_ends_with_the_next_bout() {
+    let (mut d, g) = sport_setup(Sport::Mma);
+    let delay = 60_000;
+    let look =
+        |d: &mut BreakDetector, now| d.tick(T, now, Some(&g), delay, DetectionMode::DataOnly);
+
+    // The fight ends at 10 s. The stream shows that a minute later, then the winner is held for
+    // the same 30 seconds as the end of a period in any other sport.
+    d.on_event_for(T, &status(GameStatus::Intermission, 10_000), delay, g.sport);
+    let v = look(&mut d, 99_999);
+    assert_eq!(v.state, BreakState::Live);
+    assert!(!v.muted);
+    let v = look(&mut d, 100_000);
+    assert_eq!(v.state, BreakState::Intermission);
+    assert!(v.muted);
+    assert_eq!(v.cause, Some(Stoppage::BetweenBouts));
+    assert_eq!(v.cause.unwrap().words(), "between bouts");
+
+    // The feed has no time for a single bout, so there is nothing to count down to.
+    let v = look(&mut d, 900_000);
+    assert_eq!(v.countdown.as_deref(), Some("Back at the next bout"));
+    assert_eq!(v.countdown_ms, None);
+
+    d.on_event_for(T, &status(GameStatus::InProgress, 900_000), delay, g.sport);
+    assert_eq!(look(&mut d, 959_999).state, BreakState::Intermission);
+    let v = look(&mut d, 960_000);
+    assert_eq!(v.state, BreakState::Live);
+    assert!(!v.muted);
+    assert_eq!(v.back_flash.as_deref(), Some("Back · next bout in feed"));
+    assert!(!called_a_commercial(&d), "{:?}", d.transitions());
+}
+
+/// Ten minutes behind, the next bout is in the feed before the stream has shown the last one end.
+#[test]
+fn a_stream_far_behind_still_gets_the_gap_and_then_the_bout_after_it() {
+    let (mut d, g) = sport_setup(Sport::Mma);
+    let delay = 600_000;
+    let look = |d: &mut BreakDetector, now| {
+        d.tick(T, now, Some(&g), delay, DetectionMode::DataOnly)
+            .state
+    };
+    d.on_event_for(T, &status(GameStatus::Intermission, 10_000), delay, g.sport);
+    d.on_event_for(T, &status(GameStatus::InProgress, 500_000), delay, g.sport);
+    assert_eq!(look(&mut d, 639_999), BreakState::Live);
+    assert_eq!(look(&mut d, 640_000), BreakState::Intermission);
+    assert_eq!(look(&mut d, 1_099_999), BreakState::Intermission);
+    assert_eq!(look(&mut d, 1_100_000), BreakState::Live);
+}
+
+/// Walkouts, replays and the minute in the corner all take the scorebug down on the air.
+#[test]
+fn a_fight_card_never_goes_to_commercial_in_a_bout() {
+    let phases = [
+        (BoutPhase::Walkouts, 0),
+        (BoutPhase::InRound, 2),
+        (BoutPhase::BetweenRounds, 2),
+    ];
+    for (phase, round) in phases {
+        let (mut d, _) = sport_setup(Sport::Mma);
+        let mut bouts = six_bouts();
+        set(&mut bouts[0], phase, round, 0);
+        let g = card_game("g", bouts);
+        assert_eq!(g.status, GameStatus::InProgress);
+        assert_eq!(every_commercial_cue(&mut d, &g), BreakState::Live);
+        assert!(!called_a_commercial(&d), "{phase:?} {:?}", d.transitions());
+    }
 }

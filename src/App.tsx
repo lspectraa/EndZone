@@ -41,7 +41,7 @@ import { channelAddedText, channelKey } from './lib/channels';
 import { useChannelTiles } from './lib/useChannelTiles';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
-import { gameLeagueName } from './lib/sportTabs';
+import { leagueMatchup } from './lib/sportTabs';
 import {
   autoBoard,
   isNamedLayout,
@@ -96,7 +96,7 @@ function savePref(key: string, v: string | null) {
   }
 }
 const isQuality = (v: string): v is Quality => ['auto', '1080', '720', '480'].includes(v);
-const short = (g: GameView | undefined, i: number) => (g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${i + 1}`);
+const short = (g: GameView | undefined, i: number) => (g ? matchup(g) : `Tile ${i + 1}`);
 
 /**
  * The dock's Fullscreen button once that bar can take focus again.
@@ -1172,7 +1172,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     return {
       tile: `T${a + 1}`,
       autoMuted: gameOff(at.brk.state) && !held,
-      game: g ? `${gameLeagueName(g)} · ${matchup(g)}` : undefined,
+      game: g ? leagueMatchup(g) : undefined,
     };
   })();
 

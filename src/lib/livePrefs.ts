@@ -23,7 +23,7 @@ export interface LiveViewPrefs {
   conf: string;
 }
 
-const SPORTS: SportTab[] = ['all', 'cfb', 'pfb', 'cbb', 'pbb', 'hockey', 'soccer', 'baseball'];
+const SPORTS: SportTab[] = ['all', 'cfb', 'pfb', 'cbb', 'pbb', 'hockey', 'soccer', 'baseball', 'mma'];
 const STATUSES: LiveViewPrefs['status'][] = ['all', 'live', 'later', 'final'];
 
 function read(key: string): string | null {

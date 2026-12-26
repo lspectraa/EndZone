@@ -3,12 +3,14 @@
  * Memoised for the session. The SVG is rebuilt from this; it does not store pixels.
  */
 import type { GameView, Sport, Team } from '../../types';
+import { sidesNow } from '../fightCard';
 import { EQUIP, MOTIFS, NEWS_MOTIFS, TEXTURES } from './assets';
 import { thumbCacheKey, memoThumb } from './cache';
 import { resolveNews, resolvePair, type ResolvedSide, type ThumbSideIn } from './colors';
 import { fnv1a, lookAt, newsMotifIndex, baseLook, TEXTURE_OPACITY, type Look } from './looks';
 
-export type ThumbSport = 'football' | 'basketball' | 'baseball' | 'hockey' | 'soccer' | 'softball' | 'generic';
+export type ThumbSport =
+  'football' | 'basketball' | 'baseball' | 'hockey' | 'soccer' | 'softball' | 'generic';
 
 export type ThumbState = 'live' | 'upcoming' | 'final' | 'offseason';
 
@@ -45,6 +47,9 @@ export function thumbSportOf(sport: Sport | undefined): ThumbSport {
       return 'hockey';
     case 'soccer':
       return 'soccer';
+    // The kit has no fight art: the beams, with the fighters' flags on them.
+    case 'mma':
+      return 'generic';
     default: {
       const never: never = sport;
       return never;
@@ -167,12 +172,8 @@ export function paintThumb(req: ThumbRequest): ThumbPaint {
   });
 }
 
-export function paintGame(
-  game: GameView,
-  width: number,
-  height: number,
-  look?: number,
-): ThumbPaint {
+export function paintGame(game: GameView, width: number, height: number, look?: number): ThumbPaint {
+  const { away, home } = sidesNow(game);
   return paintThumb({
     kind: 'game',
     sport: thumbSportOf(game.sport),
@@ -181,7 +182,7 @@ export function paintGame(
     width,
     height,
     look,
-    away: sideFromTeam(game.away),
-    home: sideFromTeam(game.home),
+    away: sideFromTeam(away),
+    home: sideFromTeam(home),
   });
 }

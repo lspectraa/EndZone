@@ -77,7 +77,10 @@ const HOOPS: Kind = {
   injuries: true,
 };
 
-const KINDS: Readonly<Record<Sport, Kind>> = {
+/** A fight card has no numbers page. Its bouts are on the game itself. */
+type PageSport = Exclude<Sport, 'mma'>;
+
+const KINDS: Readonly<Record<PageSport, Kind>> = {
   college_football: FOOTBALL,
   pro_football: { ...FOOTBALL, injuries: true },
   basketball: HOOPS,
@@ -306,7 +309,7 @@ function matchup(g: GameView, kind: Kind, now: number): Matchup {
 /** The preview's page for a game: the matchup always, its numbers once it has started. */
 export function fictionalDetail(g: GameView, now: number): GameDetail {
   const sport = g.sport ?? 'college_football';
-  const kind = KINDS[sport];
+  const kind = KINDS[sport as PageSport];
   const started = g.status !== 'scheduled' && g.status !== 'postponed';
   const final = g.status === 'final';
   const played = !started

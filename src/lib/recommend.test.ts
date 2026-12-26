@@ -1,4 +1,4 @@
-import { baseballGame, game } from '../test/fixtures';
+import { baseballGame, game, ufcCard } from '../test/fixtures';
 import type { GameView } from '../types';
 import { breakNotice, gameReason, inRankOrder, topGame } from './recommend';
 
@@ -61,6 +61,14 @@ describe('topGame without places', () => {
     expect(lead(on('rout', 4, 0, { sport: 'soccer', period: 2 }))).toBeNull();
     expect(lead(on('hoops', 60, 64, { sport: 'college_basketball', period: 2 }))).toBe('hoops');
     expect(lead(baseballGame('b', { awayScore: 3, homeScore: 2, period: 8, redZone: false }))).toBe('b');
+  });
+
+  it('never calls a fight card close: it leads when nothing else does', () => {
+    // Its two scores are both 0, which would be a tie in any other sport.
+    const card = ufcCard('title');
+    expect(topGame([card, on('close', 14, 14)])?.id).toBe('close');
+    expect(topGame([card, on('blow', 42, 7)])?.id).toBe('demo-ufc');
+    expect(topGame([ufcCard('gap')])).toBeNull();
   });
 });
 
@@ -131,6 +139,9 @@ describe('breakNotice', () => {
     );
     expect(breakNotice([gap])).toBe(
       'Ember Ridge at Lakeshire is in an intermission. It will open muted until play resumes.',
+    );
+    expect(breakNotice([ufcCard('gap')])).toBe(
+      'UFC 900: Alder vs. Marchetti is between bouts. It will open muted until the next one starts.',
     );
     expect(breakNotice([half, gap])).toBe('2 games are in a break. They will open muted until play resumes.');
     expect(breakNotice([game('live')])).toBeNull();

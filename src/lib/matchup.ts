@@ -205,6 +205,8 @@ export function startWord(sport: Sport | undefined): string {
       return 'Puck drop';
     case 'baseball':
       return 'First pitch';
+    case 'mma':
+      return 'First bout';
     case 'college_football':
     case 'pro_football':
     case 'soccer':

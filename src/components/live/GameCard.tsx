@@ -116,15 +116,21 @@ export function GameCard({
       <div className="mq-info">
         <div className="mq-title">
           <button type="button" className="mq-open" aria-label={`Open ${title}`} onClick={() => onOpen(game)}>
-            <span className="mq-nm">
-              {game.away.rank ? <sup>{game.away.rank}</sup> : null}
-              <span>{game.away.name}</span>
-            </span>
-            <span className="at"> at </span>
-            <span className="mq-nm">
-              {game.home.rank ? <sup>{game.home.rank}</sup> : null}
-              <span>{game.home.name}</span>
-            </span>
+            {game.fightCard ? (
+              <span className="mq-nm">{title}</span>
+            ) : (
+              <>
+                <span className="mq-nm">
+                  {game.away.rank ? <sup>{game.away.rank}</sup> : null}
+                  <span>{game.away.name}</span>
+                </span>
+                <span className="at"> at </span>
+                <span className="mq-nm">
+                  {game.home.rank ? <sup>{game.home.rank}</sup> : null}
+                  <span>{game.home.name}</span>
+                </span>
+              </>
+            )}
           </button>
           {star('away')}
           {star('home')}

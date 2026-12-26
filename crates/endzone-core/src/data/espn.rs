@@ -27,17 +27,23 @@
 //! prefer `team.logoDark` (the scoreboard's dark-background logo). The scoreboard's `odds`
 //! become the game's pregame favorite, which the Upset alert reads. What each board actually
 //! sends, and what this parser leaves unused, is written up in `docs/ESPN_DATA.md`.
+//!
+//! The UFC and PFL boards are the exception: an event is a card with a competition for each bout.
+//! They have a parser of their own ([`mma`]) and no summary.
+
+mod mma;
 
 use super::parse::{
     classify_play_type, derive_abbr, finalize_plays, parse_clock, parse_iso8601_ms,
     placeholder_color, team_color,
 };
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
+use crate::fight::Promotion;
 use crate::http::{encode_query, CallKind, HttpRequest};
 use crate::matchup::{self, BoardMatchup};
 use crate::model::{
-    BaseballState, Broadcast, CatalogTeam, Game, GameStatus, InningHalf, Play, Pregame, Side,
-    Situation, SoccerState, Sport, Team, TeamStat, WinProb, WinProbPoint,
+    BaseballState, Board, Broadcast, CatalogTeam, Game, GameStatus, InningHalf, Play, Pregame,
+    Side, Situation, SoccerState, Sport, Team, TeamStat, WinProb, WinProbPoint,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -101,10 +107,12 @@ impl EspnAdapter {
     }
 
     /// User-supplied relative paths for sports other than the college board.
-    /// A path that is not relative, or that contains `..` or a scheme, is dropped.
+    /// A path that is not relative, or that contains `..` or a scheme, is dropped. So is one for
+    /// MMA: both of its boards are built in, and a path does not say which one it replaces.
     pub fn with_sport_paths(mut self, paths: impl IntoIterator<Item = (Sport, String)>) -> Self {
         self.sport_paths = paths
             .into_iter()
+            .filter(|(sport, _)| *sport != Sport::Mma)
             .filter_map(|(sport, path)| sanitize_sport_path(&path).map(|p| (sport, p)))
             .collect();
         self
@@ -137,7 +145,11 @@ impl EspnAdapter {
 
     /// Typed path, then a built-in path, then one learned from the provider.
     fn path_for(&self, spec: &BoardSpec) -> Option<String> {
-        if let Some((_, path)) = self.sport_paths.iter().find(|(s, _)| *s == spec.sport) {
+        if let Some((_, path)) = self
+            .sport_paths
+            .iter()
+            .find(|(s, _)| *s == spec.board.sport)
+        {
             return Some(path.clone());
         }
         #[cfg(test)]
@@ -158,7 +170,7 @@ impl EspnAdapter {
     }
 
     fn path_for_sport(&self, sport: Sport) -> Option<String> {
-        if let Some(spec) = BOARDS.iter().find(|b| b.sport == sport) {
+        if let Some(spec) = BOARDS.iter().find(|b| b.board.sport == sport) {
             if let Some(path) = self.path_for(spec) {
                 return Some(path);
             }
@@ -170,11 +182,13 @@ impl EspnAdapter {
     }
 
     /// Every wanted board that already has a path, then any typed path that is not one of those.
+    /// A fight board has no team list.
     fn roster_sports(&self) -> Vec<Sport> {
         let mut sports = Vec::new();
         for spec in BOARDS {
-            if self.wanted(spec) && self.path_for(spec).is_some() {
-                sports.push(spec.sport);
+            let sport = spec.board.sport;
+            if sport != Sport::Mma && self.wanted(spec) && self.path_for(spec).is_some() {
+                sports.push(sport);
             }
         }
         for (sport, _) in &self.sport_paths {
@@ -380,6 +394,8 @@ const BASEBALL_PATH: &str = "baseball/mlb";
 /// The built-in soccer board is one league. The dot is part of that path and is not typed by
 /// the user, so it does not go through [`sanitize_sport_path`].
 const SOCCER_PATH: &str = "soccer/eng.1";
+const UFC_PATH: &str = "mma/ufc";
+const PFL_PATH: &str = "mma/pfl";
 /// Division group for the college scoreboard. Without it an undated board is a short featured
 /// list instead of the full top-division list for that week.
 const COLLEGE_DIVISION_GROUP: &str = "80";
@@ -396,9 +412,9 @@ const CATALOG_HOST: &str = "sports.core.api.espn.com";
 /// board whose built-in path a test has turned off.
 struct BoardSpec {
     favorite: &'static str,
-    sport: Sport,
+    board: Board,
     league_id: u32,
-    /// Generic sport segment: football, basketball, hockey, baseball, soccer.
+    /// Generic sport segment: football, basketball, hockey, baseball, soccer, mma.
     group: &'static str,
     fixed: Option<&'static str>,
 }
@@ -406,42 +422,42 @@ struct BoardSpec {
 const BOARDS: &[BoardSpec] = &[
     BoardSpec {
         favorite: "college_football",
-        sport: Sport::CollegeFootball,
+        board: Board::of(Sport::CollegeFootball),
         league_id: 23,
         group: "football",
         fixed: Some(COLLEGE_PATH),
     },
     BoardSpec {
         favorite: "pro_football",
-        sport: Sport::ProFootball,
+        board: Board::of(Sport::ProFootball),
         league_id: 28,
         group: "football",
         fixed: Some(PRO_FOOTBALL_PATH),
     },
     BoardSpec {
         favorite: "pro_basketball",
-        sport: Sport::Basketball,
+        board: Board::of(Sport::Basketball),
         league_id: 46,
         group: "basketball",
         fixed: Some(PRO_BASKETBALL_PATH),
     },
     BoardSpec {
         favorite: "college_basketball",
-        sport: Sport::CollegeBasketball,
+        board: Board::of(Sport::CollegeBasketball),
         league_id: 41,
         group: "basketball",
         fixed: Some(COLLEGE_BASKETBALL_PATH),
     },
     BoardSpec {
         favorite: "hockey",
-        sport: Sport::Hockey,
+        board: Board::of(Sport::Hockey),
         league_id: 90,
         group: "hockey",
         fixed: Some(HOCKEY_PATH),
     },
     BoardSpec {
         favorite: "baseball",
-        sport: Sport::Baseball,
+        board: Board::of(Sport::Baseball),
         league_id: 10,
         group: "baseball",
         fixed: Some(BASEBALL_PATH),
@@ -450,10 +466,24 @@ const BOARDS: &[BoardSpec] = &[
     // that plays through the US winter. A path the user types for soccer replaces it.
     BoardSpec {
         favorite: "soccer",
-        sport: Sport::Soccer,
+        board: Board::of(Sport::Soccer),
         league_id: 700,
         group: "soccer",
         fixed: Some(SOCCER_PATH),
+    },
+    BoardSpec {
+        favorite: "mma",
+        board: Board::fights(Promotion::Ufc),
+        league_id: 3321,
+        group: "mma",
+        fixed: Some(UFC_PATH),
+    },
+    BoardSpec {
+        favorite: "mma",
+        board: Board::fights(Promotion::Pfl),
+        league_id: 3347,
+        group: "mma",
+        fixed: Some(PFL_PATH),
     },
 ];
 
@@ -1657,7 +1687,8 @@ fn logistic(x: f32) -> f32 {
 fn spread_to_home_wp(sport: Sport, home_spread: f32) -> f32 {
     let (k, scale) = match sport {
         Sport::Basketball | Sport::CollegeBasketball => (1.0, 10.0),
-        Sport::Hockey | Sport::Baseball | Sport::Soccer => (1.0, 8.0),
+        // A fight has no spread.
+        Sport::Hockey | Sport::Baseball | Sport::Soccer | Sport::Mma => (1.0, 8.0),
         Sport::CollegeFootball | Sport::ProFootball => (1.6, 15.0),
     };
     logistic(k * (-home_spread) / scale).clamp(0.02, 0.98)
@@ -1809,8 +1840,14 @@ fn one_odds(
 /// Football is a week, not a calendar day. `dates=YYYYMMDD` on a weekday inside that week
 /// returns no events. Other sports are a day and still pass `dates` when we have one.
 /// College football and college basketball name their division group; without that the board
-/// is a short featured list.
+/// is a short featured list. A fight board is a range of days ([`mma::card_dates`]); with no date
+/// it is the next card.
 fn scoreboard_query(sport: Sport, date: Option<&str>) -> String {
+    if sport == Sport::Mma {
+        return date
+            .and_then(mma::card_dates)
+            .map_or_else(String::new, |days| format!("?dates={days}"));
+    }
     if sport == Sport::CollegeFootball {
         return format!("?groups={COLLEGE_DIVISION_GROUP}&limit=300");
     }
@@ -1848,7 +1885,7 @@ impl DataAdapter for EspnAdapter {
         )
     }
 
-    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)> {
+    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Board, HttpRequest)> {
         let mut out = Vec::new();
         let mut seen = BTreeSet::new();
         for spec in BOARDS {
@@ -1858,14 +1895,14 @@ impl DataAdapter for EspnAdapter {
             let Some(path) = self.path_for(spec) else {
                 continue;
             };
-            if seen.insert(spec.sport) {
-                out.push((spec.sport, self.board_request(spec.sport, &path, q)));
+            if seen.insert(spec.board) {
+                out.push((spec.board, self.board_request(spec.board.sport, &path, q)));
             }
         }
         // A typed path for a sport that is not already on the list still goes out.
         for (sport, path) in &self.sport_paths {
-            if seen.insert(*sport) {
-                out.push((*sport, self.board_request(*sport, path, q)));
+            if seen.insert(Board::of(*sport)) {
+                out.push((Board::of(*sport), self.board_request(*sport, path, q)));
             }
         }
         out
@@ -1876,6 +1913,9 @@ impl DataAdapter for EspnAdapter {
     }
 
     fn parse_scoreboard_for(&self, body: &str, sport: Sport) -> Result<Vec<Game>, DataError> {
+        if sport == Sport::Mma {
+            return mma::parse_cards(body);
+        }
         let sb: Scoreboard =
             serde_json::from_str(body).map_err(DataError::json("ESPN scoreboard"))?;
         // Every board is one league. Its short name labels the league on Home; on a soccer
@@ -2065,6 +2105,7 @@ impl DataAdapter for EspnAdapter {
                 team_stats: stats,
                 league: board_league.clone(),
                 matchup_info,
+                fight_card: None,
             });
         }
         number_doubleheaders(&mut games, &dh);
@@ -2091,6 +2132,10 @@ impl DataAdapter for EspnAdapter {
     }
 
     fn detail_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        // The host has no summary for a card (404). All there is to show is on its board.
+        if sport == Sport::Mma {
+            return None;
+        }
         let path = self.path_for_sport(sport)?;
         Some(HttpRequest::get(
             CallKind::Detail,
@@ -2581,7 +2626,7 @@ mod tests {
             date: Some("20261115".into()),
         };
         let only = bare.scoreboard_requests(&q);
-        assert_eq!(only.len(), 7, "no favorites polls every supported board");
+        assert_eq!(only.len(), 9, "no favorites polls every supported board");
         assert!(only[0]
             .1
             .url
@@ -2620,7 +2665,7 @@ mod tests {
             .collect();
         assert_eq!(
             urls.len(),
-            7,
+            9,
             "a typed path replaces that board, it does not add one"
         );
         assert!(urls
@@ -2642,6 +2687,45 @@ mod tests {
             .plays_request_for("p1", Sport::ProFootball)
             .unwrap();
         assert!(built_in.url.contains("/football/nfl/summary?event=p1"));
+    }
+
+    #[test]
+    fn the_two_fight_boards_are_one_favorite_and_only_a_scoreboard() {
+        let q = SlateQuery {
+            year: 2026,
+            week: None,
+            date: Some("20270101".into()),
+        };
+        let fights = |a: &EspnAdapter| -> Vec<(Board, String)> {
+            let mut all = a.scoreboard_requests(&q);
+            all.retain(|(board, _)| board.sport == Sport::Mma);
+            all.into_iter().map(|(b, r)| (b, r.url)).collect()
+        };
+        // From the day before, over New Year, to five weeks out.
+        let want = |promotion: Promotion, path: &str| {
+            (
+                Board::fights(promotion),
+                format!(
+                    "https://site.web.api.espn.com/apis/site/v2/sports/{path}/scoreboard?dates=20261231-20270205"
+                ),
+            )
+        };
+        let both = [
+            want(Promotion::Ufc, "mma/ufc"),
+            want(Promotion::Pfl, "mma/pfl"),
+        ];
+        assert_eq!(fights(&EspnAdapter::new(true)), both);
+        let mut mma = EspnAdapter::new(true).with_favorites(["mma"]);
+        assert_eq!(mma.scoreboard_requests(&q).len(), 2);
+        assert_eq!(fights(&mma), both);
+        assert!(fights(&EspnAdapter::new(true).with_favorites(["hockey"])).is_empty());
+        // There is no team list, no plays and no summary for a card.
+        assert!(mma.take_roster(0).is_empty());
+        assert!(mma.plays_request_for("600062421", Sport::Mma).is_none());
+        assert!(mma.detail_request_for("600062421", Sport::Mma).is_none());
+        // One typed path cannot stand for two boards.
+        let typed = EspnAdapter::new(true).with_sport_paths([(Sport::Mma, "ring/other".into())]);
+        assert_eq!(fights(&typed), both);
     }
 
     #[test]
@@ -2866,12 +2950,12 @@ mod tests {
         let reqs = a.scoreboard_requests(&q);
         assert_eq!(
             reqs.len(),
-            7,
+            9,
             "the typed baseball path replaces the built-in board"
         );
         let baseball = reqs
             .iter()
-            .find(|(sport, _)| *sport == Sport::Baseball)
+            .find(|(board, _)| board.sport == Sport::Baseball)
             .expect("baseball board");
         assert!(baseball
             .1
@@ -3243,11 +3327,13 @@ mod tests {
             .into_iter()
             .map(|(s, r)| (s, r.url))
             .collect();
-        assert!(boards.iter().any(|(s, u)| *s == Sport::CollegeBasketball
-            && u.contains(
-                "/basketball/hoops-college/scoreboard?groups=50&dates=20261206&limit=300"
-            )));
-        assert!(boards.iter().any(|(s, u)| *s == Sport::Soccer
+        assert!(boards
+            .iter()
+            .any(|(b, u)| b.sport == Sport::CollegeBasketball
+                && u.contains(
+                    "/basketball/hoops-college/scoreboard?groups=50&dates=20261206&limit=300"
+                )));
+        assert!(boards.iter().any(|(b, u)| b.sport == Sport::Soccer
             && u.contains("/soccer/pitch-one/scoreboard?dates=20261206")));
         assert!(
             a.plays_request_for("g1", Sport::Soccer).is_none(),
@@ -3271,7 +3357,7 @@ mod tests {
         let urls: Vec<_> = a
             .scoreboard_requests(&q)
             .into_iter()
-            .filter(|(s, _)| *s == Sport::Soccer)
+            .filter(|(b, _)| b.sport == Sport::Soccer)
             .map(|(_, r)| r.url)
             .collect();
         assert_eq!(urls.len(), 1, "one soccer board: {urls:?}");

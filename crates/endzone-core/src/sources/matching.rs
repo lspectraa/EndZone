@@ -1,7 +1,11 @@
 //! Tile ↔ game mapping: auto-match by the feed's broadcast field, channel number, or the
 //! school names in the channel label, with manual mapping taking precedence. Per-tile stream
 //! delay offsets live on [`Tile`].
+//!
+//! A fight card (ez-038) is matched by its own name and its fighters instead of two schools
+//! ([`card_rank`]).
 
+use crate::fight::{Bout, FightCard, Fighter};
 use crate::model::{Game, GameId, GameStatus, Source, SourceKind, Team, Tile, MAX_STREAM_DELAY_MS};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -63,7 +67,10 @@ pub fn match_rank(source: &Source, game: &Game, games: &[Game]) -> MatchRank {
         .chain((!source.match_text.is_empty()).then(|| source.match_text.clone()))
         .collect();
     let mut best = 0;
-    for b in &game.broadcasts {
+    // A card is on the board for weeks. Its network counts on the day; until then the network is
+    // showing something else.
+    let airs_today = game.card().is_none_or(|c| c.today);
+    for b in game.broadcasts.iter().filter(|_| airs_today) {
         let bn = norm(&b.name);
         if bn.is_empty() {
             continue;
@@ -90,7 +97,10 @@ pub fn match_rank(source: &Source, game: &Game, games: &[Game]) -> MatchRank {
             }
         }
     }
-    let (points, tags) = team_name_score(&hints, game, games);
+    let (points, tags) = match game.card() {
+        Some(card) => card_rank(&hints, game, card, games),
+        None => team_name_score(&hints, game, games),
+    };
     MatchRank {
         points: best.max(points),
         tags: if points >= best { tags } else { 0 },
@@ -100,6 +110,119 @@ pub fn match_rank(source: &Source, game: &Game, games: &[Game]) -> MatchRank {
 /// How strongly a source matches a game's broadcasts (0 = no match).
 pub fn match_score(source: &Source, game: &Game) -> u8 {
     match_rank(source, game, &[]).points
+}
+
+/// Letters with a mark, and how a title is usually typed without it ("Procházka", "Prochazka").
+const PLAIN_LETTERS: &[(&str, &str)] = &[
+    ("áàâäãåāăą", "a"),
+    ("æ", "ae"),
+    ("çćč", "c"),
+    ("ďđ", "d"),
+    ("éèêëēęě", "e"),
+    ("ğ", "g"),
+    ("íìîïīı", "i"),
+    ("łľ", "l"),
+    ("ñńňņ", "n"),
+    ("óòôöõøőō", "o"),
+    ("œ", "oe"),
+    ("ř", "r"),
+    ("śšşș", "s"),
+    ("ß", "ss"),
+    ("ťțţ", "t"),
+    ("úùûüůűū", "u"),
+    ("ýÿ", "y"),
+    ("źžż", "z"),
+];
+
+/// Lowercase, with the marks of [`PLAIN_LETTERS`] taken off.
+pub(crate) fn plain(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        match PLAIN_LETTERS.iter().find(|(marked, _)| marked.contains(c)) {
+            Some((_, letters)) => out.push_str(letters),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// Ends of a surname that titles leave off ("Rosas" for "Rosas Jr.").
+const NAME_SUFFIXES: &[&str] = &["jr", "sr", "ii", "iii", "iv"];
+
+/// The title has this fighter's surname. The last word of a longer one is enough when it is not a
+/// short word: "Garry" for "Machado Garry".
+fn names_fighter(title: &[String], fighter: &Fighter) -> bool {
+    if fighter.id.is_empty() {
+        return false;
+    }
+    let mut name = words(&plain(&fighter.last_name));
+    while name.len() > 1
+        && name
+            .last()
+            .is_some_and(|w| NAME_SUFFIXES.contains(&w.as_str()))
+    {
+        name.pop();
+    }
+    match name.last() {
+        Some(last) if last.len() >= 4 => title.contains(last),
+        _ => has_run(title, &name),
+    }
+}
+
+fn has_run(title: &[String], run: &[String]) -> bool {
+    !run.is_empty() && title.windows(run.len()).any(|w| w == run)
+}
+
+/// How strongly a title names a card, on the scale two team names use:
+/// - 3: its own name ("UFC 336", "PFL Lyon"), or both fighters of its main event;
+/// - 2: both fighters of another bout on it, or one of the main event's beside the promotion's name;
+/// - 1: only the kind of card it is ("UFC Fight Night"), which fits the promotion's next one too.
+///
+/// One surname on its own says nothing: "Allen" and "Garcia" are in plenty of titles. A title with
+/// another card's number is that card.
+fn title_names_card(title: &[String], card: &FightCard) -> u8 {
+    let both = |b: &Bout| b.fighters.iter().all(|f| names_fighter(title, f));
+    let main = card.main_event();
+    if main.is_some_and(both) {
+        return 3;
+    }
+    let promotion = card.promotion.label().to_ascii_lowercase();
+    let own = words(&plain(&card.short_name));
+    let named = has_run(title, &own);
+    let kind_only = own
+        .iter()
+        .all(|w| *w == promotion || matches!(w.as_str(), "fight" | "night"));
+    if named && !kind_only {
+        return 3;
+    }
+    let numbered = title
+        .windows(2)
+        .any(|w| w[0] == promotion && w[1].len() == 3 && w[1].bytes().all(|b| b.is_ascii_digit()));
+    if numbered {
+        return 0;
+    }
+    let one = main.is_some_and(|b| b.fighters.iter().any(|f| names_fighter(title, f)));
+    if (one && title.contains(&promotion)) || card.bouts.iter().any(both) {
+        2
+    } else {
+        u8::from(named)
+    }
+}
+
+/// [`title_names_card`] for the best of the source's titles. The second number breaks a tie between
+/// two cards of a promotion: the one that is on, or starts first.
+fn card_rank(hints: &[String], game: &Game, card: &FightCard, games: &[Game]) -> (u8, u8) {
+    let points = hints
+        .iter()
+        .map(|h| title_names_card(&words(&plain(h)), card))
+        .max()
+        .unwrap_or(0);
+    let turn = |g: &Game| (!started(g), g.starts_at.unwrap_or(u64::MAX));
+    let first = games
+        .iter()
+        .filter(|g| is_matchable(g) && g.board() == game.board())
+        .all(|g| turn(game) <= turn(g));
+    (points, u8::from(points > 0 && first))
 }
 
 /// Nickname as consecutive tokens. A campus tag right after it has to fit this school.
@@ -1270,12 +1393,18 @@ pub fn channel_to_open(
 }
 
 /// The game on the board that a network listing really is: its nested label or full text is a
-/// matchup, so opening it opens that game (ez-035). None for a network, even one that a game on
-/// the board names as its broadcast, and for a matchup that is not on the board.
+/// matchup, or a fight card's own name ("UFC 336"), so opening it opens that game (ez-035). None
+/// for a network, even one that a game on the board names as its broadcast, and for a matchup that
+/// is not on the board.
 pub fn listing_game<'a>(label: &str, match_text: &str, games: &'a [Game]) -> Option<&'a Game> {
+    let is_card = |title: &str| {
+        let title = words(&plain(title));
+        let mut cards = games.iter().filter_map(Game::card);
+        cards.any(|card| title_names_card(&title, card) == 3)
+    };
     let text = [match_text, label]
         .into_iter()
-        .find(|t| super::addon::catalog_role(t) == super::addon::CatalogRole::Game)?;
+        .find(|t| super::addon::catalog_role(t) == super::addon::CatalogRole::Game || is_card(t))?;
     let source = Source {
         id: String::new(),
         label: text.to_string(),
@@ -1330,10 +1459,11 @@ pub fn is_linear_listing(title: &str, games: &[Game]) -> bool {
 }
 
 /// Add-on streams that are not on a tile and do not name a game still on the board.
-/// An empty slate removes nothing: the feed may simply be down.
+/// An empty slate removes nothing: the feed may simply be down. One with nothing but fight cards of
+/// another day is as good as empty, because those are always there.
 /// A linear network is kept: it is not supposed to name a game.
 pub fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<String>) -> Vec<String> {
-    if games.is_empty() {
+    if games.iter().all(|g| g.card().is_some_and(|c| !c.today)) {
         return Vec::new();
     }
     let still_on = |s: &Source| {
@@ -2709,5 +2839,172 @@ mod tests {
             &bobcats,
             &mixed
         ));
+    }
+
+    // ---- Fight cards (ez-038) ----
+
+    const DAY: u64 = 86_400_000;
+
+    /// A UFC card on Paramount+ that many days from now, the main event last. A fighter's surname
+    /// is everything after the first word.
+    fn fights(id: &str, short: &str, days: u64, bouts: &[(&str, &str)]) -> Game {
+        use crate::fight::test_support::{bout, fighter};
+        let bouts = bouts.iter().enumerate().map(|(i, (a, b))| {
+            let mut one = bout(&format!("{id}{i}"), crate::fight::Segment::Main);
+            one.fighters = [a, b].map(|name| Fighter {
+                last_name: name.split_once(' ').unwrap().1.into(),
+                ..fighter(&format!("{id}{i}{name}"), name)
+            });
+            one
+        });
+        let mut g = crate::model::test_support::card_game(id, bouts.collect());
+        g.starts_at = Some(days * DAY);
+        g.broadcasts = vec![Broadcast {
+            name: "Paramount+".into(),
+        }];
+        let title = format!("{short}: {}", g.matchup());
+        let card = g.fight_card.as_mut().unwrap();
+        (card.name, card.short_name, card.today) = (title, short.into(), days == 0);
+        g
+    }
+
+    /// A numbered card two weeks away and a Fight Night tonight.
+    fn cards() -> [Game; 2] {
+        [
+            fights(
+                "336",
+                "UFC 336",
+                14,
+                &[
+                    ("Ian Machado Garry", "Raul Rosas Jr."),
+                    ("Jiří Procházka", "Li Bo"),
+                    ("Joshua Van", "Manel Kape"),
+                ],
+            ),
+            fights(
+                "night",
+                "UFC Fight Night",
+                0,
+                &[
+                    ("Brendan Allen", "Reinier de Ridder"),
+                    ("Yair Rodriguez", "Rafa Garcia"),
+                ],
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_title_names_a_card_by_its_number_or_its_fighters_and_not_by_one_surname() {
+        let [numbered, night] = cards();
+        for (title, on_336, on_night) in [
+            ("UFC 336", 3, 0),
+            ("UFC 336: Van vs. Kape", 3, 0),
+            ("Joshua Van v Manel Kape 1080p", 3, 0),
+            ("UFC Fight Night: Rodriguez vs. Garcia", 0, 3),
+            ("Rodriguez vs Garcia | Main Card", 0, 3),
+            // Another bout: typed without the marks, without "Jr.", and short of a longer surname.
+            ("Prochazka vs Li Bo", 2, 0),
+            ("GARRY vs ROSAS", 2, 0),
+            ("Allen vs. De Ridder", 0, 2),
+            // One of the main event's two, beside the promotion.
+            ("UFC Van", 2, 0),
+            ("UFC Fight Night Garcia", 0, 2),
+            // Only the kind of card.
+            ("UFC Fight Night", 0, 1),
+            // One surname is anybody's, and a short one is in other words' company.
+            ("Garcia", 0, 0),
+            ("Allen at Garcia", 0, 0),
+            ("Van Nuys News", 0, 0),
+            // Another card, whoever is on it.
+            ("UFC 335: Oliveira vs. Lopes", 0, 0),
+            ("UFC 335 Van Kape Prelims", 3, 0),
+            ("UFC 335 Garcia", 0, 0),
+        ] {
+            let of = |g: &Game| {
+                let words = words(&plain(title));
+                title_names_card(&words, g.card().unwrap())
+            };
+            assert_eq!((of(&numbered), of(&night)), (on_336, on_night), "{title}");
+        }
+    }
+
+    #[test]
+    fn a_card_takes_a_stream_named_after_it_like_any_game() {
+        let games = cards().to_vec();
+        let pick = |label: &str| {
+            let mut tiles = vec![Tile {
+                source_id: Some("s".into()),
+                ..Tile::new(0)
+            }];
+            let source = src("s", label, None);
+            assign_games(&mut tiles, &[source], &games, &BTreeMap::new());
+            tiles[0].game_id.clone()
+        };
+        assert_eq!(pick("UFC 336").as_deref(), Some("336"));
+        assert_eq!(pick("Rodriguez vs Garcia").as_deref(), Some("night"));
+        assert_eq!(pick("Prochazka vs Li Bo HD").as_deref(), Some("336"));
+        assert_eq!(pick("Garcia").as_deref(), None);
+    }
+
+    #[test]
+    fn a_fight_night_stream_is_for_the_next_one() {
+        let night =
+            |id: &str, days: u64, a: &str, b: &str| fights(id, "UFC Fight Night", days, &[(a, b)]);
+        let mut games = vec![
+            night("later", 28, "Cy Alder", "Di Birch"),
+            night("next", 0, "Al Cedar", "Bo Dogwood"),
+        ];
+        let plain_name = src("s", "UFC Fight Night", None);
+        let pick = |games: &[Game]| best_matched(&plain_name, games, games).map(|g| g.id.clone());
+        assert_eq!(pick(&games).as_deref(), Some("next"));
+        // The one that is on, although the other was due before it.
+        games[0].status = GameStatus::InProgress;
+        assert_eq!(pick(&games).as_deref(), Some("later"));
+    }
+
+    /// A card is on the board for weeks. Its network shows other things until the day.
+    #[test]
+    fn a_network_is_a_cards_only_on_the_day() {
+        let [numbered, night] = cards();
+        let network = src("p", "Paramount+ HD", Some("Paramount+"));
+        assert_eq!(match_score(&network, &numbered), 0);
+        assert!(match_score(&network, &night) >= 2);
+        assert!(is_linear_listing(
+            "Paramount+",
+            std::slice::from_ref(&numbered)
+        ));
+        assert!(!is_linear_listing("Paramount+", &[numbered, night]));
+    }
+
+    #[test]
+    fn a_far_card_alone_does_not_clear_out_the_addon_streams() {
+        let [numbered, night] = cards();
+        let mut addon = src("a", "Coldwater Tech at Ironwood State", None);
+        addon.origin = "Add-on manifest".into();
+        let mut own = src("b", "UFC 336", None);
+        own.origin = "Add-on manifest".into();
+        let sources = [addon, own];
+        let stale = |games: &[Game]| stale_addon_ids(&sources, games, &BTreeSet::new());
+        // The other boards may be down. A card is always there.
+        assert!(stale(std::slice::from_ref(&numbered)).is_empty());
+        assert_eq!(stale(&[numbered.clone(), night]), ["a"]);
+        let other = crate::model::test_support::baseball_game("other");
+        assert_eq!(stale(&[numbered, other]), ["a"]);
+    }
+
+    /// The shell and the UI do not open a listing before the start of the game it is (ez-035).
+    #[test]
+    fn a_listing_with_a_cards_name_is_that_card() {
+        let games = cards().to_vec();
+        let of = |label: &str| listing_game(label, "", &games).map(|g| g.id.as_str());
+        assert_eq!(of("UFC 336"), Some("336"), "no \"vs.\" in it");
+        assert_eq!(of("UFC 336: Van vs. Kape"), Some("336"));
+        assert_eq!(of("PFL Lyon"), None);
+        assert_eq!(of("Paramount+"), None, "a network stays a network");
+        assert_eq!(
+            of("UFC Fight Night"),
+            None,
+            "a kind of card, not one of them"
+        );
     }
 }

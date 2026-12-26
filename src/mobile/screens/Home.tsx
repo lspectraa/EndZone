@@ -4,6 +4,7 @@ import { Backdrop } from '../../components/Backdrop';
 import { statusWord } from '../../components/live/bits';
 import { channelRows } from '../../components/live/ChannelGrid';
 import { HeadlineRows } from '../../components/news/HeadlineRows';
+import { CardSummary } from '../../components/live/FightCard';
 import { MatchupSummary } from '../../components/live/MatchupSections';
 import { SituationBar } from '../../components/SituationBar';
 import { TeamLogo } from '../../components/TeamLogo';
@@ -15,7 +16,8 @@ import type { FavoriteTeam } from '../../lib/favorites';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { clipStrip } from '../../lib/clips';
 import { liveSummary } from '../../lib/hero';
-import { matchup, wpPercents } from '../../lib/format';
+import { cardSlot, recordsNow, sidesNow } from '../../lib/fightCard';
+import { gameName, matchup, wpPercents } from '../../lib/format';
 import { DAY_LIST_CAP, HERO_KICKERS } from '../../lib/liveConfig';
 import {
   confChips,
@@ -39,7 +41,7 @@ import { LivePill, OnScreenBar, PageChrome, PageDock, SectionHead, SettingsButto
 import { PhoneGameSheet } from '../GameSheet';
 import { DirectorQueue } from '../stage';
 import { WinBar } from '../WinBar';
-import { Icon } from '../parts';
+import { Icon, Marks } from '../parts';
 import { newLivePlace, type LivePlace } from '../lib/livePlace';
 import { topEvent } from '../lib/scene';
 import {
@@ -418,12 +420,7 @@ export function Home({
                           {t.featured ? <em>PGM</em> : null}
                           {t.audible ? <em className="am">Audio</em> : null}
                         </span>
-                        {g ? (
-                          <span className="lgs" aria-hidden="true">
-                            <TeamLogo team={g.away} size={22} />
-                            <TeamLogo team={g.home} size={22} />
-                          </span>
-                        ) : null}
+                        {g ? <Marks g={g} /> : null}
                         <b>{name}</b>
                         <small>{statusLine(g, t, snap.now)}</small>
                       </button>
@@ -607,6 +604,10 @@ function HeroCard({
         ? `${statusWord(g.status)} · ${g.clockLabel}`
         : statusWord(g.status);
   const kicker = HERO_KICKERS[phase];
+  const { away, home } = sidesNow(g);
+  /** An MMA card has its round and clock where the score goes (ez-038). */
+  const slot = cardSlot(g);
+  const records = recordsNow(g) ?? (upcoming ? detail?.matchup?.records.map((r) => r?.overall) : undefined);
   const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
   return (
     <>
@@ -631,26 +632,36 @@ function HeroCard({
             <span className={`m-htag st${live ? ' live' : ''}`}>{state}</span>
           </p>
           <button type="button" className="bb-match" onClick={() => c.a.onDetails(g)}>
-            <span className="sr-only">
-              Details for {g.away.abbr}–{g.home.abbr}:{' '}
-            </span>
-            {g.away.name} <i>at</i> {g.home.name}
+            <span className="sr-only">Details for {matchup(g)}: </span>
+            {g.fightCard ? (
+              gameName(g)
+            ) : (
+              <>
+                {g.away.name} <i>at</i> {g.home.name}
+              </>
+            )}
           </button>
           <div className="m-hero-mid">
-            <TeamLogo team={g.away} size={40} sticker />
+            <TeamLogo team={away} size={40} sticker />
             {start ? (
               <time className="bb-start" dateTime={new Date(g.startsAt ?? 0).toISOString()}>
                 {start.day ? <small>{start.day}</small> : null}
                 {start.time}
               </time>
-            ) : upcoming ? null : (
+            ) : upcoming ? null : slot ? (
+              slot.lead ? (
+                <p className="bb-bout" data-over={g.status === 'final' ? '' : undefined}>
+                  {slot.lead}
+                </p>
+              ) : null
+            ) : (
               <div className="bb-score">
                 <b>{hide ? '–' : g.awayScore}</b>
                 <span className="bb-dash">–</span>
                 <b>{hide ? '–' : g.homeScore}</b>
               </div>
             )}
-            <TeamLogo team={g.home} size={40} sticker />
+            <TeamLogo team={home} size={40} sticker />
           </div>
           <div className="m-hero-tags">
             {why && <span className="m-pill paper">{why}</span>}
@@ -662,19 +673,22 @@ function HeroCard({
             )}
           </div>
           <p className="bb-names">
-            {[g.away, g.home].map((team, i) => {
-              const record = upcoming ? detail?.matchup?.records[i]?.overall : null;
+            {[away, home].map((team, i) => {
+              const record = records?.[i];
               return (
-                <span key={team.id}>
-                  {team.name}
-                  {record ? <b className="bb-rec"> {record}</b> : null}
+                <span key={i === 0 ? 'away' : 'home'}>
+                  {team.name} {record ? <b className="bb-rec">{record}</b> : null}
                 </span>
               );
             })}
           </p>
           {cap && <p className="sr-only">{cap.headline}</p>}
           {wp && <WinBar g={g} wp={wp} />}
-          {upcoming ? <MatchupSummary game={g} matchup={detail?.matchup} phone /> : null}
+          {!upcoming ? null : g.fightCard ? (
+            <CardSummary game={g} phone />
+          ) : (
+            <MatchupSummary game={g} matchup={detail?.matchup} phone />
+          )}
         </div>
         <div className="m-cta">
           <WatchButton g={g} c={c} wide />

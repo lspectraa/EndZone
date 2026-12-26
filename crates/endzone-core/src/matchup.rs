@@ -491,7 +491,7 @@ pub(crate) fn season_rows<'a>(
         Sport::Basketball | Sport::CollegeBasketball => BASKETBALL,
         Sport::Hockey => HOCKEY,
         Sport::Soccer => SOCCER,
-        Sport::Baseball => &[],
+        Sport::Baseball | Sport::Mma => &[],
     };
     specs
         .iter()

@@ -19,7 +19,10 @@ export const BACKDROP_TEXT = {
   phoneNote: 'Behind Live, News and Settings · on Live it follows the games as you scroll',
 };
 
-/** Whose field is drawn. `neutral`, a sport this build does not know, is the stadium with no field and amber edges. */
+/**
+ * Whose field is drawn. `neutral` is the stadium with no field and amber edges: MMA, which has none
+ * and whose sides have no colours, and a sport this build does not know.
+ */
 export type BackdropSport = 'football' | 'hoops' | 'hockey' | 'soccer' | 'baseball' | 'neutral';
 
 /** How lit it is: a game is on, one is coming up, or neither. */
@@ -50,6 +53,8 @@ export function backdropSport(sport: Sport | undefined): BackdropSport {
     case 'soccer':
     case 'baseball':
       return sport;
+    case 'mma':
+      return 'neutral';
     default:
       void (sport satisfies never);
       return 'neutral';

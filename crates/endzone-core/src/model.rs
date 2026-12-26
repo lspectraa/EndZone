@@ -7,6 +7,7 @@
 //!   attacking (1..=99). Red zone means `yards_to_goal <= 20`.
 //! - Win probability is the **home** team's probability in `0.0..=1.0`.
 
+use crate::fight::{self, FightCard, Promotion};
 use serde::{Deserialize, Serialize};
 
 /// Milliseconds on the engine clock (simulated in replay/demo, wall clock when live).
@@ -126,6 +127,42 @@ pub enum Sport {
     /// No TV timeouts while the ball is in play, so the only breaks are halftime and the pause
     /// before extra time.
     Soccer,
+    /// A card of bouts ([`crate::fight`]): three or five 5:00 rounds each, no score, and a gap
+    /// between two bouts. The game is the whole card, so the period is the round of the bout that
+    /// is on. UFC and PFL each have their own board ([`Board`]).
+    Mma,
+}
+
+/// One scoreboard. A sport has one, except MMA, where UFC and PFL each have their own. When a board
+/// was last read, how many games it had and which games it dropped are kept for each of them, so
+/// one that stops answering does not speak for the other. ADR-018, see docs/adrs/018-fight-cards.md.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Board {
+    pub sport: Sport,
+    /// Only for MMA.
+    pub promotion: Option<Promotion>,
+}
+
+impl Board {
+    pub const fn of(sport: Sport) -> Self {
+        Self {
+            sport,
+            promotion: None,
+        }
+    }
+
+    pub const fn fights(promotion: Promotion) -> Self {
+        Self {
+            sport: Sport::Mma,
+            promotion: Some(promotion),
+        }
+    }
+}
+
+impl From<Sport> for Board {
+    fn from(sport: Sport) -> Self {
+        Self::of(sport)
+    }
 }
 
 /// A team from the league list, not from today's scoreboard. Favorites can star a team
@@ -188,9 +225,11 @@ impl Sport {
         matches!(self, Sport::Basketball | Sport::CollegeBasketball)
     }
 
-    /// A running game clock the picture can read. Baseball has none.
+    /// A running game clock the picture can read. Baseball has none. A fight has one, and it is not
+    /// used yet: no live bout has been seen, so neither the feed's clock nor the one on the picture
+    /// is known to line up, and a stream that waits for a match could never be featured.
     pub fn has_game_clock(self) -> bool {
-        !self.is_baseball()
+        !matches!(self, Sport::Baseball | Sport::Mma)
     }
 
     /// The broadcast clock counts up from kickoff ("67:12") instead of down. Only soccer.
@@ -203,9 +242,18 @@ impl Sport {
     /// Broadcasts take commercials while the game is on (timeouts, period ends, TV timeouts).
     /// Soccer does not: the clock never stops for one, so a missing scorebug is a replay or a
     /// cutaway, never a commercial. Halftime, the break before extra time and the final are
-    /// period states, not commercials, and still apply.
+    /// period states, not commercials, and still apply. A fight does not either: in a round or in
+    /// the corner, a missing scorebug is a replay. The gap between two bouts is an intermission.
     pub fn in_play_commercials(self) -> bool {
-        self != Sport::Soccer
+        !matches!(self, Sport::Soccer | Sport::Mma)
+    }
+
+    /// The scorebug is on the picture whenever the game is, so without it the picture is a replay,
+    /// a studio shot or lost. ADR-018: a fight's clock is up only in a round. In the corner, after the
+    /// finish and on the walkouts there is none, and the card is on all the same. See
+    /// docs/adrs/018-fight-cards.md.
+    pub fn scorebug_stays_up(self) -> bool {
+        self != Sport::Mma
     }
 
     /// Media timeouts: the first dead ball under each of these marks (seconds left in the half)
@@ -228,13 +276,15 @@ impl Sport {
             Sport::Baseball => "baseball",
             Sport::CollegeBasketball => "college_basketball",
             Sport::Soccer => "soccer",
+            Sport::Mma => "mma",
         }
     }
 
-    /// Regulation periods (innings for baseball, halves for college basketball and soccer).
-    /// Anything later is overtime, extra time or extra innings.
+    /// Regulation periods (innings for baseball, halves for college basketball and soccer, the
+    /// rounds of the longest bout for MMA). Anything later is overtime, extra time or extra innings.
     pub fn periods(self) -> u8 {
         match self {
+            Sport::Mma => 5,
             Sport::Hockey => 3,
             Sport::Baseball => 9,
             Sport::CollegeBasketball | Sport::Soccer => 2,
@@ -250,6 +300,7 @@ impl Sport {
             Sport::CollegeBasketball => 20 * 60,
             Sport::Soccer => SOCCER_HALF_SECS,
             Sport::CollegeFootball | Sport::ProFootball => 15 * 60,
+            Sport::Mma => fight::ROUND_SECS,
             Sport::Baseball => 0,
         }
     }
@@ -294,10 +345,11 @@ impl Sport {
         (match_secs >= start && match_secs <= end).then(|| (p, end - match_secs))
     }
 
-    /// Margin that still counts as one score. A field goal and a goal are not the same thing.
+    /// Margin that still counts as one score. A field goal and a goal are not the same thing. A
+    /// card has no score, so here and below its margin is always 0.
     pub fn one_score(self) -> i32 {
         match self {
-            Sport::Hockey | Sport::Baseball | Sport::Soccer => 1,
+            Sport::Hockey | Sport::Baseball | Sport::Soccer | Sport::Mma => 1,
             Sport::Basketball | Sport::CollegeBasketball => 4,
             Sport::CollegeFootball | Sport::ProFootball => 8,
         }
@@ -307,7 +359,7 @@ impl Sport {
     /// game. Three points is still one score in football. Five runs is a separated baseball game.
     pub fn separated_by(self) -> i32 {
         match self {
-            Sport::Hockey | Sport::Soccer => 3,
+            Sport::Hockey | Sport::Soccer | Sport::Mma => 3,
             Sport::Baseball => 5,
             Sport::Basketball | Sport::CollegeBasketball => 12,
             Sport::CollegeFootball | Sport::ProFootball => 17,
@@ -315,18 +367,18 @@ impl Sport {
     }
 
     /// Seconds left in the final period that count as late. Baseball is late by inning
-    /// (see [`Game::baseball_late`]), so this is 0 there.
+    /// (see [`Game::baseball_late`]) and a bout by round, so this is 0 there.
     pub fn late_secs(self) -> u32 {
         match self {
             Sport::Hockey => 10 * 60,
             Sport::Basketball | Sport::CollegeBasketball => 5 * 60,
             Sport::Soccer => 15 * 60,
             Sport::CollegeFootball | Sport::ProFootball => 8 * 60,
-            Sport::Baseball => 0,
+            Sport::Baseball | Sport::Mma => 0,
         }
     }
 
-    /// Clock prefix: `Q4`, `P3`, `1st half`, `OT`. Baseball: the inning number (`7`, `10`);
+    /// Clock prefix: `Q4`, `P3`, `R2`, `1st half`, `OT`. Baseball: the inning number (`7`, `10`);
     /// the half is drawn separately (see [`BaseballState::half`]). Soccer: `1st half`,
     /// `2nd half`, `ET1`, `ET2`, `Pens` (its clock label is the minute, see
     /// [`Game::minute_label`]).
@@ -334,6 +386,7 @@ impl Sport {
         let n = self.periods();
         match self {
             Sport::Baseball => return period.to_string(),
+            Sport::Mma => return format!("R{period}"),
             Sport::Soccer => {
                 return match period {
                     0 | 1 => "1st half".into(),
@@ -727,6 +780,9 @@ pub struct Game {
     /// reads this. None when the board has none of it (the demo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matchup_info: Option<Box<crate::matchup::BoardMatchup>>,
+    /// The bouts of the card. Only MMA games carry this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fight_card: Option<Box<FightCard>>,
 }
 
 impl Game {
@@ -734,6 +790,10 @@ impl Game {
     /// this game yet (ez-035). A game the feed already has in play is never held back. No start
     /// time (the demo, or a feed that lists the game as TBD): there is nothing to compare, so
     /// `false`.
+    ///
+    /// ADR-018: the gate is the whole card's for MMA, not one bout's. `starts_at` is the earliest
+    /// time on the card, and one bout in play puts the card in play ([`FightCard::roll_up`]). See
+    /// docs/adrs/018-fight-cards.md.
     pub fn before_start(&self, now: Millis) -> bool {
         let waiting = match self.status {
             GameStatus::Scheduled | GameStatus::Postponed => true,
@@ -744,6 +804,27 @@ impl Game {
             | GameStatus::Final => false,
         };
         waiting && self.starts_at.is_some_and(|at| at > now)
+    }
+
+    /// The scoreboard this game is on.
+    pub fn board(&self) -> Board {
+        Board {
+            sport: self.sport,
+            promotion: self.card().map(|c| c.promotion),
+        }
+    }
+
+    /// The fight card, only for an MMA game.
+    pub fn card(&self) -> Option<&FightCard> {
+        self.fight_card
+            .as_deref()
+            .filter(|_| self.sport == Sport::Mma)
+    }
+
+    /// A fight card that is on the air with no round on: the fighters of the next bout are coming
+    /// out. The tile is live, and there is nothing for the director to cut to yet.
+    pub fn walkouts(&self) -> bool {
+        self.sport == Sport::Mma && self.status == GameStatus::InProgress && self.period == 0
     }
 
     /// Soccer extras, only for a soccer game.
@@ -835,9 +916,23 @@ impl Game {
         u32::from(n - self.period) * self.sport.period_secs() + self.clock_secs
     }
 
-    /// Short matchup label like "CWT–IWS" (away first).
+    /// Short matchup label like "CWT–IWS" (away first). A fight card goes by its main event:
+    /// "Oliveira vs. Lopes".
     pub fn matchup(&self) -> String {
-        format!("{}–{}", self.away.abbr, self.home.abbr)
+        let between = match self.sport {
+            Sport::Mma => " vs. ",
+            _ => "–",
+        };
+        format!("{}{between}{}", self.away.abbr, self.home.abbr)
+    }
+
+    /// The matchup in full: "Coastline Waves at Inland Storm". A fight card has a name of its own:
+    /// "UFC 335: Oliveira vs. Lopes".
+    pub fn title(&self) -> String {
+        match self.card() {
+            Some(card) => card.name.clone(),
+            None => format!("{} at {}", self.away.name, self.home.name),
+        }
     }
 }
 
@@ -1062,6 +1157,7 @@ impl Tile {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
+    use crate::fight::{test_support as cards, Bout, Fighter};
 
     pub fn team(abbr: &str, name: &str) -> Team {
         Team {
@@ -1106,6 +1202,7 @@ pub(crate) mod test_support {
             team_stats: Vec::new(),
             league: None,
             matchup_info: None,
+            fight_card: None,
         }
     }
 
@@ -1168,12 +1265,39 @@ pub(crate) mod test_support {
             ..game(id)
         }
     }
+
+    /// A UFC card with these bouts. Its status, round and clock come from them, as in the parser.
+    pub fn card_game(id: &str, bouts: Vec<Bout>) -> Game {
+        let card = cards::card(bouts);
+        let (status, period, clock_secs) = card.roll_up("STATUS_SCHEDULED", "pre");
+        let side = |f: &Fighter| Team {
+            id: f.id.clone(),
+            short_name: f.last_name.clone(),
+            color_missing: true,
+            ..team(&f.last_name, &f.name)
+        };
+        let [away, home] = &card.main_event().expect("a main event").fighters;
+        Game {
+            sport: Sport::Mma,
+            home: side(home),
+            away: side(away),
+            status,
+            period,
+            clock_secs,
+            win_prob: None,
+            league: Some("UFC".into()),
+            fight_card: Some(Box::new(card)),
+            ..game(id)
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::test_support::*;
     use super::*;
+    use crate::fight::test_support::{set, six_bouts};
+    use crate::fight::BoutPhase;
 
     #[test]
     fn red_zone_from_flag_or_field_position() {
@@ -1188,6 +1312,89 @@ mod tests {
             ..Default::default()
         };
         assert!(flagged.in_red_zone());
+    }
+
+    /// ez-038: the gate is the whole card's. It opens at card start, or with the first bout that is
+    /// on, and does not close again for a bout that comes later.
+    #[test]
+    fn a_fight_card_opens_at_card_start_or_with_its_first_live_bout() {
+        const START: Millis = 10_000_000;
+        const MAIN_CARD: Millis = START + 4 * 3_600_000;
+        let card = |phase: Option<BoutPhase>| {
+            let mut bouts = six_bouts();
+            bouts[..4]
+                .iter_mut()
+                .for_each(|b| b.starts_at = Some(START));
+            bouts[4..]
+                .iter_mut()
+                .for_each(|b| b.starts_at = Some(MAIN_CARD));
+            if let Some(phase) = phase {
+                set(&mut bouts[0], phase, 1, 200);
+            }
+            Game {
+                starts_at: Some(START),
+                ..card_game("card", bouts)
+            }
+        };
+        let waiting = card(None);
+        assert_eq!(waiting.status, GameStatus::Scheduled);
+        assert!(waiting.before_start(START - 1));
+        assert!(!waiting.before_start(START), "opens at card start");
+        assert!(
+            !waiting.before_start(MAIN_CARD - 1),
+            "hours before the main card, and the main event's own time does not count"
+        );
+        for phase in [
+            BoutPhase::Walkouts,
+            BoutPhase::InRound,
+            BoutPhase::BetweenRounds,
+            BoutPhase::Over,
+        ] {
+            let early = card(Some(phase));
+            assert!(
+                !early.before_start(START - 60_000),
+                "{phase:?} ahead of time"
+            );
+        }
+        let mut off = card(None);
+        off.status = GameStatus::Postponed;
+        assert!(off.before_start(START - 1) && !off.before_start(START));
+    }
+
+    #[test]
+    fn a_card_goes_by_its_main_event_and_its_own_name() {
+        let mut bouts = six_bouts();
+        let g = card_game("card", bouts.clone());
+        assert_eq!(g.matchup(), "Am2 vs. Bm2");
+        assert_eq!(g.title(), g.card().unwrap().name);
+        assert_eq!(g.board(), Board::fights(Promotion::Ufc));
+        assert_ne!(g.board(), Board::fights(Promotion::Pfl));
+        assert!(!g.walkouts(), "not started");
+        set(&mut bouts[0], BoutPhase::Walkouts, 0, 0);
+        assert!(card_game("card", bouts.clone()).walkouts());
+        set(&mut bouts[0], BoutPhase::InRound, 1, 300);
+        assert!(!card_game("card", bouts).walkouts());
+
+        let other = game("g");
+        assert_eq!(other.matchup(), "CWT–IWS");
+        assert_eq!(other.title(), "Coldwater Tech at Ironwood State");
+        assert_eq!(other.board(), Board::of(Sport::CollegeFootball));
+        assert!(!other.walkouts());
+    }
+
+    #[test]
+    fn a_saved_game_from_before_fight_cards_still_loads() {
+        let old = serde_json::to_value(game("g")).unwrap();
+        assert!(
+            old.get("fightCard").is_none(),
+            "other sports save as before"
+        );
+        assert_eq!(serde_json::from_value::<Game>(old).unwrap(), game("g"));
+        let g = card_game("card", six_bouts());
+        let json = serde_json::to_value(&g).unwrap();
+        assert_eq!(json["sport"], "mma");
+        assert_eq!(json["fightCard"]["bouts"].as_array().unwrap().len(), 6);
+        assert_eq!(serde_json::from_value::<Game>(json).unwrap(), g);
     }
 
     /// ez-035: a stream opens from the scheduled start, never before it.

@@ -770,6 +770,61 @@ impl Default for BaseballRules {
     }
 }
 
+/// Fight scoring. ADR-018: a card is scored by the bout that is on, on the same scale as
+/// [`PriorityScores`]: a first round is the floor of P8, the championship rounds run from P6 to P4,
+/// and a late round of a title main event is near P2. Every number is a suggested default from the
+/// ez-037 research. See docs/adrs/018-fight-cards.md.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FightRules {
+    /// A bout in its first round.
+    pub in_round: f32,
+    /// Added for each round after the first, before the championship rounds.
+    pub per_round: f32,
+    /// A championship round ([`crate::fight::CHAMPIONSHIP_ROUND`]) that is not the last one.
+    pub championship_round: f32,
+    /// A championship round that is the last one. The step is by round and not by the clock,
+    /// because no live bout has shown yet which way the feed's clock runs.
+    pub last_championship_round: f32,
+    /// Added for the main event, the co-main, a title bout, and any bout over five rounds.
+    pub main_event: f32,
+    pub co_main: f32,
+    pub title: f32,
+    pub five_rounds: f32,
+    /// Added for this long after a knockdown.
+    pub knockdown: f32,
+    pub knockdown_ms: u64,
+    /// The whole score of a card whose next bout has not started its first round. Below
+    /// [`DirectorConfig::min_feature_score`].
+    pub walkouts: f32,
+    /// Between two rounds, and while the judges' scores are read out, the bout keeps this share.
+    pub between_rounds: f32,
+    /// Share a bout before the main card keeps.
+    pub prelims: f32,
+    pub early_prelims: f32,
+}
+
+impl Default for FightRules {
+    fn default() -> Self {
+        Self {
+            in_round: 15.0,
+            per_round: 3.0,
+            championship_round: 35.0,
+            last_championship_round: 55.0,
+            main_event: 10.0,
+            co_main: 5.0,
+            title: 10.0,
+            five_rounds: 5.0,
+            knockdown: 15.0,
+            knockdown_ms: 60_000,
+            walkouts: 5.0,
+            between_rounds: 0.7,
+            prelims: 0.85,
+            early_prelims: 0.75,
+        }
+    }
+}
+
 /// Per-sport situation tables (SPEC §5, §6 "the exact numbers from SITUATIONS.md").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -780,6 +835,7 @@ pub struct SituationRules {
     pub baseball: BaseballRules,
     pub college_basketball: CollegeBasketballRules,
     pub soccer: SoccerRules,
+    pub fight: FightRules,
 }
 
 /// The big-moment path (ADR-011, 2026-11-23): a scoring play or lead change the feed

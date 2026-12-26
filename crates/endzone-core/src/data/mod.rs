@@ -10,7 +10,7 @@ pub mod slate;
 
 use crate::detail::GameDetail;
 use crate::http::HttpRequest;
-use crate::model::{CatalogTeam, Game, Pregame, Situation, Sport, WinProbPoint};
+use crate::model::{Board, CatalogTeam, Game, Pregame, Situation, Sport, WinProbPoint};
 use serde::{Deserialize, Serialize};
 
 pub use crate::model::Play;
@@ -91,9 +91,9 @@ pub trait DataAdapter: Send + Sync {
     /// One call that covers every game on the adapter's built-in board.
     fn scoreboard_request(&self, q: &SlateQuery) -> HttpRequest;
 
-    /// Every scoreboard to poll: one call per sport, each tagged so the games can be scored
+    /// Every scoreboard to poll: one call per board, each tagged so the games can be scored
     /// on that sport's clock.
-    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)>;
+    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Board, HttpRequest)>;
 
     fn parse_scoreboard(&self, body: &str) -> Result<Vec<Game>, DataError>;
 

@@ -1,6 +1,17 @@
 import type { GameDetail, GameView } from '../../types';
 import { driveDir, liveDown, situationParts } from '../../lib/field';
-import { baseballWords, sportLabel, wpPercents } from '../../lib/format';
+import {
+  boutKind,
+  boutNow,
+  cardProgress,
+  cardSlot,
+  CARD_TEXT,
+  recordsNow,
+  sidesNow,
+  versus,
+  winnerSide,
+} from '../../lib/fightCard';
+import { baseballWords, gameName, sportLabel, wpPercents } from '../../lib/format';
 import { MATCHUP_TEXT, phaseOf, placeOf, startParts, startWord } from '../../lib/matchup';
 import { themeFor } from '../../lib/sportTheme';
 import { FieldIndicator } from '../FieldIndicator';
@@ -60,6 +71,7 @@ function SituationChips({ game, phone }: { game: GameView; phone: boolean }) {
 /** What is going on right now, when the feed says more than the score and the clock. */
 function Situation({ game, phone }: { game: GameView; phone: boolean }) {
   if (game.scorePending) return null;
+  if (game.fightCard) return <p className="mu-sit">{cardProgress(game)}</p>;
   if (game.status === 'in_progress' && !game.baseball) {
     if (themeFor(game.sport) === 'football') {
       if (liveDown(game.situationLabel))
@@ -100,9 +112,28 @@ function WinProbability({ game }: { game: GameView }) {
 }
 
 /**
+ * Between the two fighters, in place of a score (ez-038): the round and the clock, or how the main
+ * event ended, over what kind of bout it is.
+ */
+function BoutState({ game }: { game: GameView }) {
+  const bout = boutNow(game);
+  const slot = cardSlot(game);
+  if (!bout || !slot) return <span className="mu-state">{versus(game)}</span>;
+  const over = game.status === 'final';
+  const kind = over ? slot.sub : boutKind(bout);
+  return (
+    <p className="mu-bout">
+      <b>{over ? statusWord(game.status) : slot.lead}</b>
+      {kind ? <span className="mu-state">{kind}</span> : null}
+    </p>
+  );
+}
+
+/**
  * The top of the game page (ez-023, ez-032): the two teams with their records, and the start time or
  * the score between them. On the desktop the status and the place are over them. The phone has the
- * status in its header and the place under the teams.
+ * status in its header and the place under the teams. An MMA card has the bout it is at here, and its
+ * main event before and after.
  */
 export function MatchHead({
   game,
@@ -119,10 +150,16 @@ export function MatchHead({
   const hide = !!game.scorePending;
   const m = detail?.matchup ?? null;
   const start = game.status === 'scheduled' ? startParts(game, now) : null;
-  const place = placeOf(detail);
+  const card = game.fightCard;
+  const place = card ? card.venue : placeOf(detail);
+  const sides = sidesNow(game);
+  const fighters = recordsNow(game);
+  const won = winnerSide(game);
   const side = (which: 'away' | 'home') => {
-    const team = game[which];
-    const record = m?.records[which === 'away' ? 0 : 1];
+    const team = sides[which];
+    const i = which === 'away' ? 0 : 1;
+    const own = fighters?.[i];
+    const record = own ? { overall: own, split: null } : m?.records[i];
     return (
       <div className="mu-team" data-side={which}>
         <TeamLogo team={team} size={phone ? 40 : 52} sticker />
@@ -131,10 +168,11 @@ export function MatchHead({
             {team.rank ? <span className="mu-rank">{team.rank}</span> : null}
             {team.name}
           </p>
-          {record ? (
+          {record || won === which ? (
             <p className="mu-rec">
-              <b>{record.overall}</b>
-              {record.split ? <small>{record.split}</small> : null}
+              {record ? <b>{record.overall}</b> : null}
+              {record?.split ? <small>{record.split}</small> : null}
+              {won === which ? <b className="mu-won">{CARD_TEXT.winner}</b> : null}
             </p>
           ) : null}
         </div>
@@ -148,7 +186,7 @@ export function MatchHead({
         <div className="mu-over">
           <p className="mu-kick">
             <StatusPill game={game} />
-            <span>{sportLabel(game.sport)}</span>
+            <span>{card ? gameName(game) : sportLabel(game.sport)}</span>
           </p>
           {place ? <p className="mu-place">{place}</p> : null}
         </div>
@@ -163,8 +201,12 @@ export function MatchHead({
                 <small>{phone ? day : `${startWord(game.sport)} · ${day}`}</small>
               </time>
             ) : (
-              <span className="mu-state">{game.status === 'postponed' ? statusWord(game.status) : 'at'}</span>
+              <span className="mu-state">
+                {game.status === 'postponed' ? statusWord(game.status) : versus(game)}
+              </span>
             )
+          ) : card ? (
+            <BoutState game={game} />
           ) : (
             <>
               <p className="mu-score">
@@ -190,7 +232,7 @@ export function MatchHead({
           <WinProbability game={game} />
         </>
       ) : null}
-      {hide ? <p className="mu-text">{MATCHUP_TEXT.scoreHidden}</p> : null}
+      {hide ? <p className="mu-text">{card ? CARD_TEXT.hidden : MATCHUP_TEXT.scoreHidden}</p> : null}
       {phone && place ? <p className="mu-place">{place}</p> : null}
     </div>
   );

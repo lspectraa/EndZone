@@ -7,6 +7,7 @@ import { listAttrs } from '../../lib/backdrop';
 import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
 import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
+import { starTeams } from '../../lib/fightCard';
 import { FOLLOW_TEXT, sameScope, type ListScope } from '../../lib/followList';
 import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/groupGames';
 import { GAME_LIST_CAP, RECOMMENDED_TODAY, SPORT_TAB_LABELS, SPORT_TAB_SHORT } from '../../lib/liveConfig';
@@ -341,7 +342,7 @@ export function PhoneChannels({
 function gameForTeam(team: FavoriteTeam, games: readonly GameView[]): GameView | undefined {
   return games.find((g) => {
     if (team.sport && sportIdOf(g) !== team.sport) return false;
-    return g.away.id === team.id || g.home.id === team.id;
+    return starTeams(g).some((t) => t.id === team.id);
   });
 }
 

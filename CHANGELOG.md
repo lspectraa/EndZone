@@ -2,6 +2,24 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — UFC and PFL cards (ez-038, 2026-12-25)
+
+No card was on while this was built, so it has not been seen live yet. The first check is the UFC card of
+January 16, 2027.
+
+- **MMA is on the board,** UFC and PFL together, on the desktop and the phone. A card is one entry on Live and
+  one tile. Where a game has its score, it has the round, the clock and the two in the cage. If you have picked
+  your sports in Settings › Favorites, tick UFC and PFL there.
+- **A card's page lists every bout:** the main card, the prelims and the early prelims, with each fighter's
+  flag and record, and how it ended. Star a fighter, and the director gives their bout more weight.
+- **The stream opens when the card starts,** or with its first bout if that is on earlier. It doesn't close
+  again between bouts.
+- **The director follows the bouts.** It leaves in the gap between two, and comes back when the next one's
+  first round starts, not at the walkouts. Later rounds, the main event, a title fight and a knockdown count
+  for more.
+- **Streams are found** by the card's name, the fighters' last names or the network.
+- Boxing is not in this version. No structured feed was found for it.
+
 ## [Unreleased] — Real pictures on Clips cards (ez-036, 2026-12-25)
 
 - **Clips show the video's own YouTube thumbnail** on the desktop and the phone, cropped to a clean 16:9 with

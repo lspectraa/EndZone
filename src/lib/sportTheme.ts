@@ -1,6 +1,6 @@
 import type { Sport } from '../types';
 
-/** Visual family for a hero. Both basketball games share the court; baseball stays neutral. */
+/** Visual family for a hero. Both basketball games share the court; baseball and MMA stay neutral. */
 export type SportTheme = 'football' | 'hoops' | 'hockey' | 'soccer' | 'neutral';
 
 export function themeFor(sport: Sport | undefined): SportTheme {
@@ -17,6 +17,7 @@ export function themeFor(sport: Sport | undefined): SportTheme {
     case 'soccer':
       return 'soccer';
     case 'baseball':
+    case 'mma':
       return 'neutral';
     default: {
       const never: never = sport;

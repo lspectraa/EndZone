@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseballGame, game } from '../test/fixtures';
+import { baseballGame, game, ufcCard } from '../test/fixtures';
 import { clkShort, storyFor } from './story';
 
 const STAT_ONLY = /^(Tied \d+–\d+|([A-Z0-9]+) leads \d+–\d+|([A-Z0-9]+) \d+–\d+, Final|.+)$/;
@@ -64,5 +64,24 @@ describe('story lines', () => {
     expect(clkShort({ ...pitch, status: 'intermission' })).toBe('before extra time');
     expect(clkShort({ ...pitch, status: 'halftime' })).toBe('halftime');
     expect(storyFor(pitch).stat).toBeNull();
+  });
+
+  it('tells a fight card by its bout, how far along it is and the last result', () => {
+    expect(storyFor(ufcCard('gap'))).toEqual({
+      head: 'Up next · Lindqvist vs. Papadimitriou',
+      line: 'Bout 9 of 10 · Co-main event · Middleweight',
+      stat: 'Draw or no contest · Decision',
+    });
+    expect(storyFor(ufcCard('final'))).toEqual({
+      head: 'Alder won · KO/TKO · R4 3:41',
+      line: 'UFC 900: Alder vs. Marchetti',
+      stat: null,
+    });
+    // The stream is behind the feed: that it is on, and no more.
+    expect(storyFor(ufcCard('hidden'))).toEqual({
+      head: 'Live',
+      line: 'The bouts show here once your stream catches up.',
+      stat: null,
+    });
   });
 });

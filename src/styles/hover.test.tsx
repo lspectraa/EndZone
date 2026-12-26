@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { BrowserBridge } from '../bridge/browser';
 import { NoNativeMedia } from '../bridge/mobileNative';
@@ -106,6 +106,11 @@ async function press(name: string | RegExp) {
 }
 
 const root = document.documentElement;
+// The demo's recording is almost 1 MB. `preview` waits a fixed time, so the first screens could be
+// checked before their games were there.
+beforeAll(async () => {
+  await import('../demo/timeline.json');
+});
 beforeEach(() => localStorage.clear());
 afterEach(() => {
   history.replaceState(null, '', '/');

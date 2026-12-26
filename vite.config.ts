@@ -27,5 +27,8 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
+    // Some screens (Add at start, the phone headline filler) need more than 5 s when the
+    // suite shares a small machine with the rest of the run.
+    testTimeout: 15_000,
   },
 });

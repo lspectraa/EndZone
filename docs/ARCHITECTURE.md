@@ -23,6 +23,7 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
        HttpRequest descriptors / parsed models        bodies (String)
 ┌───────────────┴────────── crates/endzone-core (pure Rust) ▼───────────────────┐
 │  data/      ESPN adapter (opt-in, every sport), slate, polling budget         │
+│  fight.rs   an MMA card as one game: bouts, the feed's words, the roll-up     │
 │  breaks/    hybrid break FSM + scorebug matcher (NCC, black/silence)          │
 │  director/  situations → FeatureScore → filter/rank/hysteresis → captions     │
 │  ranking/   top games: global score (15 s cache) + the user → a place each    │
@@ -52,8 +53,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   at 3 games. ESPN does not charge for calls, so the intervals do not stretch. Both intervals are Settings →
   Timing values (5–120 s, `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`), applied to
   the running poller. A 401, 403 or 429 still backs off and retries. From local midnight to 06:00
-  the one-day boards (all but football) are also read for the previous date, and after that while a
-  game on them is still going (`PollTarget::PreviousDay`, ez-024).
+  the one-day boards (all but football and MMA) are also read for the previous date, and after that
+  while a game on them is still going (`PollTarget::PreviousDay`, ez-024). UFC and PFL have a board each
+  (`model::Board`). Theirs is five weeks long, so it is read every 10 minutes, and in every round from
+  30 minutes before a card until it is over.
 - **Engine** (`engine::Engine`): ingest scoreboard, plays and win probability, then `tick(now)`.
   A tick runs the break detector per tile, then the director, gives each game its place in the
   top-game order, and returns a `UiSnapshot`. That snapshot is the whole UI state: games, tiles,
@@ -185,6 +188,20 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     is an on-air hold that never mutes, a mound visit is not a stoppage, a weather delay is
     `BreakState::Delay` ("Back when play resumes"), and a postponement is handled like a final
     (final card; the user decides).
+- **MMA cards** (`fight.rs`, `data/espn/mma.rs`, ADR-018). A UFC or PFL card is one `Game` that carries
+  its bouts (`Game.fight_card`), so a tile, a stream and the pre-start gate are the whole card's.
+  - Its status, round and clock come from the bouts (`FightCard::roll_up`): in play while one is on or
+    its fighters come out, `Intermission` between two, final once the main event has a result.
+  - What the feed calls things is matched only in `fight.rs`. No live card has been captured yet:
+    `docs/ESPN_DATA.md` says what is expected and where to correct it.
+  - Director: a bout is scored by its round, its place on the card, a title and a knockdown
+    (`FightRules`). The featured card is held for the finish and 30 s more, then left. It returns at the
+    next Round Start on its stream, past the usual switch barrier (`left_for_gap`).
+  - Picture: a fight's clock is up only in a round, so its absence never means a replay or a commercial
+    (`Sport::scorebug_stays_up`, `in_play_commercials`), and it does not set the stream delay
+    (`has_game_clock`).
+  - Matching: a title names a card by its name, its main event or both fighters of a bout
+    (`matching::card_rank`). One surname alone is not enough.
 - **Health** (`health.rs`): data-feed health. It classifies failed requests (offline,
   timeout, rate limited, refused key, server or parse error) and backs off polling: 15 s
   doubling to 5 min for outages, `Retry-After` or 1 min doubling to 10 min for rate limits, and
@@ -338,6 +355,12 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   until it has one, through the same cache, limits and mobile-data setting as news pictures. `ClipArt`
   crops it to 16:9, which cuts off the bars YouTube puts above and below. Until it has loaded, when it
   fails and in the demo, the card shows the news thumbnail painter's art.
+- **MMA on the screen (ez-038).** `src/lib/fightCard.ts` has the words and says which two fighters to
+  draw (`sidesNow`): the bout that is on, and the main event before and after. A place that shows a score
+  for a team game shows the round and the clock. `components/live/FightCard.tsx` draws the bouts, by part
+  of the card, for the Live hero and the game page on both apps, with a star for each fighter. UFC and PFL
+  are the conference chips of one MMA section. In a browser, `?mma=round` puts a made-up card on the
+  demo board (`CARD_MOMENTS` in `src/bridge/demoCard.ts` lists the other moments).
 - **Home by league (Blitz ez-009).** Group by League (desktop default) puts ★ Your teams first, then
   one section per league in `LEAGUE_ORDER` (`src/lib/sportTabs.ts`). A league's name is the one
   its feed sent (`GameView.league`, from the ESPN scoreboard's league abbreviation), else

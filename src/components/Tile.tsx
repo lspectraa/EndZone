@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import type { BaseballView, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
 import { canEmbed } from '../lib/embed';
 import { tileSize, type Quality, type TileSize } from '../lib/multiview';
-import { gameOff, inningMark, tileAriaLabel } from '../lib/format';
+import { boutTag, sidesNow, winnerSide } from '../lib/fightCard';
+import { gameName, gameOff, inningMark, tileAriaLabel } from '../lib/format';
 import {
   PICTURE_MODES,
   loadPicture,
@@ -188,16 +189,19 @@ function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string |
   const fin = st === 'final';
   const mark = size.tiny ? 18 : size.compact ? 20 : 26;
   const hideScore = !!g.scorePending;
+  const { away, home } = sidesNow(g);
+  const won = winnerSide(g);
   const team = (tm: GameView['home'], s: number, o: number, side: 'home' | 'away') => (
     <span
-      className={`tm${!hideScore && s < o ? ' trail' : ''}`}
+      className={`tm${(!hideScore && s < o) || (won != null && won !== side) ? ' trail' : ''}`}
       style={{ ['--c' as string]: tm.color } as CSSProperties}
     >
       <TeamLogo team={tm} size={mark} />
       {tm.rank && !size.compact ? <sup>{tm.rank}</sup> : null}
       <b className="ab">{tm.abbr}</b>
       {live && g.possession === side && !size.compact && !g.scorePending ? <i className="pos" /> : null}
-      <s className="sc">{hideScore ? '–' : s}</s>
+      {won === side ? <i className="won">W</i> : null}
+      {g.fightCard ? null : <s className="sc">{hideScore ? '–' : s}</s>}
     </span>
   );
   const b = g.baseball;
@@ -205,15 +209,17 @@ function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string |
   let label = clock || g.clockLabel;
   if (fin) label = g.status === 'postponed' ? 'PPD' : 'FINAL';
   else if (st === 'break' && !t.brk.halftime) label = `${label} · BRK`;
-  const dd = live && !size.compact && g.situationLabel && !b && !g.scorePending ? g.situationLabel : '';
+  // A card's situation is the two names already here, so this says what kind of bout it is.
+  const situation = g.fightCard ? boutTag(g) : g.situationLabel;
+  const dd = live && !size.compact && situation && !b && !g.scorePending ? situation : '';
   return (
-    <div className="bug" aria-hidden="true">
+    <div className="bug" aria-hidden="true" data-card={g.fightCard ? '' : undefined}>
       <span className="num">
         {t.index + 1}
         {t.featured && !size.compact ? <em>PGM</em> : null}
       </span>
-      {team(g.away, g.awayScore, g.homeScore, 'away')}
-      {team(g.home, g.homeScore, g.awayScore, 'home')}
+      {team(away, g.awayScore, g.homeScore, 'away')}
+      {team(home, g.homeScore, g.awayScore, 'home')}
       {b && g.status === 'in_progress' ? (
         <BaseballBug g={g} b={b} compact={size.compact} />
       ) : (
@@ -573,9 +579,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           onRemove={() => p.onRemove(t.index)}
         />
       )}
-      {g && (
-        <Bug t={t} g={g} clock={st === 'final' ? null : t.screenClock} size={size} />
-      )}
+      {g && <Bug t={t} g={g} clock={st === 'final' ? null : t.screenClock} size={size} />}
       {!g && (
         <div className="bug" aria-hidden="true">
           <span className="num">
@@ -760,7 +764,7 @@ function CropMenu({
 function tileMenuLabel(t: TileView, game: GameView | undefined): string {
   const n = `Tile ${t.index + 1}`;
   if (!game) return n;
-  return `${n} · ${game.away.name} at ${game.home.name}`;
+  return `${n} · ${gameName(game)}`;
 }
 
 function TileMenu({

@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type { Bridge } from '../bridge';
 import { DEFAULT_SETTINGS } from '../bridge';
+import { demoCards, type CardMoment } from '../bridge/demoCard';
 import type {
   BaseballView,
   FeatureBreakdown,
@@ -101,6 +102,15 @@ export function baseballGame(
     ...over,
   });
 }
+
+/** The preview's made-up UFC card at one moment (`?mma=<moment>`): UFC 900, ten bouts. */
+export const ufcCard = (moment: CardMoment, over: Partial<GameView> = {}, now = 1_000_000): GameView => ({
+  ...demoCards(moment, now, false)[0],
+  ...over,
+});
+
+/** The preview's PFL card: four bouts, one opponent not announced, five hours ahead. */
+export const pflCard = (now = 1_000_000): GameView => demoCards('soon', now, false)[1];
 
 export const liveBrk: TileBreakView = {
   state: 'live',

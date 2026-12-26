@@ -18,10 +18,11 @@ pub use crate::director::ToastKind;
 use crate::director::{
     Candidate, Director, DirectorConfig, DirectorOutput, PinError, TileScore, Toast,
 };
+use crate::fight::{Bout, BoutPhase, FightCard};
 use crate::media::Clip;
 use crate::model::{
-    BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, LeagueMark, Millis, Side,
-    SourceKind, Sport, Team, Tile, WinProbPoint,
+    BaseballState, Board, BreakState, DetectionMode, Game, GameId, GameStatus, LeagueMark, Millis,
+    Side, SourceKind, Sport, Team, Tile, WinProbPoint,
 };
 use crate::news::NewsCard;
 use crate::ranking::feed::{game_input, Shown};
@@ -74,9 +75,11 @@ pub struct GameView {
     pub status: GameStatus,
     pub period: u8,
     pub clock_secs: u32,
-    /// "Q4 1:58" / "HALF" / "FINAL" / "PRE"
+    /// "Q4 1:58" / "HALF" / "FINAL" / "PRE". A fight card's is the bout it is at: "R2 3:14",
+    /// "End R1", "Walkouts", "Up next".
     pub clock_label: String,
-    /// "1st & Goal · IWS 4" (empty when not applicable).
+    /// "1st & Goal · IWS 4" (empty when not applicable). For a fight card, the bout that is on or
+    /// comes next: "Oliveira vs. Lopes".
     pub situation_label: String,
     pub possession: Option<Side>,
     pub home_wp: Option<f32>,
@@ -91,6 +94,10 @@ pub struct GameView {
     /// Baseball: inning half, outs, count, runners and line. Absent for other sports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseball: Option<BaseballState>,
+    /// MMA: every bout of the card. While the score is pending it is the card as it was announced
+    /// ([`FightCard::unplayed`]). Absent for other sports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fight_card: Option<FightCard>,
     /// Kickoff or first pitch, unix milliseconds. Absent when the feed didn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts_at: Option<u64>,
@@ -566,6 +573,14 @@ pub fn spot_label(g: &Game) -> Option<String> {
 }
 
 pub fn situation_label(g: &Game) -> String {
+    if let Some(card) = g.card() {
+        return match g.status {
+            GameStatus::InProgress | GameStatus::Intermission => {
+                card.current().map(Bout::matchup).unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+    }
     if g.status != GameStatus::InProgress {
         return String::new();
     }
@@ -619,6 +634,11 @@ fn scoring_position_now(g: &Game) -> bool {
 /// Label for the clock read off the picture. Period uses the game's sport, so a
 /// "3rd" on a football broadcast is "Q3" and on a hockey broadcast is "P3".
 fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
+    // A fight broadcast puts up other times on a plate ("TKO · R1 · 4:12"). The feed's label also
+    // has the walkouts and the end of a round, which a clock does not.
+    if sport == Sport::Mma {
+        return None;
+    }
     if watch.display_halftime() {
         return Some("HALF".into());
     }
@@ -650,9 +670,28 @@ fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
     })
 }
 
+/// Where a fight card is: "R2 3:14", "End R2", "Walkouts", "Up next". The same moments as the
+/// caption's headline, in the ticker's length.
+fn bout_label(g: &Game, card: &FightCard) -> String {
+    let Some(bout) = card.current() else {
+        return "Live".into();
+    };
+    let round = g.sport.period_label(bout.round);
+    match bout.phase {
+        BoutPhase::InRound => format!("{round} {}", clock(bout.clock_secs)),
+        BoutPhase::BetweenRounds => format!("End {round}"),
+        BoutPhase::Walkouts => "Walkouts".into(),
+        BoutPhase::Over => "Fight over".into(),
+        BoutPhase::Scheduled | BoutPhase::CalledOff => "Up next".into(),
+    }
+}
+
 pub fn clock_label(g: &Game) -> String {
     if let (GameStatus::InProgress, Some(b)) = (g.status, g.diamond()) {
         return crate::director::caption::inning_words(g, b);
+    }
+    if let (GameStatus::InProgress | GameStatus::Intermission, Some(card)) = (g.status, g.card()) {
+        return bout_label(g, card);
     }
     match g.status {
         GameStatus::Scheduled => "PRE".into(),
@@ -913,10 +952,10 @@ impl Engine {
         self.route(&ev);
     }
 
-    /// The current scoreboard for `sport` was read, even with no games on it
-    /// ([`Slate::note_board`]). Games it keeps leaving out lose their place in the top-game order.
-    pub fn note_board(&mut self, sport: Sport, now: Millis) {
-        self.slate.note_board(sport, now);
+    /// This current scoreboard was read, even with no games on it ([`Slate::note_board`]). Games it
+    /// keeps leaving out lose their place in the top-game order.
+    pub fn note_board(&mut self, board: impl Into<Board>, now: Millis) {
+        self.slate.note_board(board, now);
     }
 
     pub fn ingest_plays(&mut self, now: Millis, game_id: &str, up: PlaysUpdate) {
@@ -1013,10 +1052,7 @@ impl Engine {
                             ..
                         }
                     ) && decoded_broadcast(self.mode, &self.sources, t)
-                        && !self
-                            .pictures
-                            .get(&t.index)
-                            .is_some_and(|w| w.broadcast_over());
+                        && !picture_left_game(&self.slate, &self.pictures, t);
                     if hold_final {
                         continue;
                     }
@@ -1244,14 +1280,25 @@ impl Engine {
                 if (t.breaks_off || t.linear) && watermark.state == Watermark::Clear {
                     watermark = WatermarkSignal::default();
                 }
+                let game_id = t.game_id.clone()?;
+                // A fight stream is the fight with or without its clock, and the replays in the
+                // corner and after a finish belong to it. The feed alone says what is on.
+                let clock_goes = !t.linear
+                    && self
+                        .slate
+                        .game(&game_id)
+                        .is_some_and(|g| !g.sport.scorebug_stays_up());
+                if clock_goes {
+                    watermark = WatermarkSignal::default();
+                }
                 Some(Candidate {
                     tile: t.index,
-                    game_id: t.game_id.clone()?,
+                    game_id,
                     break_state: self.detector.state(t.index),
                     break_since: self.detector.since(t.index),
                     delay_ms: self.stream_delay(t),
                     cause: self.detector.cause(t.index),
-                    bug_on_screen: self.detector.bug_on_screen(t.index),
+                    bug_on_screen: clock_goes || self.detector.bug_on_screen(t.index),
                     clock_ready: self.clock_ready(t),
                     detection: t.detection,
                     watermark,
@@ -1294,8 +1341,9 @@ impl Engine {
         if !decoded {
             return true;
         }
-        // Baseball has no game clock to line the picture up with. The stream counts as caught
-        // up; its delay is whatever the user set (Settings › Stream delay or the tile's −/+).
+        // Baseball has no game clock to line the picture up with, and a fight's is not used
+        // ([`Sport::has_game_clock`]). The stream counts as caught up; its delay is whatever the
+        // user set (Settings › Stream delay or the tile's −/+).
         let no_clock = t
             .game_id
             .as_deref()
@@ -1644,7 +1692,8 @@ impl Engine {
             // As the scorebug shows it: soccer's clock counts up.
             g.sport.has_game_clock().then_some(g.match_secs())
         });
-        // Baseball has no game clock, so its scorebug keeps the number-on-a-still-plate rule.
+        // Baseball and MMA line nothing up with a clock, so their scorebugs keep the
+        // number-on-a-still-plate rule.
         let has_game_clock = game_id
             .as_deref()
             .and_then(|id| self.slate.game(id))
@@ -1666,8 +1715,10 @@ impl Engine {
         // A running on-screen clock is the game, checked on every sample (about twice a
         // second, so a return is seen well inside five seconds). The feed can be ahead
         // of the stream, so it does not decide that a commercial is over.
+        // A fight's clock is not used for the delay: a plate with the time of a finish would match
+        // the round it was in, minutes ago.
         if let Some(secs) = update.clock_secs {
-            if !locked {
+            if !locked && has_game_clock {
                 if let Some(gid) = game_id.as_deref() {
                     let samples = self.slate.clock_history(gid);
                     let period = update.period.or_else(|| {
@@ -1712,7 +1763,11 @@ impl Engine {
             .iter()
             .find(|t| t.index == tile)
             .is_some_and(|t| decoded_broadcast(self.mode, &self.sources, t));
-        let picture_over = self.pictures.get(&tile).is_some_and(|w| w.broadcast_over());
+        let picture_over = self
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .is_some_and(|t| picture_left_game(&self.slate, &self.pictures, t));
         let status = game_id.as_deref().and_then(|id| {
             let shown = if delay > 0 {
                 self.slate.game_as_of(id, now.saturating_sub(delay))
@@ -1944,6 +1999,13 @@ impl Engine {
                     } else {
                         g.diamond().cloned()
                     },
+                    fight_card: g.card().map(|card| {
+                        if score_pending {
+                            card.unplayed()
+                        } else {
+                            card.clone()
+                        }
+                    }),
                     starts_at: g.starts_at,
                     score_pending,
                     return_confirmed: tile_of_game
@@ -2311,6 +2373,17 @@ fn decoded_broadcast(mode: EngineMode, sources: &BTreeMap<u8, TileSource>, t: &T
         })
 }
 
+/// The picture has left the tile's game, so a final in the feed can take effect. On a fight all the
+/// picture can say is that a round is still on ([`Sport::scorebug_stays_up`]).
+fn picture_left_game(slate: &Slate, pictures: &BTreeMap<u8, PictureWatch>, t: &Tile) -> bool {
+    let watch = pictures.get(&t.index);
+    let game = t.game_id.as_deref().and_then(|id| slate.game(id));
+    if game.is_some_and(|g| !g.sport.scorebug_stays_up()) {
+        return watch.is_none_or(|w| !w.stream_still_playing());
+    }
+    watch.is_some_and(PictureWatch::broadcast_over)
+}
+
 /// The scoreboard a stream delayed by `delay` is showing at `now`.
 ///
 /// A poll stored at time T reaches the picture at T + delay. Before the first stored
@@ -2336,7 +2409,7 @@ fn game_for_breaks<'a>(
     now: Millis,
 ) -> Option<&'a Game> {
     let id = t.game_id.as_deref()?;
-    let over = pictures.get(&t.index).is_some_and(|w| w.broadcast_over());
+    let over = picture_left_game(slate, pictures, t);
     let playing = pictures
         .get(&t.index)
         .is_some_and(|w| w.stream_still_playing());
@@ -5655,6 +5728,251 @@ mod tests {
         assert_eq!(ht.clock_label, "HALF");
         let ht_json = serde_json::to_string(&ht).unwrap();
         assert!(!ht_json.contains("teamStats") && !ht_json.contains("\"detail\""));
+    }
+
+    /// Six bouts with the one at `i` in this phase and every bout before it over.
+    fn card_at(i: usize, phase: BoutPhase, round: u8, clock_secs: u32) -> Game {
+        use crate::fight::test_support::{set, six_bouts};
+        let mut bouts = six_bouts();
+        for over in &mut bouts[..i] {
+            set(over, BoutPhase::Over, 3, 0);
+        }
+        set(&mut bouts[i], phase, round, clock_secs);
+        crate::model::test_support::card_game("card", bouts)
+    }
+
+    #[test]
+    fn a_fight_card_says_which_bout_it_is_at_and_where_that_bout_is() {
+        let labels = |g: Game| {
+            let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+            e.set_tiles(vec![tile(0, "card")], BTreeMap::new());
+            e.ingest_scoreboard(0, vec![g]);
+            let view = e.tick(0).games.remove(0);
+            (view.status, view.clock_label, view.situation_label)
+        };
+        let mut judges = card_at(5, BoutPhase::Over, 5, 0);
+        {
+            let card = judges.fight_card.as_mut().unwrap();
+            card.bouts[5].result = None;
+            judges.status = card.roll_up("STATUS_IN_PROGRESS", "in").0;
+        }
+        let prelim = "Ap1 vs. Bp1";
+        for (game, status, clock, bout) in [
+            (
+                card_at(0, BoutPhase::Scheduled, 0, 0),
+                GameStatus::Scheduled,
+                "PRE",
+                "",
+            ),
+            (
+                card_at(2, BoutPhase::Walkouts, 0, 0),
+                GameStatus::InProgress,
+                "Walkouts",
+                prelim,
+            ),
+            (
+                card_at(2, BoutPhase::InRound, 2, 194),
+                GameStatus::InProgress,
+                "R2 3:14",
+                prelim,
+            ),
+            (
+                card_at(2, BoutPhase::BetweenRounds, 2, 0),
+                GameStatus::InProgress,
+                "End R2",
+                prelim,
+            ),
+            (
+                card_at(2, BoutPhase::Over, 3, 0),
+                GameStatus::Intermission,
+                "Up next",
+                "Ap2 vs. Bp2",
+            ),
+            (judges, GameStatus::InProgress, "Fight over", "Am2 vs. Bm2"),
+            (
+                card_at(5, BoutPhase::Over, 5, 0),
+                GameStatus::Final,
+                "FINAL",
+                "",
+            ),
+        ] {
+            assert_eq!(labels(game), (status, clock.into(), bout.into()));
+        }
+    }
+
+    #[test]
+    fn a_card_on_a_delayed_stream_tells_no_result_before_the_stream_does() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut late = tile(0, "card");
+        late.delay_ms = 30_000;
+        e.set_tiles(vec![late], BTreeMap::new());
+        e.ingest_scoreboard(1_000, vec![card_at(2, BoutPhase::InRound, 2, 194)]);
+
+        let early = e.tick(1_000).games.remove(0);
+        assert!(early.score_pending);
+        assert_eq!(
+            (early.clock_label, early.situation_label),
+            Default::default()
+        );
+        let card = early.fight_card.expect("the card as it was announced");
+        assert_eq!(card.bouts.len(), 6);
+        assert_eq!(card.at, None);
+        for bout in &card.bouts {
+            assert_eq!((bout.phase, bout.round), (BoutPhase::Scheduled, 0));
+            assert_eq!(bout.result, None);
+        }
+
+        let shown = e.tick(31_000).games.remove(0);
+        assert!(!shown.score_pending);
+        let card = shown.fight_card.as_ref().unwrap();
+        assert_eq!(card.at, Some(2));
+        assert!(card.bouts[..2].iter().all(|b| b.result.is_some()));
+        let json = serde_json::to_string(&shown).unwrap();
+        assert!(
+            json.contains("\"fightCard\":{\"promotion\":\"ufc\""),
+            "{json}"
+        );
+        assert!(json.contains("\"phase\":\"in_round\",\"round\":2,\"clockSecs\":194"));
+        let football = serde_json::to_string(&engine().tick(0).games[0]).unwrap();
+        assert!(!football.contains("fightCard"));
+    }
+
+    /// The same reads line a football stream up. A fight broadcast also puts up the time of a
+    /// finish, so nothing is taken from its clock: not the delay, not the label.
+    #[test]
+    fn a_clock_on_a_fight_broadcast_sets_no_delay_and_no_label() {
+        let watch = |feed: &dyn Fn(u32) -> Game| {
+            let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+            let id = feed(0).id;
+            e.set_tiles(vec![tile(0, "a"), tile(1, &id)], BTreeMap::new());
+            for i in 0..=6 {
+                let left = 300 - i * 10;
+                e.ingest_scoreboard(u64::from(i) * 10_000, vec![game("a"), feed(left)]);
+            }
+            let mut last = None;
+            for n in 1..=12u32 {
+                // What the feed had forty seconds ago.
+                let left = 280 - n;
+                let clock = format!("{}:{:02}", left / 60, left % 60);
+                let words = ["1ST", &clock, "CWT", "0", "IWS", "0"];
+                let shown = send_words(&mut e, 60_000 + u64::from(n) * 1_000, &words);
+                last = shown.tiles[1].screen_clock.clone();
+            }
+            (e.tiles[1].delay_ms, last)
+        };
+        let (delay, clock) = watch(&|left| Game {
+            period: 1,
+            clock_secs: left,
+            ..game("foot")
+        });
+        assert!((38_000..=42_000).contains(&delay), "{delay}");
+        assert!(clock.is_some());
+        let round_one = |left| card_at(0, BoutPhase::InRound, 1, left);
+        assert_eq!(watch(&round_one), (0, None));
+    }
+
+    /// A fight's clock is on the picture only in a round. In the corner, after the finish and on the
+    /// walkouts there is none, and none of that is a replay, a studio shot or a lost picture.
+    #[test]
+    fn a_fight_stream_without_its_clock_is_still_the_fight() {
+        // Half a minute with the scorebug up, then half a minute without it.
+        let content = |g: Game, network: Option<f32>| {
+            let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+            e.set_tiles(vec![tile(0, &g.id)], BTreeMap::new());
+            e.ingest_scoreboard(0, vec![g]);
+            let mut seen = vec![];
+            for s in 0..60u64 {
+                let (now, up) = (s * 1_000, s < 30);
+                let network = if up { network.map(|_| 1.0) } else { network };
+                e.watermark_sample(0, now, MarkRead { tag: None, network });
+                e.bug_sample(0, now, up);
+                seen.push(e.tick(now).scores[0].content);
+            }
+            (seen[29], seen[59])
+        };
+        let live = ContentType::LiveGameplay;
+        for (network, soccer) in [
+            (Some(1.0), ContentType::HighlightOrReplay),
+            (Some(0.0), ContentType::Other),
+            (None, ContentType::Unknown),
+        ] {
+            // Soccer has no commercials in play either, and its scorebug stays up.
+            let match_on = Game {
+                sport: Sport::Soccer,
+                ..game("a")
+            };
+            assert_eq!(content(match_on, network), (live, soccer), "{network:?}");
+            for phase in [BoutPhase::InRound, BoutPhase::BetweenRounds] {
+                let card = card_at(2, phase, 2, 120);
+                assert_eq!(
+                    content(card, network),
+                    (live, live),
+                    "{network:?} {phase:?}"
+                );
+            }
+        }
+    }
+
+    /// A final closes its tile once the picture has left the game (ADR-016). A fight's clock cannot
+    /// say that: it goes after every round, and some streams never show one that can be read. What it
+    /// can say is that a round is still on.
+    #[test]
+    fn a_finished_card_dims_its_tile_unless_a_round_is_still_on_the_picture() {
+        use crate::breaks::picture::{encode_gray, ScreenWord};
+        // The feed has the card final at 60. When the tile is final, for a stream that has the round's
+        // clock up until `round_over`.
+        let dimmed = |round_over: u32| {
+            let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+            let stream = TileSource {
+                id: "s0".into(),
+                label: "HLS stream URL".into(),
+                type_label: "HLS stream URL".into(),
+                detail: "stream.example.org".into(),
+                kind: SourceKind::StreamUrl {
+                    url: "https://stream.example.org/a.m3u8".into(),
+                    headers: vec![],
+                },
+            };
+            e.set_tiles(vec![tile(0, "card")], BTreeMap::from([(0, stream)]));
+            e.ingest_scoreboard(0, vec![card_at(5, BoutPhase::InRound, 5, 200)]);
+            (1..=240u32).find(|s| {
+                let now = u64::from(*s) * 1_000;
+                if *s == 60 {
+                    e.ingest_scoreboard(now, vec![card_at(5, BoutPhase::Over, 5, 0)]);
+                }
+                // The plate at the top is still. Below it the picture moves.
+                let mut gray = vec![40u8; 192 * 108];
+                for (i, p) in gray.iter_mut().enumerate().skip(192 * 40) {
+                    *p = ((i as u32 * 31 + s * 97) % 200) as u8;
+                }
+                let left = 290 - s;
+                let clock = (*s <= round_over).then(|| ScreenWord {
+                    text: format!("{}:{:02}", left / 60, left % 60),
+                    x: 0.08,
+                    y: 0.04,
+                    w: 0.05,
+                    h: 0.06,
+                });
+                e.command(
+                    now,
+                    Command::ObserveFrame {
+                        tile: 0,
+                        width: 192,
+                        height: 108,
+                        gray: encode_gray(&gray),
+                        read: Some(clock.into_iter().collect()),
+                        ocr: None,
+                    },
+                );
+                e.tick(now).tiles[0].brk.state == BreakState::Final
+            })
+        };
+        assert_eq!(dimmed(0), Some(90), "30 seconds after the feed's final");
+        assert_eq!(
+            dimmed(150),
+            Some(151),
+            "a minute and a half behind the feed"
+        );
     }
 
     #[test]

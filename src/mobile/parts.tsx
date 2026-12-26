@@ -1,7 +1,10 @@
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Dialog } from '../components/Dialog';
 import { KickerLine } from '../components/Heading';
+import { TeamLogo } from '../components/TeamLogo';
+import { sidesNow } from '../lib/fightCard';
 import { DRAG_SLOP } from '../lib/useRowScroll';
+import type { GameView } from '../types';
 
 // Small pieces shared by the phone screens. Icons are aria-hidden and always sit next to a label.
 
@@ -120,6 +123,17 @@ const ICONS = {
 } as const;
 
 export type IconName = keyof typeof ICONS;
+
+/** Both marks of a game: the two teams, or the two in the bout an MMA card is at. */
+export function Marks({ g, size = 22 }: { g: GameView; size?: number }) {
+  const { away, home } = sidesNow(g);
+  return (
+    <span className="lgs" aria-hidden="true">
+      <TeamLogo team={away} size={size} />
+      <TeamLogo team={home} size={size} />
+    </span>
+  );
+}
 
 /** A switch: its words, and a track whose knob is at the right when it is on (ez-033). */
 export function Switch({

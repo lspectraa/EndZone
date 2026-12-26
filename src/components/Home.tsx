@@ -28,6 +28,7 @@ import {
 } from '../lib/livePrefs';
 import { phaseOf, stadiumPlace } from '../lib/matchup';
 import { inRankOrder, topGame } from '../lib/recommend';
+import { matchup } from '../lib/format';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
 import type { ListScope } from '../lib/followList';
 import type { StartAdds } from '../lib/useAddAtStart';
@@ -60,10 +61,11 @@ function filtersOf(view: ReturnType<typeof loadLiveView>): LiveFilters {
 
 /**
  * The hero game whose summary the panel under it shows. A soccer or baseball game that is on keeps
- * the scoreboard's short list there, as before ez-023; its full numbers are on its page.
+ * the scoreboard's short list there, as before ez-023; its full numbers are on its page. The feed has
+ * no summary of an MMA card.
  */
 function heroAsks(game: GameView | undefined): string | undefined {
-  if (!game) return undefined;
+  if (!game || game.fightCard) return undefined;
   const short = game.sport === 'soccer' || game.sport === 'baseball';
   return short && phaseOf(game) !== 'pregame' ? undefined : game.id;
 }
@@ -539,7 +541,7 @@ export function Home({
               <li key={g.id}>
                 <button type="button" onClick={() => toggle(g)} aria-label={`Remove ${matchName(g)}`}>
                   <TeamLogo team={g.away} size={18} />
-                  {g.away.abbr}–{g.home.abbr}
+                  {matchup(g)}
                 </button>
               </li>
             ))}
@@ -590,6 +592,8 @@ export function Home({
           detailRev={detailRev}
           held={sheetNow.id === hero?.game.id ? detail : null}
           headlines={news}
+          favorites={favorites}
+          onToggleTeam={onToggleTeam}
           now={now}
           bar={pageBar}
           onClose={() => setSheet(null)}

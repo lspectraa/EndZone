@@ -52,7 +52,7 @@ export const GAME_LIST_CAP = {
   phoneRows: 6,
 } as const;
 
-/** (g) Sport tab labels: the league each built-in board follows. */
+/** (g) Sport tab labels: the league each built-in board follows. MMA has two, UFC and PFL. */
 export const SPORT_TAB_LABELS = {
   all: 'All',
   cfb: 'NCAA Football',
@@ -62,6 +62,7 @@ export const SPORT_TAB_LABELS = {
   hockey: 'NHL',
   soccer: 'Premier League',
   baseball: 'MLB',
+  mma: 'MMA',
 } as const;
 
 /** The same on the phone's one rail of chips, where the longest name takes most of a screen (ez-033). */
@@ -81,6 +82,7 @@ export const LEAGUE_FALLBACK_NAMES = {
   hockey: 'NHL',
   soccer: 'Premier League',
   baseball: 'MLB',
+  mma: 'MMA',
 } as const;
 
 /** The same leagues on the phone's narrow game cards, when the feed sends no name (ez-033). */
@@ -92,6 +94,7 @@ export const LEAGUE_SHORT_NAMES = {
   hockey: 'NHL',
   soccer: 'EPL',
   baseball: 'MLB',
+  mma: 'MMA',
 } as const;
 
 /** The league name under a feed nickname on Home. Hidden when it would repeat the title. */
@@ -104,6 +107,7 @@ export const SPORT_TAB_NAMES = {
   hockey: 'NHL',
   soccer: 'Premier League',
   baseball: 'MLB',
+  mma: 'UFC and PFL',
 } as const;
 
 /** The line over the phone's featured game (ez-033), by what that game is doing. */

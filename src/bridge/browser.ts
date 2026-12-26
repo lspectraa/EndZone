@@ -33,6 +33,7 @@ import type {
   TileView,
   UiSnapshot,
 } from '../types';
+import { CARD_MOMENTS, demoCards, demoCardScores, type CardMoment } from './demoCard';
 import { fictionalDetail } from './demoDetail';
 import { DemoSources, detectDemo } from './demoSources';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
@@ -235,6 +236,8 @@ export interface PreviewParams {
   nogames: boolean;
   /** `slate=multi`: append fictional games in other sports. */
   slate: boolean;
+  /** `mma=round`: a made-up UFC card in that moment (`CARD_MOMENTS`) and a later PFL card (ez-038). */
+  mma: CardMoment | null;
   /** `upnext=1`: nothing has started yet, so the top event is a game coming up (ez-023). */
   upnext: boolean;
   /** `channels=demo`: a fictional linear lineup for the channel grid. */
@@ -302,6 +305,7 @@ export function previewParams(search: string): PreviewParams {
     finalCountdown: q.get('final') === 'countdown',
     nogames: q.get('nogames') === '1',
     slate: q.get('slate') === 'multi',
+    mma: CARD_MOMENTS.find((m) => m === q.get('mma')) ?? null,
     upnext: q.get('upnext') === '1',
     channels: q.get('channels') === 'demo',
     sources: q.get('sources') === 'demo',
@@ -406,10 +410,27 @@ const STATUS_FOR: Partial<Record<BreakState, GameView['status']>> = {
 };
 const CLOCK_FOR: Partial<Record<BreakState, string>> = { halftime: 'HALF', delay: 'DELAY', final: 'FINAL' };
 
+/** The tile a card that has started plays on: the last one the recording has. */
+const CARD_TILE = 6;
+
+/** The break detector's answer for a card: off between two bouts, else as for any game. */
+function cardBreak(base: TileBreakView, state: BreakState, now: number): TileBreakView {
+  if (state !== 'intermission') return forcedBreak(base, state === 'final' ? 'final' : 'live', now);
+  return {
+    ...forcedBreak(base, 'delay', now),
+    state,
+    cause: 'between_bouts',
+    evidence: 'intermission',
+    countdown: 'Back at the next bout',
+    since: now - 372_000,
+  };
+}
+
 /** Apply the capture switches to a recorded frame (8th tile, forced states). */
 function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
   let games = s.games;
   let tiles = s.tiles;
+  let scores = s.scores;
   if (p.tiles8 && !tiles.some((t) => t.index === 7) && tiles[0]) {
     const base = tiles[0];
     games = [...games, { ...EXTRA_GAME, breakState: 'live' }];
@@ -445,6 +466,16 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
     );
   }
   if (p.slate) games = [...games, ...multiSlateGames(s.now)];
+  if (p.mma) {
+    const [card, later] = demoCards(p.mma, s.now, p.logos);
+    games = [...games, card, later];
+    if (card.status !== 'scheduled') {
+      tiles = tiles.map((t) =>
+        t.index === CARD_TILE ? { ...t, gameId: card.id, brk: cardBreak(t.brk, card.breakState, s.now) } : t,
+      );
+      scores = demoCardScores(scores, CARD_TILE, card, p.mma);
+    }
+  }
   if (p.upnext) {
     // On today's clock: the desktop's lists drop a start time that has passed.
     const now = Date.now();
@@ -484,7 +515,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
     });
   }
   const autoStyle = p.fill === 2 ? ('grid' as const) : s.autoStyle;
-  if (p.states.size === 0) return { ...s, games, tiles, slots, autoStyle };
+  if (p.states.size === 0) return { ...s, games, tiles, scores, slots, autoStyle };
   tiles = tiles.map((t) => {
     const st = p.states.get(t.index);
     return st ? { ...t, brk: forcedBreak(t.brk, st, s.now), redZone: st === 'live' && t.redZone } : t;
@@ -502,7 +533,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
       redZone: st === 'live' && g.redZone,
     };
   });
-  return { ...s, games, tiles, slots, autoStyle };
+  return { ...s, games, tiles, scores, slots, autoStyle };
 }
 
 function side(
@@ -1428,7 +1459,8 @@ export class BrowserBridge implements Bridge {
   async gameDetail(gameId: string): Promise<GameDetail | null> {
     const frame = this.current();
     const game = frame?.games.find((row) => row.id === gameId);
-    return frame && game ? fictionalDetail(game, frame.now) : null;
+    // The core has no more on a fight card than its bouts, which are on the game already.
+    return frame && game && !game.fightCard ? fictionalDetail(game, frame.now) : null;
   }
 
   async openExternal(url: string): Promise<void> {

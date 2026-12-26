@@ -223,6 +223,30 @@
 .bug .tm.trail .sc {
   color: rgba(255, 255, 255, 0.66);
 }
+/* An MMA card's bug (ez-038) has names and no scores. Its grey is darker, to read them on, and at the
+   end the winner has a W and the other name goes quiet, on a darker grey still. */
+.bug[data-card] .tm {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--c) 55%, var(--black-plate)),
+    color-mix(in srgb, var(--c) 35%, var(--black-plate))
+  );
+}
+.bug[data-card] :is(.ab, .clk) {
+  text-transform: uppercase;
+}
+.bug[data-card] .tm.trail {
+  background: color-mix(in srgb, var(--c) 35%, var(--black-plate));
+}
+.bug[data-card] .tm.trail .ab {
+  color: var(--mut);
+}
+.bug .won {
+  padding: 2px 5px;
+  background: var(--paper);
+  color: var(--on-paper);
+  font: 800 11px/1 var(--f-num);
+}
 .bug .tm .pos {
   width: 0;
   height: 0;
@@ -665,6 +689,11 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+/* Between two bouts (ez-038): who fights next, in names. */
+.held.next b {
+  font-size: 18px;
+  text-transform: uppercase;
+}
 .held.sf b {
   color: var(--tick-paper);
 }
@@ -949,6 +978,12 @@
   flex-direction: row-reverse;
   text-align: right;
 }
+/* An MMA card (ez-038): the flag over the name, and no score. */
+.fside.card {
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
 .fside .nm {
   min-width: 0;
 }
@@ -1229,7 +1264,11 @@
 .tile.s-tiny .bug .qc {
   display: none;
 }
-.tile.s-tiny .bug .tm .lg.has + .ab {
+.tile.s-tiny .bug:not([data-card]) .tm .lg.has + .ab {
+  display: none;
+}
+/* A flag doesn't say who it is, so an MMA card keeps the names and drops the flags. */
+.tile.s-tiny .bug[data-card] .tm .lg {
   display: none;
 }
 .tile.s-tiny .achip {

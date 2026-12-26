@@ -47,6 +47,8 @@ pub enum Stoppage {
     /// College basketball: the first dead ball under a media-timeout mark (16, 12, 8, 4 minutes
     /// left in a half).
     MediaTimeout,
+    /// MMA: one bout of a card is over and the next one has not opened.
+    BetweenBouts,
 }
 
 impl Stoppage {
@@ -66,6 +68,7 @@ impl Stoppage {
             Stoppage::Review => "replay review",
             Stoppage::WeatherDelay => "weather delay",
             Stoppage::MediaTimeout => "media timeout",
+            Stoppage::BetweenBouts => "between bouts",
         }
     }
 
@@ -103,12 +106,14 @@ impl Stoppage {
             Stoppage::HalfInning => 0.95,
             Stoppage::PitchingChange => 0.8,
             Stoppage::Review => 0.3,
-            Stoppage::WeatherDelay => 1.0,
+            Stoppage::WeatherDelay | Stoppage::BetweenBouts => 1.0,
             Stoppage::MediaTimeout => 0.9,
         }
     }
 
-    /// Typical pod length, ms (2:00–3:20; halftime ~18:00).
+    /// Typical pod length, ms (2:00–3:20; halftime ~18:00). Between two bouts it is the median of
+    /// the 2026 UFC cards, and half of them are more than four minutes off it, so the tile does not
+    /// count down from it.
     pub fn pod_ms(self) -> u64 {
         match self {
             Stoppage::Halftime => 18 * 60_000,
@@ -118,6 +123,7 @@ impl Stoppage {
             Stoppage::PitchingChange => 125_000,
             Stoppage::Review => 90_000,
             Stoppage::WeatherDelay => 30 * 60_000,
+            Stoppage::BetweenBouts => 17 * 60_000,
             _ => 120_000,
         }
     }
@@ -939,9 +945,10 @@ impl BreakDetector {
                 // Football and basketball break at the middle of regulation. Hockey's three
                 // periods are intermissions, not a halftime and not a commercial.
                 let mid = sport.periods() / 2;
-                if sport.is_baseball() {
+                if sport.is_baseball() || sport == Sport::Mma {
                     // A new inning number comes after the half-inning cue that already
-                    // started the break. Inning 4 is not a halftime.
+                    // started the break. Inning 4 is not a halftime. The minute between two
+                    // rounds of a fight is on the air.
                 } else if sport == Sport::Hockey {
                     // The feed is ahead of the stream. Wait out the delay, plus a buffer.
                     if let Some(f) = self.tiles.get_mut(&tile) {
@@ -986,16 +993,21 @@ impl BreakDetector {
                 } else if *status == GameStatus::InProgress {
                     // The next period is in the feed. Wait out the stream delay before
                     // brightening; the picture confirms a commercial sooner than this.
-                    let back = self.state(tile);
-                    if back == BreakState::Intermission
-                        || back == BreakState::Halftime
-                        || back == BreakState::Delay
-                    {
-                        if let Some(f) = self.tiles.get_mut(&tile) {
-                            if f.pending_live_at.is_none() {
-                                f.pending_live_at = Some(*at + delay_ms);
-                                f.pending_live_why = "next period in feed".into();
-                            }
+                    let off = matches!(
+                        self.state(tile),
+                        BreakState::Intermission | BreakState::Halftime | BreakState::Delay
+                    );
+                    if let Some(f) = self.tiles.get_mut(&tile) {
+                        // The next bout can open while a far-behind stream is still short of the
+                        // gap before it. The gap comes first, then this.
+                        let ahead = sport == Sport::Mma
+                            && f.pending_status == Some(GameStatus::Intermission);
+                        if (off || ahead) && f.pending_live_at.is_none() {
+                            f.pending_live_at = Some(*at + delay_ms);
+                            f.pending_live_why = match sport {
+                                Sport::Mma => "next bout in feed".into(),
+                                _ => "next period in feed".into(),
+                            };
                         }
                     }
                 }
@@ -1293,11 +1305,15 @@ impl BreakDetector {
         {
             return;
         }
+        let cause = match self.tiles.get(&tile).map(|f| f.sport) {
+            Some(Sport::Mma) => Stoppage::BetweenBouts,
+            _ => Stoppage::QuarterEnd,
+        };
         self.set(
             tile,
             at,
             BreakState::Intermission,
-            Some(Stoppage::QuarterEnd),
+            Some(cause),
             1.0,
             "intermission".into(),
         );
@@ -1654,6 +1670,8 @@ impl BreakDetector {
                 if f.state == BreakState::Delay {
                     // A delay has no typical length. Say so instead of guessing.
                     countdown = Some("Back when play resumes".into());
+                } else if cause == Some(Stoppage::BetweenBouts) {
+                    countdown = Some("Back at the next bout".into());
                 } else {
                     let pod = cause.unwrap_or(Stoppage::Unknown).pod_ms();
                     let end = f.stoppage_at + delay_ms + pod;

@@ -1328,7 +1328,7 @@ export function MobileApp({
       snap,
       snap.tiles.find((x) => x.index === r.tile),
     );
-    return { tile: r.tile, label: g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${r.tile + 1}` };
+    return { tile: r.tile, label: g ? matchup(g) : `Tile ${r.tile + 1}` };
   };
   // As on the desktop (plan §2.4): stories fill empty cells only next to a game that is on,
   // never next to commercials alone, and each cell gets its own stories.

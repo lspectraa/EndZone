@@ -1,12 +1,14 @@
 import type { GameView } from '../types';
 import { liveDown } from '../lib/field';
+import { CARD_TEXT } from '../lib/fightCard';
 import { themeFor } from '../lib/sportTheme';
 import { FieldIndicator } from './FieldIndicator';
 
 function idle(g: GameView): string | null {
   if (g.breakState === 'break') return `Commercial · ${g.clockLabel}`;
   if (g.status === 'halftime') return 'Halftime · back when play resumes';
-  if (g.status === 'intermission') return 'Intermission · back when play resumes';
+  if (g.status === 'intermission')
+    return `Intermission · ${g.fightCard ? CARD_TEXT.back : 'back when play resumes'}`;
   if (g.status !== 'in_progress') return g.clockLabel;
   return null;
 }
@@ -37,6 +39,8 @@ export function SituationBar({
   if (theme === 'hoops') return <Hoops game={game} mob={mob} clock={clock} />;
   if (theme === 'hockey') return <Hockey game={game} mob={mob} clock={clock} />;
   if (theme === 'soccer') return <Soccer game={game} mob={mob} clock={clock} />;
+  // The round and the clock are where a score would be, and there is nothing else to say.
+  if (game.fightCard) return null;
   return (
     <div className={`sbar sb-${theme}${mob ? ' mob' : ''}`}>
       <span>{game.clockLabel}</span>

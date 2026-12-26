@@ -310,7 +310,18 @@ fn query_words(q: &str) -> Vec<String> {
         .collect()
 }
 
+/// What a search can name a game by. For a fight card that is its own name and everyone on it, with
+/// and without the marks on their letters.
 fn game_text(g: &Game) -> String {
+    if let Some(card) = g.card() {
+        let fighters = card.bouts.iter().flat_map(|b| &b.fighters);
+        let all = std::iter::once(card.name.as_str())
+            .chain([card.short_name.as_str()])
+            .chain(fighters.map(|f| f.name.as_str()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        return format!("{} {}", all.to_lowercase(), matching::plain(&all));
+    }
     let mut parts: Vec<&str> = vec![
         &g.home.name,
         &g.home.abbr,
@@ -381,6 +392,9 @@ pub fn match_reason(source: &Source, game: &Game) -> String {
         }) {
             return format!("Channel matches the game's broadcast ({})", b.name);
         }
+    }
+    if game.card().is_some() {
+        return format!("Title names {}", game.title());
     }
     let text = format!("{} {}", source.label, source.match_text);
     if matching::text_matches_game(&text, game) {
@@ -1357,7 +1371,7 @@ impl SourceList {
                     entry_enabled: e.enabled,
                     label: s.label.clone(),
                     game_id: Some(g.id.clone()),
-                    game: format!("{} at {}", g.away.name, g.home.name),
+                    game: g.title(),
                     reason: match_reason(s, g),
                     pinned: pin == Some(s.id.as_str()),
                 })
@@ -1429,11 +1443,7 @@ pub fn catalog_query_hit(
     };
     for g in games.iter().filter(|g| query_names_game(&words, g, games)) {
         if matching::fits_game(&source, g, games) {
-            return Some((
-                Some(g.id.clone()),
-                format!("{} at {}", g.away.name, g.home.name),
-                match_reason(&source, g),
-            ));
+            return Some((Some(g.id.clone()), g.title(), match_reason(&source, g)));
         }
     }
     let flat: String = blob
@@ -2223,5 +2233,48 @@ mod tests {
         nfl.home.location = "Green Bay".into();
         nfl.status = GameStatus::Scheduled;
         nfl
+    }
+
+    #[test]
+    fn a_search_finds_a_card_by_its_name_or_by_anyone_on_it() {
+        use crate::fight::test_support::{fighter, six_bouts};
+        let mut bouts = six_bouts();
+        bouts[0].fighters[1] = fighter("x", "Jiří Procházka");
+        let card = crate::model::test_support::card_game("card", bouts);
+        let games = [dolphins_game(), card];
+        let found = |query: &str| {
+            let words = query_words(query);
+            games
+                .iter()
+                .filter(|g| query_names_game(&words, g, &games))
+                .map(|g| g.id.as_str())
+                .collect::<Vec<_>>()
+        };
+        for query in [
+            "UFC 900",
+            "am2 bm2",
+            "Alan Ap1",
+            "Procházka",
+            "jiri prochazka",
+        ] {
+            assert_eq!(found(query), ["card"], "{query}");
+        }
+        assert_eq!(found("Dolphins"), ["mia-gb"]);
+        for query in ["UFC 901", "Am2 Dolphins"] {
+            assert!(found(query).is_empty(), "{query}");
+        }
+    }
+
+    #[test]
+    fn an_add_on_title_that_names_the_card_says_so() {
+        let bouts = crate::fight::test_support::six_bouts();
+        let card = crate::model::test_support::card_game("card", bouts);
+        let games = [dolphins_game(), card];
+        let hit = |title: &str| catalog_query_hit(&games, "UFC 900", title, "");
+        let (id, label, reason) = hit("UFC 900 Main Card").expect("the card's own name");
+        assert_eq!(id.as_deref(), Some("card"));
+        assert_eq!(label, "UFC 900: Am2 vs. Bm2");
+        assert_eq!(reason, "Title names UFC 900: Am2 vs. Bm2");
+        assert!(hit("UFC 899 Main Card").is_none());
     }
 }

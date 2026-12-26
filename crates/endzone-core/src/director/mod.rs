@@ -27,6 +27,14 @@
 //!    stream showed it keeps its score until the stream catches up (`InFlight`), and a score in
 //!    the data holds the cut until the stream has shown it.
 //!
+//! ADR-018: a fight card goes through the same steps, one bout at a time. The gap between two bouts
+//! is an intermission and is left like any other, once the stream has shown the finish and the
+//! period-break buffer is over ([`Slate::bout_just_ended`]). The way back is the next bout's
+//! **Round Start** on the stream, not its walkouts (`playing`): those run about five minutes and
+//! score next to nothing. The hysteresis does not count against that return (`left_for_gap`), or a
+//! quiet game elsewhere would keep the picture until its next commercial. See
+//! docs/adrs/018-fight-cards.md.
+//!
 //! Deterministic and explainable: no clock reads, no randomness, no model call. Every score carries
 //! its [`FeatureBreakdown`].
 
@@ -44,6 +52,7 @@ pub mod slots;
 use crate::breaks::watermark::WatermarkSignal;
 use crate::breaks::Stoppage;
 use crate::data::slate::Slate;
+use crate::fight::{Bout, FightCard};
 use crate::model::{
     BreakState, DetectionMode, Game, GameId, GameStatus, Millis, PlayType, Side,
     MAX_STREAM_DELAY_MS,
@@ -61,7 +70,7 @@ use serde::{Deserialize, Serialize};
 pub use situations::Reason;
 use situations::{EvalCtx, SituationEval};
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A tile the director may feature.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -358,6 +367,12 @@ fn view<'a>(slate: &'a Slate, id: &str, delay: u64, lead: u64, now: Millis) -> O
     slate.game(id).map(|game| View { game, at: now })
 }
 
+/// Play is on, so there is something to cut to. A fight card whose next bout has not started its
+/// first round is on the air and is not in play yet.
+fn playing(g: &Game) -> bool {
+    g.status == GameStatus::InProgress && !g.walkouts()
+}
+
 /// Everything the director worked out for one tile this tick.
 #[derive(Debug, Clone)]
 struct Scored<'a> {
@@ -386,6 +401,8 @@ struct Scored<'a> {
     /// Baseball: the side held hitless in the stream's state.
     hitless_stream: Option<(Side, bool)>,
     excitement: f32,
+    /// The stream of a fight card shows no round: it is between two bouts, or on the walkouts.
+    no_round: bool,
     /// Can stay featured.
     eligible: bool,
     /// Can be cut to.
@@ -410,6 +427,9 @@ impl Scored<'_> {
             };
             return (f32::from(g.sport.periods().saturating_sub(g.period)) + half) / 9.0;
         }
+        if let Some(card) = g.card() {
+            return 1.0 - card.share_over() as f32;
+        }
         let total = (u32::from(g.sport.periods()) * g.sport.period_secs()).max(1) as f32;
         g.regulation_secs_left() as f32 / total
     }
@@ -426,7 +446,7 @@ impl Scored<'_> {
 }
 
 /// Short reason string with the content type (SPEC §3.8, §4.2): "Live — CWT two-minute drill",
-/// "Highlight — CWT two-minute drill (your team)".
+/// "Highlight — CWT two-minute drill (your team)", "Live — Oliveira vs. Lopes title fight".
 pub fn reason_text(
     content: ContentType,
     reason: Reason,
@@ -447,7 +467,11 @@ pub fn reason_text(
         | Reason::HighLeverage => g.situation.possession,
         _ => None,
     };
-    let subject = side.map_or_else(|| g.matchup(), |s| g.team(s).abbr.clone());
+    let bout = g.card().and_then(FightCard::current);
+    let subject = match side {
+        Some(s) => g.team(s).abbr.clone(),
+        None => bout.map_or_else(|| g.matchup(), Bout::matchup),
+    };
     let mut out = format!(
         "{} — {} {}",
         content.label(),
@@ -455,7 +479,11 @@ pub fn reason_text(
         reason.label().to_lowercase()
     );
     if favorite {
-        out.push_str(" (your team)");
+        out.push_str(if bout.is_some() {
+            " (your fighter)"
+        } else {
+            " (your team)"
+        });
     }
     if coming_up {
         out.push_str(" · coming up");
@@ -561,6 +589,10 @@ pub struct Director {
     /// so a replacement never inherits the rest of it (Nov 28 audit, E4).
     manual_tile: Option<u8>,
     moment_log: Vec<MomentRecord>,
+    /// Fight cards the director left while no round was on. The next bout takes the feature back at
+    /// Round Start when it scores more than the game that is up, without the switch barrier, once
+    /// for each gap. A pick or a pin by the user forgets them.
+    left_for_gap: BTreeSet<GameId>,
 }
 
 /// A commercial, a halftime or an intermission: the pin stays, but it does not keep the picture
@@ -598,6 +630,7 @@ impl Director {
             manual_until: 0,
             manual_tile: None,
             moment_log: vec![],
+            left_for_gap: BTreeSet::new(),
         }
     }
 
@@ -643,7 +676,9 @@ impl Director {
         }
     }
 
+    /// The user pinned, unpinned or picked a tile: what the director kept about the last one goes.
     fn reset_hold(&mut self) {
+        self.left_for_gap.clear();
         self.peak_tier = None;
         self.peak_content = None;
         self.replay_since = None;
@@ -748,6 +783,8 @@ impl Director {
         self.manual_until = now.saturating_add(self.cfg.manual_hold_ms);
         self.manual_tile = Some(tile);
         if self.featured == Some(tile) {
+            // Still a pick: a card that was left for its gap has to win the picture back.
+            self.left_for_gap.clear();
             return;
         }
         let from = self.featured;
@@ -846,6 +883,9 @@ impl Director {
             leverage_index: inputs::leverage_index(g, &self.cfg),
             stage: inputs::stakes(g).0,
             hitless: inputs::hitless_side(g, slate, &self.cfg),
+            knockdown: slate
+                .knockdown_as_of(&g.id, v.at)
+                .is_some_and(|at| v.at.saturating_sub(at) < self.cfg.rules.fight.knockdown_ms),
         }
     }
 
@@ -922,8 +962,22 @@ impl Director {
         c: &Candidate,
     ) -> Option<Scored<'s>> {
         let (situation_lead, anticipation_lead) = self.leads();
-        let stream = view(slate, &c.game_id, c.delay_ms, 0, now)?;
-        let fresh = view(slate, &c.game_id, c.delay_ms, situation_lead, now)?;
+        let is_featured = self.featured == Some(c.tile);
+        let on_stream = view(slate, &c.game_id, c.delay_ms, 0, now)?;
+        // A featured card stays on a bout that just ended, so the finish is not cut away from.
+        let stream = is_featured
+            .then(|| slate.bout_just_ended(&c.game_id, on_stream.at))
+            .flatten()
+            .map_or(on_stream, |game| View {
+                game,
+                at: on_stream.at,
+            });
+        let mut fresh = view(slate, &c.game_id, c.delay_ms, situation_lead, now)?;
+        // The data can have the end of a bout the stream is still showing. The card is worth that
+        // bout until the stream has shown it, however short it was.
+        if stream.game.card().is_some() && playing(stream.game) && !playing(fresh.game) {
+            fresh = stream;
+        }
         let ahead = view(slate, &c.game_id, c.delay_ms, anticipation_lead, now)?;
         // A decoded stream whose clock has not lined up with the feed cannot win the feature on a
         // moment: its triggers, leverage and lookahead do not count until it is synced.
@@ -1032,7 +1086,6 @@ impl Director {
             None if challenger.user_team > 0.0 => Reason::FavoriteTeam,
             None => Reason::BestAvailable,
         };
-        let is_featured = self.featured == Some(c.tile);
         let content_ok = !(self.cfg.content.exclude_other && content == ContentType::Other);
         // The stream decides whether the game is on: a game final in the data may still be
         // playing on a delayed stream.
@@ -1040,7 +1093,8 @@ impl Director {
         let live_tile = c.break_state.is_live() || (is_featured && self.watchable_likely(c));
         // A commercial that just ended is live, but the next check has to agree before a cut.
         // Cutting on the first return puts an ad on the featured tile when the scorebug flash was wrong.
-        let cut_ok = c.break_state.is_live() && stream_on && content_ok && c.return_confirmed;
+        let cut_ok =
+            c.break_state.is_live() && playing(on_stream.game) && content_ok && c.return_confirmed;
         let eligible = if is_featured {
             live_tile && stream_on && content_ok
         } else {
@@ -1069,6 +1123,7 @@ impl Director {
             lookahead_reason,
             in_flight,
             swing_stream,
+            no_round: on_stream.game.card().is_some() && !playing(on_stream.game),
             eligible,
             cut_ok,
         })
@@ -1203,18 +1258,17 @@ impl Director {
             .filter(|h| Some(h.tile) == self.featured && now < h.until)
             .map(|h| h.until);
 
-        let pin_away = self.pinned.is_some_and(|p| pin_off_air(&scored, p));
+        let pin_away = self.pin_away(&scored);
         if moment_cut {
             // Done for this tick.
         } else if let Some(p) = self.pinned.filter(|_| !pin_away) {
             // The pin was on a commercial, a halftime or an intermission and the feature moved.
             // Play is back: return the picture (the engine brings the audio with it).
             if self.featured != Some(p) {
-                if let Some(s) = scored.iter().find(|s| {
-                    s.c.tile == p
-                        && s.c.break_state.is_live()
-                        && s.stream.game.status == GameStatus::InProgress
-                }) {
+                if let Some(s) = scored
+                    .iter()
+                    .find(|s| s.c.tile == p && s.c.break_state.is_live() && playing(s.stream.game))
+                {
                     let s = s.clone();
                     let from = self.featured;
                     self.cut(now, from, &s, DecisionKind::Switch, false);
@@ -1253,12 +1307,7 @@ impl Director {
                     BreakState::LikelyBreak => {
                         // A field goal or try is itself the stoppage: stay until it has been on
                         // the stream for a moment.
-                        let shown = slate
-                            .last_score(&f.c.game_id)
-                            .filter(|_| self.score_in_flight(slate, &f.c, now))
-                            .map_or(0, |ls| {
-                                ls.at + f.c.delay_ms + cfg.safeguards.score_on_stream_grace_ms
-                            });
+                        let shown = self.score_in_flight(slate, &f.c, now).unwrap_or(0);
                         let held = holding.unwrap_or(0);
                         (f.c.break_since + f.c.delay_ms).max(shown).max(held)
                     }
@@ -1325,7 +1374,9 @@ impl Director {
                 // the stream isn't showing the game.
                 let held = self.held_moment(now);
                 let incumbent_total = held.map_or(f.incumbent.total, |h| h.max(f.incumbent.total));
-                let dropped = held.is_none() && (f.garbage || situation_ended);
+                // A card on its walkouts gives way to any game worth featuring.
+                let waiting = f.stream.game.walkouts();
+                let dropped = held.is_none() && (f.garbage || situation_ended || waiting);
                 // A replay or highlight waives the barrier only once it has lasted: an in-game
                 // replay is part of the broadcast, a highlight package is not live action. A
                 // picture that is lost (Unknown) or off (Other) frees the cut at once.
@@ -1339,18 +1390,27 @@ impl Director {
                 let degraded = content_degraded
                     && (!replay || now.saturating_sub(since) >= cfg.content.replay_waiver_ms);
                 free = dropped || degraded;
-                let mut required = if free {
-                    incumbent_total
-                } else {
-                    incumbent_total + barrier
-                };
+                let mut floor = incumbent_total;
                 if replay && !dropped && cfg.content.replay_rebound_guard {
                     // The challenger must also be within the barrier of the featured game's
                     // live-picture score, or the end of the replay would cut straight back
                     // (two cuts for one replay).
                     let live = f.incumbent.with_content(cfg.content.live_gameplay);
-                    required = required.max(live - barrier);
+                    floor = floor.max(live - barrier);
                 }
+                let required = if free {
+                    floor
+                } else {
+                    floor.max(incumbent_total + barrier)
+                };
+                // The next bout of a card that was left for the gap before it: no barrier.
+                let returning: Option<Scored> = scored
+                    .iter()
+                    .filter(|s| s.c.tile != f.c.tile && passes(s))
+                    .filter(|s| self.left_for_gap.contains(&s.c.game_id))
+                    .max_by(|a, b| rank(a, b, |s| s.challenger.total))
+                    .filter(|s| s.challenger.total > floor)
+                    .cloned();
                 // The must-feature override (SPEC §3.5) holds the featured game while it is the
                 // user's close-and-late game: only another must-feature game may take over, and
                 // only past the hysteresis. Otherwise the next tick would force it straight back.
@@ -1363,14 +1423,21 @@ impl Director {
                 let challenger = if featured_is_must {
                     must.clone().filter(|m| m.c.tile != f.c.tile)
                 } else {
-                    forced.clone().or_else(|| best.clone())
+                    let clears = |b: &Scored| b.c.tile != f.c.tile && b.challenger.total > required;
+                    forced
+                        .clone()
+                        .or_else(|| best.clone().filter(clears))
+                        .or_else(|| returning.clone())
+                        .or_else(|| best.clone())
                 };
                 rival = challenger
                     .as_ref()
                     .filter(|b| b.c.tile != f.c.tile)
                     .map(|b| (b.c.tile, b.challenger.total));
                 if let Some(b) = challenger {
-                    let wins = forced.is_some() || b.challenger.total > required;
+                    let wins = forced.is_some()
+                        || b.challenger.total > required
+                        || returning.is_some_and(|r| r.c.tile == b.c.tile);
                     if b.c.tile != f.c.tile && wins {
                         if let Some(until) = holding.filter(|_| cfg.enabled) {
                             pending = Some(Pending {
@@ -1380,12 +1447,9 @@ impl Director {
                             });
                         } else if !cfg.enabled {
                             self.suggest(now, &b, slate, "director off", &mut toasts);
-                        } else if self.score_in_flight(slate, &f.c, now) {
+                        } else if let Some(ready_at) = self.score_in_flight(slate, &f.c, now) {
                             // A score in the data that the featured stream hasn't shown yet (plus
                             // a few seconds for the call) holds the cut.
-                            let ready_at = slate.last_score(&f.c.game_id).map_or(now, |ls| {
-                                ls.at + f.c.delay_ms + cfg.safeguards.score_on_stream_grace_ms
-                            });
                             pending = Some(Pending {
                                 tile: b.c.tile,
                                 ready_at,
@@ -1417,6 +1481,21 @@ impl Director {
         let featured_now = self
             .featured
             .and_then(|f| scored.iter().find(|s| s.c.tile == f));
+        if let Some(left) = featured_entry.as_ref().filter(|_| switched) {
+            if left.no_round {
+                self.left_for_gap.insert(left.c.game_id.clone());
+            }
+        }
+        // Not when its tile goes: the shell takes one off the grid for the gap. The stream decides
+        // when the card is over: the data has a quick knockout before a delayed picture shows it.
+        self.left_for_gap.retain(|id| {
+            let on_stream = scored.iter().find(|s| s.c.game_id == *id);
+            featured_now.is_none_or(|f| f.c.game_id != *id)
+                && on_stream
+                    .map(|s| s.stream.game)
+                    .or_else(|| slate.game(id))
+                    .is_some_and(|g| !matches!(g.status, GameStatus::Final | GameStatus::Postponed))
+        });
         if let (Some(f), None) = (featured_now, self.pinned) {
             if !switched
                 && featured_entry
@@ -1597,12 +1676,23 @@ impl Director {
     }
 
     /// The candidate's game has a scoring play in the data that its stream hasn't shown yet (or
-    /// only just showed). Cutting away now would miss it on screen.
-    fn score_in_flight(&self, slate: &Slate, c: &Candidate, now: Millis) -> bool {
-        let grace = self.cfg.safeguards.score_on_stream_grace_ms;
-        slate
-            .last_score(&c.game_id)
-            .is_some_and(|ls| now >= ls.at && now < ls.at + c.delay_ms + grace)
+    /// only just showed). Cutting away now would miss it on screen. Returns when it has been seen.
+    /// A fight card's score is the end of a bout (ez-038).
+    fn score_in_flight(&self, slate: &Slate, c: &Candidate, now: Millis) -> Option<Millis> {
+        let score = slate.last_score(&c.game_id).map(|ls| ls.at);
+        let at = score.or_else(|| slate.last_finish(&c.game_id))?;
+        let seen = at + c.delay_ms + self.cfg.safeguards.score_on_stream_grace_ms;
+        (at..seen).contains(&now).then_some(seen)
+    }
+
+    /// The pin does not hold the picture now: its game is off the air, or it is a fight card the
+    /// feature left between two bouts and the next one has not started. The feature comes back to
+    /// that at Round Start, not at the walkouts (ez-038).
+    fn pin_away(&self, scored: &[Scored]) -> bool {
+        self.pinned.is_some_and(|p| {
+            let walkouts = |s: &Scored| s.c.tile == p && s.stream.game.walkouts();
+            pin_off_air(scored, p) || (self.featured != Some(p) && scored.iter().any(walkouts))
+        })
     }
 
     /// The tile a click still holds: the hold has time left and that tile is the feature.
@@ -1836,7 +1926,7 @@ impl Director {
         let tile = s.c.tile;
         // A pin holds the feature, except while that game is in a commercial, a halftime or an
         // intermission: the picture and the audio move, then return when the pin is on again.
-        let pin_holds = self.pinned.is_some_and(|p| !pin_off_air(scored, p));
+        let pin_holds = self.pinned.is_some() && !self.pin_away(scored);
         if pin_holds || !self.cfg.enabled || self.manual_hold(now).is_some() {
             // The user's choice wins: say so once it is due, then let it go.
             if now >= best.cut_at {
@@ -1876,10 +1966,7 @@ impl Director {
                 if protected && best.m.tier > 1 {
                     return MomentStep::Idle;
                 }
-                if self.score_in_flight(slate, &f.c, now) {
-                    let shown = slate.last_score(&f.c.game_id).map_or(now, |ls| {
-                        ls.at + f.c.delay_ms + self.cfg.safeguards.score_on_stream_grace_ms
-                    });
+                if let Some(shown) = self.score_in_flight(slate, &f.c, now) {
                     ready = ready.max(shown);
                 }
                 if let Some(h) = self
@@ -1945,7 +2032,7 @@ impl Director {
     fn moment_toast(&self, slate: &Slate, s: &Scored, m: &BigMoment, lead_ms: i64) -> Toast {
         let who = slate
             .game(&s.c.game_id)
-            .map(|g| format!("{} at {}", g.away.name, g.home.name))
+            .map(Game::title)
             .unwrap_or_default();
         let what = m.label();
         let text = if lead_ms > 0 {
@@ -1966,7 +2053,7 @@ impl Director {
     fn switch_toast(&self, slate: &Slate, s: &Scored, preemptive: bool) -> Toast {
         let who = slate
             .game(&s.c.game_id)
-            .map(|g| format!("{} at {}", g.away.name, g.home.name))
+            .map(Game::title)
             .unwrap_or_default();
         let text = if preemptive {
             format!(
@@ -2010,5 +2097,7 @@ impl Director {
     }
 }
 
+#[cfg(test)]
+mod fight_tests;
 #[cfg(test)]
 mod tests;

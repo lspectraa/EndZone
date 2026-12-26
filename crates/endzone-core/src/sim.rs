@@ -596,6 +596,7 @@ pub fn simulate(cfg: &SimConfig) -> Fixture {
             team_stats: Vec::new(),
             league: None,
             matchup_info: None,
+            fight_card: None,
         };
         games.push(g.clone());
         let sim = GameSim {

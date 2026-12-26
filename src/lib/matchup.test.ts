@@ -234,8 +234,9 @@ describe('the cards of a page (ez-032)', () => {
       startWord('basketball'),
       startWord('hockey'),
       startWord('baseball'),
+      startWord('mma'),
       startWord(undefined),
-    ]).toEqual(['Tip-off', 'Puck drop', 'First pitch', 'Kickoff']);
+    ]).toEqual(['Tip-off', 'Puck drop', 'First pitch', 'First bout', 'Kickoff']);
     expect(placeOf(pregameDetail())).toBe('Harbor Bowl · Ironwood Field · Ironwood, NA');
     expect(placeOf(pregameDetail({ venue: null, matchup: null }))).toBeNull();
     expect(placeOf(null)).toBeNull();

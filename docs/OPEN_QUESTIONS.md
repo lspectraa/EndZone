@@ -634,3 +634,36 @@ Spectra asked for YouTube's own thumbnails, cropped to 16:9, with the app's art 
 | On mobile data? | As news pictures: none are downloaded unless "Pictures on mobile data" is on (off by default). Saved ones show, and the others keep the app's art |
 | How long are they kept? | In the news pictures' cache: read again after 7 days, 64 MiB for both together, oldest out first |
 | While one loads? | The app's art, then the picture takes its place. Nothing moves |
+
+## MMA fight cards: defaults to confirm (ez-038, 2026-12-25)
+
+Spectra set the rules on December 24: UFC and PFL together, live state from the site scoreboard, a stream that
+opens at card start, an `Intermission` between bouts with the return at Round Start, and no boxing yet. The
+others came up while building, and Spectra has not decided any of them. No card was on at the time, so nothing
+here has been seen live ([ADR-018](adrs/018-fight-cards.md)).
+
+| Question | Shipped default |
+|---|---|
+| When does the gap between two bouts start? | At the end of the fight, as Spectra set it. The tile dims 30 seconds later, on its stream's own time, and the director can leave. The result is read out about two minutes after the end (the median of the UFC's 2026 cards), so the judges' scores of a decision are missed. Waiting for the result would be a small change in `FightCard::roll_up` |
+| What does a card's tile do in the gap? | The same as at a halftime. A stream that opened by itself leaves its tile and is back when the next fighters come out. One you put up stays, muted |
+| Does the director always come back at Round Start? | Only when that bout scores more than the game that is up. A prelim often loses to a close football game |
+| What is a bout worth? | The numbers the research suggested, in `FightRules`: a main event goes from 30 in round 1 to 70 in round 5, and a title adds 10. They have only been tried on made-up nights |
+| Can you pick only UFC or only PFL? | No. They are one favorite, "UFC and PFL", and on Live each has a chip of its own. Someone who has already picked their sports gets MMA after ticking it in Settings › Favorites |
+| How far ahead are cards listed? | 7 days, and each promotion's next card when it is within five weeks |
+| Whose names are on a card? | The main event's before it starts and after it ends. In between, the two in the bout that is on or next |
+| What is the gap called? | "Intermission", as between two periods. The place of the score says "Up next" with the two names |
+| How are cards ranked in Top games? | As the sports without a row of their own (ez-019) |
+| Is news matched to the fighters on a card? | No, only to a fighter you starred, by the full name |
+| The stream delay | Set by hand, as for baseball. A fight's clock is on screen only in a round, and the graphic with the time of a finish looks the same |
+
+Open:
+
+- **The first live card is on January 16, 2027.** What it has to settle is listed in
+  [`ESPN_DATA.md`](ESPN_DATA.md) under MMA, and each place in `crates/endzone-core/src/fight.rs` is marked
+  `CHECK 2027-01-16`.
+- **Titles.** The scoreboard shows the reigning champion's belt and nothing else, so a vacant, an interim or a
+  PFL title looks like an ordinary bout.
+- **PFL has no plays.** A stoppage there has its round and time but not how it ended, and there are no
+  walkouts and no knockdowns.
+- **Not tried:** a real stream of a card, and a real phone (`docs/android.md`, items 48 to 50).
+- **Boxing** waits for a structured feed.

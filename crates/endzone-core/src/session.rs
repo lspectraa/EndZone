@@ -13,10 +13,12 @@ use crate::director::config::{
 };
 use crate::director::{DirectorConfig, FeaturedBreakPolicy, PinMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
+use crate::fight::Promotion;
 use crate::health::{DataHealth, FetchFailure};
 use crate::http::HttpRequest;
 use crate::model::{
-    DetectionMode, Game, GameId, GameStatus, Millis, Source, Sport, Tile, MAX_STREAM_DELAY_MS,
+    Board, DetectionMode, Game, GameId, GameStatus, Millis, Source, Sport, Tile,
+    MAX_STREAM_DELAY_MS,
 };
 use crate::ranking::{Phase, UserProfile};
 use crate::sources::{self, SourceList, MAX_TILES};
@@ -67,6 +69,7 @@ pub const FAVORITE_SPORTS: &[&str] = &[
     "softball",
     "soccer",
     "womens_soccer",
+    "mma",
 ];
 
 const MAX_FAVORITE_TEAMS: usize = 40;
@@ -81,6 +84,7 @@ pub fn sport_for_favorite(id: &str) -> Option<Sport> {
         "baseball" => Sport::Baseball,
         "college_basketball" => Sport::CollegeBasketball,
         "soccer" => Sport::Soccer,
+        "mma" => Sport::Mma,
         _ => return None,
     })
 }
@@ -1132,10 +1136,10 @@ pub fn auto_map(tiles: &mut [Tile], sources: &[Source], games: &[Game]) {
 /// What a poll job is for, so the body goes to the right parser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PollTarget {
-    Scoreboard(Sport),
+    Scoreboard(Board),
     /// The board for yesterday's date (ez-024). Today's board does not have a game that started
     /// before local midnight and is still going.
-    PreviousDay(Sport),
+    PreviousDay(Board),
     Pregame,
     Plays(GameId),
     WinProb(GameId),
@@ -1163,7 +1167,7 @@ pub struct PreviousDay {
 /// read only while it has a game on.
 const PREVIOUS_DAY_UNTIL_MS: u64 = 6 * 60 * 60 * 1000;
 
-/// What yesterday's board for one sport said when it was last read.
+/// What yesterday's board said when it was last read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PreviousBoard {
     date: Option<String>,
@@ -1185,16 +1189,16 @@ pub struct LivePoller {
     pub query: SlateQuery,
     /// Set by the shell with [`LivePoller::query`]. `None` reads today's boards only.
     pub previous_day: Option<PreviousDay>,
-    previous_boards: BTreeMap<Sport, PreviousBoard>,
+    previous_boards: BTreeMap<Board, PreviousBoard>,
     pregame_due: bool,
     last_scoreboard_games: usize,
-    /// Latest game count from each sport's scoreboard. An empty one doesn't hide the others.
-    scoreboard_counts: BTreeMap<Sport, usize>,
-    /// When each sport's board was last read for its league mark (ez-012 news thumbnails).
-    league_mark_checked: BTreeMap<Sport, Millis>,
+    /// Latest game count from each scoreboard. An empty one doesn't hide the others.
+    scoreboard_counts: BTreeMap<Board, usize>,
+    /// When each board was last read for its league mark (ez-012 news thumbnails).
+    league_mark_checked: BTreeMap<Board, Millis>,
     /// The first board of the last scoreboard round. Its server errors mark the whole feed;
     /// the other boards' don't (a learned path can go stale on its own).
-    lead_board: Option<Sport>,
+    lead_board: Option<Board>,
     /// Feed health: backoff and the status line (backlog item 6).
     pub health: DataHealth,
 }
@@ -1202,6 +1206,25 @@ pub struct LivePoller {
 /// How often a scoreboard is read again for its league mark. The board's league can change when
 /// the user types another path; the mark rarely does otherwise.
 const LEAGUE_MARK_RECHECK_MS: Millis = 30 * 60_000;
+
+/// How often a fight board is read while none of its cards is on or about to start. One answer is
+/// five weeks of cards, about 125 KB for UFC, and most days have no card. ADR-018, see
+/// docs/adrs/018-fight-cards.md.
+const FIGHT_BOARD_REST_MS: Millis = 10 * 60_000;
+
+/// From this long before a card starts its board is read in every round, so an early first bout is
+/// seen at once. The pre-start gate opens on it (ez-035).
+const FIGHT_CARD_NEAR_MS: Millis = 30 * 60_000;
+
+/// A card further away than this is left off the slate, unless it is its promotion's next one.
+const FIGHT_CARD_AHEAD_MS: Millis = 7 * DAY_MS;
+
+/// From this long before it starts a card is one of the day's games, and a network that has it
+/// counts as showing it ([`crate::fight::FightCard::today`]).
+const FIGHT_CARD_TODAY_MS: Millis = 12 * 60 * 60_000;
+
+/// A card that is over stays off a new slate when it started this long ago: it was last night's.
+const FIGHT_CARD_OVER_MS: Millis = 12 * 60 * 60_000;
 
 impl LivePoller {
     pub fn new(adapter: Box<dyn DataAdapter>, query: SlateQuery) -> Self {
@@ -1269,11 +1292,15 @@ impl LivePoller {
         let plan = self.planner.plan(now, &prios);
         let mut jobs = Vec::new();
         if plan.scoreboard {
-            let reqs = self.adapter.scoreboard_requests(&self.query);
-            self.lead_board = reqs.first().map(|(sport, _)| *sport);
-            for (sport, request) in reqs {
+            let mut reqs = self.adapter.scoreboard_requests(&self.query);
+            reqs.retain(|(board, _)| wants_board(*board, now, engine));
+            // A round with every board resting sends nothing, and the last one still counts.
+            if let Some((board, _)) = reqs.first() {
+                self.lead_board = Some(*board);
+            }
+            for (board, request) in reqs {
                 jobs.push(PollJob {
-                    target: PollTarget::Scoreboard(sport),
+                    target: PollTarget::Scoreboard(board),
                     request,
                 });
             }
@@ -1329,30 +1356,31 @@ impl LivePoller {
         self.adapter
             .scoreboard_requests(&day.query)
             .into_iter()
-            .filter(|(sport, _)| self.wants_previous_day(*sport, day, engine))
-            .map(|(sport, request)| PollJob {
-                target: PollTarget::PreviousDay(sport),
+            .filter(|(board, _)| self.wants_previous_day(*board, day, engine))
+            .map(|(board, request)| PollJob {
+                target: PollTarget::PreviousDay(board),
                 request,
             })
             .collect()
     }
 
-    fn wants_previous_day(&self, sport: Sport, day: &PreviousDay, engine: &Engine) -> bool {
-        // A football board is a week, so today's request still has last night's games.
-        if sport.is_football() {
+    fn wants_previous_day(&self, board: Board, day: &PreviousDay, engine: &Engine) -> bool {
+        // A football board is a week and a fight board starts the day before, so today's request
+        // still has last night's games.
+        if board.sport.is_football() || board.sport == Sport::Mma {
             return false;
         }
         if day.early {
             return true;
         }
-        match self.previous_boards.get(&sport) {
-            Some(board) if board.date == day.query.date => board.on,
+        match self.previous_boards.get(&board) {
+            Some(read) if read.date == day.query.date => read.on,
             // Not read since midnight: the app was asleep or offline until after 06:00. Ask when a
             // game it was following is not on today's board.
             _ => engine
                 .slate
                 .games()
-                .any(|g| g.sport == sport && is_on(g) && engine.slate.left_out(&g.id)),
+                .any(|g| g.board() == board && is_on(g) && engine.slate.left_out(&g.id)),
         }
     }
 
@@ -1418,9 +1446,9 @@ impl LivePoller {
                 }
             };
         }
-        // Whichever sport leads the round, not a fixed one: with favourites set, the college
+        // Whichever board leads the round, not a fixed one: with favourites set, the college
         // board may not be polled at all.
-        let primary = matches!(target, PollTarget::Scoreboard(s) if Some(*s) == self.lead_board);
+        let primary = matches!(target, PollTarget::Scoreboard(b) if Some(*b) == self.lead_board);
         match response {
             Err(f) => {
                 self.health.record_failure(now, f, primary);
@@ -1461,6 +1489,14 @@ impl LivePoller {
         }
     }
 
+    fn parse_board(&self, body: &str, board: Board) -> Result<Vec<Game>, DataError> {
+        let mut games = self.adapter.parse_scoreboard_for(body, board.sport)?;
+        for g in &mut games {
+            g.sport = board.sport;
+        }
+        Ok(games)
+    }
+
     /// Parse a response body and feed it to the engine.
     pub fn ingest(
         &mut self,
@@ -1470,34 +1506,34 @@ impl LivePoller {
         body: &str,
     ) -> Result<(), DataError> {
         match target {
-            PollTarget::Scoreboard(sport) => {
-                let mut games = self.adapter.parse_scoreboard_for(body, *sport)?;
-                let n = games.len();
-                for g in &mut games {
-                    g.sport = *sport;
+            PollTarget::Scoreboard(board) => {
+                let mut games = self.parse_board(body, *board)?;
+                let mut n = games.len();
+                if board.sport == Sport::Mma {
+                    keep_cards(&mut games, now, engine);
+                    // A card next week is not one of today's games.
+                    n = games.iter().filter(|g| fight_card_near(g, now)).count();
                 }
                 engine.ingest_scoreboard(now, games);
-                engine.note_board(*sport, now);
-                self.scoreboard_counts.insert(*sport, n);
+                engine.note_board(*board, now);
+                self.scoreboard_counts.insert(*board, n);
                 let due = self
                     .league_mark_checked
-                    .get(sport)
+                    .get(board)
                     .is_none_or(|at| now.saturating_sub(*at) >= LEAGUE_MARK_RECHECK_MS);
-                if due {
-                    self.league_mark_checked.insert(*sport, now);
-                    if let Some(mark) = self.adapter.parse_league_mark(body, *sport) {
+                // One mark a sport. UFC's stands for MMA.
+                if due && board.promotion != Some(Promotion::Pfl) {
+                    self.league_mark_checked.insert(*board, now);
+                    if let Some(mark) = self.adapter.parse_league_mark(body, board.sport) {
                         engine.learn_league_mark(mark);
                     }
                 }
                 self.last_scoreboard_games = self.scoreboard_counts.values().sum();
             }
-            PollTarget::PreviousDay(sport) => {
-                let mut games = self.adapter.parse_scoreboard_for(body, *sport)?;
-                for g in &mut games {
-                    g.sport = *sport;
-                }
+            PollTarget::PreviousDay(board) => {
+                let mut games = self.parse_board(body, *board)?;
                 self.previous_boards.insert(
-                    *sport,
+                    *board,
                     PreviousBoard {
                         date: self
                             .previous_day
@@ -1546,6 +1582,68 @@ impl LivePoller {
 /// The message for a body the adapter rejected. It names the host and never quotes the body.
 fn unreadable(host: &str) -> String {
     format!("{host} sent a response EndZone couldn't read")
+}
+
+/// The board is read in this round. All are, except a fight board that is resting
+/// ([`FIGHT_BOARD_REST_MS`]).
+fn wants_board(board: Board, now: Millis, engine: &Engine) -> bool {
+    let Some(read) = engine.slate.board_read_at(board) else {
+        return true;
+    };
+    board.sport != Sport::Mma
+        || now.saturating_sub(read) >= FIGHT_BOARD_REST_MS
+        || engine
+            .slate
+            .games()
+            .any(|g| g.board() == board && fight_card_near(g, now) && !engine.slate.left_out(&g.id))
+}
+
+/// The card is on, or it starts within `ahead`, or it should have started by now.
+fn fight_card_within(g: &Game, now: Millis, ahead: Millis) -> bool {
+    match g.status {
+        GameStatus::Final | GameStatus::Postponed => false,
+        GameStatus::Scheduled => g
+            .starts_at
+            .is_some_and(|at| at <= now.saturating_add(ahead)),
+        _ => true,
+    }
+}
+
+fn fight_card_near(g: &Game, now: Millis) -> bool {
+    fight_card_within(g, now, FIGHT_CARD_NEAR_MS)
+}
+
+/// The cards of a fight board that go on the slate. The board has five weeks of them, and it starts
+/// yesterday: what is on, what is left of the week, each promotion's next card however far away,
+/// and a card that ended today. One that is on the slate already stays until it is pruned. Marks the
+/// ones that are on today.
+fn keep_cards(games: &mut Vec<Game>, now: Millis, engine: &Engine) {
+    let next = games
+        .iter()
+        .filter(|g| g.status == GameStatus::Scheduled)
+        .map(|g| (g.starts_at.unwrap_or(Millis::MAX), &g.id))
+        .filter(|(at, _)| *at > now)
+        .min()
+        .map(|(_, id)| id.clone());
+    games.retain(|g| {
+        if engine.slate.game(&g.id).is_some() || next.as_ref() == Some(&g.id) {
+            return true;
+        }
+        let Some(at) = g.starts_at else {
+            return is_on(g);
+        };
+        match g.status {
+            GameStatus::Scheduled | GameStatus::Postponed => at <= now + FIGHT_CARD_AHEAD_MS,
+            GameStatus::Final => now.saturating_sub(at) < FIGHT_CARD_OVER_MS,
+            _ => true,
+        }
+    });
+    for g in games {
+        let today = fight_card_within(g, now, FIGHT_CARD_TODAY_MS);
+        if let Some(card) = g.fight_card.as_deref_mut() {
+            card.today = today;
+        }
+    }
 }
 
 /// A game is on, by a board that still has it.
@@ -2480,12 +2578,12 @@ mod tests {
         let host = "site.example.org";
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
         let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
-        let sb = PollTarget::Scoreboard(Sport::CollegeFootball);
+        let sb = PollTarget::Scoreboard(Board::of(Sport::CollegeFootball));
         let first = p.due(1_000, &engine);
         assert_eq!(
             first.len(),
-            14,
-            "every supported board and its one-time team list"
+            16,
+            "every supported board, and the one-time team list of each but the two fight boards"
         );
         assert!(first.iter().any(|j| j.target == sb));
         assert!(first
@@ -2555,15 +2653,18 @@ mod tests {
                 (Sport::Baseball, "diamond/pro".into()),
             ]);
         let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0));
-        let boards: Vec<Sport> = p
+        let boards: Vec<Board> = p
             .due(1_000, &engine)
             .into_iter()
             .filter_map(|j| match j.target {
-                PollTarget::Scoreboard(s) => Some(s),
+                PollTarget::Scoreboard(b) => Some(b),
                 _ => None,
             })
             .collect();
-        assert!(!boards.contains(&Sport::CollegeFootball), "{boards:?}");
+        assert!(
+            !boards.contains(&Sport::CollegeFootball.into()),
+            "{boards:?}"
+        );
         assert_eq!(boards.len(), 2);
         let (lead, other) = (
             PollTarget::Scoreboard(boards[0]),
@@ -2658,13 +2759,13 @@ mod tests {
             jobs.iter()
                 .filter(|j| matches!(j.target, PollTarget::Scoreboard(_)))
                 .count(),
-            7,
+            9,
             "typed paths replace those boards; the rest stay on their built-in paths"
         );
         p.ingest(
             &mut engine,
             1_000,
-            &PollTarget::Scoreboard(Sport::ProFootball),
+            &PollTarget::Scoreboard(Board::of(Sport::ProFootball)),
             fx,
         )
         .unwrap();
@@ -2674,7 +2775,7 @@ mod tests {
         p.ingest_response(
             &mut engine,
             1_000,
-            &PollTarget::Scoreboard(Sport::Hockey),
+            &PollTarget::Scoreboard(Board::of(Sport::Hockey)),
             "site.example.org",
             Ok("{\"events\":[]}"),
         )
@@ -2708,7 +2809,7 @@ mod tests {
                 r#"{{"leagues":[{{"abbreviation":"ICL","name":"Ice Club League","logos":[{{"href":"https://cdn.example.org/{file}.png","rel":["default"]}}]}}],"events":[]}}"#
             )
         };
-        let hockey = PollTarget::Scoreboard(Sport::Hockey);
+        let hockey = PollTarget::Scoreboard(Board::of(Sport::Hockey));
         p.ingest(&mut engine, 1_000, &hockey, &board("one"))
             .unwrap();
         let snap = engine.tick(1_000);
@@ -2784,12 +2885,12 @@ mod tests {
         let jobs = p.due(1_000, &engine);
         assert_eq!(
             jobs.len(),
-            14,
-            "every supported board and its one-time team list"
+            16,
+            "every supported board, and the one-time team list of each but the two fight boards"
         );
         assert_eq!(
             jobs[0].target,
-            PollTarget::Scoreboard(Sport::CollegeFootball)
+            PollTarget::Scoreboard(Board::of(Sport::CollegeFootball))
         );
         assert!(jobs
             .iter()
@@ -2797,7 +2898,7 @@ mod tests {
         p.ingest(
             &mut engine,
             1_000,
-            &PollTarget::Scoreboard(Sport::CollegeFootball),
+            &PollTarget::Scoreboard(Board::of(Sport::CollegeFootball)),
             fx,
         )
         .unwrap();
@@ -2806,17 +2907,17 @@ mod tests {
         let jobs = p.due(2_000, &engine);
         assert!(jobs
             .iter()
-            .all(|j| j.target != PollTarget::Scoreboard(Sport::CollegeFootball)));
+            .all(|j| j.target != PollTarget::Scoreboard(Board::of(Sport::CollegeFootball))));
         assert!(jobs.iter().all(|j| j.target != PollTarget::Pregame));
         assert!(p
             .due(16_500, &engine)
             .iter()
-            .any(|j| j.target == PollTarget::Scoreboard(Sport::CollegeFootball)));
+            .any(|j| j.target == PollTarget::Scoreboard(Board::of(Sport::CollegeFootball))));
         assert!(p
             .ingest(
                 &mut engine,
                 4_000,
-                &PollTarget::Scoreboard(Sport::CollegeFootball),
+                &PollTarget::Scoreboard(Board::of(Sport::CollegeFootball)),
                 "not json"
             )
             .is_err());
@@ -2831,13 +2932,13 @@ mod tests {
         assert_eq!(p.poll_intervals(), (15_000, 15_000), "the old fixed values");
         let sb = |jobs: &[PollJob]| {
             jobs.iter()
-                .any(|j| j.target == PollTarget::Scoreboard(Sport::CollegeFootball))
+                .any(|j| j.target == PollTarget::Scoreboard(Board::of(Sport::CollegeFootball)))
         };
         assert!(sb(&p.due(1_000, &engine)));
         p.ingest(
             &mut engine,
             1_000,
-            &PollTarget::Scoreboard(Sport::CollegeFootball),
+            &PollTarget::Scoreboard(Board::of(Sport::CollegeFootball)),
             fx,
         )
         .unwrap();
@@ -2999,8 +3100,8 @@ mod tests {
     const MIDNIGHT: Millis = 1_798_002_000_000;
     const EASTERN: i64 = -5 * 3600;
     const HOST: &str = "site.example.org";
-    const NBA: PollTarget = PollTarget::Scoreboard(Sport::Basketball);
-    const LAST_NIGHT: PollTarget = PollTarget::PreviousDay(Sport::Basketball);
+    const NBA: PollTarget = PollTarget::Scoreboard(Board::of(Sport::Basketball));
+    const LAST_NIGHT: PollTarget = PollTarget::PreviousDay(Board::of(Sport::Basketball));
 
     /// A pro basketball board of `(id, status name, state)` games, tied 100-100 in the 4th.
     fn nba(rows: &[(&str, &str, &str)]) -> String {
@@ -3053,8 +3154,8 @@ mod tests {
                 .collect()
         };
         (
-            of(PollTarget::Scoreboard(sport)),
-            of(PollTarget::PreviousDay(sport)),
+            of(PollTarget::Scoreboard(Board::of(sport))),
+            of(PollTarget::PreviousDay(Board::of(sport))),
         )
     }
 
@@ -3251,7 +3352,7 @@ mod tests {
         assert_eq!(status(&e, "tonight"), Some(GameStatus::Scheduled));
         assert!(e.slate.games().all(|g| g.sport == Sport::Basketball));
         // A game that was called off last night is not news either.
-        let soccer = PollTarget::PreviousDay(Sport::Soccer);
+        let soccer = PollTarget::PreviousDay(Board::of(Sport::Soccer));
         let off = nba(&[("off", "STATUS_POSTPONED", "post")]);
         feed(&mut p, &mut e, now, &soccer, &off);
         assert_eq!(status(&e, "off"), None);
@@ -3293,7 +3394,7 @@ mod tests {
         assert_eq!(kind(&p), None);
         assert_eq!(status(&e, "late"), Some(GameStatus::InProgress));
         // Nor does an answer clear what today's boards said.
-        let lead = PollTarget::Scoreboard(Sport::CollegeFootball);
+        let lead = PollTarget::Scoreboard(Board::of(Sport::CollegeFootball));
         let down = FetchFailure::Server {
             host: h(),
             status: 503,
@@ -3349,6 +3450,245 @@ mod tests {
         let (mut p, mut e) = late_game();
         feed(&mut p, &mut e, now, &NBA, &nba(&[]));
         assert_eq!(leader(&mut e, now), None);
+    }
+
+    // ---- Fight boards (ez-038) ----
+
+    const UFC: PollTarget = PollTarget::Scoreboard(Board::fights(Promotion::Ufc));
+    const PFL: PollTarget = PollTarget::Scoreboard(Board::fights(Promotion::Pfl));
+    const SOON: (&str, &str) = ("STATUS_SCHEDULED", "pre");
+    const DAY: Millis = 24 * HOUR;
+
+    /// A fight board of `(id, start, the card's status)`. Each card has two bouts, and one that is
+    /// on has only the first of them going.
+    fn cards(league: &str, rows: &[(&str, Millis, (&str, &str))]) -> String {
+        let events: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(id, start, status)| {
+                let (y, m, d) = civil_date(*start);
+                let min = start % DAY / 60_000;
+                let date = format!("{y}-{m:02}-{d:02}T{:02}:{:02}Z", min / 60, min % 60);
+                let bout = |n: u8, status: (&str, &str)| {
+                    let side = |order: u8| {
+                        serde_json::json!({
+                            "id": format!("{id}{n}{order}"), "order": order,
+                            "athlete": {"displayName": format!("Fighter {id}{n}{order}")}
+                        })
+                    };
+                    serde_json::json!({
+                        "id": format!("{id}{n}"), "date": date,
+                        "status": {"period": 1, "clock": 60,
+                                   "type": {"name": status.0, "state": status.1}},
+                        "competitors": [side(1), side(2)]
+                    })
+                };
+                let last = if *status == ON { SOON } else { *status };
+                serde_json::json!({
+                    "id": id, "date": date, "name": format!("Card {id}"),
+                    "competitions": [bout(1, *status), bout(2, last)]
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "leagues": [{
+                "slug": league, "abbreviation": league.to_uppercase(),
+                "logos": [{"href": format!("https://cdn.example.org/{league}.png"),
+                           "rel": ["default"]}]
+            }],
+            "events": events
+        })
+        .to_string()
+    }
+
+    fn fight_night() -> (LivePoller, Engine) {
+        (
+            LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0)),
+            Engine::new(EngineMode::Live, EngineConfig::default()),
+        )
+    }
+
+    /// Whether this round reads the UFC board and the PFL board.
+    fn reads(p: &mut LivePoller, e: &Engine, now: Millis) -> (bool, bool) {
+        let jobs = due_at(p, e, now);
+        assert_eq!(asked(&jobs, Sport::Hockey).0.len(), 1, "the others as ever");
+        let has = |t: &PollTarget| jobs.iter().any(|j| j.target == *t);
+        (has(&UFC), has(&PFL))
+    }
+
+    #[test]
+    fn a_fight_board_rests_until_a_card_is_near_and_then_is_read_every_round() {
+        let (mut p, mut e) = fight_night();
+        let start = MIDNIGHT + 20 * HOUR;
+        let none = cards("pfl", &[]);
+        let ufc = |status| cards("ufc", &[("card", start, status)]);
+        let mut now = start - 5 * HOUR;
+        // Until an answer is in, every round asks.
+        assert_eq!(reads(&mut p, &e, now), (true, true));
+        now += 15_000;
+        assert_eq!(reads(&mut p, &e, now), (true, true));
+        feed(&mut p, &mut e, now, &UFC, &ufc(SOON));
+        feed(&mut p, &mut e, now, &PFL, &none);
+        let read = now;
+        now += 15_000;
+        assert_eq!(reads(&mut p, &e, now), (false, false));
+        assert_eq!(
+            reads(&mut p, &e, read + FIGHT_BOARD_REST_MS),
+            (true, true),
+            "a change to the card still gets in"
+        );
+        // Half an hour before it starts, while it is on, and once more to see it end.
+        now = start - FIGHT_CARD_NEAR_MS - 15_000;
+        for (status, next) in [(SOON, true), (SOON, true), (ON, true), (OVER, false)] {
+            feed(&mut p, &mut e, now, &UFC, &ufc(status));
+            feed(&mut p, &mut e, now, &PFL, &none);
+            now += 15_000;
+            assert_eq!(reads(&mut p, &e, now), (next, false), "{status:?}");
+        }
+    }
+
+    #[test]
+    fn one_promotions_board_never_costs_the_other_its_card() {
+        use crate::health::DataStatusKind;
+        let (mut p, mut e) = fight_night();
+        let start = MIDNIGHT + 20 * HOUR;
+        let mut now = start + HOUR;
+        due_at(&mut p, &e, now);
+        feed(
+            &mut p,
+            &mut e,
+            now,
+            &UFC,
+            &cards("ufc", &[("card", start, ON)]),
+        );
+        // PFL has no card, for longer than a game may be missing from its own board.
+        for _ in 0..3 {
+            now += 10 * 60_000;
+            feed(&mut p, &mut e, now, &PFL, &cards("pfl", &[]));
+        }
+        assert!(!e.slate.left_out("card"));
+        assert_eq!(status(&e, "card"), Some(GameStatus::InProgress));
+        // Or it cannot be read at all. It is not the board that speaks for the feed.
+        let down = FetchFailure::Server {
+            host: HOST.into(),
+            status: 503,
+        };
+        assert!(p
+            .ingest_response(&mut e, now, &PFL, HOST, Err(&down))
+            .is_err());
+        assert!(p.health.status(now).map(|s| s.kind) != Some(DataStatusKind::AdapterError));
+        assert!(p
+            .ingest_response(&mut e, now, &PFL, HOST, Ok("<html>"))
+            .is_err());
+        assert_eq!(status(&e, "card"), Some(GameStatus::InProgress));
+        // Its own board without it does take the card away.
+        for _ in 0..3 {
+            now += 10 * 60_000;
+            feed(&mut p, &mut e, now, &UFC, &cards("ufc", &[]));
+        }
+        assert!(e.slate.left_out("card"));
+    }
+
+    #[test]
+    fn a_board_of_five_weeks_gives_the_week_and_each_promotions_next_card() {
+        let (mut p, mut e) = fight_night();
+        let now = MIDNIGHT + 12 * HOUR;
+        let ufc = cards(
+            "ufc",
+            &[
+                ("yesterday", now - 13 * HOUR, OVER),
+                ("ended", now - 11 * HOUR, OVER),
+                ("on", now - 2 * HOUR, ON),
+                ("tonight", now + 11 * HOUR, SOON),
+                ("this-week", now + 7 * DAY, SOON),
+                ("off", now + 2 * DAY, ("STATUS_CANCELED", "post")),
+                ("next-month", now + 8 * DAY, SOON),
+            ],
+        );
+        feed(&mut p, &mut e, now, &UFC, &ufc);
+        // The only one of its promotion, three weeks away.
+        let pfl = cards("pfl", &[("pfl-next", now + 21 * DAY, SOON)]);
+        feed(&mut p, &mut e, now, &PFL, &pfl);
+        let mut on_slate: Vec<(&str, bool)> = e
+            .slate
+            .games()
+            .map(|g| (g.id.as_str(), g.card().unwrap().today))
+            .collect();
+        on_slate.sort_unstable();
+        assert_eq!(
+            on_slate,
+            [
+                ("ended", false),
+                ("off", false),
+                ("on", true),
+                ("pfl-next", false),
+                ("this-week", false),
+                ("tonight", true),
+            ]
+        );
+        // A card that was followed keeps its final, however long it ran.
+        let late = now + 12 * HOUR;
+        let over = cards("ufc", &[("on", now - 2 * HOUR, OVER)]);
+        feed(&mut p, &mut e, late, &UFC, &over);
+        assert_eq!(status(&e, "on"), Some(GameStatus::Final));
+    }
+
+    #[test]
+    fn a_card_later_this_week_is_not_one_of_todays_games() {
+        use crate::health::DataStatusKind;
+        let (mut p, mut e) = fight_night();
+        let start = MIDNIGHT + 3 * DAY;
+        let board = cards("ufc", &[("card", start, SOON)]);
+        let kind = |p: &LivePoller, now| p.health.status(now).map(|s| s.kind);
+        let mut now = MIDNIGHT + 12 * HOUR;
+        feed(&mut p, &mut e, now, &NBA, &nba(&[]));
+        feed(&mut p, &mut e, now, &UFC, &board);
+        assert_eq!(kind(&p, now), Some(DataStatusKind::NoGames));
+        now = start - 60_000;
+        feed(&mut p, &mut e, now, &UFC, &board);
+        assert_eq!(kind(&p, now), None);
+    }
+
+    #[test]
+    fn a_fight_board_is_never_asked_for_the_day_before_on_its_own() {
+        let (mut p, e) = fight_night();
+        let jobs = due_at(&mut p, &e, MIDNIGHT + 1_000);
+        assert!(jobs.iter().any(|j| j.target == LAST_NIGHT));
+        assert!(!jobs
+            .iter()
+            .any(|j| matches!(j.target, PollTarget::PreviousDay(b) if b.sport == Sport::Mma)));
+        // The one request for each has it.
+        let ufc = jobs.iter().find(|j| j.target == UFC).unwrap();
+        assert!(ufc.request.url.ends_with("?dates=20261222-20270127"));
+    }
+
+    /// From the board to the gate (ez-035): the shell opens a stream once `before_start` is false.
+    #[test]
+    fn the_gate_opens_for_a_card_whose_first_bout_is_early() {
+        let (mut p, mut e) = fight_night();
+        let start = MIDNIGHT + 20 * HOUR;
+        let ufc = |status| cards("ufc", &[("card", start, status)]);
+        let waiting = |e: &Engine, now| e.slate.game("card").unwrap().before_start(now);
+        let now = start - 10 * 60_000;
+        feed(&mut p, &mut e, now, &UFC, &ufc(SOON));
+        assert!(waiting(&e, now) && waiting(&e, start - 1));
+        assert!(!waiting(&e, start), "card start");
+        feed(&mut p, &mut e, now + 15_000, &UFC, &ufc(ON));
+        assert!(!waiting(&e, now + 15_000), "a bout is on");
+    }
+
+    #[test]
+    fn ufcs_mark_stands_for_mma() {
+        let (mut p, mut e) = fight_night();
+        let marks = |e: &mut Engine, now| {
+            let snap = e.tick(now);
+            let rows = snap.league_marks.into_iter();
+            rows.map(|m| (m.sport, m.label)).collect::<Vec<_>>()
+        };
+        feed(&mut p, &mut e, 1_000, &PFL, &cards("pfl", &[]));
+        assert!(marks(&mut e, 1_000).is_empty());
+        feed(&mut p, &mut e, 2_000, &UFC, &cards("ufc", &[]));
+        feed(&mut p, &mut e, 3_000, &PFL, &cards("pfl", &[]));
+        assert_eq!(marks(&mut e, 3_000), [(Sport::Mma, "UFC".to_string())]);
     }
 
     #[test]

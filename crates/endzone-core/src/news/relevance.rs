@@ -164,7 +164,7 @@ impl<'a> Matcher<'a> {
         for t in &directory.teams {
             universe.entry(t.sport).or_default().push(t.clone());
         }
-        for g in games {
+        for g in games.iter().filter(|g| has_news(g)) {
             let list = universe.entry(g.sport).or_default();
             list.push(KnownTeam::from_team(&g.home, g.sport));
             list.push(KnownTeam::from_team(&g.away, g.sport));
@@ -191,7 +191,7 @@ impl<'a> Matcher<'a> {
     pub fn annotate(&self, item: &mut NewsItem, now: Millis) {
         let tagged = item.sport;
         let mut found: Vec<Found<'_>> = Vec::new();
-        for game in self.games {
+        for game in self.games.iter().filter(|g| has_news(g)) {
             if tagged.is_some_and(|s| s != game.sport) {
                 continue;
             }
@@ -315,6 +315,12 @@ impl<'a> Matcher<'a> {
         }
         false
     }
+}
+
+/// A headline can be about one of this game's sides. Not for MMA: no feed covers it, and a fighter
+/// goes by a surname, so "Allen" or "Garcia" in a headline is somebody else.
+fn has_news(g: &Game) -> bool {
+    g.sport != Sport::Mma
 }
 
 /// Mascot → how many different teams in `teams` have it.
@@ -514,6 +520,26 @@ mod tests {
         cat.categories = vec!["cwt".into()];
         annotate(&mut cat, &[g], &[], 1_000);
         assert_eq!(cat.teams, vec!["cwt".to_string()]);
+    }
+
+    #[test]
+    fn a_surname_on_a_fight_card_does_not_tag_a_headline() {
+        let mut card =
+            crate::model::test_support::card_game("card", crate::fight::test_support::six_bouts());
+        card.starts_at = Some(0);
+        card.away.name = "Brendan Allen".into();
+        card.away.short_name = "Allen".into();
+        card.away.abbr = "Allen".into();
+        let story = "Allen throws four touchdowns in the win";
+        let mut item = headline(story);
+        annotate(&mut item, &[card.clone()], &[], 1_000);
+        assert_eq!((item.teams.len(), &item.game_id), (0, &None));
+
+        // The same sides on a football board are found, so it is the sport that keeps them out.
+        card.sport = Sport::ProFootball;
+        let mut item = headline(story);
+        annotate(&mut item, &[card], &[], 1_000);
+        assert_eq!(item.game_id.as_deref(), Some("card"));
     }
 
     #[test]

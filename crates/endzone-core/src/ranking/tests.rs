@@ -41,6 +41,7 @@ fn live(id: &str, sport: SportId, league: &str) -> GameInput {
         special_events: vec![],
         home_team_id: format!("{league}:{id}-home"),
         away_team_id: format!("{league}:{id}-away"),
+        undercard_ids: vec![],
     }
 }
 

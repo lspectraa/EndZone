@@ -1,10 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { TeamLogo } from '../components/TeamLogo';
 import type { PictureMode } from '../lib/picture';
 import type { GameView, TileScore, TileView, UiSnapshot } from '../types';
 import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { SectionHead } from './chrome';
-import { Icon } from './parts';
+import { Icon, Marks } from './parts';
 import { NAV, type Tab } from './lib/nav';
 import { LAYOUT_TEXT, nextLayout, type Layout } from './lib/tileSlots';
 import { gameFor, reasonFor, scoreLine, statusLine } from './lib/view';
@@ -144,12 +143,7 @@ export function DirectorQueue({
                 <span className="m-queue-rk" aria-hidden="true">
                   {i + 1}
                 </span>
-                {g ? (
-                  <span className="lgs" aria-hidden="true">
-                    <TeamLogo team={g.away} size={24} />
-                    <TeamLogo team={g.home} size={24} />
-                  </span>
-                ) : null}
+                {g ? <Marks g={g} size={24} /> : null}
                 <span className="m-queue-t">
                   <b>{g ? scoreLine(g) : r.matchup}</b>
                   <span className="m-st">

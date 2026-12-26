@@ -1,8 +1,19 @@
 import { BrowserBridge } from '../bridge/browser';
 import { cleanSportPath, validateHttpUrl, validateManifestUrl } from '../bridge';
 import { webPlayable } from '../players';
-import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
-import { ballX, gameOff, kickoffLabel, mmss, ordinal, sportLabel, tileAriaLabel, wpPercents } from './format';
+import { baseballGame, game, liveBrk, pflCard, tile, ufcCard } from '../test/fixtures';
+import {
+  ballX,
+  gameName,
+  gameOff,
+  kickoffLabel,
+  matchup,
+  mmss,
+  ordinal,
+  sportLabel,
+  tileAriaLabel,
+  wpPercents,
+} from './format';
 
 describe('format helpers', () => {
   it('maps the scoreboard spot to a 0–100 field position from the away goal', () => {
@@ -56,6 +67,26 @@ describe('format helpers', () => {
     expect(tileAriaLabel(kept, game('a', { status: 'final' }))).toBe(
       'Tile 1: Coldwater Tech 17, Ironwood State 20, final, still streaming, audio on',
     );
+  });
+
+  it('names a fight card by its own name, and its tile by the bout it is at', () => {
+    expect([matchup(game('a')), gameName(game('a'))]).toEqual([
+      'CWT–IWS',
+      'Coldwater Tech at Ironwood State',
+    ]);
+    expect([matchup(pflCard()), gameName(pflCard())]).toEqual([
+      'PFL Port Alder',
+      'PFL Port Alder: Vance vs. Adeyemi',
+    ]);
+    const t = tile(6, 'demo-ufc');
+    const name = 'Tile 7: UFC 900: Alder vs. Marchetti';
+    expect(tileAriaLabel(t, ufcCard('round'))).toBe(`${name}, live, R2 3:14, Okonkwo vs. Carvalho`);
+    const gap = { ...t, brk: { ...liveBrk, state: 'intermission' as const } };
+    expect(tileAriaLabel(gap, ufcCard('gap'))).toBe(
+      `${name}, in an intermission, muted, Up next, Lindqvist vs. Papadimitriou`,
+    );
+    expect(tileAriaLabel(t, ufcCard('hidden'))).toBe(`${name}, live`);
+    expect(tileAriaLabel(t, ufcCard('final'))).toBe(`${name}, final`);
   });
 });
 
@@ -112,6 +143,7 @@ describe('baseball words', () => {
     expect(sportLabel('baseball')).toBe('MLB');
     expect(sportLabel('college_basketball')).toBe("NCAA Men's Basketball");
     expect(sportLabel('soccer')).toBe('Premier League');
+    expect(sportLabel('mma')).toBe('MMA');
     expect(gameOff('delay')).toBe(true);
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual([
       '1st',

@@ -13,7 +13,7 @@
 use super::config::DirectorConfig;
 use super::inputs::Swing;
 use super::situations::{ActiveTrigger, Reason, SituationEval};
-use crate::model::{Game, GameStatus, Side};
+use crate::model::{Game, GameStatus, Side, Sport};
 use serde::{Deserialize, Serialize};
 
 /// SituationScore and its parts (SPEC §3.1).
@@ -81,7 +81,7 @@ pub fn situation_score(
 
 /// UserTeamBonus (SPEC §3.5): base when a favorite plays, plus the larger of the close-and-late
 /// extra and the trailing-or-tied-in-high-leverage extra, scaled by the favorite's weight and
-/// capped.
+/// capped. A starred fighter gets the base only: a card has no score to be level or behind in.
 pub fn user_team_bonus(
     favorites: &[(Side, f32)],
     g: &Game,
@@ -99,7 +99,7 @@ pub fn user_team_bonus(
     let high_leverage = eval
         .primary()
         .is_some_and(|p| p.score >= u.high_leverage_score);
-    let behind_or_level = favorites.iter().any(|(s, _)| g.margin(*s) <= 0);
+    let behind_or_level = g.sport != Sport::Mma && favorites.iter().any(|(s, _)| g.margin(*s) <= 0);
     if high_leverage && behind_or_level {
         extra = extra.max(u.team_trailing_high_leverage);
     }

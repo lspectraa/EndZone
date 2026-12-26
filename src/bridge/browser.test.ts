@@ -401,6 +401,38 @@ describe('browser preview switches', () => {
     stop();
   });
 
+  it('mma=<moment> adds a UFC card in that moment and a later PFL card (ez-038)', async () => {
+    expect(previewParams('?mma=round').mma).toBe('round');
+    expect(previewParams('?mma=other').mma).toBeNull();
+    expect(previewParams('').mma).toBeNull();
+    const { snap, b, stop } = await open('mma=round');
+    const [ufc, pfl] = snap().games.slice(-2);
+    expect(ufc).toMatchObject({ sport: 'mma', league: 'UFC', status: 'in_progress', clockLabel: 'R2 3:14' });
+    expect(pfl).toMatchObject({ sport: 'mma', league: 'PFL', status: 'scheduled' });
+    // A live card plays on the last tile and takes that tile's place on the Director's list.
+    expect(tile(snap(), 6)).toMatchObject({ gameId: 'demo-ufc', brk: { state: 'live' } });
+    const row = snap().scores.find((r) => r.tile === 6);
+    expect(row).toMatchObject({ gameId: 'demo-ufc', reason: 'fight_on', excluded: false });
+    // The bouts are on the game already, so there is nothing more to ask for.
+    expect(await b.gameDetail('demo-ufc')).toBeNull();
+    stop();
+  });
+
+  it('mma=gap is between two bouts, and a card that has not started is on no tile', async () => {
+    const gap = await open('mma=gap');
+    expect(tile(gap.snap(), 6)).toMatchObject({
+      gameId: 'demo-ufc',
+      brk: { state: 'intermission', cause: 'between_bouts', countdown: 'Back at the next bout' },
+    });
+    // The Director lists it last, and as out.
+    expect(gap.snap().scores.at(-1)).toMatchObject({ gameId: 'demo-ufc', excluded: true });
+    gap.stop();
+    const soon = await open('mma=soon');
+    expect(soon.snap().games.at(-2)).toMatchObject({ id: 'demo-ufc', status: 'scheduled' });
+    expect(soon.snap().tiles.some((t) => t.gameId === 'demo-ufc')).toBe(false);
+    soon.stop();
+  });
+
   it('provider=N makes tile N a provider-window source (placeholder URL)', async () => {
     const { snap, stop } = await open('provider=3');
     expect(tile(snap(), 2).source?.kind).toEqual({

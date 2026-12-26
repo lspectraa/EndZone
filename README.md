@@ -66,7 +66,7 @@ ticker, captions, news and clips all run with no network.
 - **ESPN site API (opt-in, off by default, personal use only):** undocumented and subject to the
   provider's terms of use. It is the only live score source and needs no key. With no favorite
   sports it polls every supported board (NCAA Football, NFL, NCAA Men's Basketball, NBA, NHL,
-  MLB and the Premier League). Pick sports in Settings → Favorites and it polls only those.
+  MLB, the Premier League, UFC and PFL). Pick sports in Settings → Favorites and it polls only those.
   Each scoreboard is one call for all its games, and play-by-play is fetched only for
   high-leverage games, on the intervals you set.
 - **Demo:** a fictional slate, until you turn ESPN on.
@@ -94,6 +94,22 @@ mutes the tile under a lower-third band until play resumes. Two toggles under Se
 
 - **No-hit watch** (on by default)
 - **Pitching changes are breaks** (on by default)
+
+### MMA (scoreboard-only)
+
+UFC and PFL are one sport with two built-in boards. With no favorite sports they are polled with the others.
+If you have picked your sports, tick **UFC and PFL** in Settings → Favorites.
+
+A card is one entry on Live, one tile and one stream, with all its bouts. Where a game has its score, a card has
+the round, the clock and the two in the cage. Its page lists the bouts under Main card, Prelims and Early
+prelims, with records and results, and every fighter has a star. The stream opens when the card starts.
+
+The director scores the bout that is on. A later round counts for more, rounds 4 and 5 most of all, and so do
+the main event, a title fight and a knockdown. Between two bouts the card is in an intermission: the director
+leaves it, and comes back when the next bout's first round starts.
+
+This was built from cards that were over or still to come. The first live card to check it on is the UFC's of
+January 16, 2027. Boxing is not included, because no structured feed was found for it.
 
 ## Install
 

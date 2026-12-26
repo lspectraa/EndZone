@@ -3,6 +3,8 @@ import type { GameView } from '../types';
 import { storyFor } from '../lib/story';
 
 const FACES = ['Score', 'Situation', 'Key numbers'] as const;
+/** An MMA card's (ez-038). It has no score. */
+const CARD_FACES = ['Bout', 'Card', 'Last result'] as const;
 
 /** One story card with three faces. It does not advance when motion is reduced or the card is held. */
 export function StoryRotator({ game }: { game: GameView }) {
@@ -32,7 +34,7 @@ export function StoryRotator({ game }: { game: GameView }) {
     >
       <p>{bodies[face]}</p>
       <div role="tablist" aria-label="Story faces">
-        {FACES.map((label, i) => (
+        {(game.fightCard ? CARD_FACES : FACES).map((label, i) => (
           <button key={label} type="button" role="tab" aria-selected={i === face} onClick={() => setFace(i)}>
             {label}
           </button>

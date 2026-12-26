@@ -1,4 +1,4 @@
-type SportMark = 'football' | 'basketball' | 'hockey' | 'soccer' | 'baseball';
+type SportMark = 'football' | 'basketball' | 'hockey' | 'soccer' | 'baseball' | 'mma';
 
 function markFor(sport: string): SportMark {
   switch (sport) {
@@ -10,6 +10,8 @@ function markFor(sport: string): SportMark {
       return 'soccer';
     case 'Baseball':
       return 'baseball';
+    case 'MMA':
+      return 'mma';
     case 'Football':
     default:
       return 'football';
@@ -88,6 +90,19 @@ export function SportIcon({ sport }: { sport: string }) {
             strokeWidth="1.3"
             strokeLinecap="round"
           />
+        </>
+      )}
+      {/* The eight-sided mat, and the circle in the middle of it. */}
+      {mark === 'mma' && (
+        <>
+          <path
+            d="M8.7 4h6.6L20 8.7v6.6L15.3 20H8.7L4 15.3V8.7z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+          <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.3" />
         </>
       )}
     </svg>

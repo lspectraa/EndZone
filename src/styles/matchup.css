@@ -277,7 +277,10 @@
 
 /* ---------- the focus ring: a dark gap and an amber ring around the control's own shape ---------- */
 :is(.game-page, .m-gsheet)
-  :is(.gp-back, .gp-x, .gp-pin, .mu-sec, .m-gchip, [role='tab']):is(:focus-visible, html.ez-pad :focus) {
+  :is(.gp-back, .gp-x, .gp-pin, .mu-sec, .m-gchip, .hm-star, [role='tab']):is(
+    :focus-visible,
+    html.ez-pad :focus
+  ) {
   position: relative;
   z-index: 4;
   outline: none;
@@ -425,6 +428,30 @@
   letter-spacing: 0.02em;
   text-transform: uppercase;
   white-space: nowrap;
+}
+/* An MMA card (ez-038): the round and the clock, over what kind of bout it is. */
+.mu-bout {
+  display: grid;
+  gap: 5px;
+}
+.mu-bout b {
+  color: var(--gp-ink);
+  font: 900 56px/0.9 var(--f-disp);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+/* The winner of a finished card's main event, on the line with the record: both names stay level. */
+.mu-rec .mu-won {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 3px 7px;
+  background: var(--paper);
+  border-radius: 2px;
+  color: var(--on-paper);
+  font: 800 11px/1.1 var(--f-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .mu-score {
   display: flex;
@@ -1007,6 +1034,163 @@
   font: 600 13px/1.4 var(--f-ui);
 }
 
+/* ---------- an MMA card's bouts (ez-038) ---------- */
+/* The page: the main card beside the prelims, each as tall as what is in it. */
+.fc-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1000px) {
+  .fc-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.mu-sec.fc {
+  container: bouts / inline-size;
+}
+/* A fighter on each side, and between them where the bout is or how it ended. */
+.fc ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fc-bout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 7px 8px;
+}
+.fc-bout + .fc-bout {
+  border-top: 1px solid var(--gp-hair);
+}
+.fc-bout[aria-current='true'] {
+  background: var(--gp-well);
+  box-shadow: inset 3px 0 0 var(--amber);
+}
+.fc-f {
+  display: flex;
+  grid-row: 1;
+  grid-column: 1;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.fc-f[data-side='home'] {
+  grid-column: 3;
+  flex-direction: row-reverse;
+  text-align: right;
+}
+.fc-f p {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+.fc-f p > b {
+  color: var(--gp-ink);
+  font: 700 13.5px/1.2 var(--f-ui);
+  overflow-wrap: break-word;
+}
+.fc-f small {
+  color: var(--gp-mut);
+  font: 600 12px/1.1 var(--f-num);
+}
+/* The one who lost is quieter. The winner has a W as well, so it never rests on the shade. */
+.fc-f[data-lost] p > b,
+.fc-bout[data-phase='called_off'] p > b {
+  color: var(--gp-mut);
+  font-weight: 600;
+}
+.fc-f .lg,
+.fc-f .mu-chip,
+.fc .hm-star {
+  flex: none;
+}
+.fc-mid {
+  display: grid;
+  grid-row: 1;
+  grid-column: 2;
+  gap: 3px;
+  margin: 0;
+  text-align: center;
+}
+.fc-mid b {
+  color: var(--gp-ink);
+  font: 700 12.5px/1.15 var(--f-num);
+  font-variant-numeric: tabular-nums;
+}
+.fc-mid small {
+  color: var(--gp-mut);
+  font: 500 12px/1.25 var(--f-ui);
+}
+.fc-bout[aria-current='true'] .fc-mid b {
+  color: var(--amber);
+  font: 900 24px/0.95 var(--f-disp);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.fc .hm-star {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--gp-mut);
+}
+.fc .hm-star svg {
+  width: 17px;
+  height: 17px;
+}
+.fc .hm-star[aria-pressed='true'] {
+  color: var(--amber);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fc .hm-star:hover {
+    color: var(--amber);
+  }
+}
+/* Too narrow for two names beside each other (the phone, a small window): one fighter under the other,
+   under a line that says where the bout is and what kind it is. */
+@container bouts (max-width: 560px) {
+  .fc-bout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin: 0 -4px;
+    padding: 9px 4px 3px 8px;
+  }
+  .fc-f,
+  .fc-f[data-side='home'] {
+    grid-row: auto;
+    grid-column: 1;
+    flex-direction: row;
+    min-height: 38px;
+    text-align: left;
+  }
+  .fc-f p {
+    flex: 1;
+  }
+  .fc-mid {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1;
+    gap: 1px 8px;
+    align-items: baseline;
+    text-align: left;
+  }
+  /* There is nothing here for "vs." to stand between. */
+  .fc-bout[data-phase='scheduled']:not([aria-current]) .fc-mid b {
+    display: none;
+  }
+  .fc-bout[aria-current='true'] .fc-mid b {
+    font-size: 21px;
+  }
+}
+
 /* ---------- the top event before it starts ---------- */
 .feat.billboard .bb-start {
   display: grid;
@@ -1018,9 +1202,19 @@
   color: var(--ink-2);
   font: 700 14px/1.2 var(--f-ui);
 }
+/* An MMA card that is on: its round and clock (ez-038). */
+.feat.billboard .bb-bout {
+  margin: 0;
+  color: var(--ink);
+  font: 900 54px/0.85 var(--f-disp);
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+}
 .billboard .bb-rec {
   color: var(--ink);
   font: 700 12px var(--f-num);
+  /* "17-4-1" could break at its hyphens. */
+  white-space: nowrap;
 }
 .feat.billboard .act {
   flex-wrap: wrap;
@@ -1091,6 +1285,29 @@
 .mu-fact small {
   color: var(--mut);
   font: 600 12px var(--f-ui);
+}
+
+/* The main card under the top event: two bouts to a line, as far as they fit. */
+.fc-sum {
+  display: grid;
+  gap: 8px;
+  padding: 6px 0;
+}
+.fc-sum .mu-h {
+  margin: 0;
+  color: var(--ink);
+  font: 800 14px/1 var(--f-disp);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.fc-sum ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  gap: 0 32px;
+}
+/* A line over every row, so the two columns of them match. */
+.fc-sum .fc-bout {
+  border-top: 1px solid var(--gp-hair);
 }
 
 /* ---------- the phone ---------- */
@@ -1216,6 +1433,20 @@
 .mu-head.mob .mu-score {
   gap: 6px;
   font-size: 40px;
+}
+.mu-head.mob .mu-rec .mu-won {
+  display: block;
+  width: max-content;
+  margin: 5px auto 0;
+}
+.mu-head.mob .mu-bout {
+  max-width: 126px;
+}
+.m-app[data-rail='1'] .mu-head.mob .mu-bout {
+  max-width: 340px;
+}
+.mu-head.mob .mu-bout b {
+  font-size: 34px;
 }
 .mu-head.mob :is(.mu-state, .mu-mid time small) {
   color: var(--gp-ink-2);
@@ -1401,6 +1632,30 @@
 .mu-sum.mob .mu-strip {
   grid-template-columns: 5ch auto;
   justify-content: start;
+}
+/* An MMA card (ez-038): a star to touch beside each fighter. */
+.m-gsheet .fc .hm-star {
+  width: 44px;
+  height: 44px;
+}
+.fc-sum.mob {
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--line);
+}
+/* One line a bout: the names and what is between them. The rest is on the card's page. */
+.fc-sum.mob .fc-bout {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 0;
+}
+.fc-sum.mob .fc-f {
+  gap: 6px;
+}
+.fc-sum.mob .fc-f p > b {
+  font-size: 12.5px;
+}
+.fc-sum.mob :is(.fc-f, .fc-mid) small {
+  display: none;
 }
 .m-app[data-rail='1']:has(.m-gsheet) .m-lane:not([data-over]) {
   padding-left: 10px;

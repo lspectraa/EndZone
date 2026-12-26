@@ -12,6 +12,7 @@
 
 use super::config::DirectorConfig;
 use super::inputs::{self, Stage};
+use crate::fight::{Billing, BoutPhase, FightCard, Segment, CHAMPIONSHIP_ROUND};
 use crate::model::{BaseballState, Game, GameStatus, InningHalf, Side, Sport};
 use serde::{Deserialize, Serialize};
 
@@ -50,10 +51,18 @@ pub enum Reason {
     NoHitter,
     // P8.
     CloseLate,
+    // A bout is on, by the strongest thing about it (ez-038).
+    Knockdown,
+    ChampionshipRounds,
+    TitleFight,
+    MainEvent,
+    FightOn,
     // P9.
     Upset,
     Ranked,
     // Not a situation trigger.
+    /// The next bout of a card has not started its first round.
+    Walkouts,
     /// A scoring play or lead change the feed reported (the big-moment path, `moments.rs`).
     BigMoment,
     /// A win-probability swing just happened (RecentSwingBonus) with no trigger active.
@@ -66,7 +75,7 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const ALL: [Reason; 29] = [
+    pub const ALL: [Reason; 35] = [
         Reason::OtTwoPointRound,
         Reason::Shootout,
         Reason::PlayoffOvertime,
@@ -89,8 +98,14 @@ impl Reason {
         Reason::TyingRunUp,
         Reason::NoHitter,
         Reason::CloseLate,
+        Reason::Knockdown,
+        Reason::ChampionshipRounds,
+        Reason::TitleFight,
+        Reason::MainEvent,
+        Reason::FightOn,
         Reason::Upset,
         Reason::Ranked,
+        Reason::Walkouts,
         Reason::BigMoment,
         Reason::WpSwing,
         Reason::FavoriteTeam,
@@ -122,8 +137,14 @@ impl Reason {
             Reason::TyingRunUp => "Tying run up",
             Reason::NoHitter => "No-hit watch",
             Reason::CloseLate => "Close & late",
+            Reason::Knockdown => "Knockdown",
+            Reason::ChampionshipRounds => "Championship rounds",
+            Reason::TitleFight => "Title fight",
+            Reason::MainEvent => "Main event",
+            Reason::FightOn => "Fight on",
             Reason::Upset => "Upset alert",
             Reason::Ranked => "Ranked matchup",
+            Reason::Walkouts => "Walkouts",
             Reason::BigMoment => "Big moment",
             Reason::WpSwing => "Win-prob swing",
             Reason::FavoriteTeam => "Your team",
@@ -134,6 +155,10 @@ impl Reason {
 
     /// Priority tier from the SPEC's cross-sport list (1 = sudden death … 9 = static). Sport-tuned
     /// scoring-chance triggers sit in tier 6. Non-situation reasons have no tier.
+    ///
+    /// The fight reasons share one, whatever they score: a bout is one situation from its first
+    /// round to its last. A knockdown that is a minute old is not "the situation ended", which would
+    /// let any stronger game cut in without the switch barrier.
     pub fn tier(self) -> Option<u8> {
         Some(match self {
             Reason::OtTwoPointRound
@@ -151,9 +176,15 @@ impl Reason {
             | Reason::HighLeverage
             | Reason::TyingRunUp => 6,
             Reason::NoHitter => 7,
-            Reason::CloseLate => 8,
+            Reason::CloseLate
+            | Reason::Knockdown
+            | Reason::ChampionshipRounds
+            | Reason::TitleFight
+            | Reason::MainEvent
+            | Reason::FightOn => 8,
             Reason::Upset | Reason::Ranked => 9,
-            Reason::BigMoment
+            Reason::Walkouts
+            | Reason::BigMoment
             | Reason::WpSwing
             | Reason::FavoriteTeam
             | Reason::BestAvailable
@@ -246,6 +277,8 @@ pub struct EvalCtx {
     pub stage: Stage,
     /// Baseball: the side being held hitless and whether nobody has reached at all.
     pub hitless: Option<(Side, bool)>,
+    /// MMA: somebody was knocked down in the last [`super::config::FightRules::knockdown_ms`].
+    pub knockdown: bool,
 }
 
 /// Evaluate every director-table trigger for `g`.
@@ -270,6 +303,7 @@ pub fn evaluate(g: &Game, ctx: &EvalCtx, cfg: &DirectorConfig) -> SituationEval 
                 baseball(g, b, ctx, cfg, &mut out, &mut t);
             }
         }
+        Sport::Mma => t.extend(fight(g, ctx, cfg)),
     }
     // P9 static situations (every sport).
     let p = &cfg.priorities;
@@ -405,6 +439,63 @@ fn football(
             }
         }
     };
+}
+
+/// The bout a card is at, as one trigger: its round, its place on the card and a fresh knockdown,
+/// added up ([`super::config::FightRules`]). The reason is the strongest of them. The minute between
+/// two rounds keeps the reason and most of the score, so the feature stays put. Between two bouts
+/// the card is an intermission and has no trigger at all.
+fn fight(g: &Game, ctx: &EvalCtx, cfg: &DirectorConfig) -> Option<ActiveTrigger> {
+    let bout = g.card().and_then(FightCard::current)?;
+    let r = &cfg.rules.fight;
+    if g.walkouts() {
+        return Some(ActiveTrigger {
+            reason: Reason::Walkouts,
+            score: r.walkouts,
+        });
+    }
+    let championship = bout.round >= CHAMPIONSHIP_ROUND;
+    let mut score = if !championship {
+        r.in_round + r.per_round * f32::from(bout.round.saturating_sub(1))
+    } else if bout.round < bout.rounds {
+        r.championship_round
+    } else {
+        r.last_championship_round
+    };
+    score += match bout.billing {
+        Some(Billing::Main) => r.main_event,
+        Some(Billing::CoMain) => r.co_main,
+        None => 0.0,
+    };
+    for (counts, points) in [
+        (bout.title, r.title),
+        (bout.rounds >= 5, r.five_rounds),
+        (ctx.knockdown, r.knockdown),
+    ] {
+        if counts {
+            score += points;
+        }
+    }
+    score *= match bout.segment {
+        Segment::Main => 1.0,
+        Segment::Prelims => r.prelims,
+        Segment::EarlyPrelims => r.early_prelims,
+    };
+    if bout.phase != BoutPhase::InRound {
+        score *= r.between_rounds;
+    }
+    let reason = if ctx.knockdown {
+        Reason::Knockdown
+    } else if championship {
+        Reason::ChampionshipRounds
+    } else if bout.title {
+        Reason::TitleFight
+    } else if bout.billing == Some(Billing::Main) {
+        Reason::MainEvent
+    } else {
+        Reason::FightOn
+    };
+    Some(ActiveTrigger { reason, score })
 }
 
 /// The clutch lines both basketball games share, from that sport's own numbers.
@@ -757,7 +848,8 @@ pub fn approaching_window(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) 
                 && g.clock_secs > r.late_secs
                 && g.clock_secs <= r.late_secs + r.approach_secs
         }
-        Sport::Baseball => false,
+        // A bout can end at any time, so nothing about it is approaching.
+        Sport::Baseball | Sport::Mma => false,
     }
 }
 
@@ -1093,7 +1185,7 @@ mod tests {
         assert_eq!(Reason::WalkOff.tier(), Some(1));
         assert_eq!(Reason::CloseLate.tier(), Some(8));
         assert_eq!(Reason::Pinned.tier(), None);
-        assert_eq!(Reason::ALL.len(), 29);
+        assert_eq!(Reason::ALL.len(), 35);
     }
 
     #[test]

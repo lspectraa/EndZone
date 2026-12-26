@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { game } from '../test/fixtures';
+import { game, pflCard, ufcCard } from '../test/fixtures';
 import type { RosterTeam } from '../types';
-import { teamsForFavorites, visibleFavoriteTeams, type FavoriteTeam } from './favorites';
+import { teamsForFavorites, teamsFromGames, visibleFavoriteTeams, type FavoriteTeam } from './favorites';
 
 const redMesa: RosterTeam = {
   id: 'rmc',
@@ -25,6 +25,19 @@ describe('favorites roster', () => {
     );
     const college = groups.find((g) => g.sportId === 'college_football');
     expect(college?.teams.filter((t) => t.id === 'rmc')).toHaveLength(1);
+  });
+
+  it('offers every fighter on the cards under MMA, and no one who is not announced', () => {
+    const [mma, ...rest] = teamsFromGames([ufcCard('round'), pflCard()]);
+    expect(rest).toEqual([]);
+    expect([mma!.sportId, mma!.teams.length]).toEqual(['mma', 27]);
+    expect(mma!.teams[0]).toMatchObject({
+      id: 'ash-whitlock',
+      name: 'Ash Whitlock',
+      abbr: 'Whitlock',
+      sport: 'mma',
+    });
+    expect(mma!.teams.some((t) => t.name === 'TBD')).toBe(false);
   });
 
   it('hides off-day teams in a long list until a search', () => {
