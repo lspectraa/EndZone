@@ -48,7 +48,7 @@ export function gameMenu(o: {
       onSelect: o.atStart.toggle,
     });
   if (onToggleTeam)
-    for (const t of [g.away, g.home]) {
+    for (const t of [g.away, g.home].filter((x) => x.id)) {
       const on = starred(o.favorites, sportId, t.id);
       items.push({
         label: `${on ? 'Unfavorite' : 'Favorite'} ${t.name}`,

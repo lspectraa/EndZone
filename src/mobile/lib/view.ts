@@ -1,5 +1,6 @@
 import { beforeStart, startsText } from '../../lib/beforeStart';
 import { liveDown } from '../../lib/field';
+import { CARD_TEXT, boutNow, boutName } from '../../lib/fightCard';
 import { matchup, mmss } from '../../lib/format';
 import { breakKind, BREAK_KINDS } from '../../lib/multiview';
 import { directorLine } from '../../lib/reasons';
@@ -49,8 +50,12 @@ export function tileName(t: TileView, g: GameView | undefined): string {
   return t.source?.label || `Tile ${t.index + 1}`;
 }
 
-/** "MIZ 14 · UGA 20" (a scheduled game, or a score the stream has not shown yet, omits the numbers). */
+/**
+ * "MIZ 14 · UGA 20" (a scheduled game, or a score the stream has not shown yet, omits the numbers). An
+ * MMA card has no score: "UFC 336", and the bout it is at is in its status.
+ */
 export function scoreLine(g: GameView): string {
+  if (g.fightCard) return matchup(g);
   if (g.status === 'scheduled' || g.scorePending) return `${g.away.abbr} · ${g.home.abbr}`;
   return `${g.away.abbr} ${g.awayScore} · ${g.home.abbr} ${g.homeScore}`;
 }
@@ -64,7 +69,8 @@ export const isCommercial = (t: TileView): boolean => t.brk.state === 'break' &&
 
 /**
  * The media notification's second line: score and state, no running clock, so the
- * notification only changes when something happens ("TEX 17 · LSU 20 · Live").
+ * notification only changes when something happens ("TEX 17 · LSU 20 · Live"). An MMA card is named on the
+ * first line, so this is its bout: "Allen vs. Costa · Live".
  */
 export function sessionLine(g: GameView | undefined, t: TileView | undefined): string {
   if (!g) return t?.source ? t.source.typeLabel : '';
@@ -74,7 +80,8 @@ export function sessionLine(g: GameView | undefined, t: TileView | undefined): s
       : g.status === 'in_progress'
         ? 'Live'
         : statusLine(g, undefined, 0);
-  return `${scoreLine(g)} · ${state}`;
+  const lead = g.fightCard ? (g.status === 'in_progress' ? g.situationLabel : '') : scoreLine(g);
+  return [lead, state].filter(Boolean).join(' · ');
 }
 
 /** One status line for a row: clock and down, or what the game is doing instead. */
@@ -88,8 +95,10 @@ export function statusLine(g: GameView | undefined, t: TileView | undefined, now
       return 'Postponed';
     case 'halftime':
       return 'Halftime';
-    case 'intermission':
-      return 'Intermission';
+    case 'intermission': {
+      const next = boutNow(g);
+      return next ? `Intermission · ${CARD_TEXT.next} ${boutName(next)}` : 'Intermission';
+    }
     case 'delayed':
       return 'Weather delay';
     case 'scheduled':
@@ -136,7 +145,7 @@ export function promotionText(
   };
   const outTile = snap.tiles.find((x) => x.index === p.outgoing);
   const outGame = gameFor(snap, outTile);
-  const keepName = outGame ? outGame.away.abbr : name(p.outgoing);
+  const keepName = outGame && !outGame.fightCard ? outGame.away.abbr : name(p.outgoing);
   const lead =
     p.kind === 'manual'
       ? 'On screen:'

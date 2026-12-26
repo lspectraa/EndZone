@@ -41,6 +41,8 @@ export function boardFor(sport: Sport | undefined): Board {
       return { sport: 'Soccer', league: 'Premier League', favoriteId: 'soccer', order: 3.5 };
     case 'baseball':
       return { sport: 'Baseball', league: 'MLB', favoriteId: 'baseball', order: 4 };
+    case 'mma':
+      return { sport: 'MMA', league: 'UFC and PFL', favoriteId: 'mma', order: 5 };
     case 'college_football':
     case undefined:
       return { sport: 'Football', league: 'NCAA Football', favoriteId: 'college_football', order: 0 };

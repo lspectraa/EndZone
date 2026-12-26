@@ -15,6 +15,7 @@ import type {
   TestVerdict,
 } from '../../types';
 import { ChevronIcon, CloseIcon, EyeIcon, PlugIcon, RefreshIcon } from '../icons';
+import { gameName } from '../../lib/format';
 import { checkedAgo, sourcesSummary } from '../../lib/sourcesText';
 import { Box, SectionHead } from './parts';
 
@@ -1571,9 +1572,9 @@ function FindStreams({
   const [q, setQ] = useState('');
   const [found, setFound] = useState<FoundStream[] | null>(null);
   const [tests, setTests] = useState<Record<string, TestVerdict | 'testing'>>({});
-  const gameName = (id: string) => {
+  const nameOf = (id: string) => {
     const g = games.find((x) => x.id === id);
-    return g ? `${g.away.name} at ${g.home.name}` : id;
+    return g ? gameName(g) : id;
   };
   const search = async (query: string) => {
     onError(null);
@@ -1739,7 +1740,7 @@ function FindStreams({
           <ul className="list">
             {pins.map((p) => (
               <li key={p.gameId}>
-                <span>{gameName(p.gameId)}</span>
+                <span>{nameOf(p.gameId)}</span>
                 <span aria-hidden="true">→</span>
                 <b>{p.label}</b>
                 <button

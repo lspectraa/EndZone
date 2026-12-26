@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Bridge } from '../bridge';
 import { DirectorScore } from '../components/live/DirectorScore';
+import { cardSections } from '../components/live/FightCard';
 import { MatchHead, StatusPill } from '../components/live/MatchHead';
 import { MatchCard } from '../components/live/MatchupSections';
 import { StoryCard } from '../components/live/PageNumbers';
@@ -26,7 +27,8 @@ function headLine(game: GameView, tile: TileView | undefined, now: number): stri
 
 /**
  * The phone's game page (ez-023, ez-032), opened from any game on Live: the two teams, where it is
- * and what you can do with it, then the matchup before the start or the numbers once it is on.
+ * and what you can do with it, then the matchup before the start or the numbers once it is on. An MMA
+ * card has its bouts instead of both, with a star for each fighter (ez-038).
  */
 export function PhoneGameSheet({
   game,
@@ -67,8 +69,11 @@ export function PhoneGameSheet({
   // Its numbers would give away a score the stream has not reached.
   const numbers = phase !== 'pregame' && !game.scorePending;
   const counted = numbers && hasNumbers(detail);
-  const empty =
-    phase === 'pregame'
+  // On a card every fighter has a star in their own row.
+  const onStar = game.fightCard ? undefined : onToggleTeam;
+  const empty = game.fightCard
+    ? null
+    : phase === 'pregame'
       ? parts.length === 0
         ? MATCHUP_TEXT.noPregame
         : null
@@ -103,7 +108,7 @@ export function PhoneGameSheet({
             </div>
             {action}
           </div>
-          {atStart || onToggleTeam ? (
+          {atStart || onStar ? (
             <div className="m-gsheet-chips">
               {atStart ? (
                 <button
@@ -117,7 +122,7 @@ export function PhoneGameSheet({
                   {ADD_AT_START.label}
                 </button>
               ) : null}
-              {onToggleTeam
+              {onStar
                 ? [game.away, game.home].map((t) => {
                     const on = starred(favorites, sportId, t.id);
                     return (
@@ -127,7 +132,7 @@ export function PhoneGameSheet({
                         className="m-gchip"
                         aria-pressed={on}
                         aria-label={`${on ? 'Unfavorite' : 'Favorite'} ${t.name}`}
-                        onClick={() => onToggleTeam({ id: t.id, name: t.name, abbr: t.abbr, sport: sportId })}
+                        onClick={() => onStar({ id: t.id, name: t.name, abbr: t.abbr, sport: sportId })}
                       >
                         <Icon name={on ? 'starOn' : 'star'} />
                         {t.abbr}
@@ -141,6 +146,7 @@ export function PhoneGameSheet({
         <div className="m-gsheet-page" style={teamVars(game)}>
           {counted ? <GameNumbersTabs detail={detail} /> : null}
           {empty ? <p className="mu-none">{empty}</p> : null}
+          {cardSections(game, snap.now, { favorites, onToggleTeam })}
           {parts.map((part) => (
             <MatchCard key={part} part={part} m={detail?.matchup} game={game} phase={phase} />
           ))}

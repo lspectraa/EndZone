@@ -12,4 +12,5 @@ export const FEED_SPORT_CHOICES: { id: SportTab | 'any'; label: string; sport: S
   { id: 'hockey', label: SPORT_TAB_LABELS.hockey, sport: 'hockey' },
   { id: 'soccer', label: SPORT_TAB_LABELS.soccer, sport: 'soccer' },
   { id: 'baseball', label: SPORT_TAB_LABELS.baseball, sport: 'baseball' },
+  { id: 'mma', label: SPORT_TAB_LABELS.mma, sport: 'mma' },
 ];

@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { TeamLogo } from '../components/TeamLogo';
 import { beforeStart, startsText } from '../lib/beforeStart';
 import { FOLLOW_TEXT, sameScope, type ListScope } from '../lib/followList';
 import { QUALITIES, type Quality } from '../lib/multiview';
 import { PICTURE_MODES, pictureHint, pictureLabel, type PictureMode } from '../lib/picture';
 import type { ListFollow } from '../lib/useFollowList';
 import type { GameView, Settings, SlotsView, TileView, UiSnapshot } from '../types';
-import { Icon, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
+import { Icon, Marks, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
 import type { NativeView } from './lib/useNativeMedia';
 import { MAX_MOBILE_TILES, type LayoutChoice } from './lib/tileSlots';
 import { gameFor, playableHere, scoreLine, statusLine, tileName } from './lib/view';
@@ -424,12 +423,7 @@ export function SwapSheet({
     return (
       <li key={t.index}>
         <button type="button" onClick={run}>
-          {g && (
-            <span className="lgs" aria-hidden="true">
-              <TeamLogo team={g.away} size={22} />
-              <TeamLogo team={g.home} size={22} />
-            </span>
-          )}
+          {g && <Marks g={g} />}
           <span className="t">
             <b>{g ? scoreLine(g) : tileName(t, g)}</b>
             <small>
@@ -479,10 +473,7 @@ export function SwapSheet({
             {streamless.map((g) => (
               <li key={g.id}>
                 <button type="button" disabled={beforeStart(g, snap.now)} onClick={() => onFind(g)}>
-                  <span className="lgs" aria-hidden="true">
-                    <TeamLogo team={g.away} size={22} />
-                    <TeamLogo team={g.home} size={22} />
-                  </span>
+                  <Marks g={g} />
                   <span>
                     <b>{scoreLine(g)}</b>
                     <small>{beforeStart(g, snap.now) ? startsText(g, snap.now) : 'Find a stream'}</small>

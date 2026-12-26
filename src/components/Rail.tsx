@@ -1,7 +1,7 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import { matchup } from '../lib/format';
 import { directorLine, reasonFamily } from '../lib/reasons';
-import { gameLeagueName } from '../lib/sportTabs';
+import { leagueMatchup } from '../lib/sportTabs';
 import type { BreakState, GameStatus, GameView, NewsCard, Sport, TileScore, TileView } from '../types';
 import { HeadlineRows } from './news/HeadlineRows';
 
@@ -76,7 +76,7 @@ function paused(label: string): boolean {
 
 /** "NCAA Football · TEX–LSU": the league name, then the matchup. */
 function rowTitle(game: GameView | undefined, fallback: string): string {
-  return game ? `${gameLeagueName(game)} · ${matchup(game)}` : fallback;
+  return game ? leagueMatchup(game) : fallback;
 }
 
 /** FeatureScore as the panel shows it: one decimal, matching the snapshot's 0.1 rounding. */

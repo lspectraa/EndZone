@@ -2,7 +2,8 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import type { GameDetail, GameView } from '../types';
 import { ADD_AT_START } from '../lib/addAtStart';
 import { beforeStart, startsText } from '../lib/beforeStart';
-import { sportLabel, wpPercents } from '../lib/format';
+import { cardPlace, cardProgress, cardSlot, recordsNow, sidesNow, versus } from '../lib/fightCard';
+import { gameName, sportLabel, wpPercents } from '../lib/format';
 import type { HeroPick } from '../lib/hero';
 import type { FavoriteTeam } from '../lib/favorites';
 import { MATCHUP_TEXT, startParts } from '../lib/matchup';
@@ -137,7 +138,10 @@ export function Hero({
   const { game: g, tile, program } = pick;
   const menuProps = useItemMenu();
   const flash = useScoreFlash(g);
-  const name = `${g.away.name} at ${g.home.name}`;
+  const name = gameName(g);
+  const { away, home } = sidesNow(g);
+  /** An MMA card has its round and clock where the score goes (ez-038). */
+  const slot = cardSlot(g);
   const paused = pausedWord(g.status);
   const upcoming = g.status === 'scheduled';
   /** It can't be watched before its scheduled start (ez-035); Add at game start is still offered. */
@@ -175,7 +179,11 @@ export function Hero({
     ? (g.broadcasts?.[0] ?? '')
     : hide
       ? paused || ''
-      : g.situationLabel.trim() || paused || g.clockLabel;
+      : slot
+        ? cardProgress(g)
+        : g.situationLabel.trim() || paused || g.clockLabel;
+  const going = recordsNow(g) ?? (upcoming ? records?.map((r) => r?.overall) : null);
+  const place = cardPlace(g) ?? venue;
   const headingId = `hero-${g.id}`;
   return (
     <article
@@ -206,9 +214,9 @@ export function Hero({
         </h2>
         <p className="bb-where">{where}</p>
         <p className="bb-match" aria-hidden="true">
-          <b>{g.away.abbr}</b>
-          <span>at</span>
-          <b>{g.home.abbr}</b>
+          <b>{away.abbr}</b>
+          <span>{versus(g)}</span>
+          <b>{home.abbr}</b>
         </p>
         {upcoming ? (
           start ? (
@@ -216,6 +224,10 @@ export function Hero({
               {start.day ? <small>{start.day}</small> : null}
               {start.time}
             </time>
+          ) : null
+        ) : slot ? (
+          slot.lead ? (
+            <p className="bb-bout">{slot.lead}</p>
           ) : null
         ) : (
           <div className="bb-score">
@@ -225,8 +237,8 @@ export function Hero({
           </div>
         )}
         <p className="bb-names">
-          {[g.away, g.home].map((team, i) => {
-            const record = upcoming ? records?.[i]?.overall : null;
+          {[away, home].map((team, i) => {
+            const record = going?.[i];
             return (
               <span key={team.id}>
                 {team.name}
@@ -235,7 +247,7 @@ export function Hero({
             );
           })}
         </p>
-        {venue ? <p className="bb-venue">{venue}</p> : null}
+        {place ? <p className="bb-venue">{place}</p> : null}
         <div className="hd">
           <span className="spk">
             <SportIcon sport={sportLabel(g.sport)} />

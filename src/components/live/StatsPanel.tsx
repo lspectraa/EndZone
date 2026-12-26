@@ -2,12 +2,13 @@ import type { Bridge } from '../../bridge/types';
 import { useGameDetail } from '../../lib/useGameDetail';
 import type { GameDetail, GameView, NewsCard } from '../../types';
 import { hasNumbers, hasPregame, MATCHUP_TEXT, phaseOf, statNumber } from '../../lib/matchup';
+import { CardSummary } from './FightCard';
 import { GameNumbers } from './GameNumbers';
 import { MatchupSummary } from './MatchupSections';
 
 /**
  * Team stats under the top pick. ESPN summaries replace the short list. Before the game starts the
- * pregame matchup is here instead (ez-023).
+ * pregame matchup is here instead (ez-023). An MMA card has its main card here (ez-038).
  */
 export function StatsPanel({
   game,
@@ -34,10 +35,12 @@ export function StatsPanel({
   return (
     <section
       className="stx"
-      aria-label={matchup ? 'Matchup' : 'Stats'}
+      aria-label={game.fightCard ? 'Bouts' : matchup ? 'Matchup' : 'Stats'}
       style={{ ['--a' as string]: game.away.color, ['--h' as string]: game.home.color }}
     >
-      {matchup ? (
+      {game.fightCard ? (
+        <CardSummary game={game} onOpen={onOpen} />
+      ) : matchup ? (
         <MatchupSummary game={game} matchup={matchup} onOpen={onOpen} />
       ) : hasNumbers(shown) ? (
         <GameNumbers detail={shown} headlines={headlines} />

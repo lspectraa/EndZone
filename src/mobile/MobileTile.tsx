@@ -6,6 +6,7 @@ import { STREAM_ERRORS } from '../players/hlsPlayer';
 import type { GameView, TileView } from '../types';
 import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
+import { boutTag, cardSlot, sidesNow, winnerSide } from '../lib/fightCard';
 import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
 import { breakKind, BREAK_KINDS } from '../lib/multiview';
 import { pictureLabel, type PictureMode } from '../lib/picture';
@@ -410,17 +411,22 @@ function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean;
   const hide = !!g.scorePending || g.status === 'scheduled';
   const st = t.brk.state;
   const clock = st === 'final' ? 'FINAL' : t.screenClock || g.clockLabel;
-  const team = (tm: GameView['home'], s: number, o: number) => (
+  const { away, home } = sidesNow(g);
+  const won = winnerSide(g);
+  const team = (side: 'away' | 'home', tm: GameView['home'], s: number, o: number) => (
     <span
-      className={`tm${!hide && s < o ? ' trail' : ''}`}
+      className={`tm${(!hide && s < o) || (won != null && won !== side) ? ' trail' : ''}`}
       style={{ ['--c' as string]: tm.color } as CSSProperties}
     >
       <TeamLogo team={tm} size={small ? 16 : 22} />
       <b>{tm.abbr}</b>
-      <s>{hide ? '–' : s}</s>
+      {won === side ? <i className="won">W</i> : null}
+      {g.fightCard ? null : <s>{hide ? '–' : s}</s>}
     </span>
   );
-  const sit = !small && st === 'live' && g.situationLabel && !g.scorePending ? g.situationLabel : '';
+  // An MMA card's situation is the two names already here, so this says what kind of bout it is.
+  const about = g.fightCard ? boutTag(g) : g.situationLabel;
+  const sit = !small && st === 'live' && !g.scorePending ? about : '';
   const num = (
     <span className="num">
       {t.featured && !small ? <em>PGM</em> : null}
@@ -434,10 +440,10 @@ function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean;
       </div>
     );
   return (
-    <div className="m-bug" aria-hidden="true">
+    <div className="m-bug" aria-hidden="true" data-card={g.fightCard ? '' : undefined}>
       {num}
-      {team(g.away, g.awayScore, g.homeScore)}
-      {team(g.home, g.homeScore, g.awayScore)}
+      {team('away', away, g.awayScore, g.homeScore)}
+      {team('home', home, g.homeScore, g.awayScore)}
       {!small && <span className="clk">{clock}</span>}
       {sit && <span className={`dd${t.redZone ? ' rz' : ''}`}>{t.redZone ? `▲ ${sit}` : sit}</span>}
     </div>
@@ -541,7 +547,7 @@ function FinalCard({
 }) {
   const win = g.homeScore === g.awayScore ? null : g.homeScore > g.awayScore ? g.home : g.away;
   const by = Math.abs(g.homeScore - g.awayScore);
-  const line = win ? `${win.abbr} by ${by}` : 'Tied';
+  const line = g.fightCard ? cardSlot(g)?.lead : win ? `${win.abbr} by ${by}` : 'Tied';
   const left = t.closesAt != null && !t.kept ? remaining(now, t.closesAt) : null;
   const clock = left != null ? countdownLabel(left) : null;
   return (

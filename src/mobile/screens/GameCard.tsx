@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
-import { matchName, sportIdOf, starred } from '../../components/live/bits';
+import { matchName, sportIdOf, starred, statusWord } from '../../components/live/bits';
 import { TeamLogo } from '../../components/TeamLogo';
 import type { FavoriteTeam } from '../../lib/favorites';
-import { kickoffLabel } from '../../lib/format';
+import { sidesNow, winnerSide } from '../../lib/fightCard';
+import { kickoffLabel, matchup } from '../../lib/format';
 import { PHONE_ART } from '../../lib/thumb/sizes';
 import type { StartOption } from '../../lib/useAddAtStart';
 import type { GameView, UiSnapshot } from '../../types';
@@ -34,9 +35,6 @@ export interface LiveCtx {
   atStart?: (g: GameView) => StartOption | null;
   a: LiveActions;
 }
-
-/** "AAA–HOM" */
-const short = (g: GameView) => `${g.away.abbr}–${g.home.abbr}`;
 
 /**
  * The one button on a game (ez-033): Watch, Auto-find, Finding, Add feed or Box score, whichever fits
@@ -96,7 +94,7 @@ export function MoreButton({ g, c }: { g: GameView; c: LiveCtx }) {
       type="button"
       className="m-more"
       aria-haspopup="dialog"
-      aria-label={`More for ${short(g)}`}
+      aria-label={`More for ${matchup(g)}`}
       onClick={() => c.a.onMore(g)}
     >
       <Icon name="more" />
@@ -108,7 +106,7 @@ export function MoreButton({ g, c }: { g: GameView; c: LiveCtx }) {
 function OpenGame({ g, c, children }: { g: GameView; c: LiveCtx; children: ReactNode }) {
   return (
     <button type="button" className="m-tv-open" onClick={() => c.a.onDetails(g)}>
-      <span className="sr-only">Details for {short(g)}: </span>
+      <span className="sr-only">Details for {matchup(g)}: </span>
       <span className="m-tv-n">{children}</span>
     </button>
   );
@@ -129,7 +127,13 @@ export function PhoneGameCard({ g, c, look }: { g: GameView; c: LiveCtx; look: n
     <li className={`m-tv${c.selected.has(g.id) ? ' picked' : ''}`} data-look={look} data-status={g.status}>
       <MarqueeArt phone game={g} look={look} width={PHONE_ART.w} height={PHONE_ART.h} now={c.snap.now} />
       <OpenGame g={g} c={c}>
-        <Name team={g.away} /> <i>at</i> <Name team={g.home} />
+        {g.fightCard ? (
+          matchName(g)
+        ) : (
+          <>
+            <Name team={g.away} /> <i>at</i> <Name team={g.home} />
+          </>
+        )}
       </OpenGame>
       <div className="m-tv-f">
         <WatchButton g={g} c={c} />
@@ -143,26 +147,37 @@ export function PhoneGameCard({ g, c, look }: { g: GameView; c: LiveCtx; look: n
 export function PhoneGameRow({ g, c }: { g: GameView; c: LiveCtx }) {
   const tile = tileOf(c.snap.tiles, g);
   const hide = g.status === 'scheduled' || !!g.scorePending;
-  const team = (tm: GameView['home'], s: number, o: number) => (
-    <span className={`tm${!hide && s < o ? ' trail' : ''}`}>
+  const { away, home } = sidesNow(g);
+  const won = winnerSide(g);
+  const team = (side: 'away' | 'home', tm: GameView['home'], s: number, o: number) => (
+    <span className={`tm${(!hide && s < o) || (won != null && won !== side) ? ' trail' : ''}`}>
       <TeamLogo team={tm} size={22} />
       {tm.rank ? <sup>{tm.rank}</sup> : null}
       <b>{tm.abbr}</b>
-      <s>{hide ? '' : s}</s>
+      <s>{hide || g.fightCard ? '' : s}</s>
     </span>
   );
   const tag = g.redZone ? 'Red zone' : g.breakState === 'break' ? 'Break' : null;
+  const state =
+    g.status === 'scheduled'
+      ? kickoffLabel(g.startsAt, c.snap.now)
+      : !g.fightCard
+        ? statusLine(g, tile, c.snap.now)
+        : g.status === 'in_progress'
+          ? g.clockLabel
+          : statusWord(g.status);
   return (
     <li className={`m-grow${c.selected.has(g.id) ? ' picked' : ''}`}>
       <button type="button" className="m-grow-teams" onClick={() => c.a.onDetails(g)}>
-        <span className="sr-only">Details for {short(g)}: </span>
+        <span className="sr-only">Details for {matchup(g)}: </span>
         <span className="m-grow-tms">
-          {team(g.away, g.awayScore, g.homeScore)}
-          {team(g.home, g.homeScore, g.awayScore)}
+          {team('away', away, g.awayScore, g.homeScore)}
+          {team('home', home, g.homeScore, g.awayScore)}
         </span>
         {tag && <span className={`m-tag${tag === 'Break' ? ' ghost' : ''}`}>{tag}</span>}
+        {/* A card's two names are the bout it is at, so the line says which card that is. */}
         <span className="m-grow-st">
-          {g.status === 'scheduled' ? kickoffLabel(g.startsAt, c.snap.now) : statusLine(g, tile, c.snap.now)}
+          {g.fightCard ? [state, matchup(g)].filter(Boolean).join(' · ') : state}
         </span>
       </button>
       <WatchButton g={g} c={c} />
@@ -278,13 +293,20 @@ export function GameMore({
     });
   }
   if (onToggleTeam)
-    for (const team of [g.away, g.home]) {
+    // A fighter who is not announced yet has no id. The rest of a card is on its page.
+    for (const team of [g.away, g.home].filter((t) => t.id)) {
       const sport = sportIdOf(g);
       const star = starred(c.favorites, sport, team.id);
       items.push({
         id: `star-${team.id}`,
         label: `Favorite ${team.name}`,
-        sub: star ? 'On · its games lead in Your teams' : 'Follow it in Your teams',
+        sub: g.fightCard
+          ? star
+            ? 'On · their cards lead in Your teams'
+            : 'Follow them in Your teams'
+          : star
+            ? 'On · its games lead in Your teams'
+            : 'Follow it in Your teams',
         icon: star ? 'starOn' : 'star',
         on: star,
         stay: true,
@@ -301,7 +323,7 @@ export function GameMore({
   return (
     <Sheet
       id="m-more"
-      title={`More for ${short(g)}`}
+      title={`More for ${matchup(g)}`}
       kicker={matchName(g)}
       onClose={onClose}
       className="m-insheet"

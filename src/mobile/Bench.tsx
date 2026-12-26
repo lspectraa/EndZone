@@ -53,7 +53,7 @@ export function Bench({
               )}
               <span className="m-brow-t">
                 <b>
-                  {r.game ? (
+                  {r.game && !r.game.fightCard ? (
                     <>
                       {r.game.away.abbr} <i>–</i> {r.game.home.abbr}
                     </>
@@ -61,7 +61,7 @@ export function Bench({
                     r.name
                   )}
                 </b>
-                <small>
+                <small className={r.game?.fightCard ? 'names' : undefined}>
                   {r.line.split(' · ').map((part, i, all) => (
                     <Fragment key={part}>
                       <span>{i < all.length - 1 ? `${part} ·` : part}</span>{' '}

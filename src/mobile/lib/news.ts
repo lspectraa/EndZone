@@ -59,6 +59,8 @@ export function newsSport(tab: SportTab): Sport | null {
       return 'soccer';
     case 'baseball':
       return 'baseball';
+    case 'mma':
+      return 'mma';
     default: {
       const never: never = tab;
       return never;

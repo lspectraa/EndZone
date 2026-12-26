@@ -3,6 +3,8 @@ import type { GameView } from '../../types';
 import { beforeStart, BEFORE_START, startsShort, startsText } from '../../lib/beforeStart';
 import { boardFor, showsOnBoard } from '../../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../../lib/favorites';
+import { starTeams } from '../../lib/fightCard';
+import { gameName as matchName } from '../../lib/format';
 import { padSkip } from '../../lib/input/focusNav';
 
 export interface OpenTile {
@@ -17,9 +19,7 @@ export interface OpenTile {
   inBreak?: boolean;
 }
 
-export function matchName(game: GameView): string {
-  return `${game.away.name} at ${game.home.name}`;
-}
+export { matchName };
 
 export function pausedLabel(status: GameView['status']): string | null {
   if (status === 'halftime') return 'Halftime · back when play resumes';
@@ -92,17 +92,22 @@ export function Star({
   sportId,
   on,
   onToggle,
+  padStop = false,
 }: {
   team: GameView['home'];
   sportId: string;
   on: boolean;
   onToggle?: (team: FavoriteTeam) => void;
+  /** A controller stops on it. Without this it doesn't, because the game's menu has the star too. */
+  padStop?: boolean;
 }) {
+  // A fighter who is not announced yet (ez-038).
+  if (!team.id) return null;
   return (
     <button
       type="button"
       className="hm-star"
-      {...padSkip}
+      {...(padStop ? null : padSkip)}
       aria-pressed={on}
       aria-label={`${on ? 'Unfavorite' : 'Favorite'} ${team.name}`}
       onClick={() => onToggle?.({ id: team.id, name: team.name, abbr: team.abbr, sport: sportId })}
@@ -181,7 +186,7 @@ export function gameForTeam(team: FavoriteTeam, games: readonly GameView[]): Gam
     if (!showsOnBoard(g)) return false;
     const sport = boardFor(g.sport).favoriteId;
     if (team.sport && sport !== team.sport) return false;
-    return g.away.id === team.id || g.home.id === team.id;
+    return starTeams(g).some((t) => t.id === team.id);
   });
 }
 

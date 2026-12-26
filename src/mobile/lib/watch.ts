@@ -1,5 +1,6 @@
 import { ADD_AT_START } from '../../lib/addAtStart';
 import { beforeStart, BEFORE_START, startsShort, startsText } from '../../lib/beforeStart';
+import { matchup } from '../../lib/format';
 import type { GameView, TileView } from '../../types';
 import { unplayable, UNPLAYABLE_TEXT, type Unplayable } from './view';
 
@@ -82,6 +83,8 @@ export const WATCH_TEXT = {
   finding: 'Finding…',
   addFeed: 'Add feed',
   boxScore: 'Box score',
+  /** An MMA card that is over: its page has every bout's. */
+  results: 'Results',
   details: 'Game details',
   detailsShort: 'Details',
   postponed: 'Postponed',
@@ -91,8 +94,9 @@ export const WATCH_TEXT = {
 } as const;
 
 export function watchWords(s: WatchState, g: GameView, now: number): WatchWords {
-  const game = `${g.away.abbr}–${g.home.abbr}`;
+  const game = matchup(g);
   const T = WATCH_TEXT;
+  const numbers = g.fightCard ? T.results : T.boxScore;
   switch (s.kind) {
     case 'watch': {
       const t = `T${s.tile + 1}`;
@@ -154,10 +158,10 @@ export function watchWords(s: WatchState, g: GameView, now: number): WatchWords 
       return s.final
         ? {
             icon: null,
-            main: T.boxScore,
+            main: numbers,
             sub: T.details,
-            wide: T.boxScore,
-            name: `${T.boxScore} for ${game}`,
+            wide: numbers,
+            name: `${numbers} for ${game}`,
           }
         : {
             icon: null,

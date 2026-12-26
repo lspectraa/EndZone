@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameView } from '../types';
-import { inningMark, wpPercents } from '../lib/format';
+import { sidesNow } from '../lib/fightCard';
+import { inningMark, matchup, wpPercents } from '../lib/format';
 import { safeLogoSrc } from '../lib/teamLogo';
 import { padSkip } from '../lib/input/focusNav';
 
@@ -53,19 +54,19 @@ function Inning({ g }: { g: GameView }) {
 function Item({ g, on }: { g: GameView; on: boolean }) {
   const off = g.breakState !== 'live' || g.status !== 'in_progress';
   const diamond = g.baseball != null && g.status === 'in_progress';
+  const { away, home } = sidesNow(g);
+  const side = (team: GameView['away'], score: number) => (
+    <span className="tk-t">
+      {safeLogoSrc(team.logo) ? <img src={safeLogoSrc(team.logo) ?? undefined} alt="" /> : null}
+      {team.rank ? <sup>{team.rank}</sup> : null}
+      {team.abbr} {g.fightCard ? null : <b>{g.scorePending ? '–' : score}</b>}
+    </span>
+  );
   return (
     <div className={`tk${on ? ' on' : ''}${off ? ' off' : ''}`}>
       <div className="tk-s">
-        <span className="tk-t">
-          {safeLogoSrc(g.away.logo) ? <img src={safeLogoSrc(g.away.logo) ?? undefined} alt="" /> : null}
-          {g.away.rank ? <sup>{g.away.rank}</sup> : null}
-          {g.away.abbr} <b>{g.scorePending ? '–' : g.awayScore}</b>
-        </span>
-        <span className="tk-t">
-          {safeLogoSrc(g.home.logo) ? <img src={safeLogoSrc(g.home.logo) ?? undefined} alt="" /> : null}
-          {g.home.rank ? <sup>{g.home.rank}</sup> : null}
-          {g.home.abbr} <b>{g.scorePending ? '–' : g.homeScore}</b>
-        </span>
+        {side(away, g.awayScore)}
+        {side(home, g.homeScore)}
       </div>
       <div className="tk-m">
         {diamond ? <Inning g={g} /> : <span className="tk-q">{g.clockLabel}</span>}
@@ -78,7 +79,8 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
         )}
         {g.breakState !== 'final' && g.status === 'postponed' && <em className="tk-b">Postponed</em>}
         {g.breakState === 'likely_break' && <em className="tk-l">Likely break</em>}
-        {!diamond && !g.scorePending && <span>{g.situationLabel}</span>}
+        {/* A card's situation is the two names already here. Its own name says which card it is. */}
+        {!diamond && !g.scorePending && <span>{g.fightCard ? matchup(g) : g.situationLabel}</span>}
       </div>
       <div className="tk-w">
         <WinProbBar g={g} />

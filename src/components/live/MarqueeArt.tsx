@@ -3,6 +3,7 @@ import { kickoffLabel } from '../../lib/format';
 import { clockParts, dayPill, finalExtra, leagueTag } from '../../lib/thumb/copy';
 import { paintGame, type ThumbPaint } from '../../lib/thumb/paint';
 import { statusClass, statusWord } from './bits';
+import { CardSlot } from './FightCard';
 import { GameThumb } from './GameThumb';
 
 type MarqueeArtProps = {
@@ -41,8 +42,9 @@ export function MarqueeArt(props: MarqueeArtProps) {
   const extra = finalExtra(game);
   const dh = game.baseball?.doubleheaderGame;
   // A finished game already wears a Final chip. The clock would only repeat it,
-  // unless the game went long ("Final / OT") or is one game of a doubleheader.
-  const label = over ? extra : upcoming ? '' : game.clockLabel;
+  // unless the game went long ("Final / OT") or is one game of a doubleheader. An MMA card has its
+  // round and clock where the scores go.
+  const label = over ? extra : upcoming || game.fightCard ? '' : game.clockLabel;
   // On the phone a paused game's status says it all, and a long game wears one pill ("Final / OT").
   const quiet = phone && game.status !== 'in_progress';
   const { period: clock, time } = quiet
@@ -80,6 +82,8 @@ export function MarqueeArt(props: MarqueeArtProps) {
             >
               {kickoffLabel(game.startsAt, now)}
             </time>
+          ) : game.fightCard ? (
+            <CardSlot game={game} className="mq-bout" />
           ) : (
             <>
               <Score side="l" n={game.awayScore} other={game.homeScore} hide={hide} lose={over && !hide} />

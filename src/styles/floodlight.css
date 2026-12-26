@@ -1657,6 +1657,9 @@
   color: inherit;
   text-align: left;
 }
+.grow .at {
+  color: var(--mut);
+}
 .live-open {
   margin-left: auto;
   background: none;
@@ -2535,6 +2538,34 @@ html.ez-pad .gc.marquee:focus {
     1px -1px 0 #000,
     -1px 1px 0 #000,
     1px 1px 0 #000;
+}
+/* An MMA card (ez-038): the round and the clock where the scores go, over whose bout it is. */
+.mq-bout {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  left: 10px;
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  color: var(--ink);
+  text-align: center;
+  text-shadow:
+    -1px -1px 0 var(--black-plate),
+    1px -1px 0 var(--black-plate),
+    -1px 1px 0 var(--black-plate),
+    1px 1px 0 var(--black-plate),
+    0 0 6px var(--black-plate);
+}
+.mq-bout b {
+  font: 800 28px/0.95 var(--f-disp);
+  font-variant-numeric: tabular-nums;
+}
+.mq-bout span {
+  overflow: hidden;
+  font: 700 12px/1.25 var(--f-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mq-info {
   display: grid;

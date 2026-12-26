@@ -64,7 +64,7 @@ describe('sport tabs', () => {
   });
 
   it('follows favorite sports and extra scoreboards, and every board until a sport is picked', () => {
-    expect(followedTabs([], [])).toEqual(['pfb', 'pbb', 'baseball', 'hockey', 'cfb', 'cbb', 'soccer']);
+    expect(followedTabs([], [])).toEqual(['pfb', 'pbb', 'baseball', 'hockey', 'cfb', 'cbb', 'soccer', 'mma']);
     expect(followedTabs([], [{ sport: 'hockey' }])).toEqual([
       'pfb',
       'pbb',
@@ -73,6 +73,7 @@ describe('sport tabs', () => {
       'cfb',
       'cbb',
       'soccer',
+      'mma',
     ]);
     // Picked sports replace the default college board: no "off-season" CFB strip for a board
     // that isn't polled.
@@ -82,6 +83,7 @@ describe('sport tabs', () => {
       'hockey',
     ]);
     expect(followedTabs(['hockey', 'college_football'], [])).toEqual(['hockey', 'cfb']);
+    expect(followedTabs(['hockey', 'mma'], [])).toEqual(['hockey', 'mma']);
   });
 
   it('lists only leagues with games today on the chips', () => {

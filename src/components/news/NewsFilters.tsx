@@ -165,7 +165,8 @@ function tabForSport(sport: Sport): SportTab {
     case 'soccer':
       return 'soccer';
     case 'baseball':
-      return 'baseball';
+    case 'mma':
+      return sport;
     default: {
       const never: never = sport;
       return never;

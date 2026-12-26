@@ -1198,6 +1198,10 @@ button.m-mvbar-o::after {
 .m-brow-t small > span {
   white-space: nowrap;
 }
+/* The two fighters of an MMA card can be longer than the line (ez-038). */
+.m-brow-t small.names > span {
+  white-space: normal;
+}
 .m-brow-t em {
   color: var(--amber);
   font: 700 10.5px/1.2 var(--f-num);
@@ -1506,6 +1510,26 @@ button.m-mvbar-o::after {
 .m-bug .tm.trail s {
   opacity: 0.7;
 }
+/* An MMA card's bug (ez-038) has names and no scores, as on the desktop. */
+.m-bug[data-card] .tm {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--c) 55%, var(--black-plate)),
+    color-mix(in srgb, var(--c) 35%, var(--black-plate))
+  );
+}
+.m-bug[data-card] :is(.tm b, .clk) {
+  text-transform: uppercase;
+}
+.m-bug[data-card] .tm.trail b {
+  color: var(--mut);
+}
+.m-bug .won {
+  padding: 2px 4px;
+  background: var(--paper);
+  color: var(--on-paper);
+  font: 800 9px/1 var(--f-num);
+}
 .m-bug .clk {
   margin-left: -5px;
   padding: 0 9px 0 12px;
@@ -1546,6 +1570,15 @@ button.m-mvbar-o::after {
 }
 .m-bug .dd {
   order: 2;
+}
+/* Two names take the line, so a card's clock starts the next one, with the kind of bout after it. */
+.m-bug[data-card] .clk {
+  order: 2;
+  margin-left: 0;
+}
+.m-bug[data-card] .dd {
+  height: var(--bh);
+  margin-left: -5px;
 }
 
 /* audio chip (top right) */
@@ -2273,6 +2306,10 @@ button.m-mvbar-o::after {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* An MMA card's round and clock, or who won (ez-038). */
+.m-phero .big.bout {
+  font-size: 32px;
+}
 .m-phero .big i {
   color: var(--m-mut);
   font-size: 30px;
@@ -2845,6 +2882,14 @@ button.m-mvbar-o::after {
   color: var(--m-mut);
   font: 700 13px/1.2 var(--f-ui);
 }
+/* An MMA card that is on: its round and clock (ez-038). */
+.m-hero.billboard .bb-bout {
+  margin: 0;
+  color: var(--ink);
+  font: italic 800 40px/0.95 var(--f-head);
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+}
 .m-hero-tags {
   display: flex;
   align-items: center;
@@ -3087,6 +3132,19 @@ button.m-mvbar-o::after {
 .m-tv .mq-sc.r {
   right: 5px;
   left: auto;
+}
+/* An MMA card (ez-038): the round and the clock, over whose bout it is. */
+.m-tv .mq-bout {
+  right: 6px;
+  bottom: 5px;
+  left: 6px;
+  gap: 1px;
+}
+.m-tv .mq-bout b {
+  font: italic 800 22px/1 var(--f-head);
+}
+.m-tv .mq-bout span {
+  font: 700 10.5px/1.25 var(--f-ui);
 }
 .mq-time {
   position: absolute;

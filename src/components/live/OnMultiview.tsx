@@ -1,4 +1,6 @@
 import type { GameView } from '../../types';
+import { sidesNow, slotLine, versus } from '../../lib/fightCard';
+import { matchup } from '../../lib/format';
 import { TeamLogo } from '../TeamLogo';
 import { Score, matchName, teamVars, type OpenTile } from './bits';
 
@@ -35,6 +37,7 @@ export function OnMultiview({
                 .filter(Boolean)
                 .join(', ');
               const hide = !!game?.scorePending;
+              const sides = game ? sidesNow(game) : null;
               return (
                 <li key={t.index}>
                   <button
@@ -53,15 +56,17 @@ export function OnMultiview({
                       </span>
                       {t.audible ? <span className="aud">Audio</span> : null}
                       {t.inBreak ? <span className="b">Break</span> : null}
-                      {game ? (
+                      {game && sides ? (
                         <span className="logos">
-                          <TeamLogo team={game.away} size={30} />
-                          <i>at</i>
-                          <TeamLogo team={game.home} size={30} />
+                          <TeamLogo team={sides.away} size={30} />
+                          <i>{versus(game)}</i>
+                          <TeamLogo team={sides.home} size={30} />
                         </span>
                       ) : null}
                       <span className="lbl">
-                        {game ? (
+                        {game?.fightCard ? (
+                          slotLine(game) || matchup(game)
+                        ) : game ? (
                           <>
                             {game.away.abbr} <Score n={game.awayScore} pending={hide} /> · {game.home.abbr}{' '}
                             <Score n={game.homeScore} pending={hide} />

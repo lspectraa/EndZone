@@ -101,6 +101,7 @@ const SPORT_LEAGUE: Readonly<Record<string, LeagueTab>> = {
   hockey: 'hockey',
   baseball: 'baseball',
   soccer: 'soccer',
+  mma: 'mma',
 };
 
 /** The short league tag beside a sport in setup ("NFL"); none for a Limited sport. */

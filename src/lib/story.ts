@@ -1,4 +1,6 @@
 import type { GameView } from '../types';
+import { boutKind, boutNow, cardProgress, CARD_TEXT, lastResult, slotLine } from './fightCard';
+import { gameName } from './format';
 import { themeFor } from './sportTheme';
 
 export interface StoryLine {
@@ -37,7 +39,21 @@ function statLine(g: GameView): string | null {
 /** One stat line for the story card. No wording that is not a number from the feed. */
 export function storyFor(g: GameView): StoryLine {
   if (g.scorePending) {
-    return { head: g.clockLabel || 'Live', line: g.situationLabel, stat: null };
+    return {
+      head: g.clockLabel || 'Live',
+      line: g.fightCard ? CARD_TEXT.hidden : g.situationLabel,
+      stat: null,
+    };
+  }
+  // An MMA card has no score: its bout, how far along the card is, and the last result.
+  if (g.fightCard) {
+    const bout = boutNow(g);
+    if (g.status === 'final' || !bout) return { head: slotLine(g), line: gameName(g), stat: null };
+    return {
+      head: slotLine(g),
+      line: [cardProgress(g), boutKind(bout)].filter(Boolean).join(' · '),
+      stat: lastResult(g),
+    };
   }
   const clk = clkShort(g);
   const stat = statLine(g);

@@ -5,6 +5,7 @@ import { ADD_AT_START } from '../../lib/addAtStart';
 import { BACK } from '../../lib/backStack';
 import { beforeStart, startsText } from '../../lib/beforeStart';
 import { directorScoreFor } from '../../lib/directorScore';
+import type { FavoriteTeam } from '../../lib/favorites';
 import {
   boardStats,
   cardsOf,
@@ -22,6 +23,7 @@ import { Dialog } from '../Dialog';
 import { CloseIcon, PlayIcon, StarIcon } from '../icons';
 import { matchName, teamVars } from './bits';
 import { DirectorScore } from './DirectorScore';
+import { cardSections } from './FightCard';
 import { MatchHead } from './MatchHead';
 import { LeaderRows, MatchCard, PageSection, StatBars } from './MatchupSections';
 import { LineScore, StoryCard, Timeline } from './PageNumbers';
@@ -67,7 +69,7 @@ function numbersOf(game: GameView, detail: GameDetail | null): { left: ReactNode
 /**
  * The game page (ez-023, ez-032), opened from any game on Live: the whole window, with a centered
  * desk. Before the start it is the matchup; once the game is on or over, its numbers come first.
- * Watch waits for the scheduled start (ez-035).
+ * Watch waits for the scheduled start (ez-035). An MMA card has its bouts instead of both (ez-038).
  */
 export function GameSheet({
   game,
@@ -86,6 +88,8 @@ export function GameSheet({
   detailRev = 0,
   held = null,
   headlines = [],
+  favorites = [],
+  onToggleTeam,
   now = Date.now(),
   bar,
 }: {
@@ -109,6 +113,9 @@ export function GameSheet({
   /** What the page behind already has for this game, until this one's own answer. */
   held?: GameDetail | null;
   headlines?: readonly NewsCard[];
+  /** For the stars beside the fighters on a card. */
+  favorites?: readonly FavoriteTeam[];
+  onToggleTeam?: (team: FavoriteTeam) => void;
   now?: number;
   /** The app's top bar. Without one the page has a plain bar with its own controls. */
   bar?: PageBar;
@@ -116,7 +123,7 @@ export function GameSheet({
   const detail = useGameDetail(bridge, game.id, detailRev) ?? held;
   const phase = phaseOf(game);
   const early = beforeStart(game, now);
-  const place = placeOf(detail);
+  const place = game.fightCard ? game.fightCard.venue : placeOf(detail);
   // Where the focus starts: the first button that does something, or the way back when none does.
   // Fixed at the open, so a start time passing doesn't move it.
   const [focusFirst] = useState(() =>
@@ -224,7 +231,13 @@ export function GameSheet({
               ) : null}
             </div>
           </div>
-          {phase === 'pregame' ? (
+          {game.fightCard ? (
+            <Bouts
+              sections={cardSections(game, now, { favorites, onToggleTeam })}
+              director={director}
+              story={story}
+            />
+          ) : phase === 'pregame' ? (
             <Pregame parts={parts} card={card} director={director} story={story} />
           ) : (
             <Played
@@ -248,6 +261,26 @@ interface BodyProps {
   card: (part: MatchupPart) => ReactNode;
   director: ReactNode;
   story: ReactNode;
+}
+
+/** An MMA card: the main card on the left, the prelims beside it, and the rest under them. */
+function Bouts({
+  sections: [main, ...prelims],
+  director,
+  story,
+}: Pick<BodyProps, 'director' | 'story'> & { sections: ReactNode[] }) {
+  return (
+    <div className="fc-page">
+      <div className="gp-col">
+        {main}
+        {prelims.length > 0 ? director : null}
+      </div>
+      <div className="gp-col">
+        {prelims.length > 0 ? prelims : director}
+        {story}
+      </div>
+    </div>
+  );
 }
 
 const PREGAME_MAIN: readonly MatchupPart[] = ['form', 'stats', 'leaders'];

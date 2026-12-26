@@ -1,6 +1,7 @@
 import type { GameView } from '../types';
 import { showsOnBoard, boardFor } from './boards';
 import type { FavoriteTeam } from './favorites';
+import { starTeams } from './fightCard';
 import { STATUS_CHIP_FILTERS_HERO } from './liveConfig';
 import { tabFor, type SportTab } from './sportTabs';
 
@@ -28,11 +29,11 @@ export function groupGames(games: readonly GameView[]): GameGroups {
 
 /**
  * Same match as the desktop Home: the team's board id, plus teams saved before sports existed
- * (sport "").
+ * (sport ""). A card is a favorite's when they are in any of its bouts.
  */
 export function isFavoriteGame(g: GameView, favorites: readonly FavoriteTeam[]): boolean {
   const sport = boardFor(g.sport).favoriteId;
-  const ids = new Set([g.home.id, g.away.id]);
+  const ids = new Set(starTeams(g).map((t) => t.id));
   return favorites.some((f) => ids.has(f.id) && (f.sport === sport || f.sport === ''));
 }
 

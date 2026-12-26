@@ -1,5 +1,6 @@
 /** Lines drawn on and under a marquee card. Numbers come from the scoreboard only. */
 import type { GameView, Sport } from '../../types';
+import { cardProgress, CARD_TEXT } from '../fightCard';
 import { kickoffLabel } from '../format';
 import { LEAGUE_FALLBACK_NAMES, LEAGUE_SHORT_NAMES } from '../liveConfig';
 import { gameReason } from '../recommend';
@@ -34,6 +35,9 @@ function regulation(sport: Sport | undefined): number {
       return 2;
     case 'baseball':
       return 9;
+    // Rounds, and no bout goes past its last one.
+    case 'mma':
+      return 5;
     case 'basketball':
     case 'college_football':
     case 'pro_football':
@@ -88,8 +92,10 @@ export function cardLine(game: GameView, now = Date.now()): CardLine {
     const tonight = dayPill(game.startsAt, now) === 'Tonight';
     return { reason: '', rest: tonight ? 'Tonight' : '', time: when };
   }
+  if (game.fightCard && game.status === 'intermission')
+    return { reason: '', rest: `Intermission · ${CARD_TEXT.back}` };
   const paused = pausedLine(game.status);
   if (paused) return { reason: '', rest: paused };
   const reason = gameReason(game);
-  return { reason, rest: '' };
+  return { reason, rest: cardProgress(game) };
 }

@@ -1,5 +1,6 @@
 import type { GameView, RosterTeam } from '../types';
 import { boardFor } from './boards';
+import { starTeams } from './fightCard';
 
 /** A team the user starred. Names come from the live feed or from what they typed. */
 export interface FavoriteTeam {
@@ -47,7 +48,7 @@ export interface TeamGroup {
   teams: FavoriteTeam[];
 }
 
-/** Teams on the current scoreboard, one group per sport. */
+/** Teams on the current scoreboard, one group per sport. MMA's are the fighters on its cards. */
 export function teamsFromGames(games: GameView[]): TeamGroup[] {
   const map = new Map<string, TeamGroup>();
   for (const game of games) {
@@ -61,7 +62,7 @@ export function teamsFromGames(games: GameView[]): TeamGroup[] {
       };
       map.set(board.favoriteId, group);
     }
-    for (const team of [game.away, game.home]) {
+    for (const team of starTeams(game)) {
       if (group.teams.some((t) => t.id === team.id)) continue;
       group.teams.push({
         id: team.id,
@@ -169,11 +170,7 @@ const STATE_TAGS: ReadonlyArray<readonly [string, string]> = [
   ['wv', 'wv'],
 ];
 
-const COLLEGE_SPORTS = new Set([
-  'college_football',
-  'college_basketball',
-  'womens_college_basketball',
-]);
+const COLLEGE_SPORTS = new Set(['college_football', 'college_basketball', 'womens_college_basketball']);
 
 function wordsOf(text: string): string[] {
   return text
@@ -207,11 +204,7 @@ function teamBase(team: FavoriteTeam): string {
 }
 
 /** A search matches the name, the abbreviation, or a state tag the feed leaves off Miami. */
-export function teamMatchesQuery(
-  team: FavoriteTeam,
-  query: string,
-  slate: readonly FavoriteTeam[],
-): boolean {
+export function teamMatchesQuery(team: FavoriteTeam, query: string, slate: readonly FavoriteTeam[]): boolean {
   const words = wordsOf(query);
   if (words.length === 0) return false;
   const hay = `${team.name} ${team.abbr}`.toLowerCase();
@@ -224,13 +217,9 @@ export function teamMatchesQuery(
     if (have) return have === tag;
     if (!COLLEGE_SPORTS.has(team.sport)) return false;
     const owned = slate.some(
-      (other) =>
-        other.id !== team.id && teamBase(other) === teamBase(team) && teamCampusTag(other) === tag,
+      (other) => other.id !== team.id && teamBase(other) === teamBase(team) && teamCampusTag(other) === tag,
     );
-    return (
-      !owned &&
-      words.some((other) => other !== w && (tokens.includes(other) || hay.includes(other)))
-    );
+    return !owned && words.some((other) => other !== w && (tokens.includes(other) || hay.includes(other)));
   });
 }
 

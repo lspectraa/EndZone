@@ -93,6 +93,7 @@ const SPORT_GLYPH: Record<Sport, string> = {
   baseball: 'MLB',
   college_basketball: 'NCAAB',
   soccer: 'EPL',
+  mma: 'MMA',
 };
 
 export function sportGlyph(sport: Sport | null): string {

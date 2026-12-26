@@ -1,10 +1,15 @@
 import type { GameView, Sport } from '../types';
+import { cardReason } from './fightCard';
+import { gameName } from './format';
 
 /** Below this a game is a rout, and it leads only by its place in the core's order. */
 const FLOOR = 24;
 
-/** Points that count as one score. Baseball, hockey and soccer treat a single run or goal that way. */
-function oneScore(sport: Sport | undefined): number {
+/**
+ * Points that count as one score. Baseball, hockey and soccer treat a single run or goal that way.
+ * An MMA card has no score (`cardReason`, `interest`).
+ */
+function oneScore(sport: Exclude<Sport, 'mma'> | undefined): number {
   switch (sport) {
     case 'basketball':
     case 'college_basketball':
@@ -28,6 +33,8 @@ function isLate(game: GameView): boolean {
   switch (game.sport) {
     case 'baseball':
       return game.period >= 7;
+    case 'mma':
+      return false;
     case 'hockey':
       return game.period >= 3;
     case 'basketball':
@@ -78,11 +85,14 @@ function reasonFor(game: GameView, margin: number, unit: number): string {
 
 /** The short reason for one game, from the scoreboard only. */
 export function gameReason(game: GameView): string {
+  if (game.sport === 'mma') return cardReason(game);
   const margin = Math.abs(game.awayScore - game.homeScore);
   return reasonFor(game, margin, oneScore(game.sport));
 }
 
 function interest(game: GameView): number {
+  // No score to be close: with no place from the core, a card leads only when nothing else does.
+  if (game.sport === 'mma') return FLOOR;
   const unit = oneScore(game.sport);
   const margin = Math.abs(game.awayScore - game.homeScore);
   return closeness(margin, unit) + rankBonus(game);
@@ -136,9 +146,10 @@ export function breakNotice(games: GameView[]): string | null {
   }
   const game = paused[0];
   if (!game) return null;
-  const name = `${game.away.name} at ${game.home.name}`;
+  const name = gameName(game);
   if (game.status === 'halftime') {
     return `${name} is at halftime. It will open muted until the second half.`;
   }
+  if (game.fightCard) return `${name} is between bouts. It will open muted until the next one starts.`;
   return `${name} is in an intermission. It will open muted until play resumes.`;
 }

@@ -71,6 +71,7 @@ describe('first-run setup', () => {
       'NCAA Football',
       "NCAA Men's Basketball",
       'Premier League',
+      'MMA',
     ]);
     // Only the picked sports are polled, so the other boards aren't added to them.
     expect(livePreview(['soccer', 'hockey', 'pro_basketball', 'softball'])).toEqual([
@@ -80,6 +81,7 @@ describe('first-run setup', () => {
       'Premier League',
     ]);
     expect(livePreview(['hockey', 'college_football'])).toEqual(['★ Your teams', 'NHL', 'NCAA Football']);
+    expect(livePreview(['mma'])).toEqual(['★ Your teams', 'MMA']);
     // A pick with no league on Home yet: no board for it, and no default board either.
     expect(livePreview(['softball'])).toEqual(['★ Your teams']);
   });

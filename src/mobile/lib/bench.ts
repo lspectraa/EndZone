@@ -1,4 +1,5 @@
 import { beforeStart } from '../../lib/beforeStart';
+import { slotLine } from '../../lib/fightCard';
 import type { GameView, SlotCandidate, TileView, UiSnapshot } from '../../types';
 import { gameFor, stateLine, tileName } from './view';
 
@@ -36,6 +37,9 @@ function tagFor(c: SlotCandidate, t: TileView, g: GameView | undefined): BenchTa
 function lineFor(t: TileView, g: GameView | undefined, now: number): string {
   const state = stateLine(g, t, now);
   if (!g || beforeStart(g, now)) return state;
+  // An MMA card's bout, or how its main event ended, in the place of a score.
+  if (g.fightCard)
+    return [state, g.status === 'final' ? slotLine(g) : g.situationLabel].filter(Boolean).join(' · ');
   const score =
     g.status === 'scheduled' || g.status === 'postponed' || g.scorePending
       ? null

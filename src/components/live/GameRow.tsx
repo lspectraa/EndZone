@@ -2,6 +2,8 @@ import type { GameView } from '../../types';
 import { ADD_AT_START } from '../../lib/addAtStart';
 import { beforeStart } from '../../lib/beforeStart';
 import type { FavoriteTeam } from '../../lib/favorites';
+import { cardSlot, sidesNow, versus } from '../../lib/fightCard';
+import { matchup } from '../../lib/format';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { SelectMark } from '../Hero';
 import { TeamLogo } from '../TeamLogo';
@@ -50,6 +52,8 @@ export function GameRow({
   startAdds?: StartAdds | null;
 }) {
   const title = matchName(game);
+  const { away, home } = sidesNow(game);
+  const slot = cardSlot(game);
   const hide = !!game.scorePending;
   const over = game.status === 'final' || game.status === 'postponed';
   const upcoming = game.status === 'scheduled';
@@ -75,14 +79,22 @@ export function GameRow({
   return (
     <div role="row" className="grow" style={teamVars(game)} {...menuProps(build)}>
       <button type="button" aria-label={`Open ${title}`} onClick={() => onOpen(game)}>
-        <TeamLogo team={game.away} size={22} />
-        <span>{game.away.abbr}</span>
-        <Score n={game.awayScore} pending={hide} />
-        <span aria-hidden="true">–</span>
-        <Score n={game.homeScore} pending={hide} />
-        <span>{game.home.abbr}</span>
-        <TeamLogo team={game.home} size={22} />
+        <TeamLogo team={away} size={22} />
+        <span>{away.abbr}</span>
+        {slot ? (
+          <span className="at">{versus(game)}</span>
+        ) : (
+          <>
+            <Score n={game.awayScore} pending={hide} />
+            <span aria-hidden="true">–</span>
+            <Score n={game.homeScore} pending={hide} />
+          </>
+        )}
+        <span>{home.abbr}</span>
+        <TeamLogo team={home} size={22} />
+        {slot?.lead ? <span>{slot.lead}</span> : null}
         <small>{statusWord(game.status)}</small>
+        {slot ? <small>{matchup(game)}</small> : null}
         {atStart?.on ? <small className="mq-start">{ADD_AT_START.tag}</small> : null}
       </button>
       <span>

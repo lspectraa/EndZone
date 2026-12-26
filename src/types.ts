@@ -41,6 +41,13 @@ export type ReasonId =
   | 'no_hitter'
   // P8 close and late
   | 'close_late'
+  // MMA (ez-038): one per bout, the strongest signal it has
+  | 'knockdown'
+  | 'championship_rounds'
+  | 'title_fight'
+  | 'main_event'
+  | 'fight_on'
+  | 'walkouts'
   // P9 context
   | 'upset'
   | 'ranked'
@@ -65,6 +72,7 @@ export type Stoppage =
   | 'review'
   | 'weather_delay'
   | 'media_timeout'
+  | 'between_bouts'
   | 'unknown';
 export type EngineMode = 'demo' | 'live' | 'replay';
 export type ToastKind = 'switch' | 'suggestion' | 'info';
@@ -139,6 +147,81 @@ export interface GameView {
    * clock are stuck. It is not offered as a game to watch. Absent when false and on older snapshots.
    */
   offBoard?: boolean;
+  /**
+   * MMA: the card's bouts. One card is one game, with its main event's two fighters as `away` and
+   * `home`, and it never has a score. Absent for other sports. Read it through `lib/fightCard.ts`.
+   */
+  fightCard?: FightCard | null;
+}
+
+/** An MMA card (core `fight.rs`). */
+export interface FightCard {
+  promotion: 'ufc' | 'pfl';
+  /** "UFC Fight Night: Rodriguez vs. Garcia". */
+  name: string;
+  /** "UFC Fight Night", "UFC 336". */
+  shortName: string;
+  /** "American Airlines Center · Dallas, TX". */
+  venue?: string;
+  /** In the order they are fought: the main event is last. */
+  bouts: Bout[];
+  /**
+   * The place in `bouts` of the bout the card is at: the one that is on, else the next one, else (all
+   * over) the main event. Absent until the stream has caught up with the feed.
+   */
+  at?: number;
+}
+
+export type CardSegment = 'early_prelims' | 'prelims' | 'main';
+
+/**
+ * Where a bout is. `walkouts`: the fighters are coming out. `between_rounds` is also the wait for the
+ * judges after the last round.
+ */
+export type BoutPhase = 'scheduled' | 'walkouts' | 'in_round' | 'between_rounds' | 'over' | 'called_off';
+
+export interface Bout {
+  id: string;
+  segment: CardSegment;
+  billing?: 'main' | 'co_main';
+  fighters: [Fighter, Fighter];
+  /** "Lightweight". */
+  weight?: string;
+  /** Rounds scheduled. */
+  rounds: number;
+  /** A belt is on the line, as far as the feed shows it. */
+  title?: boolean;
+  /** The start of its part of the card, unix milliseconds. The feed has no time for one bout. */
+  startsAt?: number;
+  phase: BoutPhase;
+  /** The round that is on, or the last one. 0 before the first. */
+  round: number;
+  /** Seconds left in the round. 0 unless one is on. */
+  clockSecs: number;
+  result?: BoutResult;
+}
+
+/** An official result. */
+export interface BoutResult {
+  /** The winner's place in `fighters`. Absent for a draw or a no contest: the feed does not say which. */
+  winner?: number;
+  /** Absent when the feed did not say, which is most PFL bouts. */
+  method?: 'submission' | 'knockout' | 'decision';
+  round: number;
+  /** Seconds into that round. */
+  atSecs: number;
+}
+
+export interface Fighter {
+  /** What a starred fighter is saved under. Empty: not announced. */
+  id: string;
+  name: string;
+  /** The whole name when the feed has only one. */
+  lastName: string;
+  /** "37-12-0": wins, losses, draws. */
+  record?: string;
+  country?: string;
+  flag?: string;
 }
 
 /** Optional situation numbers. Each field is shown only when the feed sent it. */
@@ -165,7 +248,9 @@ export type Sport =
   | 'basketball'
   | 'baseball'
   | 'college_basketball'
-  | 'soccer';
+  | 'soccer'
+  /** UFC and PFL cards (`GameView.fightCard`). */
+  | 'mma';
 
 /** A team from the league list, including one with no game on this date. */
 export interface RosterTeam {

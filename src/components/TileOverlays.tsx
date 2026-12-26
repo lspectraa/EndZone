@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { GameView, TileView } from '../types';
+import { cardSlot, CARD_TEXT, sidesNow, slotLine, winnerSide } from '../lib/fightCard';
 import { finalSideFit } from '../lib/finalFit';
 import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
-import { mmss } from '../lib/format';
+import { gameName, mmss } from '../lib/format';
 import { breakKind, BREAK_KINDS, meterSegments, secondsInBreak, type TileSize } from '../lib/multiview';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
@@ -44,7 +45,8 @@ export function BreakLowerThird(p: LowerThirdProps) {
         <div className="slab">
           <span className="stripe" aria-hidden="true" />
           <Heading lines={compact ? k.short : k.long} label={k.long} as="h3" run={0} className="ttl" />
-          {!compact && g && (
+          {!compact && g?.fightCard && <NextBout g={g} />}
+          {!compact && g && !g.fightCard && (
             <div
               className="held"
               role="img"
@@ -79,6 +81,22 @@ export function BreakLowerThird(p: LowerThirdProps) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Between bouts an MMA card has no score to hold. Who fights next is here instead (ez-038). */
+function NextBout({ g }: { g: GameView }) {
+  const next = slotLine(g);
+  if (!next) return null;
+  const { away, home } = sidesNow(g);
+  return (
+    <div className="held next" role="img" aria-label={next}>
+      <TeamLogo team={away} size={22} />
+      <b>{away.abbr}</b>
+      <i>{CARD_TEXT.versus}</i>
+      <b>{home.abbr}</b>
+      <TeamLogo team={home} size={22} />
     </div>
   );
 }
@@ -133,10 +151,11 @@ function FinalSide(p: {
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({ name: p.showName, score: true });
-  const team = p.game[p.which];
+  const team = sidesNow(p.game)[p.which];
   const score = p.which === 'away' ? p.game.awayScore : p.game.homeScore;
   const other = p.which === 'away' ? p.game.homeScore : p.game.awayScore;
-  const win = !p.hidden && score > other;
+  const card = p.game.fightCard != null;
+  const win = !p.hidden && (card ? winnerSide(p.game) === p.which : score > other);
 
   useLayoutEffect(() => {
     const side = ref.current;
@@ -147,9 +166,10 @@ function FinalSide(p: {
       const gap = Number.parseFloat(getComputedStyle(side).columnGap);
       const next = finalSideFit(
         side.clientWidth,
-        side.querySelector<HTMLElement>('.lg')?.offsetWidth ?? 0,
+        // A fighter's name is under the flag and has the side to itself.
+        card ? 0 : (side.querySelector<HTMLElement>('.lg')?.offsetWidth ?? 0),
         intrinsicWidth(side.querySelector('.sc')),
-        Number.isFinite(gap) ? gap : 0,
+        card || !Number.isFinite(gap) ? 0 : gap,
         p.showName ? intrinsicWidth(side.querySelector('.nm')) : 0,
       );
       const name = p.showName && next.name;
@@ -169,26 +189,28 @@ function FinalSide(p: {
       cancelled = true;
       ro?.disconnect();
     };
-  }, [p.showName, p.hidden, score, team.name, team.shortName, win]);
+  }, [p.showName, p.hidden, score, team.name, team.shortName, win, card]);
 
   return (
     <div
       ref={ref}
-      className={`fside ${p.which === 'away' ? 'a' : 'h'} ${p.hidden ? '' : win ? 'win' : 'lose'}`}
+      className={`fside ${p.which === 'away' ? 'a' : 'h'}${card ? ' card' : ''} ${p.hidden ? '' : win ? 'win' : 'lose'}`}
     >
       <TeamLogo team={team} size={p.logoSize} sticker />
       {p.showName && (
         <div className={`nm${fit.name ? '' : ' off'}`} aria-hidden={fit.name ? undefined : true}>
           <b>
             {win ? <span className="w">W</span> : null}
-            {team.name}
+            {card ? team.shortName : team.name}
           </b>
-          {team.shortName ? <small>{team.shortName}</small> : null}
+          {team.shortName && !card ? <small>{team.shortName}</small> : null}
         </div>
       )}
-      <span className={`sc${fit.score ? '' : ' off'}`} aria-hidden={fit.score ? undefined : true}>
-        {p.hidden ? '–' : score}
-      </span>
+      {card ? null : (
+        <span className={`sc${fit.score ? '' : ' off'}`} aria-hidden={fit.score ? undefined : true}>
+          {p.hidden ? '–' : score}
+        </span>
+      )}
     </div>
   );
 }
@@ -217,16 +239,18 @@ export function FinalCard(p: FinalProps) {
   const postponed = g?.status === 'postponed';
   const title = postponed ? 'Postponed' : 'Final';
   const logoSize = p.size.short ? 34 : p.size.compact ? 44 : 84;
-  const margin =
-    g && !hidden && g.awayScore !== g.homeScore
-      ? `${g.awayScore > g.homeScore ? g.away.abbr : g.home.abbr} by ${Math.abs(g.awayScore - g.homeScore)}`
-      : hidden
-        ? 'result hidden'
+  const margin = hidden
+    ? 'result hidden'
+    : g?.fightCard
+      ? (cardSlot(g)?.lead ?? '')
+      : g && g.awayScore !== g.homeScore
+        ? `${g.awayScore > g.homeScore ? g.away.abbr : g.home.abbr} by ${Math.abs(g.awayScore - g.homeScore)}`
         : '';
+  const result = g?.fightCard
+    ? [gameName(g), slotLine(g)].filter(Boolean).join(', ')
+    : g && `${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`;
   const label = g
-    ? `Tile ${p.tile.index + 1} ${title.toLowerCase()}: ${
-        hidden ? 'result hidden' : `${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`
-      }`
+    ? `Tile ${p.tile.index + 1} ${title.toLowerCase()}: ${hidden ? 'result hidden' : result}`
     : `Tile ${p.tile.index + 1} ${title.toLowerCase()}`;
   const style = g
     ? ({ ['--a' as string]: g.away.color, ['--h' as string]: g.home.color } as React.CSSProperties)
@@ -334,4 +358,3 @@ export function KeptFinalTag({
     </div>
   );
 }
-

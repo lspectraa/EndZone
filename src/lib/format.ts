@@ -14,6 +14,8 @@ export function sportLabel(sport: Sport | undefined): string {
       return 'NFL';
     case 'baseball':
       return 'MLB';
+    case 'mma':
+      return 'MMA';
     case 'college_football':
     case undefined:
       return 'NCAA Football';
@@ -24,8 +26,14 @@ export function sportLabel(sport: Sport | undefined): string {
   }
 }
 
+/** A game in a few letters: "HOU–PHI". An MMA card has a short name of its own: "UFC 336". */
 export function matchup(g: GameView): string {
-  return `${g.away.abbr}–${g.home.abbr}`;
+  return g.fightCard?.shortName ?? `${g.away.abbr}–${g.home.abbr}`;
+}
+
+/** The whole name: "Houston at Philadelphia", "UFC 336: Van vs. Kape". */
+export function gameName(g: GameView): string {
+  return g.fightCard?.name ?? `${g.away.name} at ${g.home.name}`;
 }
 
 /** "0:38" from seconds. */
@@ -191,14 +199,20 @@ export function inningMark(g: GameView, b: BaseballView): string {
   }
 }
 
+/** Started and not over. */
+function gameOnWay(status: GameView['status']): boolean {
+  return status !== 'scheduled' && status !== 'postponed' && status !== 'final';
+}
+
 /** Screen-reader label for a tile (NOTES "Accessibility"). */
 export function tileAriaLabel(t: TileView, g: GameView | undefined): string {
   const n = `Tile ${t.index + 1}`;
   if (!g) return `${n}: no game assigned`;
-  const hideScore = !!g.scorePending;
-  const who = hideScore
-    ? `${g.away.name} at ${g.home.name}`
-    : `${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`;
+  // A card has no score. The bout it is at comes with the rest, after the state.
+  const who =
+    g.scorePending || g.fightCard
+      ? gameName(g)
+      : `${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`;
   const state =
     g.status === 'final'
       ? 'final'
@@ -210,6 +224,7 @@ export function tileAriaLabel(t: TileView, g: GameView | undefined): string {
   if (t.brk.state === 'final' && t.kept) parts.push('still streaming');
   const diamond = baseballWords(g);
   if (diamond) parts.push(diamond);
+  if (g.fightCard && gameOnWay(g.status)) parts.push(...[g.clockLabel, g.situationLabel].filter(Boolean));
   const dh = g.baseball?.doubleheaderGame;
   if (dh) parts.push(`game ${dh} of a doubleheader`);
   if (t.screenClock) parts.push(`stream clock ${t.screenClock}`);

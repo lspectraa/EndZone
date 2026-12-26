@@ -11,6 +11,8 @@ import type {
   TileView,
 } from '../types';
 import { boardFor } from '../lib/boards';
+import { starTeams } from '../lib/fightCard';
+import { matchup } from '../lib/format';
 import {
   favoriteGroups,
   favoriteKey,
@@ -239,7 +241,7 @@ export function FavoriteTeams({
   const onSlate = new Set<string>();
   for (const g of games) {
     const sport = boardFor(g.sport).favoriteId;
-    for (const t of [g.away, g.home]) {
+    for (const t of starTeams(g)) {
       const key = favoriteKey(sport, t.id);
       marks.set(key, t);
       onSlate.add(key);
@@ -392,7 +394,7 @@ function StreamDelay({
   }
   const label = (t: TileView) => {
     const g = games.find((x) => x.id === t.gameId);
-    return `T${t.index + 1} · ${g ? `${g.away.abbr}–${g.home.abbr}` : (t.source?.label ?? 'stream')}`;
+    return `T${t.index + 1} · ${g ? matchup(g) : (t.source?.label ?? 'stream')}`;
   };
   const dataOnly = tile.detection === 'data_only';
   const mine = shown && shown.tile === tile.index ? shown : null;

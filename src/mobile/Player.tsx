@@ -1,4 +1,5 @@
 import { TeamLogo } from '../components/TeamLogo';
+import { cardReason, cardSlot, sidesNow } from '../lib/fightCard';
 import { matchup, wpPercents } from '../lib/format';
 import type { GameView, TileView } from '../types';
 import { isCommercial, stateLine, tileName } from './lib/view';
@@ -39,7 +40,7 @@ export function PlayerBar({
       </button>
       <div className="m-ptab-t">
         <h1>
-          {g ? (
+          {g && !g.fightCard ? (
             <>
               {g.away.abbr} <i>at</i> {g.home.abbr}
             </>
@@ -79,9 +80,15 @@ export function PlayerBar({
   );
 }
 
-/** The game on the player: both teams, the score, the situation and both teams' chances. */
+/**
+ * The game on the player: both teams, the score, the situation and both teams' chances. An MMA card has
+ * the two in its bout, with the round and the clock between them.
+ */
 export function ScoreCard({ g, t }: { g: GameView; t: TileView }) {
   const hide = g.status === 'scheduled' || !!g.scorePending;
+  const { away, home } = sidesNow(g);
+  const slot = cardSlot(g);
+  const about = !slot ? g.situationLabel : g.status === 'final' ? slot.sub : cardReason(g);
   const wp = wpPercents(g);
   const side = (team: GameView['home']) => (
     <div className="side">
@@ -90,26 +97,26 @@ export function ScoreCard({ g, t }: { g: GameView; t: TileView }) {
     </div>
   );
   return (
-    <section className="m-phero" aria-label={`${matchup(g)} score`}>
-      {side(g.away)}
+    <section className="m-phero" aria-label={slot ? matchup(g) : `${matchup(g)} score`}>
+      {side(away)}
       <div className="mid">
-        <span className="big">
-          {hide ? (
-            '–'
+        <span className={`big${slot ? ' bout' : ''}`}>
+          {hide || slot ? (
+            slot?.lead || '–'
           ) : (
             <>
               {g.awayScore} <i>–</i> {g.homeScore}
             </>
           )}
         </span>
-        {g.situationLabel && !g.scorePending && (
+        {about && !g.scorePending && (
           <span className={`m-pill ${t.redZone ? 'red' : 'paper'}`}>
             {t.redZone ? '▲ ' : ''}
-            {g.situationLabel}
+            {about}
           </span>
         )}
       </div>
-      {side(g.home)}
+      {side(home)}
       {wp && <WinBar g={g} wp={wp} />}
     </section>
   );

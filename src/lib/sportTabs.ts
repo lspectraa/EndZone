@@ -1,11 +1,12 @@
 import type { GameView } from '../types';
 import { showsOnBoard } from './boards';
+import { matchup } from './format';
 import { LEAGUE_FALLBACK_NAMES, SPORT_TAB_LABELS, SPORT_TAB_NAMES } from './liveConfig';
 
 /** Sport chips on the Live page. `cbb` and `soccer` stay hidden until those games exist. */
-export type SportTab = 'all' | 'cfb' | 'pfb' | 'cbb' | 'pbb' | 'hockey' | 'soccer' | 'baseball';
+export type SportTab = 'all' | 'cfb' | 'pfb' | 'cbb' | 'pbb' | 'hockey' | 'soccer' | 'baseball' | 'mma';
 
-const ORDER: readonly SportTab[] = ['cfb', 'pfb', 'cbb', 'pbb', 'hockey', 'soccer', 'baseball'];
+const ORDER: readonly SportTab[] = ['cfb', 'pfb', 'cbb', 'pbb', 'hockey', 'soccer', 'baseball', 'mma'];
 
 /** Which chip a game belongs on. A new sport has to be added here (the `never` check). */
 export function tabFor(g: GameView): SportTab {
@@ -29,7 +30,8 @@ export function tabForSport(sport: GameView['sport']): LeagueTab {
     case 'soccer':
       return 'soccer';
     case 'baseball':
-      return 'baseball';
+    case 'mma':
+      return sport;
     default: {
       const never: never = sport;
       return never;
@@ -62,7 +64,8 @@ export type LeagueTab = Exclude<SportTab, 'all'>;
 
 /**
  * League order on Home's league chips and sections (approved Blitz design, ez-009): pro football,
- * pro basketball, baseball, hockey, then college football, college basketball and soccer.
+ * pro basketball, baseball, hockey, then college football, college basketball and soccer. MMA is
+ * after them (ez-038).
  */
 export const LEAGUE_ORDER: readonly LeagueTab[] = [
   'pfb',
@@ -72,6 +75,7 @@ export const LEAGUE_ORDER: readonly LeagueTab[] = [
   'cfb',
   'cbb',
   'soccer',
+  'mma',
 ];
 
 /** Favorite-sport and extra-scoreboard ids that have a league on Home. Other rows have none yet. */
@@ -83,6 +87,7 @@ const FOLLOW_TAB: Readonly<Record<string, LeagueTab>> = {
   hockey: 'hockey',
   soccer: 'soccer',
   baseball: 'baseball',
+  mma: 'mma',
 };
 
 /**
@@ -112,9 +117,11 @@ function feedLeague(g: GameView): string | null {
 /**
  * A league's name on Home: the name the feed sent with that league's games when they agree on
  * one, else the fallback (`LEAGUE_FALLBACK_NAMES`). An off-season league has no games, so it
- * always gets the fallback.
+ * always gets the fallback. MMA always does too: UFC and PFL share its section, so a week with
+ * only UFC cards is still "MMA".
  */
 export function leagueName(tab: LeagueTab, games: readonly GameView[]): string {
+  if (tab === 'mma') return LEAGUE_FALLBACK_NAMES.mma;
   const names = new Set<string>();
   for (const g of games) {
     if (tabFor(g) !== tab) continue;
@@ -129,6 +136,11 @@ export function leagueName(tab: LeagueTab, games: readonly GameView[]): string {
 export function gameLeagueName(g: GameView): string {
   const tab = tabFor(g) as LeagueTab;
   return feedLeague(g) ?? LEAGUE_FALLBACK_NAMES[tab];
+}
+
+/** "NFL · HOU–PHI". A card's own name already says whose it is: "UFC 336", "PFL Lyon". */
+export function leagueMatchup(g: GameView): string {
+  return g.fightCard ? matchup(g) : `${gameLeagueName(g)} · ${matchup(g)}`;
 }
 
 /** The league name under a feed nickname; none when it would repeat the title. */
