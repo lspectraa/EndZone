@@ -1052,10 +1052,7 @@ impl Engine {
                             ..
                         }
                     ) && decoded_broadcast(self.mode, &self.sources, t)
-                        && !self
-                            .pictures
-                            .get(&t.index)
-                            .is_some_and(|w| w.broadcast_over());
+                        && !picture_left_game(&self.slate, &self.pictures, t);
                     if hold_final {
                         continue;
                     }
@@ -1766,7 +1763,11 @@ impl Engine {
             .iter()
             .find(|t| t.index == tile)
             .is_some_and(|t| decoded_broadcast(self.mode, &self.sources, t));
-        let picture_over = self.pictures.get(&tile).is_some_and(|w| w.broadcast_over());
+        let picture_over = self
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .is_some_and(|t| picture_left_game(&self.slate, &self.pictures, t));
         let status = game_id.as_deref().and_then(|id| {
             let shown = if delay > 0 {
                 self.slate.game_as_of(id, now.saturating_sub(delay))
@@ -2372,6 +2373,17 @@ fn decoded_broadcast(mode: EngineMode, sources: &BTreeMap<u8, TileSource>, t: &T
         })
 }
 
+/// The picture has left the tile's game, so a final in the feed can take effect. On a fight all the
+/// picture can say is that a round is still on ([`Sport::scorebug_stays_up`]).
+fn picture_left_game(slate: &Slate, pictures: &BTreeMap<u8, PictureWatch>, t: &Tile) -> bool {
+    let watch = pictures.get(&t.index);
+    let game = t.game_id.as_deref().and_then(|id| slate.game(id));
+    if game.is_some_and(|g| !g.sport.scorebug_stays_up()) {
+        return watch.is_none_or(|w| !w.stream_still_playing());
+    }
+    watch.is_some_and(PictureWatch::broadcast_over)
+}
+
 /// The scoreboard a stream delayed by `delay` is showing at `now`.
 ///
 /// A poll stored at time T reaches the picture at T + delay. Before the first stored
@@ -2397,7 +2409,7 @@ fn game_for_breaks<'a>(
     now: Millis,
 ) -> Option<&'a Game> {
     let id = t.game_id.as_deref()?;
-    let over = pictures.get(&t.index).is_some_and(|w| w.broadcast_over());
+    let over = picture_left_game(slate, pictures, t);
     let playing = pictures
         .get(&t.index)
         .is_some_and(|w| w.stream_still_playing());
@@ -5899,6 +5911,68 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A final closes its tile once the picture has left the game (ADR-016). A fight's clock cannot
+    /// say that: it goes after every round, and some streams never show one that can be read. What it
+    /// can say is that a round is still on.
+    #[test]
+    fn a_finished_card_dims_its_tile_unless_a_round_is_still_on_the_picture() {
+        use crate::breaks::picture::{encode_gray, ScreenWord};
+        // The feed has the card final at 60. When the tile is final, for a stream that has the round's
+        // clock up until `round_over`.
+        let dimmed = |round_over: u32| {
+            let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+            let stream = TileSource {
+                id: "s0".into(),
+                label: "HLS stream URL".into(),
+                type_label: "HLS stream URL".into(),
+                detail: "stream.example.org".into(),
+                kind: SourceKind::StreamUrl {
+                    url: "https://stream.example.org/a.m3u8".into(),
+                    headers: vec![],
+                },
+            };
+            e.set_tiles(vec![tile(0, "card")], BTreeMap::from([(0, stream)]));
+            e.ingest_scoreboard(0, vec![card_at(5, BoutPhase::InRound, 5, 200)]);
+            (1..=240u32).find(|s| {
+                let now = u64::from(*s) * 1_000;
+                if *s == 60 {
+                    e.ingest_scoreboard(now, vec![card_at(5, BoutPhase::Over, 5, 0)]);
+                }
+                // The plate at the top is still. Below it the picture moves.
+                let mut gray = vec![40u8; 192 * 108];
+                for (i, p) in gray.iter_mut().enumerate().skip(192 * 40) {
+                    *p = ((i as u32 * 31 + s * 97) % 200) as u8;
+                }
+                let left = 290 - s;
+                let clock = (*s <= round_over).then(|| ScreenWord {
+                    text: format!("{}:{:02}", left / 60, left % 60),
+                    x: 0.08,
+                    y: 0.04,
+                    w: 0.05,
+                    h: 0.06,
+                });
+                e.command(
+                    now,
+                    Command::ObserveFrame {
+                        tile: 0,
+                        width: 192,
+                        height: 108,
+                        gray: encode_gray(&gray),
+                        read: Some(clock.into_iter().collect()),
+                        ocr: None,
+                    },
+                );
+                e.tick(now).tiles[0].brk.state == BreakState::Final
+            })
+        };
+        assert_eq!(dimmed(0), Some(90), "30 seconds after the feed's final");
+        assert_eq!(
+            dimmed(150),
+            Some(151),
+            "a minute and a half behind the feed"
+        );
     }
 
     #[test]
