@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Bridge } from '../bridge';
 import { DirectorScore } from '../components/live/DirectorScore';
-import { cardSections } from '../components/live/FightCard';
+import { CardSection } from '../components/live/FightCard';
 import { MatchHead, StatusPill } from '../components/live/MatchHead';
 import { MatchCard } from '../components/live/MatchupSections';
 import { StoryCard } from '../components/live/PageNumbers';
@@ -9,6 +9,7 @@ import { matchName, sportIdOf, starred, teamVars } from '../components/live/bits
 import { ADD_AT_START } from '../lib/addAtStart';
 import { directorScoreFor } from '../lib/directorScore';
 import type { FavoriteTeam } from '../lib/favorites';
+import { cardParts } from '../lib/fightCard';
 import { sportLabel } from '../lib/format';
 import { hasNumbers, MATCHUP_TEXT, phaseOf, phoneCardsOf } from '../lib/matchup';
 import type { StartOption } from '../lib/useAddAtStart';
@@ -146,7 +147,16 @@ export function PhoneGameSheet({
         <div className="m-gsheet-page" style={teamVars(game)}>
           {counted ? <GameNumbersTabs detail={detail} /> : null}
           {empty ? <p className="mu-none">{empty}</p> : null}
-          {cardSections(game, snap.now, { favorites, onToggleTeam })}
+          {(game.fightCard ? cardParts(game.fightCard) : []).map((part) => (
+            <CardSection
+              key={part.segment}
+              game={game}
+              part={part}
+              now={snap.now}
+              favorites={favorites}
+              onToggleTeam={onToggleTeam}
+            />
+          ))}
           {parts.map((part) => (
             <MatchCard key={part} part={part} m={detail?.matchup} game={game} phase={phase} />
           ))}

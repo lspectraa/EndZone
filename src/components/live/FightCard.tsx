@@ -95,7 +95,7 @@ function partMeta(part: CardPart, now: number): string {
   return part.startsAt == null ? count : `${kickoffLabel(part.startsAt, now)} · ${count}`;
 }
 
-/** One part of the card on the game page, the biggest bout on top. */
+/** One part of the card on the game page (`cardParts`), the biggest bout on top. */
 export function CardSection({
   game,
   part,
@@ -111,14 +111,6 @@ export function CardSection({
       </ul>
     </PageSection>
   );
-}
-
-/** Every part of the card, in the order it is billed. */
-export function cardSections(game: GameView, now: number, stars: StarProps) {
-  if (!game.fightCard) return [];
-  return cardParts(game.fightCard).map((part) => (
-    <CardSection key={part.segment} game={game} part={part} now={now} {...stars} />
-  ));
 }
 
 /** Under the top event: the main card, and the way to the rest. */

@@ -6,6 +6,7 @@ import { BACK } from '../../lib/backStack';
 import { beforeStart, startsText } from '../../lib/beforeStart';
 import { directorScoreFor } from '../../lib/directorScore';
 import type { FavoriteTeam } from '../../lib/favorites';
+import { cardParts, type CardPart } from '../../lib/fightCard';
 import {
   boardStats,
   cardsOf,
@@ -23,7 +24,7 @@ import { Dialog } from '../Dialog';
 import { CloseIcon, PlayIcon, StarIcon } from '../icons';
 import { matchName, teamVars } from './bits';
 import { DirectorScore } from './DirectorScore';
-import { cardSections } from './FightCard';
+import { CardSection } from './FightCard';
 import { MatchHead } from './MatchHead';
 import { LeaderRows, MatchCard, PageSection, StatBars } from './MatchupSections';
 import { LineScore, StoryCard, Timeline } from './PageNumbers';
@@ -233,7 +234,17 @@ export function GameSheet({
           </div>
           {game.fightCard ? (
             <Bouts
-              sections={cardSections(game, now, { favorites, onToggleTeam })}
+              parts={cardParts(game.fightCard)}
+              section={(part) => (
+                <CardSection
+                  key={part.segment}
+                  game={game}
+                  part={part}
+                  now={now}
+                  favorites={favorites}
+                  onToggleTeam={onToggleTeam}
+                />
+              )}
               director={director}
               story={story}
             />
@@ -265,18 +276,23 @@ interface BodyProps {
 
 /** An MMA card: the main card on the left, the prelims beside it, and the rest under them. */
 function Bouts({
-  sections: [main, ...prelims],
+  parts: [main, ...prelims],
+  section,
   director,
   story,
-}: Pick<BodyProps, 'director' | 'story'> & { sections: ReactNode[] }) {
+}: Pick<BodyProps, 'director' | 'story'> & {
+  /** In the order they are billed (`cardParts`). */
+  parts: readonly CardPart[];
+  section: (part: CardPart) => ReactNode;
+}) {
   return (
     <div className="fc-page">
       <div className="gp-col">
-        {main}
+        {main ? section(main) : null}
         {prelims.length > 0 ? director : null}
       </div>
       <div className="gp-col">
-        {prelims.length > 0 ? prelims : director}
+        {prelims.length > 0 ? prelims.map(section) : director}
         {story}
       </div>
     </div>
