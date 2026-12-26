@@ -3,6 +3,7 @@ package app.endzone.desktop
 import android.app.Activity
 import android.graphics.Bitmap
 import android.util.Base64
+import android.util.Log
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -27,13 +28,18 @@ class RecognizeArgs {
 /**
  * Scorebug text on the phone: ML Kit Text Recognition v2 with the Latin model bundled in the
  * APK (no Play Services download, no network). Reads one gray band and answers with word boxes
- * in band pixels, like the Windows and macOS readers. The shell (ocr.rs) falls back to the
- * core's own reader when this fails or is slow.
+ * in band pixels, like the Windows and macOS readers. The shell (ocr.rs) skips the frame when
+ * this fails or is slow.
+ *
+ * ML Kit finds its Latin model through classes it creates by reflection. Without the keep rule in
+ * proguard-rules.pro a release build has no constructor for them and `getClient` throws on every
+ * frame, while a debug build works (ez-040). The first failure is written to logcat.
  */
 @TauriPlugin
 class ScorebugOcrPlugin(activity: Activity) : Plugin(activity) {
   private val worker =
     Executors.newSingleThreadExecutor { r -> Thread(r, "endzone-mlkit").apply { isDaemon = true } }
+  private var failureLogged = false
   private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
   @Command
@@ -83,7 +89,13 @@ class ScorebugOcrPlugin(activity: Activity) : Plugin(activity) {
         val out = JSObject()
         out.put("words", list)
         invoke.resolve(out)
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
+        // Not only Exception: a class missing from a release build is an Error, and one that
+        // escapes here takes the app down.
+        if (!failureLogged) {
+          failureLogged = true
+          Log.w("EndZoneOcr", "scorebug text reader failed", e)
+        }
         invoke.reject(e.message ?: e.toString())
       } finally {
         bmp?.recycle()

@@ -8,9 +8,12 @@ object OcrMapping {
   /** Most words per band (the shell keeps 48 per frame). */
   const val MAX_WORDS = 48
 
-  /** Bands come scaled to at most 1280×800 (ocr.rs MAX_W / MAX_H). */
-  const val MAX_W = 1280
-  const val MAX_H = 800
+  /**
+   * Bands come scaled to at most 1280×800 (ocr.rs MAX_W / MAX_H), and twice that when a band is
+   * read again for a clock the first read missed (ocr.rs OCR_RETRY_SCALE).
+   */
+  const val MAX_W = 2560
+  const val MAX_H = 1600
 
   data class Word(val text: String, val x: Int, val y: Int, val w: Int, val h: Int)
 

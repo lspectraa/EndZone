@@ -2401,7 +2401,7 @@ fn restore_subminute_clock(frame: &GrayFrame, at: PxBox, text: &str) -> String {
     if is_clock_token(&canon) {
         return text.to_string();
     }
-    if short_seconds(&canon).is_some() && packed_colon_before(frame, at) {
+    if colon_seconds(&canon).is_some() && packed_colon_before(frame, at) {
         format!(":{canon}")
     } else {
         text.to_string()
@@ -2954,7 +2954,7 @@ fn canonical_word(w: &str) -> String {
     // ".51" is ":51" with the leading colon read as a dot. Trimming the dot would
     // leave bare seconds, and those are not a clock.
     if let Some(rest) = upper.strip_prefix('.') {
-        if short_seconds(rest).is_some() {
+        if colon_seconds(rest).is_some() {
             return format!(":{rest}");
         }
     }
@@ -3403,11 +3403,13 @@ fn clock_pair(mins: &str, secs: &str) -> Option<u32> {
     (s < 60 && m <= 20).then_some(m * 60 + s)
 }
 
-/// A clock under a minute, written `:25.4`, `:25`, `.25`, or `25.4`.
+/// A clock under a minute, written `:25.4`, `:25`, `.25`, `:7.3`, or `25.4`.
 fn clock_tenths(w: &str) -> Option<u32> {
     if let Some(body) = w.strip_prefix(':').or_else(|| w.strip_prefix('.')) {
-        let secs = body.split_once('.').map(|(s, _)| s).unwrap_or(body);
-        return short_seconds(secs);
+        return match body.split_once('.') {
+            Some((secs, _)) => short_seconds(secs),
+            None => colon_seconds(body),
+        };
     }
     let (secs, frac) = w.split_once('.')?;
     if frac.len() != 1 {
@@ -3416,6 +3418,16 @@ fn clock_tenths(w: &str) -> Option<u32> {
     short_seconds(secs)
 }
 
+/// The seconds after a colon. A scorebug always writes two digits there (`:07`), so a colon with
+/// one digit is a time that was only partly read. The built-in reader makes `:7` out of `6:46` in
+/// a light pill at the sample's size; taken as 0:07 it put a wrong clock on the tile, and because
+/// it flickers between `:7` and `:4` it also passed for a running clock, after which every frame
+/// it could not read was a missing scorebug and so a commercial (ez-040).
+fn colon_seconds(secs: &str) -> Option<u32> {
+    (secs.len() == 2).then(|| short_seconds(secs)).flatten()
+}
+
+/// Seconds as written, one or two digits. One digit only stands on its own with tenths (`7.3`).
 fn short_seconds(secs: &str) -> Option<u32> {
     if !(1..=2).contains(&secs.len()) || !secs.chars().all(|c| c.is_ascii_digit()) {
         return None;
@@ -5087,6 +5099,52 @@ mod tests {
         read_line(&mut watch, &bug_at("4:04"));
         assert!(watch.clocked());
         assert!(read_line(&mut watch, &bug_at("4:03")).clock_expected);
+    }
+
+    /// ez-040, from a real phone: the scorebug said `1ST 6:46` and the tile said `0:07`.
+    #[test]
+    fn a_colon_with_one_digit_is_a_partly_read_time_and_not_a_clock() {
+        let words = |list: &[&str]| -> Vec<String> { list.iter().map(|w| w.to_string()).collect() };
+        for text in [":7", ".7", "6:4"] {
+            let line = parse_read_words(&words(&["MIA", "7", "BOS", "14", text]), Some(406));
+            assert_eq!(line.clock, None, "{text}");
+        }
+        for (text, secs) in [
+            (":07", 7),
+            (".07", 7),
+            (":7.3", 7),
+            ("7.3", 7),
+            ("6:46", 406),
+        ] {
+            let line = parse_read_words(&words(&["MIA", "BOS", text]), None);
+            assert_eq!(line.clock, Some(secs), "{text}");
+        }
+        // The built-in reader's tokens: a colon and the only digit it could make out.
+        let tok = |ch: char, x: usize| text::Token {
+            ch,
+            x,
+            y: 0,
+            w: if ch == ':' { 1 } else { 4 },
+            h: 7,
+        };
+        assert_eq!(clock_from_tokens(&[tok(':', 0), tok('7', 3)], None), None);
+        let whole = [tok(':', 0), tok('0', 3), tok('7', 8)];
+        assert_eq!(clock_from_tokens(&whole, None), Some(7));
+    }
+
+    /// Partly read times flicker by a few seconds, which is what a running clock looks like. On
+    /// the phone that made the stream clocked, and each frame with no time was then a commercial.
+    #[test]
+    fn partly_read_times_never_make_a_stream_clocked() {
+        let mut watch = PictureWatch::default();
+        for text in [":7", ":4", ":7", ":1", ":7", ":4"] {
+            read_line(&mut watch, &["MIA", "7", "BOS", "14", text]);
+        }
+        assert!(!watch.clocked());
+        assert_eq!(watch.display_clock_secs(), None);
+        let up = read_line(&mut watch, &["MIA", "7", "BOS", "14"]);
+        assert!(!up.clock_expected);
+        assert_eq!(game_graphic_on(&up, None), Some(true));
     }
 
     #[test]
