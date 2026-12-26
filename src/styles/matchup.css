@@ -1213,6 +1213,8 @@
 .billboard .bb-rec {
   color: var(--ink);
   font: 700 12px var(--f-num);
+  /* "17-4-1" could break at its hyphens. */
+  white-space: nowrap;
 }
 .feat.billboard .act {
   flex-wrap: wrap;

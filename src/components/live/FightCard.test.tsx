@@ -69,6 +69,8 @@ describe('MMA on the Live board', () => {
     expect(hero.querySelector('.bb-match')).toHaveTextContent('Okonkwovs.Carvalho');
     expect(hero.querySelector('.bb-bout')).toHaveTextContent('R2 3:14');
     expect(hero.querySelector('.bb-names')).toHaveTextContent('Maya Okonkwo 11-2-0Ines Carvalho 13-4-0');
+    // The space is outside, so a long name puts the whole record on the next line.
+    expect(hero.querySelector('.bb-rec')!.textContent).toBe('11-2-0');
     expect(hero).toHaveTextContent(`${UFC} · Harborview Arena · Port Alder`);
     expect(hero).toHaveTextContent('MMAMain cardBout 8 of 10');
     // Nothing that only a game with a score has, and no page of numbers is asked for.

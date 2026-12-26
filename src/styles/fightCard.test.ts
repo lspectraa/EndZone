@@ -50,6 +50,12 @@ describe('the page of a card', () => {
   });
 });
 
+describe('the featured card', () => {
+  it('never breaks a record at its hyphens', () => {
+    expect(rule(page, '.billboard .bb-rec')['white-space']).toBe('nowrap');
+  });
+});
+
 describe('the bug of a card', () => {
   const hex = (s: string) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
   /** A Floodlight token as three channels. */

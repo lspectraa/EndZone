@@ -241,8 +241,7 @@ export function Hero({
             const record = going?.[i];
             return (
               <span key={i === 0 ? 'away' : 'home'}>
-                {team.name}
-                {record ? <b className="bb-rec"> {record}</b> : null}
+                {team.name} {record ? <b className="bb-rec">{record}</b> : null}
               </span>
             );
           })}

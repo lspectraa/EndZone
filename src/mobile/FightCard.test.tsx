@@ -104,6 +104,8 @@ describe('MMA on the phone’s Live board', () => {
     expect(hero.querySelector('.bb-match')).toHaveTextContent(`Details for UFC 900: ${UFC}`);
     expect(hero.querySelector('.bb-bout')).toHaveTextContent('R2 3:14');
     expect(hero.querySelector('.bb-names')).toHaveTextContent('Maya Okonkwo 11-2-0Ines Carvalho 13-4-0');
+    // The space is outside, so a long name puts the whole record on the next line.
+    expect(hero.querySelector('.bb-rec')!.textContent).toBe('11-2-0');
     expect(hero.querySelector('.bb-score')).toBeNull();
     expect(hero).not.toHaveTextContent(/Tied|undefined/);
     await user.click(within(hero).getByRole('button', { name: /^Details for UFC 900/ }));
