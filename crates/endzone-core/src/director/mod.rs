@@ -400,6 +400,8 @@ struct Scored<'a> {
     /// Baseball: the side held hitless in the stream's state.
     hitless_stream: Option<(Side, bool)>,
     excitement: f32,
+    /// The stream of a fight card shows no round: it is between two bouts, or on the walkouts.
+    no_round: bool,
     /// Can stay featured.
     eligible: bool,
     /// Can be cut to.
@@ -1120,6 +1122,7 @@ impl Director {
             lookahead_reason,
             in_flight,
             swing_stream,
+            no_round: on_stream.game.card().is_some() && !playing(on_stream.game),
             eligible,
             cut_ok,
         })
@@ -1303,12 +1306,7 @@ impl Director {
                     BreakState::LikelyBreak => {
                         // A field goal or try is itself the stoppage: stay until it has been on
                         // the stream for a moment.
-                        let shown = slate
-                            .last_score(&f.c.game_id)
-                            .filter(|_| self.score_in_flight(slate, &f.c, now))
-                            .map_or(0, |ls| {
-                                ls.at + f.c.delay_ms + cfg.safeguards.score_on_stream_grace_ms
-                            });
+                        let shown = self.score_in_flight(slate, &f.c, now).unwrap_or(0);
                         let held = holding.unwrap_or(0);
                         (f.c.break_since + f.c.delay_ms).max(shown).max(held)
                     }
@@ -1448,12 +1446,9 @@ impl Director {
                             });
                         } else if !cfg.enabled {
                             self.suggest(now, &b, slate, "director off", &mut toasts);
-                        } else if self.score_in_flight(slate, &f.c, now) {
+                        } else if let Some(ready_at) = self.score_in_flight(slate, &f.c, now) {
                             // A score in the data that the featured stream hasn't shown yet (plus
                             // a few seconds for the call) holds the cut.
-                            let ready_at = slate.last_score(&f.c.game_id).map_or(now, |ls| {
-                                ls.at + f.c.delay_ms + cfg.safeguards.score_on_stream_grace_ms
-                            });
                             pending = Some(Pending {
                                 tile: b.c.tile,
                                 ready_at,
@@ -1486,7 +1481,7 @@ impl Director {
             .featured
             .and_then(|f| scored.iter().find(|s| s.c.tile == f));
         if let Some(left) = featured_entry.as_ref().filter(|_| switched) {
-            if left.stream.game.card().is_some() && !playing(left.stream.game) {
+            if left.no_round {
                 self.left_for_gap.insert(left.c.game_id.clone());
             }
         }
@@ -1680,12 +1675,13 @@ impl Director {
     }
 
     /// The candidate's game has a scoring play in the data that its stream hasn't shown yet (or
-    /// only just showed). Cutting away now would miss it on screen.
-    fn score_in_flight(&self, slate: &Slate, c: &Candidate, now: Millis) -> bool {
-        let grace = self.cfg.safeguards.score_on_stream_grace_ms;
-        slate
-            .last_score(&c.game_id)
-            .is_some_and(|ls| now >= ls.at && now < ls.at + c.delay_ms + grace)
+    /// only just showed). Cutting away now would miss it on screen. Returns when it has been seen.
+    /// A fight card's score is the end of a bout (ez-038).
+    fn score_in_flight(&self, slate: &Slate, c: &Candidate, now: Millis) -> Option<Millis> {
+        let score = slate.last_score(&c.game_id).map(|ls| ls.at);
+        let at = score.or_else(|| slate.last_finish(&c.game_id))?;
+        let seen = at + c.delay_ms + self.cfg.safeguards.score_on_stream_grace_ms;
+        (at..seen).contains(&now).then_some(seen)
     }
 
     /// The pin does not hold the picture now: its game is off the air, or it is a fight card the
@@ -1969,10 +1965,7 @@ impl Director {
                 if protected && best.m.tier > 1 {
                     return MomentStep::Idle;
                 }
-                if self.score_in_flight(slate, &f.c, now) {
-                    let shown = slate.last_score(&f.c.game_id).map_or(now, |ls| {
-                        ls.at + f.c.delay_ms + self.cfg.safeguards.score_on_stream_grace_ms
-                    });
+                if let Some(shown) = self.score_in_flight(slate, &f.c, now) {
                     ready = ready.max(shown);
                 }
                 if let Some(h) = self

@@ -248,6 +248,13 @@ impl Sport {
         !matches!(self, Sport::Soccer | Sport::Mma)
     }
 
+    /// The scorebug is on the picture whenever the game is, so without it the picture is a replay,
+    /// a studio shot or lost. A fight's clock is up only in a round. In the corner, after the finish
+    /// and on the walkouts there is none, and the card is on all the same.
+    pub fn scorebug_stays_up(self) -> bool {
+        self != Sport::Mma
+    }
+
     /// Media timeouts: the first dead ball under each of these marks (seconds left in the half)
     /// is a TV timeout. Official for the college game (16:00, 12:00, 8:00, 4:00). Empty for
     /// every other sport.

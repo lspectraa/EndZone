@@ -1283,14 +1283,25 @@ impl Engine {
                 if (t.breaks_off || t.linear) && watermark.state == Watermark::Clear {
                     watermark = WatermarkSignal::default();
                 }
+                let game_id = t.game_id.clone()?;
+                // A fight stream is the fight with or without its clock, and the replays in the
+                // corner and after a finish belong to it. The feed alone says what is on.
+                let clock_goes = !t.linear
+                    && self
+                        .slate
+                        .game(&game_id)
+                        .is_some_and(|g| !g.sport.scorebug_stays_up());
+                if clock_goes {
+                    watermark = WatermarkSignal::default();
+                }
                 Some(Candidate {
                     tile: t.index,
-                    game_id: t.game_id.clone()?,
+                    game_id,
                     break_state: self.detector.state(t.index),
                     break_since: self.detector.since(t.index),
                     delay_ms: self.stream_delay(t),
                     cause: self.detector.cause(t.index),
-                    bug_on_screen: self.detector.bug_on_screen(t.index),
+                    bug_on_screen: clock_goes || self.detector.bug_on_screen(t.index),
                     clock_ready: self.clock_ready(t),
                     detection: t.detection,
                     watermark,
@@ -5846,6 +5857,48 @@ mod tests {
         assert!(clock.is_some());
         let round_one = |left| card_at(0, BoutPhase::InRound, 1, left);
         assert_eq!(watch(&round_one), (0, None));
+    }
+
+    /// A fight's clock is on the picture only in a round. In the corner, after the finish and on the
+    /// walkouts there is none, and none of that is a replay, a studio shot or a lost picture.
+    #[test]
+    fn a_fight_stream_without_its_clock_is_still_the_fight() {
+        // Half a minute with the scorebug up, then half a minute without it.
+        let content = |g: Game, network: Option<f32>| {
+            let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+            e.set_tiles(vec![tile(0, &g.id)], BTreeMap::new());
+            e.ingest_scoreboard(0, vec![g]);
+            let mut seen = vec![];
+            for s in 0..60u64 {
+                let (now, up) = (s * 1_000, s < 30);
+                let network = if up { network.map(|_| 1.0) } else { network };
+                e.watermark_sample(0, now, MarkRead { tag: None, network });
+                e.bug_sample(0, now, up);
+                seen.push(e.tick(now).scores[0].content);
+            }
+            (seen[29], seen[59])
+        };
+        let live = ContentType::LiveGameplay;
+        for (network, soccer) in [
+            (Some(1.0), ContentType::HighlightOrReplay),
+            (Some(0.0), ContentType::Other),
+            (None, ContentType::Unknown),
+        ] {
+            // Soccer has no commercials in play either, and its scorebug stays up.
+            let match_on = Game {
+                sport: Sport::Soccer,
+                ..game("a")
+            };
+            assert_eq!(content(match_on, network), (live, soccer), "{network:?}");
+            for phase in [BoutPhase::InRound, BoutPhase::BetweenRounds] {
+                let card = card_at(2, phase, 2, 120);
+                assert_eq!(
+                    content(card, network),
+                    (live, live),
+                    "{network:?} {phase:?}"
+                );
+            }
+        }
     }
 
     #[test]

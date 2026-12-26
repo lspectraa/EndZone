@@ -3,7 +3,7 @@
 
 use super::PlaysUpdate;
 use crate::breaks::PERIOD_BUFFER_MS;
-use crate::fight::BoutPhase;
+use crate::fight::{BoutPhase, FightCard};
 use crate::model::{
     Board, Game, GameId, GameStatus, InningHalf, Millis, Play, PlayType, Pregame, Side, Sport,
     WinProbPoint, MAX_STREAM_DELAY_MS,
@@ -390,6 +390,15 @@ impl Slate {
     pub fn knockdown_as_of(&self, id: &str, at: Millis) -> Option<Millis> {
         let t = self.tracks.get(id)?;
         t.knockdowns.iter().rev().copied().find(|k| *k <= at)
+    }
+
+    /// MMA: when the board first had the newest finished bout as over. `None` once no stream can
+    /// still be short of it.
+    pub fn last_finish(&self, id: &str) -> Option<Millis> {
+        let over = |s: &GameSample| s.game.card().map_or(0.0, FightCard::share_over);
+        let boards = self.history.get(id)?;
+        let ended = boards.windows(2).rev().find(|b| over(&b[1]) > over(&b[0]));
+        ended.map(|b| b[1].at)
     }
 
     /// Engine time of the latest play / snap seen for a game.

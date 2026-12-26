@@ -261,6 +261,57 @@ fn a_return_still_needs_the_better_score_and_there_is_one_for_each_gap() {
 }
 
 #[test]
+fn a_card_left_right_after_the_finish_is_owed_its_return_too() {
+    // Goal to go elsewhere ten seconds after the finish. The tile still counts as live, and no
+    // round is on.
+    let mut n = Night::new(0, at(CO_MAIN, InRound, 1), quiet());
+    assert_eq!(n.featured(0), Some(0));
+    n.board(MIN, at(CO_MAIN, Over, 1));
+    n.board(MIN + 10 * S, drive());
+    assert_eq!(n.featured(MIN + 10 * S), Some(1), "inside the buffer");
+    n.board(3 * MIN, quiet());
+    n.d.peak_tier = None;
+    n.board(17 * MIN, at(MAIN, InRound, 1));
+    assert_eq!(n.featured(17 * MIN), Some(0), "back at Round Start");
+
+    // The same drive during the round is a cut like any other, and nothing is owed.
+    let mut n = Night::new(0, at(CO_MAIN, InRound, 1), quiet());
+    assert_eq!(n.featured(0), Some(0));
+    n.board(30 * S, drive());
+    assert_eq!(n.featured(30 * S), Some(1));
+    n.board(MIN, at(CO_MAIN, Over, 1));
+    n.board(3 * MIN, quiet());
+    n.d.peak_tier = None;
+    n.board(17 * MIN, at(MAIN, InRound, 1));
+    assert_eq!(n.featured(17 * MIN), Some(1), "30 against 15 needs 22 more");
+}
+
+#[test]
+fn a_finish_the_stream_has_not_shown_yet_holds_the_cut_as_a_score_does() {
+    let touchdown = {
+        let mut g = quiet();
+        g.home_score += 7;
+        g
+    };
+    // A better game, and a big moment, which needs no better score.
+    for (other, delay, kind) in [
+        (drive(), 40 * S, DecisionKind::Switch),
+        (touchdown, 10 * S, DecisionKind::BigMoment),
+    ] {
+        let mut n = Night::new(delay, at(CO_MAIN, InRound, 1), quiet());
+        assert_eq!(n.featured(delay), Some(0));
+        n.board(MIN, at(CO_MAIN, Over, 1));
+        n.board(MIN + S, other);
+        let seen = MIN + delay + n.d.cfg.safeguards.score_on_stream_grace_ms;
+        for now in (MIN + S..seen).step_by(1_000) {
+            assert_eq!(n.featured(now), Some(0), "{kind:?} at {now}");
+        }
+        assert_eq!(n.featured(seen), Some(1), "{kind:?} at {seen}");
+        assert_eq!(n.d.decisions().last().unwrap().kind, kind);
+    }
+}
+
+#[test]
 fn a_card_the_director_never_left_has_to_clear_the_barrier() {
     let mut n = Night::new(0, at(MAIN, Walkouts, 0), quiet());
     assert_eq!(n.featured(0), Some(1), "entrances are not picked first");
