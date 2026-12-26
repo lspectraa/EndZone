@@ -13,9 +13,8 @@ clock and the saved settings still need a look on the phone itself, with a relea
 - **Saved settings load on the phone.** The app could ask for them before they were ready. It then showed
   "state not managed for field `state` on command `get_settings`" and stayed on the defaults, so the ESPN
   notice and the data choice looked lost.
-- **One Multiview on the phone.** Live, Multiview and the player are one page: the games on top, the board under
-  them. Watch puts a game on top. A double tap shows one game, and again shows them all. Fight cards are there
-  too.
+- **Live and Multiview are separate tabs again.** Watch on Live opens Multiview. There is still no player for
+  one game: a double tap on Multiview shows one game, and again shows them all. Fight cards are there too.
 - **Sideways the games fill the screen.** Nothing scrolls and there is no navigation. Upright the tabs always
   stay.
 - **A layout for each way of holding the phone.** Auto, 1 game only, 1 + 3 or 2 × 2. Everyone starts on Auto,

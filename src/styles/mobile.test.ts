@@ -147,7 +147,7 @@ describe('phone stylesheet: the multiview upright (ez-040)', () => {
     expect(rule(phone, '.m-stage').bottom).toBe('calc(var(--nav-s) + var(--dock-s) + var(--lane-s))');
     expect(rule(phone, ".m-app[data-nav='1']")['--nav-s']).toBe('calc(var(--m-nav-h) + var(--m-bot))');
     expect(rule(phone, '.m-dock').bottom).toBe('var(--nav-s)');
-    expect(rule(phone, '.m-nav')['grid-template-columns']).toBe('repeat(2, minmax(0, 1fr))');
+    expect(rule(phone, '.m-nav')['grid-template-columns']).toBe('repeat(3, minmax(0, 1fr))');
   });
 });
 
@@ -271,9 +271,9 @@ describe('phone stylesheet: Live (ez-025)', () => {
       rule(phone, '.m-tv-f')['z-index'],
     ].map(Number);
     expect(Math.min(...under)).toBeGreaterThan(0);
-    for (const bar of ['.m-chrome', '.m-pickbar', ".m-app:not([data-rail='1']) .m-boardbar"]) {
+    for (const bar of ['.m-chrome', '.m-pagedock']) {
       // The filters are a second `.m-chrome`, so they stick like the first.
-      if (!bar.endsWith('.m-boardbar')) expect(rule(phone, bar).position, bar).toBe('sticky');
+      expect(rule(phone, bar).position, bar).toBe('sticky');
       expect(Number(rule(phone, bar)['z-index']), bar).toBeGreaterThan(Math.max(...under));
     }
   });
@@ -355,7 +355,7 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
     expect(rule(phone, ".m-app[data-covered='1'] .m-stage").opacity).toBe('0');
     expect(rule(phone, ".m-app[data-covered='1']::before").display).toBe('none');
     const opaque = /^(#[0-9a-f]{6}|var\(--bg\))$/;
-    for (const surface of ['.m-chrome', '.m-pickbar', '.m-stage'])
+    for (const surface of ['.m-chrome', '.m-pagedock', '.m-stage'])
       expect(rule(phone, surface).background, surface).toMatch(opaque);
     const cards = ['.m-tv', '.m-grow', '.m-lnote', '.m-nlead', '.m-ncard', '.m-feedlist .feed-row'];
     const settings = [

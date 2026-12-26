@@ -8,8 +8,8 @@ import type { SlotsView, TileView, UiSnapshot } from '../types';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
 
-// The phone's one Multiview (ez-040): the games on screen, with the game board under them upright and
-// nothing but the games sideways.
+// The phone's Multiview tab (ez-040): the games on screen, edge to edge, with Live on its own tab.
+// Watch from Live opens this tab. There is no separate player for one game.
 
 const T0 = 1_000_000;
 let taps = 0;
@@ -51,6 +51,8 @@ async function open(first = board(), media: NativeMedia = new NoNativeMedia()) {
   });
   const user = userEvent.setup();
   render(<MobileApp bridge={bridge} media={media} />);
+  const tabs = within(await screen.findByRole('navigation', { name: 'Main' }));
+  await user.click(tabs.getByRole('button', { name: /Multiview/ }));
   await screen.findByRole('main', { name: 'Multiview' });
   return { bridge, user, push: (s: UiSnapshot) => act(() => send(s)) };
 }
@@ -61,7 +63,7 @@ const wall = () => document.querySelector('.m-wall');
 const nav = () => document.querySelector('.m-nav')!;
 const rail = () => screen.queryByRole('navigation', { name: 'Sections' });
 const lane = () => document.querySelector('.m-lane')!;
-const boardTitle = () => screen.queryByRole('heading', { level: 1, name: 'Multiview' });
+const liveTitle = () => screen.queryByRole('heading', { level: 1, name: 'Live' });
 const dock = () => within(screen.getByRole('group', { name: 'Quick controls' }));
 const dockUp = () => !document.querySelector('.m-dock')!.hasAttribute('data-hidden');
 const gameTile = (n: number) => screen.getByRole('button', { name: new RegExp(`^Tile ${n}:`) });
@@ -118,16 +120,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('one Multiview, upright (ez-040)', () => {
-  it('opens on it: the games on screen, then the board, on one page', async () => {
+describe('Multiview, upright (ez-040)', () => {
+  it('is the games on screen, with Live on its own tab', async () => {
     await open();
     expect(stage()).toContainElement(wall() as HTMLElement);
-    expect(stage()).toContainElement(boardTitle());
-    expect(stage()).toContainElement(screen.getByRole('button', { name: 'All games' }));
+    expect(liveTitle()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'All games' })).toBeNull();
     expect(seen()).toEqual([0, 1, 2, 3]);
     const tabs = within(nav() as HTMLElement).getAllByRole('button');
-    expect(tabs.map((b) => b.querySelector('.m-nav-l')?.textContent)).toEqual(['Multiview', 'News']);
-    expect(tabs[0]).toHaveAttribute('aria-current', 'page');
+    expect(tabs.map((b) => b.querySelector('.m-nav-l')?.textContent)).toEqual(['Live', 'Multiview', 'News']);
+    expect(tabs[1]).toHaveAttribute('aria-current', 'page');
   });
 
   it('has nothing under or over the games: no bench, no headlines, no layout chip', async () => {
@@ -143,7 +145,8 @@ describe('one Multiview, upright (ez-040)', () => {
     expect(seen()).toEqual([0, 1]);
     expect(wall()!.children).toHaveLength(2);
     expect(screen.queryByRole('region', { name: /bench/i })).toBeNull();
-    expect(document.querySelector('.m-chrome')).not.toHaveTextContent(/layout|1 ?\+ ?3|2 ?× ?2/i);
+    expect(document.querySelector('.m-chrome')).toBeNull();
+    expect(document.querySelector('.m-laychip, .m-layout')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close Multiview' })).toBeNull();
   });
 
@@ -168,27 +171,24 @@ describe('one Multiview, upright (ez-040)', () => {
     there();
   });
 
-  it('Watch on the board makes the game the program and goes up to it: no page of its own', async () => {
-    const { bridge, user } = await open();
-    stage().scrollTop = 900;
+  it('Watch on Live makes the game the program and opens Multiview: no player of its own', async () => {
+    const bridge = mockBridge(board());
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    await screen.findByRole('heading', { level: 1, name: 'Live' });
     await user.click(screen.getAllByRole('button', { name: 'Watch CCC–HOM, on screen' })[0]!);
     expect(sent(bridge)).toContainEqual({ type: 'feature', tile: 2 });
-    expect(stage().scrollTop).toBe(0);
     expect(seen()).toEqual([0, 1, 2, 3]);
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
     expect(document.querySelector('.m-page')).toBeNull();
+    expect(within(nav() as HTMLElement).getByRole('button', { name: /Multiview/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 
-  it('a finger on the board sends the controls away and changes no game', async () => {
-    const { bridge, user } = await open();
-    await user.click(gameTile(1));
-    expect(dockUp()).toBe(true);
-    await user.click(boardTitle()!);
-    expect(dockUp()).toBe(false);
-    expect(sent(bridge).some((c) => c.type === 'feature')).toBe(false);
-  });
-
-  it('News takes its place, and its tab brings back the games and the board', async () => {
+  it('News takes its place, and Back returns to Live', async () => {
     const { user } = await open();
     const tab = (name: RegExp) => within(nav() as HTMLElement).getByRole('button', { name });
     await user.click(tab(/^News/));
@@ -196,19 +196,20 @@ describe('one Multiview, upright (ez-040)', () => {
     // The streams play on under it.
     expect(wall()!.children).toHaveLength(4);
     expect(back()).toBe(true);
-    expect(document.querySelector('.m-stage')).not.toHaveAttribute('inert');
-    // From the Multiview, Back leaves the app.
+    expect(liveTitle()).toBeInTheDocument();
     expect(back()).toBe(false);
   });
 
-  it('with nothing on screen it is the board alone, and says so to a screen reader only', async () => {
-    const { push } = await open();
+  it('with nothing on screen it says so, and Live still has the games', async () => {
+    const { push, user } = await open();
     push(board({ order: [], candidates: [] }));
-    expect(boardTitle()).toBeInTheDocument();
+    expect(screen.getByText('No games on screen')).toBeInTheDocument();
     expect(document.querySelector('.m-dock')).toBeNull();
     expect(wall()!.children).toHaveLength(0);
     expect(await screen.findByText('No games on screen.')).toHaveClass('sr-only');
     expect(lane()).toBeEmptyDOMElement();
+    await user.click(within(nav() as HTMLElement).getByRole('button', { name: /Live/ }));
+    expect(liveTitle()).toBeInTheDocument();
   });
 
   it('a final offers its choices once, wherever it is', async () => {
@@ -314,7 +315,7 @@ describe('sideways it is the games only (ez-040)', () => {
     expect(nav()).toHaveAttribute('inert');
     expect(rail()).toBeNull();
     expect(document.querySelector('.m-chrome')).toBeNull();
-    expect(boardTitle()).toBeNull();
+    expect(liveTitle()).toBeNull();
     // Nothing else is in the page, so there is nothing to scroll to.
     expect([...stage().children]).toEqual([wall()]);
     expect(seen()).toEqual([0, 1, 2, 3]);
@@ -326,9 +327,10 @@ describe('sideways it is the games only (ez-040)', () => {
     stage().scrollTop = 1_400;
     turn(true);
     expect(stage().scrollTop).toBe(0);
-    expect(boardTitle()).toBeNull();
+    expect(liveTitle()).toBeNull();
     turn(false);
-    expect(boardTitle()).toBeInTheDocument();
+    expect(liveTitle()).toBeNull();
+    expect(seen()).toEqual([0, 1, 2, 3]);
   });
 
   it('a tap brings the controls and no navigation; the next one sends them away', async () => {
@@ -427,12 +429,12 @@ describe('sideways it is the games only (ez-040)', () => {
     expect((await tileMenu(user, 1)).queryByRole('button', { name: /^Add a game/ })).toBeNull();
   });
 
-  it('with nothing on screen it is the board, beside the rail', async () => {
+  it('with nothing on screen it is the empty Multiview, beside the rail', async () => {
     hold(true);
     await open(board({ order: [], candidates: [] }));
     expect(app()).not.toHaveAttribute('data-landscape');
     expect(rail()).toBeInTheDocument();
-    expect(boardTitle()).toBeInTheDocument();
+    expect(screen.getByText('No games on screen')).toBeInTheDocument();
     expect(nav()).toHaveAttribute('data-hidden', '1');
   });
 
@@ -523,23 +525,30 @@ describe('old links into the phone preview (ez-040)', () => {
     await screen.findByRole('navigation', { name: 'Main' });
   };
 
-  it.each(['tab=home', 'tab=live', 'tab=games', 'tab=multiview', 'player=1', ''])(
-    '"%s" lands on the one Multiview',
-    async (query) => {
-      await openAt(query);
-      expect(boardTitle()).toBeInTheDocument();
-      expect(seen()).toEqual([0, 1, 2, 3]);
-      expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
-    },
-  );
+  it.each(['tab=home', 'tab=live', 'tab=games', ''])('"%s" lands on Live', async (query) => {
+    await openAt(query);
+    expect(liveTitle()).toBeInTheDocument();
+    expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
+  });
 
-  it.each(['tab=settings', 'settings=1'])('"%s" opens Settings over it', async (query) => {
+  it.each(['tab=multiview', 'player=1'])('"%s" lands on Multiview, with no player', async (query) => {
+    await openAt(query);
+    expect(liveTitle()).toBeNull();
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
+    expect(screen.getByRole('main', { name: 'Multiview' })).toBeInTheDocument();
+  });
+
+  it.each(['tab=settings', 'settings=1'])('"%s" opens Settings over Live', async (query) => {
     await openAt(query);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Live', hidden: true })).toBeInTheDocument();
   });
 
   it('"layout=1" is one game both ways', async () => {
     await openAt('layout=1');
+    const user = userEvent.setup();
+    await user.click(within(nav() as HTMLElement).getByRole('button', { name: /Multiview/ }));
     expect(seen()).toEqual([0]);
   });
 });

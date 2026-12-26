@@ -2,7 +2,7 @@
 
 The Android app is the same EndZone (same Rust core, shell and engine), with a phone UI
 (`src/mobile`) built for a 6–7" screen: a 1 + 3 or 2 × 2 multiview of at most **four** playing
-tiles, a Player view, background audio and picture-in-picture. Decisions are in
+tiles, Live and Multiview as separate tabs, background audio and picture-in-picture. Decisions are in
 [ADR-012](adr/ADR-012-android.md).
 
 > Status: built and checked on the build machine (Rust, Vitest and Kotlin JVM tests,
@@ -17,9 +17,10 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Tiles | Up to 4 playing (fewer on mobile data, see Settings › Playback) | Up to 8 |
 | Layouts | Auto, 1 game only, 1 + 3 and 2 × 2, one choice for upright and one for sideways. Auto is the default: 1 + 3 upright, 2 × 2 sideways (1 + 3 with three games), and one game alone fills the width or the screen | Auto and eight named layouts |
 | Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Multiview), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. A game the director puts on has a stamp, and for 8 s a **Keep** button with the name of the game it replaced (puts that one back and holds the choice) | Director picks the featured tile |
-| Multiview | One page. Upright the games are on top, edge to edge, and the board is under them: the featured game, Recommended today (the best games for each part of the day), Your teams, headlines, Clips (play in a sheet; paused in the background, closed by picture-in-picture), the director's queue and Channels from a saved add-on (pin, Watch, put on screen). The tabs stay. Sideways the games fill the screen: nothing scrolls and there is no navigation. With no game on screen the board has the page to itself, both ways round. All games is a view of its own: every game, live, final or upcoming, and a Filters sheet (sport, league or conference, Top 25, My teams, group by, cards or rows, your teams first, Clear filters). The background follows the games (it moves half as far as on the desktop) | Live and Multiview are two pages |
+| Live | One column under a top bar and one row of sports: the featured game, Recommended today (the best games for each part of the day), Your teams, headlines, Clips (play in a sheet; paused in the background, closed by picture-in-picture), the director's queue and Channels from a saved add-on (pin, Watch, put on screen). A bar over the tabs says how many games are on screen and opens Multiview. Watch opens Multiview. All games is a view of its own: every game, live, final or upcoming, and a Filters sheet (sport, league or conference, Top 25, My teams, group by, cards or rows, your teams first, Clear filters). The background follows the games (it moves half as far as on the desktop) | The same sections on one page |
+| Multiview | The games on screen, edge to edge. Upright the tabs stay. Sideways the games fill the screen: nothing scrolls and there is no navigation. With no game on screen it says so and offers Live, both ways round. There is no player for one game: a double tap shows one game on the same wall | Live and Multiview are two pages |
 | A game | One button: watch it on its tile, find a stream and watch it, mark it to be added at its start, or open its page. Its `…` menu has the rest: put it on screen or take it off, select several, switch its stream, favorite a team. A tap on the card opens the game page (matchup before the start, numbers once it is on) | A button for each |
-| News and feeds | One row for Top stories, Clips, My teams and Feeds. The newest story leads over its own art, then two more, the clips, and the older ones by day, with Show more past the first 60. Sport, publisher and team (your teams, or any in the news) are in a Filters sheet; what is on stands over the stories. The counts, the last update and Feed status (the desktop's Your feeds aside) are at the end, and a feed in trouble is said at the top. Feeds is Manage feeds. It has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Multiview, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
+| News and feeds | One row for Top stories, Clips, My teams and Feeds. The newest story leads over its own art, then two more, the clips, and the older ones by day, with Show more past the first 60. Sport, publisher and team (your teams, or any in the news) are in a Filters sheet; what is on stands over the stories. The counts, the last update and Feed status (the desktop's Your feeds aside) are at the end, and a feed in trouble is said at the top. Feeds is Manage feeds. It has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Live, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
 | Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
 | Background | Keeps playing with the screen off or in another app (media notification with Mute/Unmute and Stop) — **needs a device test** | n/a |
 | Picture-in-picture | The game you hear shrinks to a 16:9 window when you leave the app (auto-enter on Android 12+), with a Mute button — **needs a device test** | n/a |
@@ -199,7 +200,7 @@ it yet: wiring it into the workflow is the owner's call.
 `npm run dev`, then open `http://localhost:1420/?mobile=1` (Chrome device mode, 412 × 915).
 `?mobile=0` goes back to the desktop UI and `?mobile=auto` clears the choice (it is remembered
 in `localStorage` as `endzone.ui`). Preview switches used by the captures:
-`&tab=multiview|news|feeds`, `&settings=1`, `&pip=1`, `&layout=auto|single|1p3|grid` (both ways round),
+`&tab=home|multiview|news|feeds`, `&settings=1`, `&pip=1`, `&layout=auto|single|1p3|grid` (both ways round),
 `&fill=1|2|3` (that many games are on), `&mma=round` (a fight card), `&chrome=hidden`,
 `&sheet=controls|slab|swap|picture`, `&page=` (with `settings=1`: `sources`, `look`, `fav`, `news`, `data`,
 `bb`, `time`, `director`, `dir`, `phone`, `delay`, `alerts`, `about`), `&insets=s26`, `&freeze=1`,
@@ -278,7 +279,7 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
 
 Run these on the phone before relying on the app; none of them has been run on a device yet.
 
-1. Install the debug APK; the app opens on *Multiview* with the demo slate. Settings is the gear, not a tab.
+1. Install the debug APK; the app opens on *Live* with the demo slate. Watch opens Multiview. Settings is the gear, not a tab.
 2. Add your own HLS stream (http and https) in Settings › Sources; it plays in a tile.
 3. Multiview: every layout, both ways round; controls hide after ~4 s; a tap brings them back;
    double-tap shows one game, and again shows all; long-press opens the tile menu.
@@ -345,7 +346,7 @@ Added with news feeds (2026-12-11; not run on a device yet):
 28. The tap pill sits in the middle of the first game and never on the seam. It hides while a final card
     shows. (Headline lists beside the games are gone since ez-040.)
 29. A final: the countdown runs. Lock the screen with playback on for six minutes: the final is
-    gone on return, and if it was the last game the board has the page to itself.
+    gone on return, and if it was the last game Multiview says no games are on screen.
 30. Keep watching: the countdown stops. Force-stop and reopen: the kept final is still there.
 31. Mobile data: no new pictures download (cached ones still show) and feeds refresh about every
     30 minutes (Manage feeds "checked N min ago"). Turning "Pictures on mobile data" on loads them.
@@ -387,13 +388,13 @@ Added with the auto updater (Dec 6; not run on a device yet):
 
 Added with the dynamic background (ez-026, 2026-12-24; not run on a device yet):
 
-39. Multiview: scroll the board from the top to the last game, slowly and then fast, upright and sideways. The
+39. Live: scroll the board from the top to the last game, slowly and then fast, upright and sideways. The
     background changes with the games, scrolling stays smooth and the text stays easy to read.
 40. With animations turned off in the phone's accessibility settings, the background changes at once
     and does not move with the page.
-41. With power saving on, on Multiview, News and Settings: the background changes at once and does not move with
+41. With power saving on, on Live, News and Settings: the background changes at once and does not move with
     the page. Turning power saving off brings the movement back without a restart (ez-033).
-42. Battery and heat: Multiview open for 10 minutes with no game on screen, with Settings › General › Dynamic background on, then
+42. Battery and heat: Live open for 10 minutes with no game on screen, with Settings › General › Dynamic background on, then
     off. Compare the battery drop.
 
 Added with the phone's redesign (ez-033, 2026-12-25; not run on a device yet):
@@ -427,8 +428,8 @@ Added with the phone test fixes (ez-040, 2026-12-26; not run on a device yet). U
     neither the camera nor the round corners cover a score.
 54. A layout picked sideways and another picked upright: each is back when you turn the phone, and after a
     restart.
-55. Upright with four games, scroll the board: the tabs stay, and the games on screen play on without a stall
-    when you scroll back up.
+55. Upright with four games, scroll Live: the tabs stay. Watch opens Multiview, and the games play on
+    without a stall.
 
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
   debugging authorizations* and plug in again.

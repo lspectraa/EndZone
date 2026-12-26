@@ -128,7 +128,7 @@ async function preview(phone: boolean, query: string) {
 }
 
 const LIVE = 'screen=live&slate=multi&channels=demo&favs=demo&sources=demo';
-const BOARD = 'tab=multiview&slate=multi&channels=demo&favs=demo';
+const HOME = 'tab=home&slate=multi&channels=demo&favs=demo';
 
 /** Name, preview query, and what to press first. */
 type Screen = [string, string, (() => Promise<void>)?];
@@ -182,13 +182,13 @@ describe('every button on the desktop has a hover effect (ez-034)', () => {
 
 describe('every button on the phone has a hover effect for a mouse (ez-034)', () => {
   it.each<Screen>([
-    ['the games and the board', BOARD],
-    ['the filters of the board', BOARD, () => press('Filters')],
-    ['a game’s menu', BOARD, () => press(/^More for/)],
-    ['All games', BOARD, () => press('All games')],
+    ['the games and the board', HOME],
+    ['the filters of the board', HOME, () => press('Filters')],
+    ['a game’s menu', HOME, () => press(/^More for/)],
+    ['All games', HOME, () => press('All games')],
     [
       'All games in rows, one league',
-      BOARD,
+      HOME,
       async () => {
         await press('All games');
         await press('Filters');
@@ -197,11 +197,11 @@ describe('every button on the phone has a hover effect for a mouse (ez-034)', ()
         await press('Done');
       },
     ],
-    ['a game page', BOARD, () => press(/^Details for/)],
+    ['a game page', HOME, () => press(/^Details for/)],
     ['Multiview', 'tab=multiview&layout=1p3&t3=likely&t4=likely'],
     ['Multiview, a final', 'tab=multiview&layout=1p3&main=2&t2=final&t4=final'],
     ['Multiview, one game only', 'tab=multiview&layout=1'],
-    ['Multiview, no games', 'nogames=1'],
+    ['Multiview, no games', 'tab=multiview&nogames=1'],
     ['Controls', 'tab=multiview&layout=1p3&sheet=controls'],
     ['a tile’s menu', 'tab=multiview&layout=1p3&sheet=slab'],
     ['Swap', 'tab=multiview&layout=1p3&sheet=swap&slate=multi'],
@@ -218,7 +218,8 @@ describe('every button on the phone has a hover effect for a mouse (ez-034)', ()
   ])('%s', async (_, query, open) => {
     await preview(true, query);
     await open?.();
-    expect(count()).toBeGreaterThan(5);
+    // Empty Multiview is the empty card and the three tabs.
+    expect(count()).toBeGreaterThan(query.includes('nogames=1') ? 3 : 5);
     expect(still()).toEqual([]);
   });
 });

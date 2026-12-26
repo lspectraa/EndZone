@@ -5,11 +5,11 @@ import { LandscapeRail } from './LandscapeRail';
 
 type Props = Parameters<typeof LandscapeRail>[0];
 const rail = (over: Partial<Props> = {}) => (
-  <LandscapeRail tab="multiview" onTab={vi.fn()} onSettings={vi.fn()} badge={2} {...over} />
+  <LandscapeRail tab="home" onTab={vi.fn()} onSettings={vi.fn()} badge={2} {...over} />
 );
 
 describe('LandscapeRail', () => {
-  it('the two pages and Settings, each an icon over its name (ez-033, ez-040)', async () => {
+  it('the three pages and Settings, each an icon over its name (ez-033)', async () => {
     const user = userEvent.setup();
     const onTab = vi.fn();
     const onSettings = vi.fn();
@@ -17,13 +17,14 @@ describe('LandscapeRail', () => {
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     const buttons = within(nav).getAllByRole('button');
     expect(buttons.map((b) => b.querySelector('span')?.textContent)).toEqual([
+      'Live',
       'Multiview',
       'News',
       'Settings',
     ]);
     // It was words only.
     for (const b of buttons) expect(b.querySelector('svg')).not.toBeNull();
-    expect(screen.getByRole('button', { name: /^Multiview/ })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
     expect(nav).toHaveTextContent('2');
     await user.click(screen.getByRole('button', { name: 'News' }));
     expect(onTab).toHaveBeenCalledWith('news');
@@ -43,6 +44,6 @@ describe('LandscapeRail', () => {
   it('has one current page: Settings while it is open', () => {
     render(rail({ settings: true }));
     expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('button', { name: /^Multiview/ })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('button', { name: 'Live' })).not.toHaveAttribute('aria-current');
   });
 });

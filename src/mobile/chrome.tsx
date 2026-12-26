@@ -5,11 +5,12 @@ import { useRowScroll } from '../lib/useRowScroll';
 import { Icon } from './parts';
 
 /**
- * The phone's own chrome around a page (ez-033): the top bar and one rail of chips under it. Both are
- * opaque, so neither the dynamic background (ez-026) nor a card that scrolls under it shows through.
+ * The phone's own chrome around a page (ez-033): the top bar, one rail of chips under it, and the
+ * docked "on screen" bar over the bottom tabs. All of it is opaque, so neither the dynamic
+ * background (ez-026) nor a card that scrolls under it shows through.
  */
 
-/** The dynamic background behind a page that keeps one picture (`steadyScene`). The game board has its own. */
+/** The dynamic background behind a page that keeps one picture (`steadyScene`). Live has its own. */
 export function PageBackdrop({ scene, still }: { scene: BackdropScene; still?: boolean }) {
   const at = useRef<HTMLDivElement>(null);
   return (
@@ -169,6 +170,47 @@ export function Choices<T extends string>({
         ))}
       </div>
     </section>
+  );
+}
+
+/**
+ * The docked bar at the end of a page. It is in the page's own flow and sticks to its bottom, so the
+ * last row can always scroll clear of it.
+ */
+export function PageDock({ children, label }: { children: ReactNode; label?: string }) {
+  return (
+    <div className="m-pagedock" role={label ? 'region' : undefined} aria-label={label}>
+      {children}
+    </div>
+  );
+}
+
+/** "4 on screen · MVU–GBU PGM · Open MV ›": the whole bar opens the multiview. */
+export function OnScreenBar({
+  count,
+  program,
+  onOpen,
+}: {
+  count: number;
+  /** The program tile's game or stream. */
+  program: string | null;
+  onOpen: () => void;
+}) {
+  return (
+    <PageDock>
+      <button type="button" className="m-mvbar" onClick={onOpen}>
+        <span className="m-mvbar-t">
+          <b>{count}</b>
+          <span>
+            on screen
+            {program ? ` · ${program} PGM` : ''}
+          </span>
+        </span>
+        <span className="m-mvbar-o">
+          Open MV<span aria-hidden="true"> ›</span>
+        </span>
+      </button>
+    </PageDock>
   );
 }
 

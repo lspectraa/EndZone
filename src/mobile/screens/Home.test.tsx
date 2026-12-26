@@ -42,6 +42,7 @@ function show(
       onTile={noop}
       onAdd={noop}
       onFind={noop}
+      onMultiview={noop}
       {...over}
     />,
   );
@@ -145,11 +146,13 @@ describe('phone board: what the page shows and when (ez-025)', () => {
     expect(document.body).not.toHaveTextContent(/Situation|Key numbers/i);
   });
 
-  it('is part of the multiview: it has no way to go there (ez-040)', () => {
+  it('has a bar that opens the multiview while games are on screen', async () => {
+    const onMultiview = vi.fn();
     const tiles = [tile(0, 'g1', { featured: true })];
-    show(snapshot({ games: [at('g1', 'AAA', {})], tiles }), null, [0]);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Multiview');
-    expect(screen.queryByRole('button', { name: /Open MV|^MV ·|on screen ·/ })).toBeNull();
+    show(snapshot({ games: [at('g1', 'AAA', {})], tiles }), null, [0], DEFAULT_SETTINGS, { onMultiview });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Live');
+    await userEvent.click(screen.getByRole('button', { name: /Open MV/ }));
+    expect(onMultiview).toHaveBeenCalledOnce();
   });
 
   it('groups by League, and by Conference only when a game has one', async () => {
@@ -196,37 +199,31 @@ describe('phone board: finding the way back (ez-033)', () => {
     onTile: noop,
     onAdd: noop,
     onFind: noop,
+    onMultiview: noop,
   };
 
-  it('each view comes back where it was scrolled, also after News (ez-040)', async () => {
+  it('each view comes back where it was scrolled, also after News (ez-033)', async () => {
     const place = { current: newLivePlace() };
-    const page = () => document.querySelector<HTMLElement>('.m-stage')!;
+    const page = () => document.querySelector<HTMLElement>('.m-page')!;
     const scroll = (top: number) => {
       page().scrollTop = top;
       page().dispatchEvent(new Event('scroll'));
     };
-    // jsdom has no layout: 600 px of games on screen over the board, and a 52 px top bar that stays.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.matches('.m-home')) return new DOMRect(0, 652 - page().scrollTop, 390, 2000);
-      return new DOMRect(0, 0, 390, this.matches('.m-chrome') ? 52 : 700);
-    });
     const live = (
-      <div className="m-stage">
-        <div className="m-chrome" />
+      <div className="m-page">
         <Home {...props} place={place} />
       </div>
     );
     render(live);
     scroll(400);
     await userEvent.click(screen.getByRole('button', { name: 'All games' }));
-    // A list that opens starts at its top, right under the bar: not at the games on screen (ez-040).
-    expect(page().scrollTop).toBe(600);
+    expect(page().scrollTop).toBe(0);
     scroll(250);
-    await userEvent.click(screen.getByRole('button', { name: 'Back from All games' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Live' }));
     expect(page().scrollTop).toBe(400);
     await userEvent.click(screen.getByRole('button', { name: 'All games' }));
     scroll(120);
-    // News takes its place, and Multiview returns.
+    // News takes its place, and Live returns.
     cleanup();
     render(live);
     expect(screen.getByRole('heading', { level: 1, name: 'All games' })).toBeInTheDocument();

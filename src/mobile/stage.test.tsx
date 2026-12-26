@@ -85,16 +85,16 @@ describe('the quick controls under the thumb (ez-033)', () => {
   });
 });
 
-describe('the bottom nav (ez-040)', () => {
-  it('has one Multiview and News: there is no Live page beside it', async () => {
+describe('the bottom nav (ez-033)', () => {
+  it('has Live, Multiview and News', async () => {
     const onTab = vi.fn();
     render(<NavBar tab="multiview" onTab={onTab} playing={3} hidden={false} />);
     const buttons = screen.getAllByRole('button');
-    expect(buttons.map((b) => b.querySelector('.m-nav-l')?.textContent)).toEqual(['Multiview', 'News']);
-    expect(buttons[0]).toHaveAttribute('aria-current', 'page');
-    expect(buttons[0]).toHaveAccessibleName(/^Multiview\s?3\s?playing$/);
-    await userEvent.setup().click(buttons[1]!);
-    expect(onTab).toHaveBeenCalledExactlyOnceWith('news');
+    expect(buttons.map((b) => b.querySelector('.m-nav-l')?.textContent)).toEqual(['Live', 'Multiview', 'News']);
+    expect(buttons[1]).toHaveAttribute('aria-current', 'page');
+    expect(buttons[1]).toHaveAccessibleName(/^Multiview\s?3\s?playing$/);
+    await userEvent.setup().click(buttons[0]!);
+    expect(onTab).toHaveBeenCalledExactlyOnceWith('home');
   });
 });
 

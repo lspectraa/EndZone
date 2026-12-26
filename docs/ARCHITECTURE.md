@@ -507,17 +507,18 @@ ADR-012; build and run steps in [`android.md`](android.md).
   add / remove are engine commands. The desktop never turns it on, so its snapshot has no
   `slots`. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser preview mirrors the
   commands approximately over the recorded frames (`src/bridge/browserSlots.ts`).
-- **One Multiview (ez-040).** Two tabs, Multiview and News, along the bottom while the phone is upright.
-  Multiview is the games and, under them, the board (`screens/Home.tsx`, with All games as a view of its own).
-  Settings is not a tab: the gear opens it as a page, and the tabs stay. `MobileApp.tsx` is the orchestrator.
-  `stage.tsx` has the one persistent wall, ordered with CSS `order` so streams never remount, the four quick
-  controls, the tabs and the error lane; `MobileTile.tsx` a tile's player and overlays; `overlays.tsx` the
-  Controls sheet, the tile menu and the swap sheet; `chrome.tsx` the opaque top bar, the rail of chips under
-  it and section heads. There is no page for one stream: a double tap shows one game on the wall, and the
-  others keep their players. Tokens in `src/theme/mobile.css`, layout in `src/styles/mobile.css`.
+- **Live, Multiview and News (ez-033, ez-040).** Three tabs along the bottom while the phone is upright.
+  Live is the board (`screens/Home.tsx`, with All games as a view of its own). Multiview is the games on
+  screen, edge to edge. Watch on Live opens Multiview. Settings is not a tab: the gear opens it as a page,
+  and the tabs stay. `MobileApp.tsx` is the orchestrator. `stage.tsx` has the one persistent wall, ordered
+  with CSS `order` so streams never remount, the four quick controls, the tabs and the error lane;
+  `MobileTile.tsx` a tile's player and overlays; `overlays.tsx` the Controls sheet, the tile menu and the
+  swap sheet; `chrome.tsx` the opaque top bar, the rail of chips under it, the on-screen bar and section
+  heads. There is no page for one stream: a double tap shows one game on the wall, and the others keep
+  their players. Tokens in `src/theme/mobile.css`, layout in `src/styles/mobile.css`.
 - **Sideways (ez-040).** With a game on screen the wall is the whole screen, the page can't scroll, and there
   is no navigation. The controls take their own strip under the wall for as long as they are up. With no game
-  on screen, and in News and Settings, the board or page is beside a 60 px rail (`LandscapeRail.tsx`).
+  on screen, and on Live, News and Settings, the page is beside a 60 px rail (`LandscapeRail.tsx`).
 - **Layouts (ez-040).** `prefs.layouts` has one choice for `portrait` and one for `landscape`: `auto` (the
   default), `single`, `1p3` or `grid`. `resolveLayout` in `src/mobile/lib/tileSlots.ts` turns it into the wall
   for the number of games on. The core is told to play one game only when both are `single` (`capacityFor`), so
@@ -531,7 +532,7 @@ ADR-012; build and run steps in [`android.md`](android.md).
   it, mark Add at game start (ez-020), or open the page. `beforeStart` (ez-035) and `unplayable` still
   decide what is held back. `GameCard.tsx` draws it with the `…` menu, which has everything else: put it on
   screen or take it off, select several, switch its stream, favorite a team. Watch makes the game the program
-  and scrolls up to the wall. When two games are being found, the last one asked for is the program.
+  and opens Multiview. When two games are being found, the last one asked for is the program.
 - **Settings on the phone (ez-033).** `src/mobile/lib/settingsPages.ts` lists six groups; a group's pages are one
   rail of chips. `PAGE_SECTION` says which page is one of the desktop's sections, the others are in
   `screens/Settings.tsx`. A link in a shared section goes through `pageOfSection`. Breaks & display is not

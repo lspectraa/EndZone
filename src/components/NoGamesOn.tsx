@@ -16,8 +16,8 @@ function holdsFocus(el: Element | null): boolean {
 }
 
 /**
- * The desktop's multiview when nothing is live and nothing is waiting out a commercial. The phone has its
- * game board there (ez-040).
+ * The desktop's multiview when nothing is live and nothing is waiting out a commercial. The phone's
+ * Multiview tab has its own empty state; Live is the board of games.
  */
 export function NoGamesOn({ parked, firstRun, onHome, cause }: Props) {
   const home = useRef<HTMLButtonElement>(null);

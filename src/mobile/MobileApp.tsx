@@ -22,7 +22,6 @@ import { tooEarly } from '../lib/beforeStart';
 import { matchup } from '../lib/format';
 import { loadSettings } from '../lib/loadSettings';
 import { gameOpener } from '../lib/gameOpener';
-import { liveSummary } from '../lib/hero';
 import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
 import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
@@ -100,8 +99,8 @@ import {
   SettingsFrame,
   SettingsList,
 } from './screens/Settings';
-import { LivePill, PageBackdrop, PageChrome, SettingsButton, TopBar } from './chrome';
-import { Dock, ErrorLane, NavBar, Wall, type LaneError, type WallTile } from './stage';
+import { PageBackdrop } from './chrome';
+import { Dock, EmptyMultiview, ErrorLane, NavBar, Wall, type LaneError, type WallTile } from './stage';
 import { publishNewsArt } from '../lib/newsArtStore';
 import { sourcesLine } from '../lib/sourcesText';
 import { updatesShown } from '../updater/platform';
@@ -176,10 +175,12 @@ const STAMP_MS = 3_000;
 /** How long "Tap a game for controls" stays, as its fade in mobile.css. */
 const HINT_MS = 4_000;
 
-/** Browser-preview switches (`?mobile=1&tab=news&layout=2x2…`) for screenshots and dev. */
+const TABS: Tab[] = ['home', 'multiview', 'news'];
+
+/** Browser-preview switches (`?mobile=1&tab=multiview…`) for screenshots and dev. */
 interface MobilePreview {
   tab: Tab;
-  /** `settings=1`, or the old `tab=settings`, opens Settings. */
+  /** `settings=1`, or the old `tab=settings`, opens Settings over Live. */
   settings: boolean;
   pip: boolean;
   sheet: 'controls' | 'slab' | 'swap' | 'picture' | null;
@@ -196,10 +197,16 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   const get = (k: string) => (browser ? q.get(k) : null);
   const tab = get('tab');
   const sheet = get('sheet');
-  // Live, Games, Settings and the full-screen player are gone (ez-040). Their old links (`tab=home`,
-  // `player=1`…) land on the Multiview, and `tab=settings` opens Settings over it.
+  // The Games and Settings tabs are gone. Old links land on Live, `tab=settings` opens Settings,
+  // and `player=1` (the removed single-game player) lands on Multiview.
+  const mapped: Tab =
+    tab === 'multiview' || get('player') === '1'
+      ? 'multiview'
+      : tab === 'news' || tab === 'feeds'
+        ? 'news'
+        : 'home';
   return {
-    tab: tab === 'news' || tab === 'feeds' ? 'news' : 'multiview',
+    tab: TABS.includes(mapped) ? mapped : 'home',
     settings: get('settings') === '1' || tab === 'settings',
     pip: get('pip') === '1',
     sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' || sheet === 'picture' ? sheet : null,
@@ -244,7 +251,7 @@ export function MobileApp({
   });
   const [net, setNet] = useState<NetKind>(() => currentNet());
   const [tab, setTab] = useState<Tab>(preview.tab);
-  /** Where the user was on the board, for the way back from News. Its own tab starts at the top again. */
+  /** Where the user was on Live, for the way back from News. Its own tab starts at the top again. */
   const livePlace = useRef(newLivePlace());
   const [liveVisit, setLiveVisit] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(preview.settings);
@@ -286,7 +293,7 @@ export function MobileApp({
   brokenRef.current = broken;
   const snapRef = useRef(snap);
   snapRef.current = snap;
-  /** The multiview's page. It scrolls upright. */
+  /** The multiview's page. Upright it is the games only. */
   const stage = useRef<HTMLElement>(null);
   // News thumbnails read team colours, logos and league marks from the snapshot (ez-012).
   useEffect(() => publishNewsArt(snap), [snap]);
@@ -551,11 +558,11 @@ export function MobileApp({
   const view: 'mv' | 'pip' = pip ? 'pip' : 'mv';
   /** The Multiview tab with a game on screen. */
   const watching = view === 'mv' && tab === 'multiview' && shownCount > 0;
-  /** Sideways it is the games only, over the whole screen: no tabs, no board, and nothing scrolls. */
+  /** Sideways it is the games only, over the whole screen: no tabs, no Live, and nothing scrolls. */
   const landscapeWatch = landscape && watching;
-  /** Upright the game board is under the games. Sideways it only shows while nothing is on screen. */
-  const board = view === 'mv' && tab === 'multiview' && !landscapeWatch;
-  /** News is over the multiview. */
+  /** Live is the game board, on its own tab. */
+  const board = view === 'mv' && tab === 'home';
+  /** Live or News is over the multiview. */
   const onPage = view === 'mv' && tab !== 'multiview';
   /** Settings is a page too, over any tab. The small window shows only the game. */
   const inSettings = settingsOpen && view !== 'pip';
@@ -588,7 +595,7 @@ export function MobileApp({
   }, [tab]);
   useBackLayer(feedsOpen, () => setFeedsOpen(false), BACK.feeds);
   useBackLayer(one && watching, () => setOne(false), BACK.oneGame);
-  useBackLayer(tab !== 'multiview' && view === 'mv', () => setTab('multiview'), BACK.tab);
+  useBackLayer(tab !== 'home' && view === 'mv', () => setTab('home'), BACK.tab);
   useEffect(() => {
     const w = window as Window & { __endzoneBack?: () => boolean };
     w.__endzoneBack = () => (viewRef.current === 'pip' ? false : androidBack());
@@ -684,7 +691,7 @@ export function MobileApp({
     setTab('multiview');
     if (stage.current) stage.current.scrollTop = 0;
   }, []);
-  /** Watch (ez-040): the game is the program, on the big tile, and the page is at the games. */
+  /** Watch: the game is the program on Multiview. There is no separate player for one stream. */
   const watchTile = useCallback(
     (tile: number) => {
       if (snapRef.current?.featured !== tile) void send({ type: 'feature', tile });
@@ -711,15 +718,11 @@ export function MobileApp({
   chromeRef.current = chromeUp;
   /** This press already showed or hid the controls, so the tap must not also change the game. */
   const pressHides = useRef(false);
-  /** Upright a press on a game can also start to scroll the page, so the controls wait for the tap. */
-  const tapShows = useRef(false);
   const onTap = useCallback(
     (tile: number) => {
       const t = performance.now();
       const prev = lastTap.current;
       lastTap.current = { tile, at: t, moved: pressHides.current, ...pressAt.current };
-      const wait = tapShows.current;
-      tapShows.current = false;
       if (view !== 'mv') {
         pressHides.current = false;
         return;
@@ -735,7 +738,6 @@ export function MobileApp({
         pressHides.current = false;
         return;
       }
-      if (wait && chromeRef.current && hideChrome()) return;
       if (autoHide.touch()) return; // the first tap only reveals the controls
       if (snapRef.current?.featured !== tile) void send({ type: 'feature', tile });
     },
@@ -1025,7 +1027,7 @@ export function MobileApp({
   /** Nothing has been opened over the board since the tap, so a found stream may be the program. */
   const onBoard = useRef(false);
   onBoard.current =
-    tab === 'multiview' &&
+    tab === 'home' &&
     view === 'mv' &&
     overlay == null &&
     !settingsOpen &&
@@ -1213,7 +1215,7 @@ export function MobileApp({
     },
     [saveSetting, fail],
   );
-  // The Channels list is on the board. While that is away (News, sideways, PiP) or the app is in the
+  // The Channels list is on Live. While that is away (Multiview, News, PiP) or the app is in the
   // background nothing pulls the catalog (2026-12-12 audit E5).
   const channels = useLinearChannels(bridge, settings.savedAddons, board && !docHidden);
 
@@ -1509,11 +1511,10 @@ export function MobileApp({
 
   /** A tab, at the bottom or on the rail: its page opens and what is over it closes. */
   const goTab = (next: Tab) => {
-    // Multiview again, already there: the games on screen, and the board's first view under them.
-    if (next === 'multiview' && tab === 'multiview' && !settingsOpen) {
+    // Live again, already there: its first view, at the top.
+    if (next === 'home' && tab === 'home' && !settingsOpen) {
       livePlace.current = newLivePlace();
       setLiveVisit((n) => n + 1);
-      showWall();
     }
     setTab(next);
     setFeedsOpen(false);
@@ -1557,7 +1558,7 @@ export function MobileApp({
       appUpdate={appUpdate}
     />
   );
-  /** Behind News, Manage feeds and Settings. The board has its own, which follows the page. */
+  /** Behind News, Manage feeds and Settings. Live has its own, which follows the page. */
   const backdrop = settings.dynamicBackground && (
     <PageBackdrop
       scene={steadyScene(snap, tab === 'news' ? newsFilters.sport : 'all')}
@@ -1588,20 +1589,11 @@ export function MobileApp({
         onPointerDown={(e) => {
           if (!watching) return;
           const at = e.target as HTMLElement;
-          // The board has its own buttons and sheets. The games' controls get out of its way.
-          if (board && !at.closest('.m-wall')) {
-            if (chromeRef.current) hideChrome();
-            return;
-          }
           pressAt.current = { x: e.clientX, y: e.clientY };
           // A button on a game (It's back, Keep watching, Not a break) only does its own job. The
           // controls stay as they are: sideways they would slide over it under the finger.
           if (at.closest('button, a')) {
             if (chromeRef.current) showChrome();
-            return;
-          }
-          if (board) {
-            tapShows.current = true;
             return;
           }
           // The dock sits outside the stage, so a press here is anywhere but the controls.
@@ -1614,14 +1606,6 @@ export function MobileApp({
           }
         }}
       >
-        {board && !landscape && (
-          <PageChrome>
-            <TopBar>
-              <LivePill count={liveSummary(snap.games).live} />
-              <SettingsButton onClick={() => setSettingsOpen(true)} />
-            </TopBar>
-          </PageChrome>
-        )}
         <Wall
           key="wall"
           view={view === 'pip' ? 'pip' : wallView(layout)}
@@ -1653,68 +1637,8 @@ export function MobileApp({
             onStreamError,
           }}
         />
-        {board && (
-          <Home
-            snap={snap}
-            settings={settings}
-            shown={shown}
-            sourceCount={sourceCount}
-            key={liveVisit}
-            place={livePlace}
-            finding={looking}
-            landscape={landscape}
-            onSources={() => {
-              setSettingsOpen(true);
-              setPage('sources');
-            }}
-            onSettings={() => setSettingsOpen(true)}
-            onRetry={() => {
-              if (snap?.dataStatus?.kind === 'offline') connectQuiet.dismiss();
-              void bridge.retryData().catch(() => undefined);
-            }}
-            suppressNotice={!!snap?.dataStatus && connectQuiet.hidden(snap.dataStatus.kind)}
-            still={native.powerSave}
-            onTile={watchTile}
-            onPlay={playGame}
-            onSwitchStream={findAnother}
-            onAdd={(tile) =>
-              void send({ type: 'add_slot', tile }).then((ok) => ok && say(`${nameOf(tile)} on screen`))
-            }
-            onFind={(g) => void watchGame(g, (tile) => setPendingAdd(tile, g.id, null))}
-            onOpenNews={setStoryId}
-            onAllNews={() => {
-              setTab('news');
-              setFeedsOpen(false);
-            }}
-            onPlayClip={(id) => setClip({ clips: snap.clips, id })}
-            onClipSettings={openClipSettings}
-            bridge={bridge}
-            channels={channels}
-            slotScores={slotScores}
-            onAddMany={(games) => void addMany(games)}
-            room={batchRoom(slots, snap.audioTile, snap.featured)}
-            onFull={(room) => fail(fitText(room))}
-            // As on the desktop: a star before the settings have loaded would replace the saved list.
-            onToggleTeam={settingsReady ? toggleTeam : undefined}
-            startAdds={startAdds}
-            follow={{
-              list: follow,
-              onWatch: (scope) => {
-                follow.start(scope);
-                showWall();
-              },
-              onGoWatch: showWall,
-            }}
-            onWatchChannel={(ch) => void watchChannel(ch)}
-            channelInGrid={(ch) => shown.includes(channelTileOf(ch) ?? -1)}
-            onToggleChannel={toggleChannel}
-            onRemoveTile={removeFromScreen}
-            onQueuePick={watchTile}
-            onDataSettings={() => {
-              setSettingsOpen(true);
-              setPage('data');
-            }}
-          />
+        {view !== 'pip' && tab === 'multiview' && shown.length === 0 && (
+          <EmptyMultiview onLive={() => setTab('home')} />
         )}
       </main>
 
@@ -1750,6 +1674,69 @@ export function MobileApp({
           aria-hidden={feedsPage || inSettings ? true : undefined}
           inert={feedsPage || inSettings ? true : undefined}
         >
+          {tab === 'home' && (
+            <Home
+              snap={snap}
+              settings={settings}
+              shown={shown}
+              sourceCount={sourceCount}
+              key={liveVisit}
+              place={livePlace}
+              finding={looking}
+              onMultiview={showWall}
+              onSources={() => {
+                setSettingsOpen(true);
+                setPage('sources');
+              }}
+              onSettings={() => setSettingsOpen(true)}
+              onRetry={() => {
+                if (snap?.dataStatus?.kind === 'offline') connectQuiet.dismiss();
+                void bridge.retryData().catch(() => undefined);
+              }}
+              suppressNotice={!!snap?.dataStatus && connectQuiet.hidden(snap.dataStatus.kind)}
+              still={native.powerSave}
+              onTile={watchTile}
+              onPlay={playGame}
+              onSwitchStream={findAnother}
+              onAdd={(tile) =>
+                void send({ type: 'add_slot', tile }).then((ok) => ok && say(`${nameOf(tile)} on screen`))
+              }
+              onFind={(g) => void watchGame(g, (tile) => setPendingAdd(tile, g.id, null))}
+              onOpenNews={setStoryId}
+              onAllNews={() => {
+                setTab('news');
+                setFeedsOpen(false);
+              }}
+              onPlayClip={(id) => setClip({ clips: snap.clips, id })}
+              onClipSettings={openClipSettings}
+              bridge={bridge}
+              channels={channels}
+              slotScores={slotScores}
+              onAddMany={(games) => void addMany(games)}
+              room={batchRoom(slots, snap.audioTile, snap.featured)}
+              onFull={(room) => fail(fitText(room))}
+              // As on the desktop: a star before the settings have loaded would replace the saved list.
+              onToggleTeam={settingsReady ? toggleTeam : undefined}
+              startAdds={startAdds}
+              follow={{
+                list: follow,
+                onWatch: (scope) => {
+                  follow.start(scope);
+                  showWall();
+                },
+                onGoWatch: showWall,
+              }}
+              onWatchChannel={(ch) => void watchChannel(ch)}
+              channelInGrid={(ch) => shown.includes(channelTileOf(ch) ?? -1)}
+              onToggleChannel={toggleChannel}
+              onRemoveTile={removeFromScreen}
+              onQueuePick={watchTile}
+              onDataSettings={() => {
+                setSettingsOpen(true);
+                setPage('data');
+              }}
+            />
+          )}
           {tab === 'news' && backdrop}
           {tab === 'news' && (
             <News
