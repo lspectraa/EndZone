@@ -8,7 +8,7 @@ All notable changes to EndZone. Dates are UTC.
 - **Recommended today on the phone uses real buttons.** All games, Watch in multiview, Watching and Stop are separate hit targets that wrap on a narrow screen.
 - **The phone's empty Multiview is the same No games on panel as the desktop,** sized for portrait and landscape, with Go to Live.
 - **A double tap on Multiview focuses that game** and gives it the audio. The other games stay on screen. Show only this game is still in the tile menu.
-- **Coming back from the background jumps live streams to the live edge,** or reloads them if the paused point is too far behind.
+- **Coming back from the background jumps live streams to the live edge,** or reloads them if the paused point is too far behind. Catch-up runs only after a real hide or pause, once per return, and it does not restart a stream that is still opening or already reloading.
 - **Phone Auto layout hides games in a commercial** the way desktop Auto does, so the live games take the smaller layout. They come back when the commercial ends. If every game is in a commercial, they stay up. A layout you picked still shows them.
 - **The football game clock stays on the phone.** Quarter and time (NCAAF and NFL) show on Multiview tiles, including the small ones, and on Live cards, rows and the game page. Down and distance stay off the phone scorebug.
 - **Upright and sideways Multiview have their own layouts.** Upright offers Auto, 1×N and 2×2, and Auto prefers the stack. Sideways offers Auto, 2×1, Focus, 1+2, 1+3 and 2×2. Desktop still has no 2×1. Turning the phone switches to that hold's saved choice.

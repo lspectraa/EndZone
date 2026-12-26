@@ -50,23 +50,53 @@ export function liveCatchUpPlan(input: LiveEdgeInput): LiveCatchUp {
   return { action: 'none' };
 }
 
-/** Events that mean the app is on screen again (desktop, Android WebView, bfcache). */
+/** Burst of visibility / pageshow / focus / resume after one return counts as one catch-up. */
+export const FOREGROUND_CATCHUP_COOLDOWN_MS = 500;
+
+function pageHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+/**
+ * Events that mean the app is on screen again (desktop, Android WebView, bfcache).
+ * Catch-up runs only after a real hide, pagehide or Android pause, never on a plain
+ * desktop window focus while the page stayed visible. A short cooldown collapses the
+ * burst of foreground events into one call.
+ */
 export function onAppForeground(run: () => void): () => void {
-  const visible = () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  let backgrounded = pageHidden();
+  let lastRun = 0;
+
+  const markHidden = () => {
+    backgrounded = true;
+  };
+
+  const maybeRun = () => {
+    if (pageHidden() || !backgrounded) return;
+    backgrounded = false;
+    const now = Date.now();
+    if (now - lastRun < FOREGROUND_CATCHUP_COOLDOWN_MS) return;
+    lastRun = now;
     run();
   };
+
   const onVis = () => {
-    if (document.visibilityState === 'visible') run();
+    if (pageHidden()) markHidden();
+    else maybeRun();
   };
+
   document.addEventListener('visibilitychange', onVis);
-  window.addEventListener('pageshow', visible);
-  window.addEventListener('focus', visible);
-  document.addEventListener('resume', visible);
+  window.addEventListener('pagehide', markHidden);
+  document.addEventListener('pause', markHidden);
+  window.addEventListener('pageshow', maybeRun);
+  window.addEventListener('focus', maybeRun);
+  document.addEventListener('resume', maybeRun);
   return () => {
     document.removeEventListener('visibilitychange', onVis);
-    window.removeEventListener('pageshow', visible);
-    window.removeEventListener('focus', visible);
-    document.removeEventListener('resume', visible);
+    window.removeEventListener('pagehide', markHidden);
+    document.removeEventListener('pause', markHidden);
+    window.removeEventListener('pageshow', maybeRun);
+    window.removeEventListener('focus', maybeRun);
+    document.removeEventListener('resume', maybeRun);
   };
 }

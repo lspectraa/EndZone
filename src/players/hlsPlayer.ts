@@ -90,6 +90,10 @@ export class HlsPlayer implements Player {
   private failed = false;
   private grab: HTMLCanvasElement | null = null;
   private stopForeground: (() => void) | null = null;
+  /** True from attach until the first frame, so catch-up does not restart an opening stream. */
+  private loading = false;
+  /** True while a live reload is in flight, so a second catch-up cannot start another. */
+  private reloading = false;
 
   constructor(
     private url: string,
@@ -117,8 +121,16 @@ export class HlsPlayer implements Player {
 
   attach(container: HTMLElement): void {
     container.prepend(this.video);
+    this.loading = true;
+    this.video.addEventListener('loadeddata', this.onMediaReady);
+    this.video.addEventListener('playing', this.onMediaReady);
     void this.load();
   }
+
+  private onMediaReady = (): void => {
+    this.loading = false;
+    this.reloading = false;
+  };
 
   /** hls.js is loaded lazily so the demo and provider-only setups don't pay for it. */
   private async load() {
@@ -225,7 +237,7 @@ export class HlsPlayer implements Player {
    * is too far behind). Live sports should not resume from a stale timestamp.
    */
   catchUpLive(): void {
-    if (this.destroyed || this.failed) return;
+    if (this.destroyed || this.failed || this.loading || this.reloading) return;
     const video = this.video;
     const seekable = video.seekable;
     const seekableStart = seekable.length > 0 ? seekable.start(0) : null;
@@ -260,7 +272,8 @@ export class HlsPlayer implements Player {
   }
 
   private reloadLive(): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.reloading) return;
+    this.reloading = true;
     if (this.hls) {
       this.hls.stopLoad();
       this.hls.loadSource(this.url);
@@ -278,6 +291,8 @@ export class HlsPlayer implements Player {
     this.destroyed = true;
     this.stopForeground?.();
     this.stopForeground = null;
+    this.video.removeEventListener('loadeddata', this.onMediaReady);
+    this.video.removeEventListener('playing', this.onMediaReady);
     this.hls?.destroy();
     this.hls = null;
     this.video.removeAttribute('src');

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
 import type { TileView } from '../types';
+import { STREAM_FALLBACK_CAP } from '../lib/streamFallback';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
 // A fake player that lets the test fire a playback error.
@@ -201,6 +202,70 @@ describe('Tile stream errors', () => {
       made[0]!.onErr!(message);
     });
     expect(fallback).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Stream won’t play')).toBeInTheDocument();
+  });
+
+  it('keeps the fallback cap when a source change cancels the previous open', async () => {
+    const message = "Couldn't load the stream. Check the URL, or whether the server is up and reachable.";
+    const src = (id: string, url: string) =>
+      tile(0, 'g1', {
+        source: {
+          id,
+          label: 'Add-on channel',
+          typeLabel: 'HLS stream URL',
+          detail: '',
+          kind: { kind: 'stream_url', url },
+        },
+      });
+    const props = {
+      game: game('g1'),
+      caption: null,
+      dwell: null,
+      captionDelayed: false,
+      useMpvForTuners: false,
+      onPin: noop,
+      onFeature: noop,
+      onToggleMute: noop,
+      onRemove: noop,
+      onKeep: noop,
+      onBack: noop,
+      onNotBreak: noop,
+      onOpenProvider: noop,
+      onFocusTile: noop,
+    };
+    made.length = 0;
+    const fallback = vi.fn(() => Promise.resolve());
+    const { rerender } = render(
+      <Tile {...props} tile={src('src-0', 'https://stream.example.org/0.m3u8')} onPlaybackFailed={fallback} />,
+    );
+    for (let i = 0; i < STREAM_FALLBACK_CAP; i++) {
+      if (i > 0) {
+        made.length = 0;
+        rerender(
+          <Tile
+            {...props}
+            tile={src(`src-${i}`, `https://stream.example.org/${i}.m3u8`)}
+            onPlaybackFailed={fallback}
+          />,
+        );
+      }
+      await act(async () => {
+        made[0]!.onErr!(message);
+      });
+    }
+    expect(fallback).toHaveBeenCalledTimes(STREAM_FALLBACK_CAP);
+    made.length = 0;
+    rerender(
+      <Tile
+        {...props}
+        tile={src(`src-${STREAM_FALLBACK_CAP}`, `https://stream.example.org/${STREAM_FALLBACK_CAP}.m3u8`)}
+        onPlaybackFailed={fallback}
+      />,
+    );
+    await act(async () => {
+      made[0]!.onErr!(message);
+    });
+    expect(fallback).toHaveBeenCalledTimes(STREAM_FALLBACK_CAP);
     expect(screen.getByText('Stream won’t play')).toBeInTheDocument();
   });
 

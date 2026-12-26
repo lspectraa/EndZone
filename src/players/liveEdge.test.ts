@@ -1,5 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
-import { liveCatchUpPlan, liveEdgeTarget, onAppForeground } from './liveEdge';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  FOREGROUND_CATCHUP_COOLDOWN_MS,
+  liveCatchUpPlan,
+  liveEdgeTarget,
+  onAppForeground,
+} from './liveEdge';
 
 const base = {
   currentTime: 100,
@@ -51,13 +56,57 @@ describe('liveCatchUpPlan', () => {
   });
 });
 
+function setVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+}
+
 describe('onAppForeground', () => {
-  it('runs when the page becomes visible again', () => {
+  afterEach(() => {
+    setVisibility('visible');
+    vi.useRealTimers();
+  });
+
+  it('runs when the page becomes visible again after it was hidden', () => {
     const run = vi.fn();
     const stop = onAppForeground(run);
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    setVisibility('hidden');
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(run).toHaveBeenCalled();
+    setVisibility('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(run).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('a burst of foreground events after backgrounding only calls catch-up once', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const run = vi.fn();
+    const stop = onAppForeground(run);
+    setVisibility('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('pagehide'));
+    document.dispatchEvent(new Event('pause'));
+    setVisibility('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('pageshow'));
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('resume'));
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(1_000_000 + FOREGROUND_CATCHUP_COOLDOWN_MS + 1);
+    window.dispatchEvent(new Event('focus'));
+    expect(run).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('desktop focus without prior hiding does not trigger catch-up', () => {
+    setVisibility('visible');
+    const run = vi.fn();
+    const stop = onAppForeground(run);
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('resume'));
+    expect(run).not.toHaveBeenCalled();
     stop();
   });
 });

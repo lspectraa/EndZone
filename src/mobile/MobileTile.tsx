@@ -144,11 +144,13 @@ export function MobileTile(p: Props) {
         return;
       }
       tried.current.add(sourceId);
+      // Count the switch before the source change can cancel this effect, so the cap
+      // still holds across retries of the same stream-open.
+      switches.current += 1;
       setSwitching(true);
       cb.current.onPlaybackFailed(t.index).then(
         () => {
           if (cancel) return;
-          switches.current += 1;
           setSwitching(false);
         },
         () => show(msg),
