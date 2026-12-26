@@ -5,17 +5,20 @@
 //! [`Game::fight_card`](crate::model::Game::fight_card), and the game's own status, round and clock
 //! are worked out from them ([`FightCard::roll_up`]).
 //!
+//! ADR-018: why a card is one game, and what the director does with it. See
+//! docs/adrs/018-fight-cards.md.
+//!
 //! # Where the feed's words are matched
 //!
 //! In this file and nowhere else:
 //! - [`STATUS_NAMES`]: a bout's status names.
-//! - [`PLAY_TYPES`]: the plays listed under a bout.
-//! - [`BoutFeed::phase`]: what the two say together.
+//! - [`PLAY_TYPES`]: the plays listed under a bout. [`method_of`] reads the three that say how it ended.
+//! - [`BoutFeed::phase`] and [`BoutFeed::status_over`]: what the two say together.
 //! - [`seconds_left`]: which way the clock runs.
 //!
 //! **No live bout has been captured yet.** The first capture is planned for the UFC Fight Night on
 //! January 16, 2027. What it has to settle is marked `CHECK 2027-01-16` below. A correction is a
-//! row in a table or a line in one of the two functions, and its test in this file.
+//! row in a table or a line in one of these functions, and its test in this file.
 
 use crate::model::{GameStatus, Millis};
 use serde::{Deserialize, Serialize};
@@ -23,7 +26,7 @@ use serde::{Deserialize, Serialize};
 /// Seconds in a round, in both promotions.
 pub const ROUND_SECS: u32 = 5 * 60;
 
-/// Rounds in a bout when the feed does not say. A few PFL rows send 0.
+/// Rounds in a bout when the feed does not say. One PFL bout in the captures says 0.
 const DEFAULT_ROUNDS: u8 = 3;
 
 /// The first of the championship rounds, the ones only a five-round bout has.
@@ -167,7 +170,9 @@ pub struct BoutFeed<'a> {
 }
 
 impl BoutFeed<'_> {
-    /// The status says it is over, so its result is official.
+    /// The status says it is over, so its result is official. With no winner it was a draw or a no
+    /// contest, as in all eight of 2026. CHECK 2027-01-16: that the winner is flagged by then. If it
+    /// comes later, a result with no winner has to wait for the "Results" play.
     pub fn status_over(&self) -> bool {
         status_word(self.status_name, self.state) == StatusWord::Over
     }
@@ -319,9 +324,7 @@ pub struct Fighter {
     /// "37-12-0": wins, losses, draws.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub country: Option<String>,
-    /// The country's flag.
+    /// The flag of the fighter's country.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flag: Option<String>,
 }
@@ -599,7 +602,6 @@ pub(crate) mod test_support {
             name: name.into(),
             last_name: name.rsplit(' ').next().unwrap_or(name).into(),
             record: Some("10-2-0".into()),
-            country: Some("Harborland".into()),
             flag: None,
         }
     }

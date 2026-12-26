@@ -6,6 +6,9 @@ clients, so it was not used. No key is required and none was sent. Tests do not 
 The trimmed responses that the parser tests read are in
 `crates/endzone-core/fixtures/espn/recorded/`.
 
+MMA was checked on 2026-12-24, with no card on. What it sends during a card has not been seen yet:
+see [MMA](#mma).
+
 The adapter is still opt-in and off by default, labelled personal use only.
 
 ## Boards
@@ -24,6 +27,8 @@ built-in path a test has turned off.
 | Hockey | 90 | `hockey/nhl` | `dates=YYYYMMDD&limit=300` |
 | Soccer | 700 | `soccer/eng.1` | `dates=YYYYMMDD&limit=300` |
 | Baseball | 10 | `baseball/mlb` | `dates=YYYYMMDD&limit=300` |
+| MMA: UFC | 3321 | `mma/ufc` | `dates=YYYYMMDD-YYYYMMDD`, a range |
+| MMA: PFL | 3347 | `mma/pfl` | `dates=YYYYMMDD-YYYYMMDD`, a range |
 
 `?sport=basketball` on the header returns 400. Football and basketball share the default header.
 Soccer and hockey need `?sport=soccer` and `?sport=hockey`.
@@ -32,7 +37,7 @@ Soccer and hockey need `?sport=soccer` and `?sport=hockey`.
 
 `dates` is the machine's local date. From local midnight the app asks for the new date, and a game
 that started before it is only on the old one. So each scoreboard round also asks the dated boards
-(not football) for the previous date until 06:00 local. After 06:00 it asks a sport's old board only
+(not football or MMA) for the previous date until 06:00 local. After 06:00 it asks a sport's old board only
 while that board has a game on, or once when a game the app was following is missing from today's
 board (the app was asleep at 06:00). Only games still to finish, and games already on the slate, are
 taken from it: last night's finals do not fill an app opened after midnight (ez-024). That ESPN
@@ -58,10 +63,24 @@ postponed match (Eredivisie). The app still follows one board per sport. 700 is 
 single winter board. Following several leagues at once is an open product question
 (`docs/OPEN_QUESTIONS.md`). A typed path replaces 700.
 
+### MMA has two boards and asks for five weeks
+
+UFC and PFL send the same shape on a board each, and one favorite sport (`mma`) reads both. The app
+keeps its notes per board (`model::Board`), so a PFL board that is empty or failing changes nothing
+for UFC. A path typed for MMA is dropped, because it does not say which board it replaces.
+
+Cards are one to four weeks apart, so one day is empty most of the time. The range runs from
+yesterday, because a card goes past midnight, to 35 days ahead (`mma::card_dates`). On the slate go
+the cards that are on, the ones in the next 7 days, each promotion's next one in the range, and one
+that ended today. The answer is about 125 KB for UFC, so a board rests for 10 minutes between
+reads. From 30 minutes before a card until it is over, the board is read in every round.
+
 ## Shared scoreboard shape
 
-`GET {root}/{path}/scoreboard` returns `events[]`. Each event has one competition. The parser
-reads these and ignores the rest.
+`GET {root}/{path}/scoreboard` returns `events[]`. Each event has one competition, except on the two
+MMA boards: there an event is a whole card, with a competition for each bout. MMA has a parser of its
+own (`data/espn/mma.rs`), and its fields are under [MMA](#mma). For every other sport the parser reads
+these and ignores the rest.
 
 | Field | What arrived | What we use |
 |---|---|---|
@@ -80,7 +99,7 @@ reads these and ignores the rest.
 | `competitions[].odds` | Often present: provider name, `details`, `spread`, `overUnder`, moneylines. Sometimes `[null]`. | The first usable row fills `Game.pregame` for the Upset alert. `spread` is the home point spread (negative = home favoured) and is kept for football and basketball captions. A moneyline (structured, or a `details` token with \|n\| ≥ 100) sets the win probability and is devigged when both sides have one. A null or unreadable row leaves no favorite. |
 | `season.type` | US sports: number 2 regular, 3 postseason. Soccer: a season id such as 14308, not 2 or 3. | 2 and 3, plus 1 for preseason (ez-019; no recorded board has one yet). Soccer stays unset, so playoff stakes do not apply to a cup. |
 | `season.year` | 2026 for football, 2027 for the 2026-27 college basketball season. | Not used to build the request. |
-| `competitions[].details[]` | Soccer events (cards, goals). | Yellow and red flags, with the team id. Not read for other sports. |
+| `competitions[].details[]` | Soccer events (cards, goals). MMA sends a bout's plays under the same key. | Yellow and red flags, with the team id. Not read for other sports, except MMA. |
 | `competitors[].statistics[]` | `name` + `displayValue`. | A short list, and only once the game has started and has not been postponed. See below. |
 | `competitors[].hits` / `errors` | Baseball. | Hits and errors. |
 | Notes | A headline such as "World Series - Game 2". A conference title game has one too ("Edward Jones Big 12 Championship"), with season type 2. | A doubleheader number only when two games share the same two teams. One series note does not set it. The first headline is also kept as `Game.note`: on a postseason game, the top-game ranking looks for the title round in it (ADR-017). |
@@ -103,6 +122,7 @@ blanks the start time.
 | Soccer | `STATUS_POSTPONED` | 6 | **post** | Postponed, not final. Label `PPD`. |
 | Soccer | `STATUS_SCHEDULED` | 1 | pre | Scheduled. Display `0'`. |
 | Pro football, hockey, baseball | `STATUS_SCHEDULED` / `STATUS_FINAL` | 1 / 3 | pre / post | Same as college football. Hockey `Final/OT` was period 4. College football `Final/OT` was period 5. |
+| MMA (a bout, and the card) | `STATUS_SCHEDULED` / `STATUS_FINAL` | 1 / 3 | pre / post | Not started, or over. The only two names in any capture. The names expected during a card are under [MMA](#mma). |
 
 Not on any board this window, so the loose text matchers stay and are still covered by the
 synthetic fixtures: soccer shootout / penalties, the pause before extra time, abandoned;
@@ -186,6 +206,71 @@ Sunday's board was empty (off-season). The 2026-10-24 sample is a final with hit
 a score, and a note "World Series - Game 2". One game on the board, so it is not a doubleheader.
 `situation` was empty.
 
+### MMA
+
+Captured on 2026-12-24: every UFC card of 2026 (595 finished bouts), PFL's last three (40), and the
+UFC cards to come. **No card was on, so nothing here about a live bout has been seen.** The first
+capture is planned for the UFC Fight Night on January 16, 2027.
+
+An event is the card. `competitions[]` are its bouts, first one first and the main event last.
+
+| Field | What arrived | What we use |
+|---|---|---|
+| Event `name`, `shortName` | `"UFC 335: Oliveira vs. Lopes"`, `"UFC 335"` | The card's names. The main event's two go by the names in it ("Song", not "Yadong"). |
+| Event `date` | The first bout's time on most cards, and later or earlier on a few | The card starts at the earliest of this and every bout's `date`. The pre-start gate opens then (ez-035). |
+| Event `venues[]` | Name, city, state or country | One line on the card's page. |
+| `competitions[].date` | One time for each part of the card, not for each bout | The parts: the last time is the main card, the one before it the prelims, anything earlier the early prelims (`fight::segments`). The site board does not name them. |
+| `competitors[]` | Two athletes with an `order`. No `homeAway`, no `team`, and not always listed in order | Order 1 is the first-named fighter, shown first. |
+| `athlete` | Names, `flag.href`, and `accolades[]` with a `Belt` on a reigning champion | Name, surname and flag. A belt in a five-round bout makes it a title fight. |
+| `records[].summary` | `"37-12-0"`: wins, losses, draws | Shown as it is. |
+| `type.abbreviation` | `"Lightweight"`, `"W Flyweight"`, `"Catch Weight"` | The weight class. |
+| `format.regulation.periods` | 3 or 5. Five UFC bouts said 4 and none of them got past the third round. One PFL bout said 0 | The rounds. 0 counts as 3. |
+| `status.period` | The round | The round. It is never counted from the plays. |
+| `status.clock` | Seconds **into** the round: 58 for a knockout at 0:58, 300 for a bout that went the distance | Seconds left are 300 minus this (`fight::seconds_left`). |
+| `competitors[].winner` | One is `true`. Neither in the 8 bouts of 2026 that were a draw or a no contest | The winner. With none the card says "Draw or no contest", because the feed does not say which. |
+| `details[]` | UFC only: a bout's plays, newest first, with no times. Never more than the newest 10 | Where the bout is, knockdowns, and how it ended. |
+| `broadcasts[].names` | `["Paramount+"]` for UFC, on every bout | The card's network, once. |
+
+**The words are matched in one file**, `crates/endzone-core/src/fight.rs`: the status names in
+`STATUS_NAMES`, the plays in `PLAY_TYPES`, what the two say together in `BoutFeed::phase`, and the
+direction of the clock in `seconds_left`. What a set of bouts makes of the card is the table on
+`FightCard::roll_up` in the same file.
+
+| Plays (`details[].type`) | What they say |
+|---|---|
+| `Fight Open`, `Walkout`, `Tale of the tape`, `Staredown` | The fighters are coming out. The card is on the air, and no round has started. |
+| `Round Start` | The round is on. The director comes back here. |
+| `Round End` | The minute between rounds, or the wait for the judges. |
+| `Knockdown` | A new one counts for a minute. |
+| `Fight Over`, `Unofficial Winner …`, `Results` | The bout is over, wherever they are in the list: the feed adds a correction after the end of about one bout in forty. |
+
+Without a play (every PFL bout, or plays that are late) the status, the round and the clock decide. A
+status name that is not in the table is read by its `state`: `in` is a bout in play.
+`STATUS_FIGHTERS_WALKING`, `STATUS_FIGHTERS_INTRODUCTION` and `STATUS_END_OF_ROUND` are in other
+people's code and in no capture. They are left out on purpose and take that rule.
+
+What January 16 has to settle. Each is marked `CHECK 2027-01-16` in `fight.rs`:
+
+| Question | What the app expects | If it is wrong |
+|---|---|---|
+| The status name of a live bout | `STATUS_IN_PROGRESS`, state `in` | Any other name with state `in` works too. Add it to `STATUS_NAMES` |
+| Do the plays arrive during the bout, and how late? | Within a read or two | If not, the card still goes by the status and the clock. A walkout can then look like round 1 |
+| Which way does the clock of a live round run? | Up, as on finished bouts | Return it as it is in `seconds_left` |
+| Is the winner flagged by the time the bout is final? | Yes | The bout says "Draw or no contest" until the next read. `BoutFeed::status_over` is where to wait |
+
+Not used, and why:
+
+- **The core API** (`sports.core.api.espn.com`) has the plays with times and the names of the card's
+  parts. Its answers can be 10 minutes old, and the site board's 8 seconds. The app makes no request to
+  it for MMA.
+- **The FightCenter page** is the only place that marks a title fight. It is a web page, not a feed, so
+  it is not read. A vacant title, an interim title and every PFL title therefore show as ordinary bouts.
+- **The scoreboard header** names each bout's part and place (`cardSegment`, `matchNumber`). The start
+  times gave the same parts on the three cards that could be compared (UFC 335, January 16 and PFL
+  Lyon), so it is not asked for.
+- **`mma/ufc/rankings`** still had the champions of about 2021.
+- **Boxing** has no feed here: every path tried answered 400 or 404.
+
 ## Summaries
 
 `GET {root}/{path}/summary?event={id}` is polled for football with the plays, and the same body
@@ -200,6 +285,7 @@ before the start, then 60 s desktop, 120 s phone on Wi-Fi, 180 s on mobile data 
 | Soccer | `keyEvents`, commentary, box score, details. No `winprobability` key. | Absent | Detail only, on demand (box score, leaders; goals from `keyEvents`). |
 | Pro basketball | `predictor`. `winprobability` was an empty list on a scheduled game. | Empty that day | Detail only, on demand (box score, leaders; runs derived from scoring entries of `plays[]`). |
 | Hockey | No `winprobability` key. | Absent | Detail only, on demand (goals with strength from `plays[]`; goalie saves). |
+| MMA | None: 404 for a card. | Absent | No. The card's page shows what the board has, and nothing is asked for. |
 
 Keys `detail.rs` reads, confirmed against the trimmed fixtures recorded on 2026-12-10
 (`summary-detail-college-football.json` 7 363 bytes, `summary-detail-pro-basketball.json`
@@ -251,9 +337,10 @@ scoreboard's separate made and attempted counts. The app keeps reading the score
 
 | Surface | Live data | Result |
 |---|---|---|
-| Clock | Real for every sport that was in progress or final | College basketball `1st half 10:09`. Soccer `18'`, `57'`, `103'`, `HALF`, `FINAL`, `PPD`. Finals in overtime still read `FINAL`; the period keeps the OT count. |
+| Clock | Real for every team sport that was in progress or final | College basketball `1st half 10:09`. Soccer `18'`, `57'`, `103'`, `HALF`, `FINAL`, `PPD`. Finals in overtime still read `FINAL`; the period keeps the OT count. |
 | Score, rank, broadcast, dark logo | Present | Shown. Rank 99 is hidden. |
 | Conference chip | A number on US boards; a league abbreviation on soccer | Empty for college and pro US sports. Soccer can filter on the league abbreviation. |
+| Fight card | Everything but a live bout | The bout it is at with its round and clock (`R2 3:14`, `End R2`, `Walkouts`, `Up next`), every bout by part of the card, and each result: `KO/TKO · R1 0:58`, `Decision`. A PFL stoppage has its round and time and no method, because PFL sends none. |
 | Matchup | See "Before the start" | On the game page and on an upcoming top event. A missing part is left out. |
 | Stats panel and the story's stat line | Game lines for college and pro basketball once started, and for soccer once started | Field-goal percentage, threes, rebounds, assists, free throws; possession, shots, on target, corners, fouls, yellow cards. Scheduled, postponed, hockey, football and baseball say the feed has not sent them yet. |
 | Situation bar | Football situation was not live. College basketball has no possession. | No down and distance from this day's football. No "ball", shot clock, run or foul row from college basketball. |

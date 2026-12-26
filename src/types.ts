@@ -220,7 +220,7 @@ export interface Fighter {
   lastName: string;
   /** "37-12-0": wins, losses, draws. */
   record?: string;
-  country?: string;
+  /** The flag of the fighter's country. */
   flag?: string;
 }
 

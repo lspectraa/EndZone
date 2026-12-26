@@ -1208,7 +1208,8 @@ pub struct LivePoller {
 const LEAGUE_MARK_RECHECK_MS: Millis = 30 * 60_000;
 
 /// How often a fight board is read while none of its cards is on or about to start. One answer is
-/// five weeks of cards, about 125 KB for UFC, and most days have no card (ez-038).
+/// five weeks of cards, about 125 KB for UFC, and most days have no card. ADR-018, see
+/// docs/adrs/018-fight-cards.md.
 const FIGHT_BOARD_REST_MS: Millis = 10 * 60_000;
 
 /// From this long before a card starts its board is read in every round, so an early first bout is

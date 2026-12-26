@@ -27,12 +27,13 @@
 //!    stream showed it keeps its score until the stream catches up (`InFlight`), and a score in
 //!    the data holds the cut until the stream has shown it.
 //!
-//! A fight card (ez-038) goes through the same steps, one bout at a time. The gap between two bouts
+//! ADR-018: a fight card goes through the same steps, one bout at a time. The gap between two bouts
 //! is an intermission and is left like any other, once the stream has shown the finish and the
 //! period-break buffer is over ([`Slate::bout_just_ended`]). The way back is the next bout's
 //! **Round Start** on the stream, not its walkouts (`playing`): those run about five minutes and
 //! score next to nothing. The hysteresis does not count against that return (`left_for_gap`), or a
-//! quiet game elsewhere would keep the picture until its next commercial.
+//! quiet game elsewhere would keep the picture until its next commercial. See
+//! docs/adrs/018-fight-cards.md.
 //!
 //! Deterministic and explainable: no clock reads, no randomness, no model call. Every score carries
 //! its [`FeatureBreakdown`].

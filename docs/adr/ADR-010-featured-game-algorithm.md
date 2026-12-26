@@ -144,6 +144,7 @@ documented default; nothing falls back to the old scorer.
 | Hockey strength and empty net | `inputs::hockey_strength` → `None` | The power-play, 5-on-3 and empty-net triggers never fire. |
 | Onside kick | `inputs::onside_kick` → `None` | The onside-kick trigger never fires. |
 | ~~Soccer, college basketball~~ | **Done 2026-12-06** (`CollegeBasketballRules`, `SoccerRules`) | Scored from the scoreboard: halves, clock, stoppage and extra time, close / late, garbage (college safe lead; soccer three up, or two up late). The live college basketball board has no possession, so the last-shot trigger and the ball half of the safe lead do not fire from it (`docs/ESPN_DATA.md`). No red-card, aggregate or format input (docs/OPEN_QUESTIONS.md). |
+| ~~MMA~~ | **Done 2026-12-25** (`FightRules`) | Scored by the bout that is on: its round, its place on the card, a title and a knockdown. A card between two bouts is left, and comes back at Round Start without the switch barrier ([ADR-018](../adrs/018-fight-cards.md)). |
 | Lower-priority sports | not modelled | Follow-ups in docs/OPEN_QUESTIONS.md. |
 
 ## Consequences

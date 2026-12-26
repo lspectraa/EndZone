@@ -170,3 +170,11 @@ game clock.
 
 Code anchors: `src-tauri/src/ocr.rs` (`looks_like_clock`),
 `crates/endzone-core/src/breaks/picture.rs` (`restore_subminute_clock`, `clock_from_tokens`).
+
+## Update (2026-12-25): MMA
+
+An MMA card has no commercials to find in play. A bout, the minute between two rounds and the walkouts
+are on the air, whatever the scorebug does. The gap between two bouts is an intermission with a cause of
+its own (`Stoppage::BetweenBouts`). It has no countdown, because even the middle half of the gaps in 2026
+ran from 12 to 21 minutes: the tile says "Back at the next bout". See
+[ADR-018](../adrs/018-fight-cards.md).

@@ -135,7 +135,7 @@ pub enum Sport {
 
 /// One scoreboard. A sport has one, except MMA, where UFC and PFL each have their own. When a board
 /// was last read, how many games it had and which games it dropped are kept for each of them, so
-/// one that stops answering does not speak for the other.
+/// one that stops answering does not speak for the other. ADR-018, see docs/adrs/018-fight-cards.md.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Board {
     pub sport: Sport,
@@ -249,8 +249,9 @@ impl Sport {
     }
 
     /// The scorebug is on the picture whenever the game is, so without it the picture is a replay,
-    /// a studio shot or lost. A fight's clock is up only in a round. In the corner, after the finish
-    /// and on the walkouts there is none, and the card is on all the same.
+    /// a studio shot or lost. ADR-018: a fight's clock is up only in a round. In the corner, after the
+    /// finish and on the walkouts there is none, and the card is on all the same. See
+    /// docs/adrs/018-fight-cards.md.
     pub fn scorebug_stays_up(self) -> bool {
         self != Sport::Mma
     }
@@ -790,8 +791,9 @@ impl Game {
     /// time (the demo, or a feed that lists the game as TBD): there is nothing to compare, so
     /// `false`.
     ///
-    /// The gate is the whole card's for MMA, not one bout's (ez-038): `starts_at` is the earliest
-    /// time on the card, and one bout in play puts the card in play ([`FightCard::roll_up`]).
+    /// ADR-018: the gate is the whole card's for MMA, not one bout's. `starts_at` is the earliest
+    /// time on the card, and one bout in play puts the card in play ([`FightCard::roll_up`]). See
+    /// docs/adrs/018-fight-cards.md.
     pub fn before_start(&self, now: Millis) -> bool {
         let waiting = match self.status {
             GameStatus::Scheduled | GameStatus::Postponed => true,

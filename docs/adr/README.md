@@ -19,3 +19,4 @@
 | [015](ADR-015-news-feeds.md) | News feeds: built-in ESPN/Yahoo Tier 1 feeds, teasers and pictures, quick-xml parser, local store | Accepted |
 | [016](ADR-016-finals-auto-close.md) | Finals auto-close after 5:00 with a countdown; Keep watching stops it | Accepted (defaults a/b open) |
 | [017](../adrs/017-top-game-ranking.md) | Top-game ranking in the core, on the engine tick; a place per game, not a score | Accepted (defaults open) |
+| [018](../adrs/018-fight-cards.md) | An MMA card is one game with its bouts; the director leaves between bouts and returns at Round Start | Accepted (defaults open) |

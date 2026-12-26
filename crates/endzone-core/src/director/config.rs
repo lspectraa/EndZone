@@ -770,10 +770,10 @@ impl Default for BaseballRules {
     }
 }
 
-/// Fight scoring (ez-038). A card is scored by the bout that is on, on the same scale as
+/// Fight scoring. ADR-018: a card is scored by the bout that is on, on the same scale as
 /// [`PriorityScores`]: a first round is the floor of P8, the championship rounds run from P6 to P4,
 /// and a late round of a title main event is near P2. Every number is a suggested default from the
-/// ez-037 research.
+/// ez-037 research. See docs/adrs/018-fight-cards.md.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FightRules {

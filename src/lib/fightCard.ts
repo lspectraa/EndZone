@@ -2,9 +2,10 @@ import type { Bout, BoutResult, CardSegment, FightCard, Fighter, GameView, Team 
 import { mmss } from './format';
 
 /**
- * MMA on the screen (ez-038). A card is one game with no score, so a place that draws "X at Y" and
- * two numbers asks here what a card has instead: the bout it is at, its round and its clock. The core
- * decides all of that (`crates/endzone-core/src/fight.rs`); this file only puts it in words.
+ * MMA on the screen (ez-038). ADR-018: a card is one game with no score, so a place that draws "X at
+ * Y" and two numbers asks here what a card has instead: the bout it is at, its round and its clock. The
+ * core decides all of that (`crates/endzone-core/src/fight.rs`); this file only puts it in words. See
+ * docs/adrs/018-fight-cards.md.
  */
 
 /** The words the screens share. */

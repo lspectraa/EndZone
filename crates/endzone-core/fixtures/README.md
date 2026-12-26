@@ -13,6 +13,12 @@ suite fetches a feed.
 progress). The teams and scores are the real ones. Athlete names, headshots and tracking links
 are stripped. What each field did is in `docs/ESPN_DATA.md`.
 
+The three `mma-*.json` boards are from 2026-12-24. They keep the fighters' names, because a bout's two
+sides are people. Headshots, links and tracking are stripped here too. `mma-ufc-final.json` is UFC 335
+and the card before it, `mma-ufc-upcoming.json` the two next ones, and `mma-pfl-final.json` PFL Dubai
+and PFL Lyon. **None is of a card that was on.** The tests make a live one by editing the next UFC card
+(`edited` in `data/espn/mma.rs`). Put a real one here after the capture of January 16, 2027.
+
 - `espn/` — ESPN site API-shaped: `scoreboard.json`, `summary.json` (opt-in adapter), plus
   `baseball-scoreboard.json`, `college-basketball-scoreboard.json` and `soccer-scoreboard.json`
   (one synthetic board per sport; the soccer league name is made up). `recorded/` holds the

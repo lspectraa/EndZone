@@ -400,6 +400,14 @@ Added with the phone's redesign (ez-033, 2026-12-25; not run on a device yet):
 47. System font size at 130 percent: the buttons on the cards, the tabs and the rows of Settings still
     show their whole words.
 
+Added with MMA (ez-038, 2026-12-25; not run on a device yet):
+
+48. A card on Live and its page: every bout is in the list, and the stars are easy to hit with a thumb.
+49. A card on a tile while its next bout is still to come: the tile says Intermission and is muted, "It's
+    back" brings the picture and the sound back, and the next bout does too.
+50. Two long last names, at a system font size of 130 percent: both can be read on Live, on the card's
+    page and on the tile.
+
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
   debugging authorizations* and plug in again.
 - **Port 1420 in use:** stop the other `npm run dev` / `tauri dev`.

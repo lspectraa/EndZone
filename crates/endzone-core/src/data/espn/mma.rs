@@ -5,6 +5,9 @@
 //! [`Game`], and its bouts go on [`Game::fight_card`].
 //!
 //! What the feed's words mean for a bout is decided in [`crate::fight`], not here.
+//!
+//! ADR-018: this board is the only source. The core API can be ten minutes behind it, and the host has
+//! no summary for a card. See docs/adrs/018-fight-cards.md.
 
 use super::{lenient_f64_opt, lenient_string, lenient_u8, skip_bad};
 use crate::data::parse::{https_logo, parse_iso8601_ms};
@@ -250,9 +253,6 @@ struct WireAthlete {
 struct WireFlag {
     #[serde(default, deserialize_with = "lenient_string")]
     href: Option<String>,
-    /// The country.
-    #[serde(default, deserialize_with = "lenient_string")]
-    alt: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -320,19 +320,15 @@ impl WireFighter {
         let name = text(athlete.display_name)
             .or_else(|| (!short.is_empty()).then(|| short.clone()))
             .unwrap_or_else(|| "TBD".into());
-        let (flag, country) = match athlete.flag {
-            Some(f) => (
-                https_logo(f.href.as_deref()).filter(|href| !href.ends_with(BLANK_FLAG)),
-                text(f.alt),
-            ),
-            None => (None, None),
-        };
+        let flag = athlete
+            .flag
+            .and_then(|f| https_logo(f.href.as_deref()))
+            .filter(|href| !href.ends_with(BLANK_FLAG));
         Fighter {
             id: text(self.id).unwrap_or_default(),
             last_name: last_name(&name, &short),
             name,
             record: self.records.into_iter().find_map(|r| text(r.summary)),
-            country,
             flag,
         }
     }
@@ -398,7 +394,6 @@ impl WireBout {
             name: "TBD".into(),
             last_name: "TBD".into(),
             record: None,
-            country: None,
             flag: None,
         });
         Some(Bout {
@@ -638,7 +633,6 @@ mod tests {
         assert_eq!(main.weight.as_deref(), Some("Lightweight"));
         assert_eq!(main.rounds, 5);
         assert_eq!(main.fighters[0].record.as_deref(), Some("37-12-0"));
-        assert_eq!(main.fighters[0].country.as_deref(), Some("Brazil"));
         assert_eq!(
             main.result,
             Some(BoutResult {

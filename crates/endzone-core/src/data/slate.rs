@@ -260,7 +260,7 @@ impl Slate {
     /// MMA: the last board of a bout that a stream showing `at` saw end less than
     /// [`PERIOD_BUFFER_MS`] ago. A tile waits that long before it dims, as after every period, so
     /// the finish and its first replay stay up: the director judges a featured card by this bout,
-    /// and the shell leaves the tile on the grid.
+    /// and the shell leaves the tile on the grid. ADR-018, see docs/adrs/018-fight-cards.md.
     pub fn bout_just_ended(&self, id: &str, at: Millis) -> Option<&Game> {
         let boards = self.history.get(id)?;
         let last = boards
