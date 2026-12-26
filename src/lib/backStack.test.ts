@@ -83,13 +83,13 @@ describe('back stack (Esc, B, Android back)', () => {
 
   it('serves Android back the same way', () => {
     const close = vi.fn();
-    layer(true, close, BACK.player);
+    layer(true, close, BACK.oneGame);
     expect(androidBack()).toBe(true);
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it('ranks the desktop fullscreen layer under sheets and menus and over the player', () => {
+  it('ranks the desktop fullscreen layer under sheets and menus and over the phone’s one-game view', () => {
     expect(BACK.fullscreen).toBeLessThan(BACK.settings);
-    expect(BACK.fullscreen).toBeGreaterThan(BACK.player);
+    expect(BACK.fullscreen).toBeGreaterThan(BACK.oneGame);
   });
 });

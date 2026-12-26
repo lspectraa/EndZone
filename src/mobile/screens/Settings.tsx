@@ -12,7 +12,7 @@ import {
   type SettingsGroup,
   type SettingsPage,
 } from '../lib/settingsPages';
-import type { LayoutChoice } from '../lib/tileSlots';
+import type { LayoutChoice, Layouts, Orientation } from '../lib/tileSlots';
 import { METERED_SUB } from '../lib/view';
 import { ChipRail, PageChrome, RailChip, SectionHead } from '../chrome';
 import { LayoutCard } from '../overlays';
@@ -197,7 +197,7 @@ export function MultiviewPage({
   settings,
   slots,
   directorOn,
-  layout,
+  layouts,
   onLayout,
   onMargin,
   onDirector,
@@ -206,8 +206,8 @@ export function MultiviewPage({
   settings: Settings;
   slots: SlotsView | null;
   directorOn: boolean;
-  layout: LayoutChoice;
-  onLayout: (l: LayoutChoice) => void;
+  layouts: Layouts;
+  onLayout: (held: Orientation, l: LayoutChoice) => void;
   onMargin: (v: number) => void;
   onDirector: (on: boolean) => void;
   onMore: () => void;
@@ -216,7 +216,15 @@ export function MultiviewPage({
   const clamp = (v: number) => Math.max(MARGIN_METER.min, Math.min(MARGIN_METER.max, v));
   return (
     <>
-      <LayoutCard slots={slots} layout={layout} onLayout={onLayout} />
+      {(['portrait', 'landscape'] as const).map((held) => (
+        <LayoutCard
+          key={held}
+          slots={slots}
+          orientation={held}
+          layout={layouts[held]}
+          onLayout={(l) => onLayout(held, l)}
+        />
+      ))}
       <div className="m-card">
         <Switch
           checked={directorOn}

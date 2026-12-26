@@ -58,7 +58,10 @@ describe('boards', () => {
     const weekOut = now + 7 * 24 * 60 * 60 * 1000;
     const pastWeek = weekOut + 60_000;
     expect(
-      showsOnBoard(game('fb-week', { sport: 'college_football', status: 'scheduled', startsAt: weekOut }), now),
+      showsOnBoard(
+        game('fb-week', { sport: 'college_football', status: 'scheduled', startsAt: weekOut }),
+        now,
+      ),
     ).toBe(true);
     expect(
       showsOnBoard(game('fb-far', { sport: 'pro_football', status: 'scheduled', startsAt: pastWeek }), now),

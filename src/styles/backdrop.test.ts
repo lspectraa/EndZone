@@ -67,7 +67,7 @@ describe('the dynamic background’s stylesheet', () => {
     // Both planes come to rest at the same place on the page.
     expect(px(desk['--bgd-far-max']) / px(desk['--bgd-far-k'])).toBeCloseTo(600);
     expect(px(desk['--bgd-rig-max']) / px(desk['--bgd-rig-k'])).toBeCloseTo(600);
-    const phone = rule(css, '.m-page .bgd');
+    const phone = rule(css, '.m-page .bgd, .m-stage .bgd');
     for (const name of ['--bgd-far-k', '--bgd-far-max', '--bgd-rig-k', '--bgd-rig-max']) {
       expect(px(phone[name])).toBeCloseTo(px(desk[name]) / 2, 5);
     }

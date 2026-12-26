@@ -9,9 +9,9 @@ import { Icon } from './parts';
 import { boutTag, cardSlot, sidesNow, winnerSide } from '../lib/fightCard';
 import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
 import { breakKind, BREAK_KINDS } from '../lib/multiview';
-import { pictureLabel, type PictureMode } from '../lib/picture';
+import type { PictureMode } from '../lib/picture';
 import { swallowRelease } from './lib/swallowRelease';
-import { breakClock, isCommercial, UNPLAYABLE_TEXT, unplayable } from './lib/view';
+import { breakClock, isCommercial, isFootball, UNPLAYABLE_TEXT, unplayable } from './lib/view';
 
 /** Where a tile is drawn. `hidden` keeps it playing (and heard) without taking space. */
 export type TileRole = 'main' | 'bench' | 'grid' | 'pip' | 'hidden';
@@ -31,8 +31,8 @@ export interface TileHandlers {
   onListen: (tile: number) => void;
   /** The error card's Sources button. */
   onSources: () => void;
-  /** How the picture fills the tile (the Picture sheet). */
-  onPicture?: (tile: number) => void;
+  /** Bring back the game the director took off for the one that was just promoted. */
+  onKeepOut?: () => void;
   /** A decoded frame for the commercial check and the scorebug reader. */
   onFrame: (tile: number, frame: CapturedFrame) => Promise<unknown>;
   /** The stream failed: try another source. Rejects when none is left. */
@@ -59,14 +59,11 @@ interface Props extends TileHandlers {
   pinned: boolean;
   /** Just promoted by the director: amber outline and the "Director · in" stamp. */
   promoted: boolean;
-  /** One game fills the screen: no program frame, corner flag, or audio chip. */
+  /** "Keep MICH": the button that undoes the promotion, while it is on offer. */
+  keep?: string | null;
+  /** The only game drawn: no program frame or audio chip. */
   bare: boolean;
-  /**
-   * The upright player: the score and the situation are on the card under the picture, so the picture
-   * has only its LIVE mark, its number and the Picture button (ez-033).
-   */
-  plain?: boolean;
-  /** The score and the clock on the picture (Settings). Off leaves the tile's number. */
+  /** The score and the clock on the picture (Settings). */
   scorebug?: boolean;
   /** Audio follows the director, so the audio chip only shows where it is. */
   directorOn: boolean;
@@ -308,28 +305,11 @@ export function MobileTile(p: Props) {
           <b>{UNPLAYABLE_TEXT[blocked]}</b>
         </div>
       )}
-      {p.plain && role === 'main' && (
-        <span className="m-tchip" aria-hidden="true">
-          {st === 'live' && g?.status === 'in_progress' && <b>Live</b>}
-          <span>T{t.index + 1}</span>
-        </span>
+      {role !== 'pip' && g && (
+        <Bug t={t} g={g} small={small} score={p.scorebug !== false} pgm={!small && !p.bare} />
       )}
-      {/* A break, a final and an error have their own buttons down there. */}
-      {p.plain && role === 'main' && p.crop && !bk && st !== 'final' && !error && (
-        <button
-          type="button"
-          className="m-fitb"
-          aria-haspopup="dialog"
-          aria-label={`Picture: ${pictureLabel(p.crop)}`}
-          onClick={() => p.onPicture?.(t.index)}
-        >
-          <Icon name="full" />
-        </button>
-      )}
-      {role !== 'pip' && !p.plain && g && <Bug t={t} g={g} small={small} score={p.scorebug !== false} />}
-      {role !== 'pip' && !p.plain && !g && t.source && (
+      {role !== 'pip' && !g && t.source && (
         <div className="m-bug">
-          <span className="num">{t.index + 1}</span>
           <span className="lbl">{t.source.label}</span>
         </div>
       )}
@@ -349,9 +329,14 @@ export function MobileTile(p: Props) {
           <span className="sr-only">Pinned</span>
         </span>
       )}
-      {p.promoted && role !== 'pip' && (
-        <span className="m-stamp" aria-hidden="true">
-          Director · in
+      {(p.promoted || p.keep) && role !== 'pip' && (
+        <span className="m-stamp">
+          {p.promoted && <span aria-hidden="true">Director · in</span>}
+          {p.keep && (
+            <button type="button" onClick={() => p.onKeepOut?.()}>
+              {p.keep}
+            </button>
+          )}
         </span>
       )}
       {role !== 'pip' && bk && (
@@ -404,10 +389,24 @@ export function MobileTile(p: Props) {
 }
 
 /**
- * Score bug: number (+ PGM), team slabs with marks and scores, clock; situation under it on big tiles.
- * Without `score` it is the number alone, so a stream's own score box at the bottom stays clear.
+ * Score bug: PGM on the program, team slabs with marks and scores, and the clock (ez-040: no tile number,
+ * and no down and distance). A sport whose situation is short (outs, power play, the bout) has it under
+ * them on the big tile. Without `score` only PGM is left, so the stream's own score box stays clear.
  */
-function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean; score: boolean }) {
+function Bug({
+  t,
+  g,
+  small,
+  score,
+  pgm,
+}: {
+  t: TileView;
+  g: GameView;
+  small: boolean;
+  score: boolean;
+  /** Says which tile is the program. The only game on screen has no need to. */
+  pgm: boolean;
+}) {
   const hide = !!g.scorePending || g.status === 'scheduled';
   const st = t.brk.state;
   const clock = st === 'final' ? 'FINAL' : t.screenClock || g.clockLabel;
@@ -425,27 +424,22 @@ function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean;
     </span>
   );
   // An MMA card's situation is the two names already here, so this says what kind of bout it is.
-  const about = g.fightCard ? boutTag(g) : g.situationLabel;
+  const about = g.fightCard ? boutTag(g) : isFootball(g) ? '' : g.situationLabel;
   const sit = !small && st === 'live' && !g.scorePending ? about : '';
-  const num = (
-    <span className="num">
-      {t.featured && !small ? <em>PGM</em> : null}
-      {t.index + 1}
-    </span>
-  );
+  const mark = t.featured && pgm ? <span className="air">PGM</span> : null;
   if (!score)
-    return (
+    return mark ? (
       <div className="m-bug" aria-hidden="true">
-        {num}
+        {mark}
       </div>
-    );
+    ) : null;
   return (
     <div className="m-bug" aria-hidden="true" data-card={g.fightCard ? '' : undefined}>
-      {num}
+      {mark}
       {team('away', away, g.awayScore, g.homeScore)}
       {team('home', home, g.homeScore, g.awayScore)}
       {!small && <span className="clk">{clock}</span>}
-      {sit && <span className={`dd${t.redZone ? ' rz' : ''}`}>{t.redZone ? `▲ ${sit}` : sit}</span>}
+      {sit && <span className="dd">{sit}</span>}
     </div>
   );
 }
@@ -529,7 +523,7 @@ function LikelyBreak({ t, small, onNotBreak }: { t: TileView; small: boolean; on
   );
 }
 
-/** Final card on the big tile (inside the tile, so it never covers the toast lane or the dock). */
+/** Final card on the big tile (inside the tile, so it never covers the error lane or the dock). */
 function FinalCard({
   t,
   g,

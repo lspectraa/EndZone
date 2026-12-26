@@ -1,8 +1,8 @@
-import { beforeStart, startsText } from '../../lib/beforeStart';
+import { backdropSport } from '../../lib/backdrop';
+import { beforeStart } from '../../lib/beforeStart';
 import { liveDown } from '../../lib/field';
 import { CARD_TEXT, boutNow, boutName } from '../../lib/fightCard';
 import { matchup, mmss } from '../../lib/format';
-import { breakKind, BREAK_KINDS } from '../../lib/multiview';
 import { directorLine } from '../../lib/reasons';
 import { statusOf } from '../../lib/liveFilters';
 import { webPlayable } from '../../players';
@@ -60,6 +60,9 @@ export function scoreLine(g: GameView): string {
   return `${g.away.abbr} ${g.awayScore} · ${g.home.abbr} ${g.homeScore}`;
 }
 
+/** Its situation is a down and distance. No sport counts as college football, as on the board. */
+export const isFootball = (g: GameView): boolean => backdropSport(g.sport) === 'football';
+
 /** Time in the current break, "1:42". */
 export function breakClock(t: TileView, now: number): string {
   return mmss(Math.max(0, now - t.brk.since) / 1000);
@@ -109,21 +112,6 @@ export function statusLine(g: GameView | undefined, t: TileView | undefined, now
 }
 
 /**
- * What a game is doing, without its score or its down, which have their own place beside it (ez-033):
- * "Q3 4:21", "Break · 0:19", "Starts 7:00 PM", "Final". A channel says what it is.
- */
-export function stateLine(g: GameView | undefined, t: TileView, now: number): string {
-  const kind = breakKind(t);
-  if (kind) {
-    const words = BREAK_KINDS[kind];
-    return `${kind === 'commercial' ? words.short : words.long} · ${breakClock(t, now)}`;
-  }
-  if (g && beforeStart(g, now)) return startsText(g, now);
-  // The clock on the picture, when it can be read: it runs with what is shown.
-  return g?.status === 'in_progress' ? t.screenClock || g.clockLabel : statusLine(g, t, now);
-}
-
-/**
  * "4th & 2 · LKS ball": the down and who has it, for a small pill (ez-033). Without a team in
  * possession it is the feed's own line. Null for a kickoff, a try and every other sport.
  */
@@ -134,7 +122,7 @@ export function downLine(g: GameView): string | null {
   return team ? `${down.down} & ${down.distance} · ${team.abbr} ball` : g.situationLabel;
 }
 
-/** Toast copy for a promotion: "Director: UTAH–ARIZ in, MICH–ORE out" and "Keep MICH". */
+/** What is read out for a promotion, "Director: UTAH–ARIZ in, MICH–ORE out", and its button, "Keep MICH". */
 export function promotionText(
   p: Promotion,
   snap: Pick<UiSnapshot, 'games' | 'tiles'>,

@@ -102,12 +102,12 @@ describe('mobile Feeds', () => {
     expect(bridge.refreshNews).toHaveBeenCalledWith();
 
     const where = screen.getByRole('region', { name: 'Where stories show' });
-    const live = within(where).getByRole('switch', { name: /Headlines on Live/ });
+    const live = within(where).getByRole('switch', { name: /Headlines on Multiview/ });
     expect(live).toHaveAttribute('aria-checked', String(DEFAULT_SETTINGS.newsOnLive));
     await user.click(live);
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsOnLive: !DEFAULT_SETTINGS.newsOnLive });
-    await user.click(within(where).getByRole('switch', { name: /Fill spare multiview tiles/ }));
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsFillTiles: !DEFAULT_SETTINGS.newsFillTiles });
+    // The phone puts nothing but games on the multiview (ez-040), so it has no switch for that.
+    expect(within(where).queryByRole('switch', { name: /Fill spare multiview tiles/ })).toBeNull();
     const pictures = within(where).getByRole('switch', { name: /Pictures on mobile data/ });
     expect(pictures).toHaveAttribute('aria-checked', 'false');
     await user.click(pictures);

@@ -142,7 +142,7 @@ describe('the phone game page', () => {
       snap: snapshot({ games: [g], tiles: [{ ...t, brk }], scores: [] }),
     });
     expect(sheet.querySelector('.m-sheet-head .mu-kick')).toHaveTextContent('Commercial');
-    expect(sheet).toHaveTextContent('On tile 1');
+    expect(sheet).toHaveTextContent('Stream ready');
   });
 
   it('is only results and the director when that is all there is', async () => {

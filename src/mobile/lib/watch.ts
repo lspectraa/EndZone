@@ -8,13 +8,13 @@ import { unplayable, UNPLAYABLE_TEXT, type Unplayable } from './view';
  * The one button on a game (ez-033). Cards, rows, the hero and the game page all ask here what it
  * does, so a game never shows Find, Watch, Add and Details side by side.
  *
- * `watch`: a tile has its stream. `find`: none yet, one tap finds it and plays it. `finding`: that is
- * running. `add_feed`: not started, the tap marks Add at game start (ez-020). `starts`: not started
- * and that option is not on offer here. `blocked`: its stream plays only on the desktop. `details`:
- * nothing to watch, it opens the game page.
+ * `watch`: a tile has its stream, and the tap makes it the program (`on`: it is on screen already).
+ * `find`: none yet, one tap finds it and plays it. `finding`: that is running. `add_feed`: not started,
+ * the tap marks Add at game start (ez-020). `starts`: not started and that option is not on offer here.
+ * `blocked`: its stream plays only on the desktop. `details`: nothing to watch, it opens the game page.
  */
 export type WatchState =
-  | { kind: 'watch'; tile: number }
+  | { kind: 'watch'; tile: number; on: boolean }
   | { kind: 'blocked'; tile: number; why: Exclude<Unplayable, 'no_source'> }
   | { kind: 'finding' }
   | { kind: 'find' }
@@ -37,6 +37,8 @@ export function watchState(
   c: {
     tiles: readonly TileView[];
     now: number;
+    /** The tiles on screen. */
+    shown?: readonly number[];
     /** Games whose stream is being found. */
     finding: ReadonlySet<string>;
     /** The Add at game start choice, or null when it is not on offer for this game here. */
@@ -51,7 +53,7 @@ export function watchState(
     const why = unplayable(tile);
     return why && why !== 'no_source'
       ? { kind: 'blocked', tile: tile.index, why }
-      : { kind: 'watch', tile: tile.index };
+      : { kind: 'watch', tile: tile.index, on: c.shown?.includes(tile.index) === true };
   }
   if (c.finding.has(g.id)) return { kind: 'finding' };
   if (upcoming(g, c.now)) {
@@ -79,6 +81,9 @@ export interface WatchWords {
 /** What the button says for each state. */
 export const WATCH_TEXT = {
   watch: 'Watch',
+  /** Its stream is up already, and maybe on screen too. */
+  ready: 'Ready',
+  onScreen: 'On screen',
   find: 'Auto-find',
   finding: 'Finding…',
   addFeed: 'Add feed',
@@ -98,16 +103,14 @@ export function watchWords(s: WatchState, g: GameView, now: number): WatchWords 
   const T = WATCH_TEXT;
   const numbers = g.fightCard ? T.results : T.boxScore;
   switch (s.kind) {
-    case 'watch': {
-      const t = `T${s.tile + 1}`;
+    case 'watch':
       return {
         icon: 'play',
-        main: t,
-        sub: T.watch,
-        wide: `${T.watch} · ${t}`,
-        name: `${T.watch} ${game}, tile ${s.tile + 1}`,
+        main: T.watch,
+        sub: s.on ? T.onScreen : T.ready,
+        wide: T.watch,
+        name: `${T.watch} ${game}, ${s.on ? 'on screen' : 'stream ready'}`,
       };
-    }
     case 'find':
       return {
         icon: 'play',

@@ -907,7 +907,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // #19: Esc on a focused Controls tab tucks it and puts focus back on the grid. Active only
   // while focus is inside that tab, so B / Esc elsewhere keeps its usual order.
   useBackLayer(screen === 'watch' && tabFocused, dismissFocusedTab, BACK.dockTab);
-  useBackLayer(screen === 'watch' && snap?.pinned != null, () => void send({ type: 'unpin' }), BACK.player);
+  useBackLayer(screen === 'watch' && snap?.pinned != null, () => void send({ type: 'unpin' }), BACK.oneGame);
   useBackLayer(screen === 'feeds', backToNews, BACK.feeds);
   useBackLayer(trailLen > 0 && screen !== 'feeds', backScreen, BACK.tab);
 

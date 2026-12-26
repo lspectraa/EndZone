@@ -64,7 +64,7 @@ export function PhoneGameSheet({
   const sportId = sportIdOf(game);
   const detail = useGameDetail(bridge, game.id, snap.detailRev ?? 0) ?? held;
   const tile = snap.tiles.find((t) => t.gameId === game.id && t.source);
-  const where = tile ? `On tile ${tile.index + 1}` : (game.broadcasts?.[0] ?? 'No channel listed');
+  const where = tile ? 'Stream ready' : (game.broadcasts?.[0] ?? 'No channel listed');
   const phase = phaseOf(game);
   const parts = phoneCardsOf(phase, detail?.matchup);
   // Its numbers would give away a score the stream has not reached.

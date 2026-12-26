@@ -124,9 +124,10 @@ describe('the phone’s Settings (ez-033)', () => {
     const { user } = await open();
     // Not modal: focus may go on to the tabs.
     expect(dialog()).not.toHaveAttribute('aria-modal');
-    expect(document.querySelector('.m-stage')).toHaveAttribute('inert');
-    const under = document.querySelector('.m-page:not(.m-setpage)');
+    // The games and the board are one page now (ez-040).
+    const under = document.querySelector('.m-stage')!;
     expect(under).toHaveAttribute('inert');
+    expect(under.querySelector('.m-home')).not.toBeNull();
     await user.click(tabs().getByRole('button', { name: /News/ }));
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'News' })).toBeInTheDocument();
@@ -182,7 +183,7 @@ describe('the phone’s Settings (ez-033)', () => {
     await user.click(row(/Playback Phone/));
     await user.click(settings().getByRole('button', { name: 'Close settings' }));
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
-    expect(screen.getByRole('heading', { level: 1, name: 'Live' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Multiview' })).toBeInTheDocument();
   });
 
   it('has no switch for the desktop’s player on any page (SPEC open call 2)', async () => {
@@ -217,18 +218,24 @@ describe('the phone’s Settings (ez-033)', () => {
     expect(document.querySelector('.bgd')).toBeNull();
   });
 
-  it('Multiview has the layout of the Controls sheet', async () => {
+  it('Multiview has a layout for each way the phone is held, the same as in Controls (ez-040)', async () => {
     const { user } = await open();
     await user.click(row(/Multiview/));
-    await user.click(settings().getByRole('radio', { name: 'Two by two' }));
-    expect(saved()).toMatchObject({ layout: 'grid' });
+    const layout = (held: string) => within(settings().getByRole('radiogroup', { name: `Layout ${held}` }));
+    for (const held of ['upright', 'sideways']) {
+      expect(layout(held).getByRole('radio', { name: 'Auto layout' })).toBeChecked();
+      expect(layout(held).getAllByRole('radio')).toHaveLength(4);
+    }
+    await user.click(layout('sideways').getByRole('radio', { name: '1 game only' }));
+    await user.click(layout('upright').getByRole('radio', { name: 'Two by two' }));
+    expect(saved()).toMatchObject({ layouts: { portrait: 'grid', landscape: 'single' } });
     await user.click(tabs().getByRole('button', { name: /Multiview/ }));
     await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     await user.click(screen.getByRole('button', { name: 'Controls' }));
     expect(screen.getByRole('radio', { name: 'Two by two' })).toBeChecked();
   });
 
-  it('the scorebug switch takes the score off the pictures and leaves the tile’s number', async () => {
+  it('the scorebug switch takes the score off the pictures', async () => {
     const { user } = await open();
     const bug = settings().getByRole('switch', { name: /^Lower-third scorebug/ });
     expect(bug).toBeChecked();
@@ -239,7 +246,6 @@ describe('the phone’s Settings (ez-033)', () => {
     const wall = document.querySelector('.m-wall')!;
     expect(wall.querySelectorAll('.m-tile')).toHaveLength(2);
     expect(wall.querySelector('.m-bug .tm')).toBeNull();
-    expect(wall.querySelectorAll('.m-bug .num')).toHaveLength(2);
     // Heard, it still says the score.
     expect(screen.getByRole('button', { name: /^Tile 1:.*17/ })).toBeInTheDocument();
   });

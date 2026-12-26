@@ -17,10 +17,11 @@ export const BACK = {
   fullscreen: 55,
   /** Desktop: Esc on a focused Controls tab tucks it (#19). */
   dockTab: 52,
-  player: 50,
+  /** The phone's one game out of several (ez-040). Desktop: the pinned program. */
+  oneGame: 50,
   gameSheet: 40,
   feeds: 35,
-  /** The phone's All games, over Live (ez-033). */
+  /** The phone's All games, over the board (ez-033). */
   allGames: 20,
   tab: 10,
 } as const;

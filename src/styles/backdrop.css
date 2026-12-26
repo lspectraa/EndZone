@@ -24,8 +24,10 @@
 .bgd ~ .rail {
   position: relative;
 }
-/* Phone: half the movement, and under the page's own amber band (`.m-page::before`, at -1). */
-.m-page .bgd {
+/* Phone: half the movement, and under the page's own amber band (`.m-page::before`, at -1). The board is
+   in the multiview's `.m-stage`. */
+.m-page .bgd,
+.m-stage .bgd {
   z-index: -2;
   --bgd-far-k: -0.0075;
   --bgd-far-max: -4.5px;

@@ -541,8 +541,9 @@ describe('Watch a list on the phone', () => {
     await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
     for (let i = 0; i < 3; i += 1) await shell.push();
     expect(shell.onScreen()).toEqual(['a', 'b', 'd', 'e']);
-    // The bench row's menu, on tile 4.
-    await user.click(screen.getByRole('button', { name: 'More for tile 4, E–HOM' }));
+    // The menu of the fourth tile.
+    screen.getByRole('button', { name: /^Tile 4:/ }).focus();
+    await user.keyboard('{ContextMenu}');
     await user.click(await screen.findByRole('button', { name: /^Remove/ }));
     // "f" is on the list once "e" has ended.
     await shell.push([live('a', 1), live('b', 2), live('d', 3), live('f', 4), live('e', 5)]);
@@ -573,17 +574,17 @@ describe('Watch a list on the phone', () => {
   it('puts nothing over the wall: the stage is what it is with no list', async () => {
     const shell = new Shell(DAY, { phone: true, on: ['a', 'b', 'nba'] });
     const { user } = await phone(shell);
-    await user.click(phoneTab(/Multiview/));
     const stage = screen.getByRole('main', { name: 'Multiview' });
-    const drawn = () => [...stage.children].map((el) => `${el.tagName}.${el.className}`);
+    const wall = stage.querySelector<HTMLElement>('.m-wall')!;
+    const drawn = () =>
+      [stage, wall].map((at) => [...at.children].map((el) => `${el.tagName}.${el.className}`));
     const before = drawn();
-    await user.click(phoneTab(/Live/));
     await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
     await shell.push();
     expect(localStorage.getItem(KEY)).not.toBeNull();
     expect(drawn()).toEqual(before);
-    expect(within(stage).queryByText(/Following/)).toBeNull();
-    expect(within(stage).queryByRole('button', { name: /^(Switch list|Stop)/ })).toBeNull();
+    expect(within(wall).queryByText(/Following/)).toBeNull();
+    expect(within(wall).queryByRole('button', { name: /^(Switch list|Stop)/ })).toBeNull();
   });
 
   it('has one place in Controls, first, with a list followed or not', async () => {
@@ -613,7 +614,6 @@ describe('Watch a list on the phone', () => {
     await user.click(screen.getByRole('radio', { name: /^On now/ }));
     for (let i = 0; i < 3; i += 1) await shell.push();
     expect(shell.onScreen()).toEqual(['a', 'b', 'nba']);
-    await user.click(phoneTab(/Live/));
     expect(within(row('On now')).getByRole('button', { name: /^Watching On now/ })).toBeInTheDocument();
     await user.click(within(row('On now')).getByRole('button', { name: 'Stop following On now' }));
     expect(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ })).toBeInTheDocument();

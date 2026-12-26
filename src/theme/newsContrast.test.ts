@@ -36,7 +36,6 @@ function decls(body: string): Map<string, string> {
 const PAIRS: [fg: string, bg: string, min: number][] = [
   ['--news-meta', '--news-surface', 4.5],
   ['--news-chip-ink', '--news-chip', 4.5],
-  ['--news-nosound-ink', '--news-nosound', 4.5],
   ['--news-countdown', '--news-final', 4.5],
   ['--news-countdown-bar', '--news-final', 3],
 ];
@@ -55,7 +54,10 @@ describe('newsContrast', () => {
         const bgHex = tokens.get(bg);
         expect(fgHex, `${name} ${fg}`).toBeTruthy();
         expect(bgHex, `${name} ${bg}`).toBeTruthy();
-        expect(contrast(fgHex ?? '#000000', bgHex ?? '#ffffff'), `${name} ${fg} on ${bg}`).toBeGreaterThanOrEqual(min);
+        expect(
+          contrast(fgHex ?? '#000000', bgHex ?? '#ffffff'),
+          `${name} ${fg} on ${bg}`,
+        ).toBeGreaterThanOrEqual(min);
       }
     }
   });

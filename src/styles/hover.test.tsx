@@ -11,7 +11,6 @@ import { FeedStatus } from '../components/FeedStatus';
 import { HeadlineFiller } from '../components/news/HeadlineFiller';
 import { WindowControls } from '../components/WindowControls';
 import { MobileApp } from '../mobile/MobileApp';
-import { MobileHeadlineFiller } from '../mobile/MobileHeadlineFiller';
 import type { NewsCard } from '../types';
 
 // Every button has a hover effect (ez-034). jsdom applies no stylesheets, so the real screens are
@@ -129,7 +128,7 @@ async function preview(phone: boolean, query: string) {
 }
 
 const LIVE = 'screen=live&slate=multi&channels=demo&favs=demo&sources=demo';
-const HOME = 'tab=home&slate=multi&channels=demo&favs=demo';
+const BOARD = 'tab=multiview&slate=multi&channels=demo&favs=demo';
 
 /** Name, preview query, and what to press first. */
 type Screen = [string, string, (() => Promise<void>)?];
@@ -183,13 +182,13 @@ describe('every button on the desktop has a hover effect (ez-034)', () => {
 
 describe('every button on the phone has a hover effect for a mouse (ez-034)', () => {
   it.each<Screen>([
-    ['Live', HOME],
-    ['the filters of Live', HOME, () => press('Filters')],
-    ['a game’s menu', HOME, () => press(/^More for/)],
-    ['All games', HOME, () => press('All games')],
+    ['the games and the board', BOARD],
+    ['the filters of the board', BOARD, () => press('Filters')],
+    ['a game’s menu', BOARD, () => press(/^More for/)],
+    ['All games', BOARD, () => press('All games')],
     [
       'All games in rows, one league',
-      HOME,
+      BOARD,
       async () => {
         await press('All games');
         await press('Filters');
@@ -198,15 +197,15 @@ describe('every button on the phone has a hover effect for a mouse (ez-034)', ()
         await press('Done');
       },
     ],
-    ['a game page', HOME, () => press(/^Details for/)],
+    ['a game page', BOARD, () => press(/^Details for/)],
     ['Multiview', 'tab=multiview&layout=1p3&t3=likely&t4=likely'],
     ['Multiview, a final', 'tab=multiview&layout=1p3&main=2&t2=final&t4=final'],
-    ['Multiview with headlines', 'tab=multiview&layout=grid&fill=2'],
+    ['Multiview, one game only', 'tab=multiview&layout=1'],
+    ['Multiview, no games', 'nogames=1'],
     ['Controls', 'tab=multiview&layout=1p3&sheet=controls'],
     ['a tile’s menu', 'tab=multiview&layout=1p3&sheet=slab'],
     ['Swap', 'tab=multiview&layout=1p3&sheet=swap&slate=multi'],
     ['Picture', 'tab=multiview&layout=1p3&sheet=picture'],
-    ['the player', 'player=1'],
     ['News', 'tab=news&favs=demo&feeds=failing'],
     ['Manage feeds', 'tab=feeds&feeds=failing'],
     ['Settings', 'settings=1'],
@@ -271,10 +270,9 @@ it('what the preview cannot show: messages, the update banner, headline tiles, w
         reducedMotion
         onOpen={vi.fn()}
       />
-      <MobileHeadlineFiller cards={items} now={1} width={320} height={260} reducedMotion onOpen={vi.fn()} />
     </>,
   );
-  expect(screen.getAllByRole('button', { name: /Next set/ })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: /Next set/ })).toHaveLength(1);
   expect(still()).toEqual([]);
 });
 

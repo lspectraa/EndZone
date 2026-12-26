@@ -51,7 +51,7 @@ function confLabel(id: string): string {
   return id;
 }
 
-/** Live's rail: the sports, then a conference that is picked, then the rest of the filters. */
+/** The board's rail: the sports, then a conference that is picked, then the rest of the filters. */
 export function SportRail({
   tabs,
   filters,
@@ -84,7 +84,7 @@ export function SportRail({
   );
 }
 
-/** All games' rail: back to Live, which games, then the filters that are on. */
+/** All games' rail: back to the board, which games, then the filters that are on. */
 export function GamesRail({
   filters,
   onChange,
@@ -99,8 +99,8 @@ export function GamesRail({
   const lists: LiveFilters['status'][] = filters.status === 'live' ? ['all', 'live'] : ['all'];
   return (
     <ChipRail label="Filters for this page">
-      <RailChip name="Back to Live" onClick={onBack}>
-        <span aria-hidden="true">‹</span> Live
+      <RailChip name="Back from All games" onClick={onBack}>
+        <span aria-hidden="true">‹</span> Back
       </RailChip>
       <span role="group" aria-label="Status">
         {[...lists, 'final' as const, 'later' as const].map((id) => (
@@ -180,7 +180,7 @@ export function FilterSheet({
     { id: 'time', label: 'Start time' },
   ];
   return (
-    <Sheet id="m-filters" title="Filters" kicker="Live" onClose={onClose} className="m-insheet">
+    <Sheet id="m-filters" title="Filters" kicker="Multiview" onClose={onClose} className="m-insheet">
       {tabs.length > 1 && (
         <Choices
           label="Sport"
@@ -272,7 +272,7 @@ export function PhoneChannels({
   onWatch: (ch: LinearChannel) => void;
   /** On screen in the multiview (ez-030). */
   inGrid?: (ch: LinearChannel) => boolean;
-  /** Put it on screen without leaving Live, or take it off. */
+  /** Put it on screen and stay here, or take it off. */
   onMultiview?: (ch: LinearChannel) => void;
   onDetails: (g: GameView) => void;
   onSources: () => void;

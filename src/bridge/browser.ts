@@ -218,7 +218,7 @@ export interface PreviewParams {
   follow: boolean;
   /** `main=N`: feature tile N (1-based). */
   main: number | null;
-  /** `promo=1`: the phone's screens show one director promotion (the Keep toast). */
+  /** `promo=1`: the phone's screens show one director promotion (its stamp and Keep button). */
   promo: boolean;
   /** `provider=N`: tile N (1-based) is a provider-window source (placeholder URL). */
   provider: number | null;

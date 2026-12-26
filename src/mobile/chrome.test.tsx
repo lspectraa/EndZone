@@ -1,16 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  ChipRail,
-  LivePill,
-  OnScreenBar,
-  PageChrome,
-  RailChip,
-  SectionHead,
-  SettingsButton,
-  TopBar,
-} from './chrome';
+import { ChipRail, LivePill, PageChrome, RailChip, SectionHead, SettingsButton, TopBar } from './chrome';
 
 describe('the phone’s page chrome (ez-033)', () => {
   it('is two bars: the wordmark, the live count and Settings, then one rail of chips', async () => {
@@ -49,17 +40,6 @@ describe('the phone’s page chrome (ez-033)', () => {
     expect(more).toHaveAttribute('aria-haspopup', 'dialog');
     await userEvent.click(more);
     expect(pick).toHaveBeenCalledOnce();
-  });
-
-  it('the docked bar says how many games are on screen and which is the program', async () => {
-    const onOpen = vi.fn();
-    const { rerender } = render(<OnScreenBar count={4} program="MVU–GBU" onOpen={onOpen} />);
-    const bar = screen.getByRole('button');
-    expect(bar).toHaveTextContent('4on screen · MVU–GBU PGMOpen MV ›');
-    await userEvent.click(bar);
-    expect(onOpen).toHaveBeenCalledOnce();
-    rerender(<OnScreenBar count={1} program={null} onOpen={onOpen} />);
-    expect(bar).toHaveTextContent('1on screenOpen MV ›');
   });
 
   it('a section’s title has its note, and one link at the most', async () => {

@@ -70,7 +70,7 @@ describe('phone Swap sheet (ez-025)', () => {
     expect(said.DLY).toEqual(['Weather delay', undefined]);
     expect(said.FIN).toEqual(['Final', undefined]);
     expect(said.PRE).toEqual(['Later', undefined]);
-    expect(screen.getByText(/The game you pick takes that over/)).toHaveClass('m-listhint');
+    expect(screen.getByText(/The one you pick takes that over/)).toHaveClass('m-listhint');
   });
 
   it('the Picture sheet’s note keeps the sheet’s margins', () => {

@@ -48,7 +48,22 @@ describe('a game card on the phone (ez-033)', () => {
   });
 
   it.each<[string, Partial<GameView>, () => LiveCtx, string, string, 'onOpenTile' | 'onPlay' | 'onDetails']>([
-    ['a bound game', {}, () => ctx([tile(1, 'g1')]), 'T2Watch', 'Watch CWT–IWS, tile 2', 'onOpenTile'],
+    [
+      'a game on screen',
+      {},
+      () => ctx([tile(1, 'g1')]),
+      'WatchOn screen',
+      'Watch CWT–IWS, on screen',
+      'onOpenTile',
+    ],
+    [
+      'a game with its stream off screen',
+      {},
+      () => ctx([tile(4, 'g1')], { shown: [0, 1] }),
+      'WatchReady',
+      'Watch CWT–IWS, stream ready',
+      'onOpenTile',
+    ],
     [
       'a game with no stream',
       {},
@@ -126,9 +141,9 @@ describe('a game card on the phone (ez-033)', () => {
     expect(main()).toBeDisabled();
   });
 
-  it('the hero says it on one line, with the tile', () => {
+  it('the hero says it on one line, and only Auto-find beside it', () => {
     const { rerender } = render(<WatchButton g={g()} c={ctx([tile(0, 'g1')])} wide />);
-    expect(main()).toHaveTextContent(/^Watch · T1$/);
+    expect(main()).toHaveTextContent(/^Watch$/);
     rerender(<WatchButton g={g()} c={ctx()} wide />);
     expect(main()).toHaveTextContent(/^WatchAuto-find$/);
   });
@@ -172,7 +187,7 @@ describe('the same game on one line (Rows)', () => {
       expect.stringMatching(/IWS20$/),
     ]);
     expect(li).toHaveTextContent('Red zone');
-    expect(within(li).getByRole('button', { name: 'Watch CWT–IWS, tile 1' })).toBeEnabled();
+    expect(within(li).getByRole('button', { name: 'Watch CWT–IWS, on screen' })).toBeEnabled();
     expect(within(li).getAllByRole('button')).toHaveLength(3);
   });
 });

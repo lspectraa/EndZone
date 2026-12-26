@@ -12,6 +12,8 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
+  /* Not even a focus on something that has slid away may move the whole app. */
+  overflow: clip;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--f-ui);
@@ -60,7 +62,7 @@
   flex: 0 0 auto;
 }
 
-/* ---------- stage (Multiview / Player) and pages ---------- */
+/* ---------- stage (Multiview) and pages ---------- */
 
 .m-stage,
 .m-page {
@@ -83,8 +85,8 @@
   z-index: 1;
   background: var(--bg);
 }
-/* A page is see-through, so the dynamic background (ez-026) shows around and between its cards: Live's
-   own, or the one picture of News and Settings. The multiview keeps playing under it, unseen, the way
+/* A page is see-through, so the dynamic background (ez-026) shows around and between its cards: the
+   board's own, or the one picture of News and Settings. The multiview keeps playing under it, unseen, the way
    a tile that is off screen does. */
 .m-page {
   bottom: calc(var(--nav-s) + var(--lane-s));
@@ -98,7 +100,8 @@
 .m-page[inert] {
   visibility: hidden;
 }
-.m-page::before {
+.m-page::before,
+.m-stage:has(> .m-home)::before {
   content: '';
   position: fixed;
   inset: 0;
@@ -109,7 +112,7 @@
     linear-gradient(115deg, transparent 0 58%, var(--amber-soft) 58% 66%, transparent 66%);
 }
 /* News and Settings have small text on the page itself. Where a line of the drawing crosses it, it
-   still reads at 4.5:1 with a little more scrim than Live has. */
+   still reads at 4.5:1 with a little more scrim than the board has. */
 .m-steady .bgd-veil {
   background-color: var(--m-scrim);
 }
@@ -238,6 +241,22 @@
   width: 20px;
   height: 20px;
 }
+/* The board's rail, right under the top bar. Sideways the two are one line (the rail block below). */
+.m-app:not([data-rail='1']) .m-boardbar {
+  top: var(--m-tab-h);
+  z-index: 11;
+}
+/* The games picked for the multiview, under the filters (ez-040). */
+.m-pickbar {
+  position: sticky;
+  top: calc(var(--m-tab-h) + 47px);
+  z-index: 11;
+  padding: 6px var(--m-pad) 8px;
+  background: var(--bg);
+}
+.m-app[data-rail='1'] .m-pickbar {
+  top: 50px;
+}
 /* The page's name. Portrait says it with the tab; landscape shows it. */
 .m-landtitle {
   position: absolute;
@@ -310,17 +329,6 @@
 .m-fchip.amber:is([aria-pressed='true'], :not([aria-pressed]))::before {
   background: var(--amber);
   border-color: var(--amber);
-}
-
-/* The bar at the end of Live. It sticks 12 px lower than the page's own bottom padding, and it is in
-   the page's flow, so the last row scrolls clear of it. */
-.m-pagedock {
-  position: sticky;
-  bottom: -12px;
-  z-index: 12;
-  margin: auto 0 -12px;
-  padding: 8px var(--m-pad);
-  background: var(--bg);
 }
 .m-mvbar {
   display: flex;
@@ -556,10 +564,6 @@ button.m-mvbar-o::after {
 }
 .m-watch.wide small {
   font-size: 9.5px;
-}
-.m-watch.alt {
-  flex: none;
-  --plate: var(--m-chip);
 }
 /* Its words stay on the plate. The hero of a phone puts the small ones under the big one, as a card
    does, and the narrowest cards (131 px, sideways) set both a little tighter. */
@@ -1043,15 +1047,13 @@ button.m-mvbar-o::after {
 .m-wall {
   display: grid;
   grid-template-columns: 1fr;
-  gap: var(--m-gap);
+  gap: 2px;
   align-items: start;
 }
 /* 1+3: the program, then the small games in one row, as many as there are (ez-033). Six columns, so
    one, two or three of them fill it. */
 .m-wall[data-view='p13'] {
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  column-gap: 6px;
-  padding: 4px var(--m-pad);
 }
 .m-wall[data-view='p13'] .m-tile.r-main {
   grid-column: 1 / -1;
@@ -1068,45 +1070,10 @@ button.m-mvbar-o::after {
 }
 .m-wall[data-view='grid'] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 4px var(--m-pad);
 }
-.m-stage:has(.m-wall[data-view='single']) {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.m-wall[data-view='single'] {
-  height: 100%;
-  min-height: 0;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  align-items: stretch;
-  padding: 0;
-}
-/* Nothing is on: "No games on" fills the stage, not below an empty wall, and scrolls if it must. */
-.m-wall[data-view='single']:has(+ .nogames) {
-  height: 0;
-}
-.m-stage:has(.m-wall[data-view='single'] + .nogames) {
-  overflow-y: auto;
-}
-.m-wall[data-view='single'] .m-tile.r-main {
-  aspect-ratio: auto;
-  min-height: 0;
-  height: auto;
-  margin: 0;
-}
-.m-wall[data-view='player'] .m-tile.r-main {
+/* One game chosen for a 2×2 has the row to itself. */
+.m-wall[data-view='grid'] .m-tile.r-grid:only-child {
   grid-column: 1 / -1;
-}
-.m-mu {
-  font: 800 19px/1.05 var(--f-disp);
-  text-transform: uppercase;
-  letter-spacing: 0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .m-st {
   font: 500 12px var(--f-num);
@@ -1115,18 +1082,7 @@ button.m-mvbar-o::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.m-scoreline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.m-scoreline > b {
-  font: 800 15px var(--f-num);
-  color: var(--amber);
-}
 /* The director's reason in words (no director score is shown anywhere). */
-.m-why,
 .m-queue-why {
   min-width: 0;
   font: 600 12px var(--f-ui);
@@ -1136,90 +1092,12 @@ button.m-mvbar-o::after {
   white-space: nowrap;
 }
 
-/* ---------- under the wall: the bench and the games on screen (ez-033) ---------- */
-.m-mvlist {
-  padding-bottom: 8px;
-}
-.m-mvlist .m-shead {
-  margin-top: 12px;
-}
-.m-bench ul {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0 var(--m-pad);
-  list-style: none;
-}
-.m-brow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 6px;
-  background: var(--m-card);
-  border: 1px solid var(--m-line);
-}
-.m-brow .mq-frame,
-.m-brow-plain {
-  flex: none;
-  width: 118px;
-}
-.m-brow .thumb-art,
-.m-brow-plain {
-  height: 66px;
-  clip-path: none;
-}
-.m-brow-plain {
-  display: grid;
-  place-items: center;
-  background: var(--m-chip);
-  color: var(--m-mut);
-}
-.m-brow-t {
-  display: grid;
-  flex: 1;
-  gap: 3px;
-  min-width: 0;
-}
-.m-brow-t b {
-  overflow-wrap: anywhere;
-  font: italic 800 17px/1.05 var(--f-head);
-  text-transform: uppercase;
-}
-.m-brow-t b i {
-  color: var(--m-mut);
-}
-.m-brow-t small {
-  color: var(--m-mut);
-  font: 500 11.5px/1.3 var(--f-ui);
-  font-variant-numeric: tabular-nums;
-}
-/* It breaks between its parts, never inside a score. */
-.m-brow-t small > span {
-  white-space: nowrap;
-}
-/* The two fighters of an MMA card can be longer than the line (ez-038). */
-.m-brow-t small.names > span {
-  white-space: normal;
-}
-.m-brow-t em {
-  color: var(--amber);
-  font: 700 10.5px/1.2 var(--f-num);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-/* A 320 px phone: 93 px games in the row need more height, the bench a smaller picture. */
+/* A 320 px phone: 105 px games in the row need more height. */
 @media (max-width: 345px) {
   .m-app:not([data-landscape='1'])
     .m-wall[data-view='p13']:has(.r-bench ~ .r-bench ~ .r-bench)
     .m-tile.r-bench {
     aspect-ratio: 4 / 3;
-  }
-  .m-brow :is(.mq-frame, .m-brow-plain) {
-    width: 92px;
-  }
-  .m-brow :is(.thumb-art, .m-brow-plain) {
-    height: 52px;
   }
   .m-queue .lgs {
     display: none;
@@ -1265,48 +1143,6 @@ button.m-mvbar-o::after {
 .m-dockb:active::before {
   filter: brightness(1.25);
 }
-.m-grows-fin {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 4px 0;
-}
-.m-grows {
-  list-style: none;
-  margin: 0;
-  padding: 0 var(--m-pad);
-}
-.m-grows li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 56px;
-  padding: 4px 0;
-  border-top: 1px solid var(--m-line);
-}
-.m-grows li .n {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  background: var(--black-plate);
-  color: var(--paper);
-  font: 900 15px var(--f-disp);
-  clip-path: var(--shard);
-}
-.m-grows li.pgm .n {
-  background: var(--tally);
-  color: var(--on-acc);
-}
-.m-grows-t {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-.m-grows .m-mu {
-  font-size: 16px;
-}
 
 /* ---------- tiles ---------- */
 .m-tile {
@@ -1340,20 +1176,6 @@ button.m-mvbar-o::after {
 }
 .m-tile.promoted::after {
   border: 3px solid var(--amber);
-}
-.m-tile.listen::before {
-  content: '';
-  position: absolute;
-  z-index: 21;
-  right: 0;
-  bottom: 0;
-  width: 30px;
-  height: 30px;
-  pointer-events: none;
-  background: linear-gradient(135deg, transparent 0 50%, var(--amber) 50% 62%, transparent 62%);
-}
-.m-tile.bare.listen::before {
-  display: none;
 }
 .m-surface,
 .m-surface canvas,
@@ -1457,29 +1279,14 @@ button.m-mvbar-o::after {
   align-items: center;
   height: var(--bh);
 }
-.m-bug .num {
-  gap: 5px;
-  padding: 0 9px 0 7px;
-  background: var(--black-plate);
-  color: var(--paper);
-  font: 900 calc(var(--bh) * 0.6) var(--f-disp);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
-}
-.m-bug .num em {
-  font: 800 9px var(--f-num);
-  font-style: normal;
+/* On the program only (ez-040: the tiles have no numbers). */
+.m-bug .air {
+  padding: 0 10px 0 7px;
+  background: var(--tally);
+  color: var(--on-acc);
+  font: 800 10px var(--f-num);
   letter-spacing: 0.08em;
-  background: var(--tally);
-  color: var(--on-acc);
-  padding: 2px 4px;
-}
-.m-tile.pgm .m-bug .num {
-  background: var(--tally);
-  color: var(--on-acc);
-}
-.m-tile.pgm .m-bug .num em {
-  background: var(--black-plate);
-  color: var(--tally-ink);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
 }
 .m-bug .tm {
   gap: 4px;
@@ -1488,6 +1295,11 @@ button.m-mvbar-o::after {
   background: linear-gradient(100deg, var(--c), color-mix(in srgb, var(--c) 55%, var(--black-plate)));
   clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
   color: var(--monogram-ink);
+}
+/* First in the bug its left edge is straight. */
+.m-bug > .tm:first-child {
+  margin-left: 0;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
 }
 .m-bug .tm .lg {
   --s: calc(var(--bh) * 0.72);
@@ -1554,16 +1366,11 @@ button.m-mvbar-o::after {
   clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
   white-space: nowrap;
 }
-.m-bug .dd.rz {
-  background: var(--tally);
-  color: var(--on-acc);
-}
 .m-bug .lbl {
-  margin-left: -5px;
   padding: 0 10px;
   background: var(--plate-2);
   font: 700 11px var(--f-ui);
-  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
 }
 .m-bug::after {
   content: '';
@@ -1648,10 +1455,6 @@ button.m-mvbar-o::after {
   height: 22px;
   padding: 0 7px;
 }
-/* The small chip already marks the listening tile; the corner flag would sit on top of it. */
-.m-tile.listen:not(.r-main)::before {
-  display: none;
-}
 /* On a phone-width main tile the bug needs the full row, so the chip drops to its icon. */
 @container (max-width: 560px) {
   .m-tile.r-main .m-aud {
@@ -1671,14 +1474,10 @@ button.m-mvbar-o::after {
     right: 46px;
   }
 }
-/* The program of an upright 1+3 has margins (ez-033): a slightly smaller bug keeps the clock beside
-   the scores. */
+/* A narrow phone: a slightly smaller bug keeps the clock beside the scores. */
 @container (max-width: 345px) {
   .m-tile.r-main .m-bug {
     --bh: 26px;
-  }
-  .m-tile.r-main .m-bug .num {
-    padding: 0 8px 0 6px;
   }
   .m-tile.r-main .m-bug .tm {
     gap: 3px;
@@ -1712,7 +1511,8 @@ button.m-mvbar-o::after {
   z-index: 8;
   left: 50%;
   top: 50%;
-  padding: 4px 10px;
+  display: flex;
+  align-items: center;
   background: var(--amber);
   color: var(--amber-ink);
   font: 900 14px var(--f-disp);
@@ -1723,9 +1523,32 @@ button.m-mvbar-o::after {
   animation: m-slam calc(var(--k, 1) * 0.45s) var(--snap) both;
   pointer-events: none;
 }
+.m-stamp > span {
+  padding: 4px 10px;
+}
+/* "Keep MICH" undoes it, while it is on offer (ez-040: it was a message over the bottom bar). */
+.m-stamp button {
+  position: relative;
+  padding: 5px 12px;
+  border: 0;
+  background: var(--paper);
+  color: var(--on-paper);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  pointer-events: auto;
+}
+.m-stamp button::after {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
+}
 .m-tile:not(.r-main) .m-stamp {
-  padding: 2px 7px;
-  font-size: 11px;
+  font-size: 12px;
+}
+/* A small tile has the room for one of them. */
+.m-tile:not(.r-main) .m-stamp > span:not(:only-child) {
+  display: none;
 }
 @keyframes m-slam {
   0% {
@@ -1735,23 +1558,6 @@ button.m-mvbar-o::after {
   100% {
     transform: translate(-50%, -50%) rotate(-4deg);
   }
-}
-.m-chip {
-  position: absolute;
-  z-index: 7;
-  left: 8px;
-  bottom: 8px;
-  padding: 3px 9px;
-  background: var(--band-chip);
-  color: var(--ink);
-  font: 800 10.5px var(--f-num);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  clip-path: var(--shard);
-}
-.m-chip.am {
-  background: var(--chip-am-bg);
-  color: var(--amber);
 }
 /* commercial lower-third */
 .m-l3 {
@@ -2027,16 +1833,13 @@ button.m-mvbar-o::after {
 }
 /* Three small games in a row (1+3 upright): the score bug drops the logos, a break and a final take
    two short lines under it, and the pin moves out of the bug's way. */
-@container (max-width: 140px) {
+@container (max-width: 150px) {
   .m-tile:not(.r-main) .m-bug {
     top: 4px;
     right: 4px;
     left: 4px;
     row-gap: 2px;
     --bh: 18px;
-  }
-  .m-tile .m-bug .num {
-    padding: 0 6px 0 5px;
   }
   .m-tile .m-bug .tm {
     gap: 3px;
@@ -2061,6 +1864,10 @@ button.m-mvbar-o::after {
   .m-tile .m-l3.sm {
     gap: 2px 5px;
     padding: 10px 4px 4px;
+  }
+  /* The stamp lies where the label is. The button under it stays. */
+  .m-tile .m-stamp ~ .m-l3.sm > :not(.m-l3-b) {
+    display: none;
   }
   .m-tile .m-l3.sm .m-l3-t {
     padding: 0 6px;
@@ -2128,12 +1935,6 @@ button.m-mvbar-o::after {
     display: none;
   }
 }
-/* A 320 px phone: 93 px each. The names and the scores stay, the tile's number is in its row below. */
-@container (max-width: 100px) {
-  .m-tile .m-bug .num {
-    display: none;
-  }
-}
 .m-final {
   position: absolute;
   z-index: 10;
@@ -2183,214 +1984,6 @@ button.m-mvbar-o::after {
 
 /* ---------- player ---------- */
 /* Upright (ez-033): 64 px over the picture, the score once on a card under it, two switches. */
-.m-ptab {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 64px;
-  padding: 0 var(--m-pad) 0 6px;
-  border-bottom: 0;
-}
-.m-ptab-t {
-  flex: 1;
-  min-width: 0;
-}
-.m-ptab-t h1 {
-  margin: 0;
-  /* Room for the italic caps, which stand out of their box at the right. */
-  padding-right: 4px;
-  font: italic 800 22px/1.15 var(--f-head);
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.m-ptab-t h1 i {
-  color: var(--amber);
-  font-style: inherit;
-}
-.m-ptab-t small {
-  display: block;
-  color: var(--m-mut);
-  font: 600 10.5px/1.4 var(--f-num);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.m-ptab .m-ib.sq + .m-ib.sq {
-  margin-left: 0;
-}
-/* The program's red line above and below the picture. */
-.m-app:not([data-landscape='1']) .m-wall[data-view='player'] .m-tile.bare.pgm::after {
-  border: solid var(--tally);
-  border-width: 3px 0;
-}
-.m-tchip {
-  position: absolute;
-  z-index: 6;
-  top: 9px;
-  left: 6px;
-  display: flex;
-  background: var(--m-art-plate);
-  color: var(--paper);
-  font: 700 11px/22px var(--f-num);
-  pointer-events: none;
-}
-.m-tchip > * {
-  padding: 0 6px;
-}
-.m-tchip b {
-  background: var(--m-live);
-  color: var(--m-live-ink);
-  font: inherit;
-  text-transform: uppercase;
-}
-.m-fitb {
-  position: absolute;
-  z-index: 7;
-  right: 0;
-  bottom: 3px;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  background: none;
-  color: var(--amber-ink);
-  isolation: isolate;
-}
-.m-fitb::before {
-  content: '';
-  position: absolute;
-  inset: 8px;
-  z-index: -1;
-  background: var(--amber);
-}
-.m-fitb .m-i {
-  width: 16px;
-  height: 16px;
-}
-.m-pinfo {
-  display: grid;
-  gap: 10px;
-  padding: 10px 0 12px;
-}
-.m-phero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 10px 6px;
-  margin: 0 var(--m-pad);
-  padding: 12px 14px;
-  background: var(--m-card);
-  border: 1px solid var(--m-line);
-}
-.m-phero .side {
-  display: grid;
-  align-self: start;
-  justify-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-.m-phero .side small {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  color: var(--m-mut);
-  font: 600 11.5px/1.3 var(--f-ui);
-  text-align: center;
-}
-.m-phero .mid {
-  display: grid;
-  justify-items: center;
-  gap: 7px;
-}
-.m-phero .big {
-  font: italic 800 42px/0.9 var(--f-head);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* An MMA card's round and clock, or who won (ez-038). */
-.m-phero .big.bout {
-  font-size: 32px;
-}
-.m-phero .big i {
-  color: var(--m-mut);
-  font-size: 30px;
-  font-style: inherit;
-}
-.m-phero .m-wp {
-  grid-column: 1 / -1;
-}
-/* A break: what the sound does. */
-.m-brknote {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 0 var(--m-pad);
-  color: var(--amber);
-  font: 600 12px/1.3 var(--f-ui);
-}
-.m-brknote .m-i {
-  width: 16px;
-  height: 16px;
-}
-.m-ptog {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 0 var(--m-pad);
-}
-.m-tg {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  height: 44px;
-  padding: 0 8px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: 700 13px/1 var(--f-ui);
-  white-space: nowrap;
-  isolation: isolate;
-}
-.m-tg::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--m-chip);
-  border: 1px solid var(--m-line-2);
-  transform: skewX(-8deg);
-}
-.m-tg .m-i {
-  width: 16px;
-  height: 16px;
-}
-.m-tg b {
-  font: inherit;
-  text-transform: uppercase;
-}
-.m-tg.line {
-  color: var(--amber);
-}
-.m-tg.line::before {
-  background: var(--m-on);
-  border-color: var(--amber-line);
-}
-.m-tg.on {
-  color: var(--amber-ink);
-}
-.m-tg.on::before {
-  background: var(--amber);
-  border-color: var(--amber);
-}
-.m-tg:active::before {
-  filter: brightness(1.25);
-}
 
 /* ---------- the director's queue: on the player and in All games ---------- */
 .m-queue .m-shead {
@@ -2456,7 +2049,7 @@ button.m-mvbar-o::after {
   display: inline-flex;
   gap: 2px;
 }
-/* ---------- chrome: dock, nav, lane, hint ---------- */
+/* ---------- chrome: dock, nav, error lane, hint ---------- */
 .m-dock,
 .m-nav,
 .m-lane {
@@ -2551,7 +2144,7 @@ button.m-mvbar-o::after {
   height: calc(var(--m-nav-h) + var(--m-bot));
   padding: 0 var(--m-right) var(--m-bot) var(--m-left);
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   background: var(--m-nav-bg);
   border-top: 1px solid var(--m-nav-line);
   z-index: 31;
@@ -2641,18 +2234,11 @@ button.m-mvbar-o::after {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.m-toast button {
-  min-height: var(--m-hit);
-  padding: 0 10px;
-  border: 0;
-  background: none;
-  font: 800 12px var(--f-ui);
-  text-transform: uppercase;
-  color: var(--on-paper-amber);
-  white-space: nowrap;
+.m-toast .m-i {
+  color: var(--tally);
 }
-.m-toast.promo {
-  border-left: 6px solid var(--amber);
+.m-toast.error {
+  border-left: 6px solid var(--tally);
 }
 @keyframes m-toast-in {
   from {
@@ -2662,10 +2248,11 @@ button.m-mvbar-o::after {
 }
 .m-hintbar {
   position: absolute;
-  left: 50%;
-  bottom: calc(var(--m-bot) + 8px);
-  z-index: 40;
-  transform: translateX(-50%);
+  top: var(--hint-y);
+  left: var(--hint-x);
+  z-index: 28;
+  max-width: var(--hint-w, 60%);
+  transform: translate(-50%, -50%);
   padding: 8px 16px;
   background: var(--plate-2);
   color: var(--ink);
@@ -2676,6 +2263,10 @@ button.m-mvbar-o::after {
   clip-path: var(--shard);
   pointer-events: none;
   animation: m-fade calc(var(--k, 1) * 4s) linear both;
+}
+/* The board's own page or menu covers the games it is about. */
+.m-app:has(.m-stage .m-sheet) .m-hintbar {
+  display: none;
 }
 @keyframes m-fade {
   0%,
@@ -2688,14 +2279,7 @@ button.m-mvbar-o::after {
   }
 }
 
-/* ---------- Live ---------- */
-/* As tall as the screen at least, so the docked bar is at the bottom of a short page too. */
-.m-home {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-  padding-bottom: 0;
-}
+/* ---------- the game board ---------- */
 .m-status {
   display: grid;
   gap: 2px;
@@ -2961,47 +2545,12 @@ button.m-mvbar-o::after {
   height: 46px;
   color: var(--ink);
 }
-
-.m-story {
-  margin: 12px var(--m-pad) 0;
-  padding: 12px;
-  background: var(--m-card);
-  border: 1px solid var(--m-line);
-}
-.m-story p {
-  margin: 0 0 8px;
-  color: var(--ink);
-  font-size: 15px;
-  line-height: 1.35;
-}
-.m-story [role='tablist'] {
-  display: flex;
-  gap: 6px;
-}
-.m-story [role='tab'] {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  padding: 6px 8px;
-  border: 1.5px solid var(--line-2);
-  background: var(--surf-2);
-  color: var(--ink-2);
-  font: 800 11.5px var(--f-ui);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  clip-path: var(--cut);
-}
-.m-story [role='tab'][aria-selected='true'] {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--amber-ink);
-}
 /* Phone Home headlines (P2) line up with the sections around them. */
 .m-home > .hl-phone {
   margin: 14px var(--m-pad) 4px;
 }
 
-/* ---------- Live: sections and cards (ez-033) ---------- */
+/* ---------- the board: sections and cards (ez-033) ---------- */
 .m-lsec {
   scroll-margin-top: 110px;
 }
@@ -3378,81 +2927,6 @@ button.m-mvbar-o::after {
 .m-home > .m-lnote,
 .m-games > .m-lnote {
   margin-top: 14px;
-}
-
-/* On the multiview */
-.m-hsc {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  list-style: none;
-  margin: 0;
-  padding: 0 var(--m-pad) 4px;
-  scroll-snap-type: x mandatory;
-  /* As the card rows: a snapped card lines up with the page gutter, not the screen edge. */
-  scroll-padding-inline: var(--m-pad);
-  scrollbar-width: none;
-}
-.m-mini {
-  display: grid;
-  flex: none;
-  grid-template-rows: 1fr auto;
-  gap: 4px;
-  width: 168px;
-  background: var(--m-card);
-  border: 1px solid var(--m-line);
-  scroll-snap-align: start;
-}
-.m-mini.pgm {
-  border-color: var(--m-live-line);
-}
-.m-mini-b {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  padding: 10px 10px 4px;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-}
-.m-mini-a {
-  display: flex;
-  gap: 4px;
-  padding: 0 6px 6px;
-}
-.m-mini-a .m-btn {
-  flex: 1;
-  min-height: 44px;
-  padding: 0 6px;
-}
-.m-mini .n {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font: 900 16px var(--f-disp);
-}
-.m-mini .n em {
-  padding: 2px 4px;
-  background: var(--m-live);
-  color: var(--m-live-ink);
-  font: 800 9px/1.2 var(--f-num);
-}
-.m-mini .n em.am {
-  background: var(--amber);
-  color: var(--amber-ink);
-}
-.m-mini .lgs {
-  display: flex;
-  gap: 4px;
-}
-.m-mini b {
-  font: 800 15px var(--f-disp);
-  text-transform: uppercase;
-}
-.m-mini small {
-  color: var(--m-mut);
-  font: 500 11px/1.3 var(--f-num);
 }
 .m-lqueue .m-shead {
   margin-top: 20px;
@@ -4132,28 +3606,38 @@ button.m-mvbar-o::after {
   overflow: hidden;
 }
 
-/* ---------- landscape playback: games fill the screen, chrome overlays ---------- */
+/* ---------- landscape playback: the games fill the screen, and nothing scrolls (ez-040) ---------- */
 .m-app[data-landscape='1'] {
   --nav-s: 0px;
   --dock-s: 0px;
-  /* How much of the games' lower edge the control bar covers. */
-  --over-s: 0px;
 }
+/* The games make room for the control bar while it is up, so it never lies over one. */
 .m-app[data-landscape='1'][data-dock='1'] {
-  --over-s: var(--m-dock-h);
+  --dock-s: calc(var(--m-dock-h) + var(--m-bot));
 }
 .m-app[data-landscape='1']::after {
   display: none;
 }
+/* The pictures go to the edge of the screen on every side. `clip` cannot be scrolled at all, not even
+   by the focus moving, where `hidden` still can. */
 .m-app[data-landscape='1'] .m-stage {
-  bottom: 0;
-  padding: var(--m-top) var(--m-right) var(--m-bot) var(--m-left);
+  bottom: var(--dock-s);
+  padding: 0;
   overflow: hidden;
+  overflow: clip;
 }
-.m-app[data-landscape='1'] .m-ptab,
-.m-app[data-landscape='1'] .m-pinfo,
-.m-app[data-landscape='1'] .m-mvlist {
-  display: none;
+/* What is written on them keeps clear of the camera. */
+.m-app[data-landscape='1'] .m-tile:is(.r-main, .r-grid[data-pos='0'], .r-grid[data-pos='20']) {
+  --m-in-l: var(--m-left);
+}
+.m-app[data-landscape='1'] .m-tile:is(.bare, .r-bench, .r-grid[data-pos='10'], .r-grid[data-pos='30']) {
+  --m-in-r: var(--m-right);
+}
+.m-app[data-landscape='1']
+  .m-tile
+  > :is(.m-bug, .m-aud, .m-audb, .m-pinb, .m-l3, .m-likely, .m-final, .m-finplate) {
+  margin-right: var(--m-in-r, 0px);
+  margin-left: var(--m-in-l, 0px);
 }
 /* Down to the edge of the screen, with the controls above the phone's own bar. */
 .m-app[data-landscape='1'] .m-dock {
@@ -4182,181 +3666,39 @@ button.m-mvbar-o::after {
     font: 800 16px/1 var(--f-disp);
   }
 }
-/* The bar lies over the bottom games, so what they show at their lower edge (It's back, the final
-   card, Not a break) moves up above it while it is there. */
-.m-app[data-landscape='1']
-  .m-tile:is(.r-main, .r-bench[data-pos='30'], .r-grid[data-pos='20'], .r-grid[data-pos='30']) {
-  --m-lift: var(--over-s);
-}
-/* Messages sit above the bar, not behind it, and the final card above them. */
+/* Errors sit above the bar, and the final card above them. */
 .m-app[data-landscape='1'] .m-lane:not([data-over]) {
-  bottom: calc(var(--m-bot) + var(--over-s));
+  bottom: max(var(--m-bot), var(--dock-s));
 }
 .m-app[data-landscape='1'][data-toast='1'] .m-tile.r-main {
-  --m-lift: calc(var(--over-s) + var(--m-lane-h));
+  --m-lift: var(--m-lane-h);
 }
 .m-app[data-landscape='1'] .m-wall {
   height: 100%;
   min-height: 0;
   align-items: stretch;
   align-content: stretch;
-  padding: 0;
-  gap: 4px;
+  grid-auto-rows: minmax(0, 1fr);
 }
 .m-app[data-landscape='1'] .m-tile:not(.r-hidden):not(.r-pip) {
   aspect-ratio: auto;
   min-height: 0;
   height: auto;
 }
+/* Two games are side by side over the whole height. A second row comes with the third. */
 .m-app[data-landscape='1'] .m-wall[data-view='grid'] {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
 }
-.m-app[data-landscape='1'] .m-wall[data-view='p13'] {
+/* The program, and the others in a column beside it that they share. */
+.m-app[data-landscape='1'] .m-wall[data-view='p13']:has(.r-bench) {
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-  grid-template-rows: repeat(3, minmax(0, 1fr));
 }
-.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-main {
+.m-app[data-landscape='1'] .m-wall[data-view='p13']:has(.r-bench) .m-tile.r-main {
   grid-column: 1;
-  grid-row: 1 / span 3;
-  margin: 0;
+  grid-row: 1 / span var(--m-rows, 3);
 }
-.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench[data-pos='10'] {
+.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench {
   grid-column: 2;
-  grid-row: 1;
-}
-.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench[data-pos='20'] {
-  grid-column: 2;
-  grid-row: 2;
-}
-.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench[data-pos='30'] {
-  grid-column: 2;
-  grid-row: 3;
-}
-.m-app[data-landscape='1'] .m-wall[data-view='single'],
-.m-app[data-landscape='1'] .m-wall[data-view='player'] {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-}
-.m-app[data-landscape='1'] .m-wall[data-view='single'] .m-tile.r-main,
-.m-app[data-landscape='1'] .m-wall[data-view='player'] .m-tile.r-main {
-  max-height: none;
-  width: 100%;
-  margin: 0;
-}
-
-/* With its controls up the multiview makes room for them (ez-033): the rail, the bench beside the
-   games and the four buttons under them. Nothing lies over a game. */
-.m-app[data-framed='1'] {
-  --m-bench-c: 0px;
-}
-.m-app[data-framed='1'][data-landscape='1'][data-dock='1'] {
-  --over-s: 0px;
-}
-.m-app[data-framed='1'][data-bench='1'] {
-  --m-bench-c: 224px;
-}
-.m-app[data-framed='1'] .m-stage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  padding: calc(var(--m-top) + 10px) calc(var(--m-right) + 12px) var(--m-bot) 12px;
-}
-.m-app[data-framed='1'][data-bench='1'] .m-stage {
-  grid-template-columns: minmax(0, 1fr) 214px;
-  column-gap: 10px;
-}
-.m-app[data-framed='1'] .m-wall {
-  height: auto;
-  margin-bottom: var(--m-dock-h);
-}
-.m-app[data-framed='1'][data-landscape='1'] .m-wall {
-  gap: 6px;
-}
-/* Three cells, however many games: a single one across the whole row would be a black strip. */
-.m-app[data-framed='1'][data-landscape='1'] .m-wall[data-view='p13'] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: minmax(0, 1fr);
-  grid-auto-rows: 78px;
-}
-.m-app[data-framed='1'][data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-main {
-  grid-column: 1 / -1;
-  grid-row: 1;
-}
-.m-app[data-framed='1'][data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench {
-  grid-column: auto;
-  grid-row: 2;
-}
-/* The row under the program is too low for headlines. They are back with the full screen. */
-.m-app[data-framed='1'] .m-wall[data-view='p13'] .m-hfill {
-  display: none;
-}
-.m-app[data-framed='1'][data-bench='1'] .m-mvlist {
-  display: block;
-  min-height: 0;
-  padding-bottom: 10px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-.m-app[data-framed='1'] .m-onscreen {
-  display: none;
-}
-.m-app[data-framed='1'] .m-bench :is(.m-shead, ul) {
-  margin-inline: 0;
-  padding-inline: 0;
-}
-.m-app[data-framed='1'] .m-bench .m-shead {
-  margin: 0 0 8px;
-}
-.m-app[data-framed='1'] .m-brow {
-  position: relative;
-  display: grid;
-  grid-template-columns: 74px minmax(0, 1fr);
-  gap: 4px 7px;
-  align-items: start;
-  padding: 5px;
-}
-.m-app[data-framed='1'] .m-brow :is(.mq-frame, .m-brow-plain) {
-  grid-row: 1 / span 2;
-  width: 74px;
-}
-/* The status under the picture, so a row stays as low as the frame's. */
-.m-app[data-framed='1'] .m-brow-t em {
-  position: absolute;
-  top: 56px;
-  left: 6px;
-  font-size: 9.5px;
-  letter-spacing: 0;
-}
-.m-app[data-framed='1'] .m-brow :is(.thumb-art, .m-brow-plain) {
-  height: 46px;
-}
-.m-app[data-framed='1'] .m-brow-t b {
-  font-size: 16px;
-}
-.m-app[data-framed='1'] .m-brow-t small {
-  font-size: 10.5px;
-}
-.m-app[data-framed='1'] .m-brow .m-slant {
-  grid-column: 2;
-  justify-self: start;
-  height: 28px;
-  margin: 0 0 2px 3px;
-  font-size: 13px;
-}
-.m-app[data-framed='1'] .m-brow .m-slant::after {
-  inset: -8px 0;
-}
-.m-app[data-framed='1'] .m-dock {
-  right: calc(var(--m-right) + 12px + var(--m-bench-c));
-  left: calc(var(--m-left) + var(--m-rail-w));
-  padding: 0 0 var(--m-bot) 12px;
-}
-.m-app[data-framed='1'] .m-lane:not([data-over]) {
-  right: calc(var(--m-right) + var(--m-bench-c));
-  bottom: calc(var(--m-bot) + var(--m-dock-h));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4772,189 +4114,6 @@ button.m-mvbar-o::after {
   background: var(--panel);
   padding: 8px 0;
 }
-.m-hfill {
-  min-width: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  border: 1px dashed var(--line-2, var(--line));
-  background: var(--news-surface);
-  /* 3 + 3 + the 1 px borders = useRowFit's padY of 8; the header is its 22 px. */
-  padding: 3px 8px;
-}
-/* Upright 1+3: two headline cells to a row, an odd one first and as wide as the program. */
-.m-wall[data-view='p13'] .m-hfill {
-  grid-column: span 3;
-}
-.m-wall[data-view='p13'] .m-hfill:first-of-type:nth-last-of-type(odd) {
-  grid-column: 1 / -1;
-}
-/* Sideways the bench is the right column. Under the program they would shrink it to a thin strip. */
-.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-hfill {
-  grid-column: 2;
-}
-/* Portrait rows size to their content, so a filler sized by its own rows would shrink a row at a
-   time. Give it room for two whole rows and the header (22 + 2 x 76 + 6 + 8: a row is the 128 px
-   B2 thumbnail, 72 px tall, plus 4). A stacked cell puts the thumbnail over the source line and a
-   two-line headline, so it has room for one such row (22 + 72 + 4 + 16 + 36 + 8); a narrow one
-   drops the source line (22 + 72 + 4 + 36 + 8). */
-.m-app:not([data-landscape='1']) .m-hfill {
-  height: 188px;
-}
-.m-app:not([data-landscape='1']) .m-hfill.stacked {
-  height: 158px;
-}
-.m-app:not([data-landscape='1']) .m-hfill.stacked.narrow {
-  height: 142px;
-}
-/* With the controls on screen the filler shows one row and no header (76 + 8; stacked 128 + 8;
-   narrow 112 + 8). */
-.m-app:not([data-landscape='1']) .m-hfill.ctl {
-  height: 84px;
-}
-.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked {
-  height: 136px;
-}
-.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked.narrow {
-  height: 120px;
-}
-/* Reduced motion turns autorotation off. A stacked cell is only one row tall, so keep the 50 px
-   Next set footer (44 + 6) and later headlines in that cell stay reachable. The side-by-side
-   portrait height already has room for that footer on one row. */
-.m-app:not([data-landscape='1']) .m-hfill.stacked.rm {
-  height: 208px; /* 158 + 50 */
-}
-.m-app:not([data-landscape='1']) .m-hfill.stacked.narrow.rm {
-  height: 192px; /* 142 + 50 */
-}
-.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked.rm {
-  height: 186px; /* 136 + 50 */
-}
-.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked.narrow.rm {
-  height: 170px; /* 120 + 50 */
-}
-.m-hfill header {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  height: 22px;
-  flex: none;
-  min-width: 0;
-}
-.m-hfill-k {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 7px;
-  background: var(--band, var(--news-chip));
-  color: var(--paper, var(--ink));
-  font: 800 9.5px var(--f-num);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.m-hfill-of {
-  min-width: 0;
-  line-height: 18px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font: 600 10px var(--f-num);
-  color: var(--news-meta);
-}
-.m-hfill header .news-nosound {
-  margin-left: auto;
-  flex: none;
-  padding: 3px 5px;
-  font: 700 8.5px var(--f-num);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.m-hfill ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 0;
-}
-/* A row (P3): the B2 thumbnail flush left over two rows of copy (ez-012). */
-.m-hfill button {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  column-gap: 8px;
-  row-gap: 2px;
-  align-items: start;
-  width: 100%;
-  height: 76px;
-  overflow: hidden;
-  text-align: left;
-  border: 1px solid var(--line);
-  background: var(--news-chip);
-  color: var(--ink);
-  padding: 1px 6px 1px 1px;
-}
-.m-hfill .m-hfill-t {
-  grid-row: 1 / span 2;
-}
-.m-hfill .m-hfill-m {
-  padding-top: 5px;
-}
-.m-hfill-m {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font: 700 9.5px/12px var(--f-num);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--news-meta);
-}
-.m-hfill strong {
-  display: -webkit-box;
-  -webkit-line-clamp: var(--hl-row-title-lines, 3);
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font: 700 12px/1.2 var(--f-ui);
-}
-/* Cells too narrow for the thumbnail beside a readable headline (under 273 px: the 2x2 and 1+3
-   walls) stack it over the source line and a two-line headline; under 150 px there is no source
-   line and the thumbnail shrinks to the cell. The story button only, so Next set keeps its 44 px. */
-.m-hfill.stacked li > button {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto;
-  row-gap: 4px;
-  height: auto;
-  padding: 1px 1px 3px;
-}
-.m-hfill.stacked .m-hfill-t {
-  grid-row: 1;
-}
-.m-hfill.stacked .m-hfill-m {
-  padding: 0 4px;
-}
-.m-hfill.stacked strong {
-  -webkit-line-clamp: 2;
-  padding-inline: 4px;
-}
-/* Reduced motion: no rotation; a 44 px Next set button (44 px, plus the 6 px gap above it). */
-.m-hfill .m-hfill-next {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  height: 44px;
-  margin-top: 6px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  background: var(--news-chip);
-  color: var(--ink);
-  font: 800 11px var(--f-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
 /* ---------- landscape (ez-033): the 60 px rail, one bar of chrome, the hero beside the cards ---------- */
 /* It starts at the edge of the screen, so nothing shows in the camera cut-out beside it. */
 .m-railnav {
@@ -5006,7 +4165,7 @@ button.m-mvbar-o::after {
 .m-railnav button[aria-current='page']::before {
   content: '';
   position: absolute;
-  inset: 3px 2px;
+  inset: 3px -2px;
   z-index: -1;
   background: var(--amber);
   transform: skewX(-12deg);
@@ -5023,7 +4182,7 @@ button.m-mvbar-o::after {
   padding-left: var(--m-pad);
 }
 /* The rail is already past the camera cut-out. */
-.m-app[data-rail='1'] .m-page {
+.m-app[data-rail='1'] :is(.m-stage, .m-page) {
   padding-left: 0;
 }
 /* A page ends above the gesture bar. Without the tabs there, that strip is solid like the status bar's. */
@@ -5136,13 +4295,9 @@ button.m-mvbar-o::after {
   > .box:not(.span):has(+ .span):is(.span + *, :nth-child(odd):not(.span ~ *)) {
   grid-column: 1 / -1;
 }
-/* The room beside the cards: from under the chips (50 px) to the docked bar (64 px), 8 px clear of both. */
+/* The room beside the cards: from under the chips (50 px) to the end of the page, 8 px clear of both. */
 .m-app[data-rail='1'] .m-home {
-  --hero-dock: 0px;
-  --hero-room: calc(100dvh - var(--m-top) - var(--nav-s) - var(--lane-s) - var(--hero-dock) - 66px);
-}
-.m-app[data-rail='1'] .m-home:has(> .m-pagedock) {
-  --hero-dock: 64px;
+  --hero-room: calc(100dvh - var(--m-top) - var(--nav-s) - var(--lane-s) - 66px);
 }
 .m-app[data-rail='1'] .m-lead:has(> .m-today) {
   display: grid;
@@ -5162,7 +4317,7 @@ button.m-mvbar-o::after {
    counts from inside the page's 12 px of padding, so 8 px clear is -4 px.) */
 .m-app[data-rail='1'] .m-lead:has(> .m-today) > .m-hero {
   position: sticky;
-  bottom: calc(var(--hero-dock) - 4px + max(0px, var(--hero-room) - 300px));
+  bottom: calc(max(0px, var(--hero-room) - 300px) - 4px);
   align-self: end;
   min-height: min(var(--hero-room), 300px);
 }
@@ -5203,9 +4358,6 @@ button.m-mvbar-o::after {
 .m-app[data-rail='1'] .m-growlist {
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
 }
-.m-app[data-rail='1'] .m-pagedock {
-  padding: 8px var(--m-pad) 10px;
-}
 .m-app[data-rail='1'] .m-news-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5218,14 +4370,6 @@ button.m-mvbar-o::after {
 .m-app[data-rail='1'] .m-nlead {
   height: 100%;
 }
-.m-app[data-landscape='1'] .m-hintbar {
-  left: var(--hint-x, 50%);
-  top: var(--hint-y, auto);
-  bottom: auto;
-  max-width: var(--hint-w, 60%);
-  transform: translate(-50%, -100%);
-}
-
 /* ---------- hover (ez-034) ----------
    The phone's buttons with a mouse or a trackpad, in the look of the desktop's. `hover` and `fine`
    keep it off a touch screen, where a tap would leave the button lit. */
@@ -5235,8 +4379,7 @@ button.m-mvbar-o::after {
   .m-ib:hover:not(:disabled)::before,
   .m-seg button:hover:not(:disabled)::before,
   .m-slant:hover::before,
-  .m-dockb:hover::before,
-  .m-tg:hover::before {
+  .m-dockb:hover::before {
     background: var(--surf-3);
     border-color: var(--ink);
   }
@@ -5245,8 +4388,6 @@ button.m-mvbar-o::after {
   .m-seg button[aria-checked='true']:hover:not(:disabled)::before,
   .m-slant.pri:hover::before,
   .m-dockb.pri:hover::before,
-  .m-tg.on:hover::before,
-  .m-fitb:hover::before,
   .m-l3-b:hover:not(:disabled)::before {
     background: var(--amber-2);
     border-color: var(--amber-2);
@@ -5263,14 +4404,12 @@ button.m-mvbar-o::after {
   }
   .m-fchip.amber:is([aria-pressed='true'], :not([aria-pressed])):hover::before,
   .m-watch[data-state='watch']:hover:not(:disabled)::before,
-  .m-mvbar:hover .m-mvbar-o::before,
   button.m-mvbar-o:hover:not(:disabled)::before {
     background: var(--amber-2);
     border-color: var(--amber-2);
   }
   .m-watch[aria-pressed='true']:hover:not(:disabled)::before,
-  .m-dockb.on:hover::before,
-  .m-tg.line:hover::before {
+  .m-dockb.on:hover::before {
     background: var(--m-on);
     border-color: var(--amber-2);
   }
@@ -5287,8 +4426,6 @@ button.m-mvbar-o::after {
     background: var(--paper-2);
   }
   /* outlined boxes */
-  .m-hfill-next:hover:not(:disabled),
-  .m-story [role='tab']:hover:not(:disabled),
   .m-gtabs [role='tab']:hover:not(:disabled),
   .m-gchip:hover:not(:disabled) {
     color: var(--ink);
@@ -5296,7 +4433,6 @@ button.m-mvbar-o::after {
     border-color: var(--ink);
   }
   /* chosen, or the main action */
-  .m-story [role='tab'][aria-selected='true']:hover:not(:disabled),
   .m-gtabs [role='tab'][aria-selected='true']:hover:not(:disabled),
   .m-gchip[aria-pressed='true']:hover:not(:disabled),
   .m-finplate button:hover:not(:disabled) {
@@ -5312,18 +4448,15 @@ button.m-mvbar-o::after {
     color: var(--amber-2);
   }
   /* rows and cards */
-  .m-hfill li button:hover,
   .m-queue li button:hover:not(:disabled),
   .m-picks button:hover:not(:disabled),
   .m-setlist button:hover,
-  .m-mini-b:hover,
   .m-moreitem:hover:not(:disabled) {
     background: var(--surf-3);
   }
   .m-srccard:hover,
   .m-tv:has(.m-tv-open:hover),
-  .m-hero.billboard:has(.bb-match:hover),
-  button.m-mvbar:hover {
+  .m-hero.billboard:has(.bb-match:hover) {
     border-color: var(--amber);
   }
   .m-ncard:hover,

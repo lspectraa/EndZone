@@ -80,7 +80,7 @@ export function Backdrop({
   locked = false,
   still: saving = false,
 }: {
-  /** The page's content. It scrolls, or is in the phone's `.m-page`, which does. */
+  /** The page's content. It scrolls, or is in the phone's `.m-page` or `.m-stage`, which does. */
   page: RefObject<HTMLElement | null>;
   /** The top of the page (`pageScene`). */
   top: BackdropScene;
@@ -150,7 +150,7 @@ export function Backdrop({
   // none once they are at rest.
   useEffect(() => {
     const el = root.current;
-    const scroller = page.current?.closest<HTMLElement>('.m-page') ?? page.current;
+    const scroller = page.current?.closest<HTMLElement>('.m-page, .m-stage') ?? page.current;
     if (!el || !scroller || still || !canObserve()) return;
     let frame = 0;
     let at = 0;

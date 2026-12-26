@@ -4,10 +4,12 @@ import type { TileView } from '../../types';
 import {
   batchRoom,
   displayOrder,
-  guardOf,
   handoffTarget,
   isRequired,
+  LAYOUT_CHOICES,
+  layoutChoice,
   MAX_MOBILE_TILES,
+  nextChoice,
   resolveLayout,
   setSlots,
   slotScores,
@@ -30,21 +32,34 @@ describe('tileSlots adapter', () => {
     expect(order).toEqual([0, 1, 2, 3]);
   });
 
-  it('auto is one game alone, 2×2 sideways, and 1+3 upright', () => {
+  it('auto is one game alone, 1+3 upright, and no empty screen sideways (ez-040)', () => {
     expect(resolveLayout('auto', false, 0)).toBe('single');
     expect(resolveLayout('auto', true, 1)).toBe('single');
     expect(resolveLayout('auto', false, 4)).toBe('one_plus_three');
     expect(resolveLayout('auto', true, 4)).toBe('grid');
     expect(resolveLayout('auto', true, 2)).toBe('grid');
+    // Three in 2×2 would leave a quarter of the screen black.
+    expect(resolveLayout('auto', true, 3)).toBe('one_plus_three');
+    expect(resolveLayout('auto', false, 3)).toBe('one_plus_three');
     expect(resolveLayout('single', true, 4)).toBe('single');
     expect(resolveLayout('one_plus_three', true, 4)).toBe('one_plus_three');
     expect(resolveLayout('grid', false, 4)).toBe('grid');
   });
 
-  it('reads slot scores and guards from the core view', () => {
-    const view = slotsView([60, 50, 40, 30, 20], [0, 1, 2, 3], {
-      guards: { 0: 'listening', 1: 'program', 2: 'break', 3: 'returning' },
-    });
+  it('has 1 game only, 1+3, 2×2 and Auto, and the button goes through all of them (ez-040)', () => {
+    expect(LAYOUT_CHOICES.map((c) => c.value)).toEqual(['auto', 'single', 'one_plus_three', 'grid']);
+    const seen = LAYOUT_CHOICES.map(() => 'auto' as Parameters<typeof nextChoice>[0]);
+    for (let i = 1; i < seen.length; i += 1) seen[i] = nextChoice(seen[i - 1]!);
+    expect(seen).toEqual(LAYOUT_CHOICES.map((c) => c.value));
+    expect(nextChoice(seen.at(-1)!)).toBe('auto');
+    // Every one of them can be saved and read back.
+    for (const { value } of LAYOUT_CHOICES) expect(layoutChoice(value)).toBe(value);
+    expect(layoutChoice('1p3')).toBe('one_plus_three');
+    expect(layoutChoice('player')).toBeNull();
+  });
+
+  it('reads the slot scores from the core view', () => {
+    const view = slotsView([60, 50, 40, 30, 20], [0, 1, 2, 3]);
     expect([...slotScores(view)]).toEqual([
       [0, 60],
       [1, 50],
@@ -52,12 +67,9 @@ describe('tileSlots adapter', () => {
       [3, 30],
       [4, 20],
     ]);
-    expect(guardOf(view, 2)).toBe('break');
-    expect(guardOf(view, 3)).toBe('returning');
-    expect(guardOf(view, 4)).toBeNull();
     // The desktop (or a snapshot before `set_slots`) has no view.
     expect(slotScores(null).size).toBe(0);
-    expect(guardOf(undefined, 0)).toBeNull();
+    expect(slotScores(undefined).size).toBe(0);
   });
 
   it('lists the tiles with a stream this device cannot play, not the empty ones', () => {

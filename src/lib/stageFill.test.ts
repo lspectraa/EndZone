@@ -37,9 +37,9 @@ describe('stageFill', () => {
     const ids = fillers.flatMap((row) => (row.kind === 'filler' ? row.cards.map((c) => c.id) : []));
     expect(new Set(ids).size).toBe(ids.length);
     expect(plan.every((row) => row.rect !== rects[0])).toBe(true);
-    expect(planSpareRects(rects, 2, 2, cards, { newsFillTiles: false }).every((row) => row.kind === 'empty')).toBe(
-      true,
-    );
+    expect(
+      planSpareRects(rects, 2, 2, cards, { newsFillTiles: false }).every((row) => row.kind === 'empty'),
+    ).toBe(true);
     expect(planSpareRects(rects, 0, 0, cards, { newsFillTiles: true })).toEqual([]);
   });
 });
