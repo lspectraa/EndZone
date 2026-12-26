@@ -15,35 +15,37 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Area | Phone | Desktop |
 |---|---|---|
 | Tiles | Up to 4 playing (fewer on mobile data, see Settings › Playback) | Up to 8 |
-| Layouts | 1 + 3 (program + bench) and 2 × 2 | Eight named layouts |
-| Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Multiview), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. Every director change shows a toast with **Keep** (puts the old game back and holds that choice) | Director picks the featured tile |
-| Live page | One column under a top bar and one row of sports: the featured game, Recommended today (the best games for each part of the day), Your teams, headlines, Clips (play in a sheet; paused in the background, closed by picture-in-picture), On the multiview with Show and Remove, the director's queue and Channels from a saved add-on (pin, Watch, Multiview). A bar over the tabs says how many games are on screen and opens the multiview. All games is a view of its own: every game, live, final or upcoming, and a Filters sheet (sport, league or conference, Top 25, My teams, group by, cards or rows, your teams first, Clear filters). The background follows the games (it moves half as far as on the desktop) | The same sections on one page |
-| A game | One button: watch it on its tile, find a stream and watch it, mark it to be added at its start, or open its page. Its `…` menu has the rest: put it on the multiview and stay on Live, select several, switch its stream, favorite a team. A tap on the card opens the game page (matchup before the start, numbers once it is on) | A button for each |
-| News and feeds | One row for Top stories, Clips, My teams and Feeds. The newest story leads over its own art, then two more, the clips, and the older ones by day, with Show more past the first 60. Sport, publisher and team (your teams, or any in the news) are in a Filters sheet; what is on stands over the stories. The counts, the last update and Feed status (the desktop's Your feeds aside) are at the end, and a feed in trouble is said at the top. Feeds is Manage feeds. It has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Live, Fill spare multiview tiles, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
+| Layouts | Auto, 1 game only, 1 + 3 and 2 × 2, one choice for upright and one for sideways. Auto is the default: 1 + 3 upright, 2 × 2 sideways (1 + 3 with three games), and one game alone fills the width or the screen | Auto and eight named layouts |
+| Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Multiview), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. A game the director puts on has a stamp, and for 8 s a **Keep** button with the name of the game it replaced (puts that one back and holds the choice) | Director picks the featured tile |
+| Multiview | One page. Upright the games are on top, edge to edge, and the board is under them: the featured game, Recommended today (the best games for each part of the day), Your teams, headlines, Clips (play in a sheet; paused in the background, closed by picture-in-picture), the director's queue and Channels from a saved add-on (pin, Watch, put on screen). The tabs stay. Sideways the games fill the screen: nothing scrolls and there is no navigation. With no game on screen the board has the page to itself, both ways round. All games is a view of its own: every game, live, final or upcoming, and a Filters sheet (sport, league or conference, Top 25, My teams, group by, cards or rows, your teams first, Clear filters). The background follows the games (it moves half as far as on the desktop) | Live and Multiview are two pages |
+| A game | One button: watch it on its tile, find a stream and watch it, mark it to be added at its start, or open its page. Its `…` menu has the rest: put it on screen or take it off, select several, switch its stream, favorite a team. A tap on the card opens the game page (matchup before the start, numbers once it is on) | A button for each |
+| News and feeds | One row for Top stories, Clips, My teams and Feeds. The newest story leads over its own art, then two more, the clips, and the older ones by day, with Show more past the first 60. Sport, publisher and team (your teams, or any in the news) are in a Filters sheet; what is on stands over the stories. The counts, the last update and Feed status (the desktop's Your feeds aside) are at the end, and a feed in trouble is said at the top. Feeds is Manage feeds. It has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Multiview, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
 | Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
 | Background | Keeps playing with the screen off or in another app (media notification with Mute/Unmute and Stop) — **needs a device test** | n/a |
 | Picture-in-picture | The game you hear shrinks to a 16:9 window when you leave the app (auto-enter on Android 12+), with a Mute button — **needs a device test** | n/a |
-| Scorebug text | ML Kit Text Recognition v2, Latin model bundled in the APK (no download); the core's own reader stays as the fallback — **needs a device test** | Windows OCR / Vision / core reader |
+| Scorebug text | ML Kit Text Recognition v2, Latin model bundled in the APK (no download). It is the only reader there: a frame it can't read is skipped — **needs a device test** | Windows OCR / Vision / core reader |
 | Provider sign-in windows | Not offered. Those tiles say "Opens on the desktop" | Provider windows |
 | Raw MPEG-TS / tuner `.ts` URLs | "Needs mpv on the desktop" (the WebView can't play them, same as desktop without mpv) | mpv backend |
 | Streams | Every stream the desktop's built-in player plays: HLS and progressive over **http or https**, tuners with HLS, M3U, add-on results. No source rules; cleartext is allowed in debug and release | Same |
 
-Controls on the multiview hide about 4 s after your last touch, on the control bar too. A tap on
-hidden controls only brings them back. A button on a game (It's back, Keep watching, Close now, Not a
-break) only does its own job: it neither shows nor hides them.
+A tap on a game brings up four controls: Layout, Director, Audio and Controls. They hide about 4 s
+after your last touch, on the bar too. A tap on hidden controls only brings them back. A button on a
+game (It's back, Keep watching, Close now, Not a break) only does its own job: it neither shows nor hides
+them.
 
-Double-tap a tile for the Player; long-press for its menu, which has the
-desktop tile menu's actions under the same conditions: Listen or Mute, Watch full screen, Pin,
+Double-tap a game to have it alone; the others keep playing, and a second double-tap or Back brings
+them back. Long-press for its menu, which has the
+desktop tile menu's actions under the same conditions: Listen or Mute, Show only this game, Pin,
 Not a break, It's back, Keep watching and Swap in a live game (finals), Swap game (trade places
 with a tile on screen, or pick a game off screen), Picture (Fit, Fill, Stretch, Zoom, 4:3, 16:9),
 Score sync for that tile, Reset scorebug, commercial detection off/on, Find another stream,
-Remove tile and Sources. Remove and Swap work on the audio or program tile too: its audio moves
+Remove tile and Sources. Sideways it also has Add a game, because the board isn't there. Remove and Swap work on the audio or program tile too: its audio moves
 to the next best game (or the one you picked) first. With the director off, the tile's audio chip
 mutes it or listens to it.
 
-Messages show above the controls. With a sheet, a menu or Settings open they show on top of it, at
-the bottom of the screen; a Director message with Keep waits underneath. Settings › Playback › Stream
-delay has buttons for the steps of its dial.
+Only errors show at the bottom of the screen, above the controls, for 6 s. With a sheet, a menu or
+Settings open they show on top of it. What went well ("Added", "Layout: Auto") is read out by TalkBack and
+not drawn. Settings › Playback › Stream delay has buttons for the steps of its dial.
 
 Settings has the add-on sources on top and six groups: General (dynamic background, favorites, news and
 clips), Live & Scores (data, baseball, timing), Multiview (layout, director), Playback (this phone, stream
@@ -197,15 +199,16 @@ it yet: wiring it into the workflow is the owner's call.
 `npm run dev`, then open `http://localhost:1420/?mobile=1` (Chrome device mode, 412 × 915).
 `?mobile=0` goes back to the desktop UI and `?mobile=auto` clears the choice (it is remembered
 in `localStorage` as `endzone.ui`). Preview switches used by the captures:
-`&tab=multiview|news|feeds`, `&settings=1`, `&player=1`, `&pip=1`, `&layout=1|1p3|2x2`,
+`&tab=multiview|news|feeds`, `&settings=1`, `&pip=1`, `&layout=auto|single|1p3|grid` (both ways round),
+`&fill=1|2|3` (that many games are on), `&mma=round` (a fight card), `&chrome=hidden`,
 `&sheet=controls|slab|swap|picture`, `&page=` (with `settings=1`: `sources`, `look`, `fav`, `news`, `data`,
 `bb`, `time`, `director`, `dir`, `phone`, `delay`, `alerts`, `about`), `&insets=s26`, `&freeze=1`,
-`&logos=demo`, `&promo=1` (a director promotion, so the Keep toast shows) and `&provider=N` (tile N becomes a
+`&logos=demo`, `&promo=1` (a director promotion, with its stamp and Keep button) and `&provider=N` (tile N becomes a
 provider-window tile).
 
-`npm run build && npm run screenshots:mobile -- --out <dir>` captures 44 screens at 412 × 915
-(landscape ones at 915 × 412) and fails on overlaps (toast vs dock, final card vs toast, stage
-under the nav), clipped text, or an app shell that scrolled. `&favs=demo` stars two demo teams
+`npm run build && npm run screenshots:mobile -- --out <dir>` captures 51 screens at 412 × 915
+(landscape ones at 915 × 412; `--only a,b` takes some of them) and fails on overlaps (an error vs the
+controls or a final card, the stage under the nav), clipped text, or an app shell that scrolled. `&favs=demo` stars two demo teams
 and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures.
 
 ## How it works
@@ -216,13 +219,17 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   polling pause. Game numbers for basketball and hockey load only while the stats panel is open.
 - **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says
   so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is untouched.
+- **State before the page.** Everything a command needs is managed in a plugin's setup hook
+  (`src-tauri/src/startup.rs`), which runs before the WebView exists. The app's own `.setup()` runs after
+  it, so the page could ask for its settings too early and stay on the defaults (ez-040). The page also asks
+  again when the read fails (`src/lib/loadSettings.ts`).
 - **The 4-tile layer** runs in the core (`crates/endzone-core/src/director/slots.rs`) on the
   engine clock: required tiles (the one you hear, the program), pins, silent fills, at most one
   margin promotion per tick, break grace, Keep = revert + suppress. The phone turns it on with
   `set_slots` and reads `snap.slots`; Keep, pin, swap, trade places, add and remove are engine
   commands. The swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
 - **One wall.** All playing tiles live in one grid ordered with CSS `order`, so a stream never
-  reloads when you switch between Multiview, Player and PiP.
+  reloads when you turn the phone, change the layout, show one game or go to PiP.
 - **Native media plugin** (`src-tauri/gen/android/.../EndZoneMediaPlugin.kt`), reached only
   through the shell command `mobile_media` (`src-tauri/src/mobile.rs`, Android capability
   `mobile.json`). Events come back as the `mobile-media` app event.
@@ -237,10 +244,13 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   - Focus: a call mutes and restores, unless you muted, pressed Stop or pulled the headphones
     during it; another media app mutes; headphones out mutes.
 - **Scorebug OCR** (`ScorebugOcrPlugin.kt`, `src-tauri/src/ocr.rs`): the same bands as the
-  desktop readers, read by ML Kit on a worker thread with a 3 s limit; a failed read falls back
-  to the core reader; five failures rest the system read for a minute. ML Kit's words reach the
-  core as the same `ScreenWord`s as the desktop's, so the game-clock rule for commercials
-  (ADR-007, 2026-12-05) is the same on the phone.
+  desktop readers, read by ML Kit on a worker thread with a 3 s limit. A band with a number but no clock is read
+  a second time at twice the size. A failed read skips the frame, and five in a row rest the
+  reader for 15 s, so nothing is decided from a frame nobody could read. ML Kit's words reach the core as
+  the same `ScreenWord`s as the desktop's, so the game-clock rule for commercials (ADR-007, 2026-12-05) is
+  the same on the phone. ML Kit finds its parts by reflection, so R8 needs the keep rule for
+  `ComponentRegistrar` in `proguard-rules.pro`; without it every read in a release build fails (ez-040,
+  `src-tauri/src/android_config_tests.rs`). In logcat a failure has the tag `EndZoneOcr`.
 - **Network.** `network_security_config.xml` allows cleartext for all domains and trusts system
   and user CAs; the WebView allows mixed content (owner decisions, kept in release). The shell's
   own HTTP (feeds, add-ons, tuners, playlists, logos) uses rustls with the bundled
@@ -268,11 +278,11 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
 
 Run these on the phone before relying on the app; none of them has been run on a device yet.
 
-1. Install the debug APK; the app opens on *Live* with the demo slate. Settings is the gear, not a tab.
+1. Install the debug APK; the app opens on *Multiview* with the demo slate. Settings is the gear, not a tab.
 2. Add your own HLS stream (http and https) in Settings › Sources; it plays in a tile.
-3. Multiview: 1 + 3 and 2 × 2; controls hide after ~4 s; a tap brings them back; double-tap
-   opens the Player; long-press opens the tile menu.
-4. Director: a promotion shows the toast; **Keep** puts the old game back and it stays back for
+3. Multiview: every layout, both ways round; controls hide after ~4 s; a tap brings them back;
+   double-tap shows one game, and again shows all; long-press opens the tile menu.
+4. Director: a promotion has its stamp and **Keep**, which puts the old game back and it stays back for
    about 20 s. A pinned tile and the tile you hear are never taken off; a new tile stays at least
    20 s; a big moment (ADR-011) comes on at once.
 5. Commercial break: lower-third, audio auto-mutes, comes back on its own.
@@ -282,15 +292,15 @@ Run these on the phone before relying on the app; none of them has been run on a
    work; the lock-screen controls and a headset's play/pause button mute and unmute. Stop mutes
    and the notification goes away; Unmute in the app brings it back.
 8. Picture-in-picture: Home or swipe up with a game playing → a 16:9 window opens on its own;
-   Mute in PiP works; expanding returns to the Player; closing the PiP window mutes and the
+   Mute in PiP works; expanding returns to Multiview; closing the PiP window mutes and the
    notification goes away. With Controls or Settings open, PiP still shows only the game.
 9. Volume: the side keys change the media volume (also in the background); Settings › Playback
    shows the phone level; EndZone volume and mute stay on top.
 10. Bluetooth: connecting a headset moves the sound to it; its buttons work (item 7);
     disconnecting it or pulling wired headphones mutes. A phone call mutes, then sound comes back
     (it stays muted if you pressed Mute or Stop during the call).
-11. Scorebug OCR: real broadcasts' scorebugs are read (score sync follows the game; logcat
-    shows no repeated ML Kit errors).
+11. Scorebug OCR, on a **release** build (a debug build never had the ez-040 fault): real broadcasts'
+    scorebugs are read (score sync follows the game; logcat shows no repeated `EndZoneOcr` errors).
 12. Release build: `npm run android:build` (with your keystore) or `npm run
     android:build:sideload`, install it, and play an `http://` stream and a LAN
     tuner/IPTV URL. Cleartext must work in release, not just debug.
@@ -330,19 +340,18 @@ Added with news feeds (2026-12-11; not run on a device yet):
 
 26. Fresh install on Wi-Fi: the News tab shows built-in headlines within about a minute.
     Manage feeds lists five built-ins on and ESPN baseball off.
-27. Rotate to landscape on Live, News and Settings: the 60 px rail shows, each tab with its icon and name.
-    Multiview in landscape is full screen with no rail until a tap brings up the controls.
-28. Landscape fillers: each headline list shows two whole rows, with no clipped third row. The
-    tap pill sits inside the first live tile and never on the seam. It hides while a final card
-    shows.
+27. Rotate to landscape on News and Settings: the 60 px rail shows, each tab with its icon and name.
+    Multiview in landscape is full screen with no rail, also with the controls up.
+28. The tap pill sits in the middle of the first game and never on the seam. It hides while a final card
+    shows. (Headline lists beside the games are gone since ez-040.)
 29. A final: the countdown runs. Lock the screen with playback on for six minutes: the final is
-    gone on return, one toast shows, and if it was the last game "No games on right now" shows.
+    gone on return, and if it was the last game the board has the page to itself.
 30. Keep watching: the countdown stops. Force-stop and reopen: the kept final is still there.
 31. Mobile data: no new pictures download (cached ones still show) and feeds refresh about every
     30 minutes (Manage feeds "checked N min ago"). Turning "Pictures on mobile data" on loads them.
 32. Home button for 15 minutes: "checked N min ago" does not advance. It refreshes on return.
 33. Picture-in-picture: no headline list inside PiP. Audio is unchanged.
-34. Back: Feeds returns to News. The summary sheet closes on back. Go to Home goes to Home.
+34. Back: Feeds returns to News. The summary sheet closes on back. One game goes back to all of them.
 35. Open article opens the system browser. Returning keeps the News scroll position.
 36. A user-typed basketball or hockey board with the ESPN notice acknowledged: "The game in
     numbers" loads. Close the panel and confirm the traffic stops (data usage over five minutes).
@@ -378,23 +387,23 @@ Added with the auto updater (Dec 6; not run on a device yet):
 
 Added with the dynamic background (ez-026, 2026-12-24; not run on a device yet):
 
-39. Live: scroll from the top to the last game, slowly and then fast, upright and sideways. The
+39. Multiview: scroll the board from the top to the last game, slowly and then fast, upright and sideways. The
     background changes with the games, scrolling stays smooth and the text stays easy to read.
 40. With animations turned off in the phone's accessibility settings, the background changes at once
     and does not move with the page.
-41. With power saving on, on Live, News and Settings: the background changes at once and does not move with
+41. With power saving on, on Multiview, News and Settings: the background changes at once and does not move with
     the page. Turning power saving off brings the movement back without a restart (ez-033).
-42. Battery and heat: Live open for 10 minutes with Settings › General › Dynamic background on, then
+42. Battery and heat: Multiview open for 10 minutes with no game on screen, with Settings › General › Dynamic background on, then
     off. Compare the battery drop.
 
 Added with the phone's redesign (ez-033, 2026-12-25; not run on a device yet):
 
-43. Watch on a game without a stream: one tap says Finding…, then the player opens with it. Watch on two
-    games in a row: the second one opens, the first is on screen.
-44. One hand, upright: the tabs, the bar over them and Multiview's four controls are within the thumb's
-    reach, and the last game on Live and in All games is not covered by the bar.
-45. Sideways, both ways round: the rail keeps clear of the camera, and the bench and the controls of 1 + 3
-    keep clear of the gesture bar.
+43. Watch on a game without a stream: one tap says Finding…, then it is the program. Watch on two games in a
+    row: the second one is the program, the first is on screen.
+44. One hand, upright: the tabs and Multiview's four controls are within the thumb's reach, and the last
+    game on the board and in All games is not covered by them.
+45. Sideways, both ways round: the rail of News and Settings keeps clear of the camera, and Multiview's
+    controls keep clear of the gesture bar.
 46. TalkBack: a game reads its status, score and clock, then its names, its button ("Watch … tile 1") and
     More. Opening a page of Settings reads its name, and Back returns to the row.
 47. System font size at 130 percent: the buttons on the cards, the tabs and the rows of Settings still
@@ -402,18 +411,31 @@ Added with the phone's redesign (ez-033, 2026-12-25; not run on a device yet):
 
 Added with MMA (ez-038, 2026-12-25; not run on a device yet):
 
-48. A card on Live and its page: every bout is in the list, and the stars are easy to hit with a thumb.
+48. A card on the board and its page: every bout is in the list, and the stars are easy to hit with a thumb.
 49. A card on a tile while its next bout is still to come: the tile says Intermission and is muted, "It's
     back" brings the picture and the sound back, and the next bout does too.
-50. Two long last names, at a system font size of 130 percent: both can be read on Live, on the card's
+50. Two long last names, at a system font size of 130 percent: both can be read on the board, on the card's
     page and on the tile.
+
+Added with the phone test fixes (ez-040, 2026-12-26; not run on a device yet). Use a **release** build:
+
+51. A live football game next to the broadcast for ten minutes: the tile's clock is the scorebug's, a real
+    commercial is called a break, and no play is.
+52. Settings › Live & Scores › Data: pick ESPN, accept the notice, close the app from the recent apps and
+    open it again, five times. The choice is still there each time, and no error shows.
+53. Sideways with 1, 2, 3 and 4 games: they fill the screen, a swipe in any direction moves nothing, and
+    neither the camera nor the round corners cover a score.
+54. A layout picked sideways and another picked upright: each is back when you turn the phone, and after a
+    restart.
+55. Upright with four games, scroll the board: the tabs stay, and the games on screen play on without a stall
+    when you scroll back up.
 
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
   debugging authorizations* and plug in again.
 - **Port 1420 in use:** stop the other `npm run dev` / `tauri dev`.
 - **White screen in dev:** the phone can't reach Vite; re-run `node scripts/android.mjs reverse`
   (USB) or use the Wi-Fi configuration.
-- **Bench tiles freeze while muted:** the Android WebView may pause muted video it considers
+- **Small tiles freeze while muted:** the Android WebView may pause muted video it considers
   off-screen; report it with logcat output (device test item).
 - **Release install fails with a signature error:** uninstall the old build first (different
   signing key).

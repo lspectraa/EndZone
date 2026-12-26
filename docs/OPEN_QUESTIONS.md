@@ -667,3 +667,20 @@ Open:
   walkouts and no knockdowns.
 - **Not tried:** a real stream of a card, and a real phone (`docs/android.md`, items 48 to 50).
 - **Boxing** waits for a structured feed.
+
+## The phone's one Multiview: defaults to confirm (ez-040, 2026-12-26)
+
+Spectra asked for one Multiview, a layout for each way of holding the phone, no navigation sideways and only
+errors at the bottom. These came up while building, and Spectra has not decided any of them.
+
+| Question | Shipped default |
+|---|---|
+| Is the desktop one page too? | No. It keeps Live, Multiview and News. It only lost the tile numbers on the score |
+| What is under the games upright? | The board that was the Live page: the featured game, Recommended today, Your teams, Headlines, Clips, the director's queue and Channels |
+| What does Auto show? | Upright 1 + 3. Sideways 2 × 2, or 1 + 3 with three games. One game alone fills the width or the screen |
+| How do you leave the sideways Multiview? | Turn the phone upright. Adding a game is also in a game's menu (long-press). With no game on screen the board and a narrow rail show |
+| What happens to a layout picked before? | It is not carried over. Both ways start on Auto |
+| How do you see one game? | The layout "1 game only", or a double tap for now, which lasts until you double-tap again, go Back or pick a layout |
+| Where is Keep, now that messages are gone? | On the game the director put on, for 8 seconds |
+| Is the down and distance gone everywhere on the phone? | Only from the score on a game's picture. The featured game's card, the queue and the game page still have it. So do the desktop's games |
+| What about the switch Fill spare multiview tiles? | It is a desktop setting now. The phone has no headline lists to turn off |

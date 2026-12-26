@@ -178,3 +178,24 @@ are on the air, whatever the scorebug does. The gap between two bouts is an inte
 its own (`Stoppage::BetweenBouts`). It has no countdown, because even the middle half of the gaps in 2026
 ran from 12 to 21 minutes: the tile says "Back at the next bout". See
 [ADR-018](../adrs/018-fight-cards.md).
+
+## Update (2026-12-26): a partly read clock is not a clock
+
+On a real phone the scorebug said `1ST 6:46` and the tile said `0:07`, and commercials were called during
+play (ez-040). Two things were wrong.
+
+- **The wrong reader.** ML Kit failed on every frame in release builds ([ADR-012](ADR-012-android.md), point 9),
+  so the built-in reader read every game. It is made for the demo's block letters and gets a few digits of a
+  real scorebug right. Android now skips a frame ML Kit could not read, as Windows does when it has a text
+  engine.
+- **A colon with one digit.** That reader made `:7` out of `6:46`, and the rule for `:07` took it as seven
+  seconds. A scorebug always has two digits after the colon, so one digit there is a time that was only partly
+  read, and is dropped. `:7.3` and `7.3` still are 7 seconds. The same half-read times went `:7`, `:4`, `:7`
+  from frame to frame, which looked like a running clock, and once a stream has a running clock a scorebug
+  without one counts towards a commercial. That was the false `BREAK 0:05`.
+
+Android also reads a band a second time at twice the size when the first read has a number and no clock,
+much as Windows has done since 2026-12-18.
+
+Code anchors: `crates/endzone-core/src/breaks/picture.rs` (`colon_seconds`), `src-tauri/src/ocr.rs`
+(`read_or_rest`, `add_missed_clock`).
