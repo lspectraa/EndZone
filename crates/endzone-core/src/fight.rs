@@ -1014,4 +1014,41 @@ mod tests {
         assert!(!json.contains("knockdowns"));
         assert_eq!(serde_json::from_str::<FightCard>(&json).unwrap(), c);
     }
+
+    /// The UI's tests read the same file (`src/lib/fightCard.test.ts`), so a field that is renamed on
+    /// one side only fails a test on the other.
+    #[test]
+    fn the_ui_reads_the_card_the_core_sends() {
+        let file = include_str!("../../../src/test/fightCard.json");
+        let ui: serde_json::Value = serde_json::from_str(file).unwrap();
+        let read: FightCard = serde_json::from_value(ui.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&read).unwrap(), ui);
+        let built = FightCard::new(
+            read.promotion,
+            read.name.clone(),
+            read.short_name.clone(),
+            read.venue.clone(),
+            read.bouts.clone(),
+        );
+        assert_eq!(built, Some(read), "its billing and the bout it is at");
+    }
+
+    #[test]
+    fn the_ui_knows_every_word_a_card_can_hold() {
+        fn words<T: Serialize>(all: &[T]) -> Vec<String> {
+            let word = |t| serde_json::to_string(t).unwrap().replace('"', "'");
+            all.iter().map(word).collect()
+        }
+        let types = include_str!("../../../src/types.ts");
+        let all = [
+            words(&Promotion::ALL),
+            words(&[Segment::EarlyPrelims, Segment::Prelims, Segment::Main]),
+            words(&[Billing::Main, Billing::CoMain]),
+            words(&[Scheduled, Walkouts, InRound, BetweenRounds, Over, CalledOff]),
+            words(&[Method::Submission, Method::Knockout, Method::Decision]),
+        ];
+        for union in all.map(|words| words.join(" | ")) {
+            assert!(types.contains(&union), "{union}");
+        }
+    }
 }

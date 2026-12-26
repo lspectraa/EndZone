@@ -9,6 +9,7 @@ describe('sport themes', () => {
     expect(themeFor('basketball')).toBe('hoops');
     expect(themeFor('hockey')).toBe('hockey');
     expect(themeFor('baseball')).toBe('neutral');
+    expect(themeFor('mma')).toBe('neutral');
     expect(themeFor('college_basketball')).toBe('hoops');
     expect(themeFor('soccer')).toBe('soccer');
     expect(themeLabel(themeFor('soccer'))).toBe('Soccer');

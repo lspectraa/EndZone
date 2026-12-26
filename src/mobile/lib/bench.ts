@@ -37,9 +37,12 @@ function tagFor(c: SlotCandidate, t: TileView, g: GameView | undefined): BenchTa
 function lineFor(t: TileView, g: GameView | undefined, now: number): string {
   const state = stateLine(g, t, now);
   if (!g || beforeStart(g, now)) return state;
-  // An MMA card's bout, or how its main event ended, in the place of a score.
-  if (g.fightCard)
-    return [state, g.status === 'final' ? slotLine(g) : g.situationLabel].filter(Boolean).join(' · ');
+  // An MMA card's bout, or how its main event ended, in the place of a score. Between two bouts the
+  // state can have the next one's names already.
+  if (g.fightCard) {
+    const about = g.status === 'final' ? slotLine(g) : g.situationLabel;
+    return state.includes(about) ? state : [state, about].filter(Boolean).join(' · ');
+  }
   const score =
     g.status === 'scheduled' || g.status === 'postponed' || g.scorePending
       ? null

@@ -190,7 +190,8 @@ export function directorLine(row: DirectorRowIn, clock?: string | null): string 
   if (row.excluded) return row.breakState === 'live' ? 'Not featured now' : 'In a break';
   const parts = [reasonLabel(row.reason)];
   const c = clock?.trim();
-  if (c) parts.push(c);
+  // During a fight card's entrances the clock says "Walkouts" too.
+  if (c && c !== parts[0]) parts.push(c);
   let line = parts.join(', ');
   const tags: string[] = [];
   const tag = contentTag(row.content);

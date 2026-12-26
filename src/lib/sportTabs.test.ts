@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { game } from '../test/fixtures';
+import { game, pflCard, ufcCard } from '../test/fixtures';
 import {
   followedTabs,
   gameLeagueName,
   leagueChips,
+  leagueMatchup,
   leagueName,
+  leagueSub,
   sportTabLabel,
   tabFor,
   visibleTabs,
@@ -61,6 +63,19 @@ describe('sport tabs', () => {
     // Two different names in one league tab: neither wins.
     const other = game('q', { sport: 'pro_football', league: 'XYZ' });
     expect(leagueName('pfb', [pro, other])).toBe('NFL');
+  });
+
+  it('has one MMA tab for UFC and PFL, whichever of them has a card', () => {
+    const cards = [ufcCard('round', {}, NOW), pflCard(NOW)];
+    expect(visibleTabs([game('fb'), ...cards], NOW)).toEqual(['all', 'cfb', 'mma']);
+    expect(cards.map(tabFor)).toEqual(['mma', 'mma']);
+    expect(sportTabLabel('mma')).toBe('MMA');
+    for (const some of [cards, [cards[0]!], [cards[1]!]]) expect(leagueName('mma', some)).toBe('MMA');
+    expect(leagueSub('mma', 'MMA')).toBe('UFC and PFL');
+    // On its own a card is its promotion's, and its name says so already.
+    expect(cards.map(gameLeagueName)).toEqual(['UFC', 'PFL']);
+    expect(cards.map(leagueMatchup)).toEqual(['UFC 900', 'PFL Port Alder']);
+    expect(leagueMatchup(game('p', { sport: 'pro_football' }))).toBe('NFL · CWT–IWS');
   });
 
   it('follows favorite sports and extra scoreboards, and every board until a sport is picked', () => {

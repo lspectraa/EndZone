@@ -650,7 +650,9 @@ function HeroCard({
               </time>
             ) : upcoming ? null : slot ? (
               slot.lead ? (
-                <p className="bb-bout">{slot.lead}</p>
+                <p className="bb-bout" data-over={g.status === 'final' ? '' : undefined}>
+                  {slot.lead}
+                </p>
               ) : null
             ) : (
               <div className="bb-score">
@@ -674,7 +676,7 @@ function HeroCard({
             {[away, home].map((team, i) => {
               const record = records?.[i];
               return (
-                <span key={team.id}>
+                <span key={i === 0 ? 'away' : 'home'}>
                   {team.name}
                   {record ? <b className="bb-rec"> {record}</b> : null}
                 </span>

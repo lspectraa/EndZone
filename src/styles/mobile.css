@@ -1521,6 +1521,9 @@ button.m-mvbar-o::after {
 .m-bug[data-card] :is(.tm b, .clk) {
   text-transform: uppercase;
 }
+.m-bug[data-card] .tm.trail {
+  background: color-mix(in srgb, var(--c) 35%, var(--black-plate));
+}
 .m-bug[data-card] .tm.trail b {
   color: var(--mut);
 }
@@ -2884,11 +2887,18 @@ button.m-mvbar-o::after {
 }
 /* An MMA card that is on: its round and clock (ez-038). */
 .m-hero.billboard .bb-bout {
+  min-width: 0;
   margin: 0;
   color: var(--ink);
   font: italic 800 40px/0.95 var(--f-head);
   font-variant-numeric: tabular-nums;
+  text-align: center;
   text-transform: uppercase;
+}
+/* Over, it is who won: a name, between the two flags. */
+.m-hero.billboard .bb-bout[data-over] {
+  font: 800 30px/1 var(--f-disp);
+  text-wrap: balance;
 }
 .m-hero-tags {
   display: flex;
@@ -3142,6 +3152,10 @@ button.m-mvbar-o::after {
 }
 .m-tv .mq-bout b {
   font: italic 800 22px/1 var(--f-head);
+}
+/* "Papadimitriou won" is longer than any clock, so it is in the narrow face. */
+.m-tv .mq-bout[data-over] b {
+  font: 800 18px/1 var(--f-disp);
 }
 .m-tv .mq-bout span {
   font: 700 10.5px/1.25 var(--f-ui);

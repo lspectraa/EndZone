@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { game } from '../test/fixtures';
+import { game, ufcCard } from '../test/fixtures';
 import type { GameView } from '../types';
 import {
   confChips,
@@ -37,7 +37,8 @@ describe('games lists', () => {
   });
 
   it('filters by chip', () => {
-    const ids = (f: Parameters<typeof filterGames>[1]) => filterGames(games, f, (g) => g.id === 'c').map((x) => x.id);
+    const ids = (f: Parameters<typeof filterGames>[1]) =>
+      filterGames(games, f, (g) => g.id === 'c').map((x) => x.id);
     expect(ids('all')).toHaveLength(6);
     expect(ids('live')).toEqual(['a', 'b', 'f']);
     expect(ids('later')).toEqual(['c']);
@@ -54,6 +55,14 @@ describe('games lists', () => {
     expect(isFavoriteGame(cfb, fav('pro_football'))).toBe(false);
     expect(isFavoriteGame(pro, fav('pro_football'))).toBe(true);
     expect(isFavoriteGame(pro, [{ id: 'nope', name: 'Nope', abbr: 'NOP', sport: '' }])).toBe(false);
+  });
+
+  it('a card is a starred fighter’s wherever on it they are', () => {
+    const star = (id: string, sport = 'mma') => [{ id, name: id, abbr: id, sport }];
+    expect(isFavoriteGame(ufcCard('round'), star('rio-alder'))).toBe(true);
+    expect(isFavoriteGame(ufcCard('round'), star('owen-radcliffe'))).toBe(true);
+    expect(isFavoriteGame(ufcCard('round'), star('owen-radcliffe', 'hockey'))).toBe(false);
+    expect(isFavoriteGame(ufcCard('round'), star('dorian-vance'))).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameView } from '../types';
-import { sidesNow } from '../lib/fightCard';
+import { cardSlot, sidesNow } from '../lib/fightCard';
 import { inningMark, matchup, wpPercents } from '../lib/format';
 import { safeLogoSrc } from '../lib/teamLogo';
 import { padSkip } from '../lib/input/focusNav';
@@ -69,7 +69,8 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
         {side(home, g.homeScore)}
       </div>
       <div className="tk-m">
-        {diamond ? <Inning g={g} /> : <span className="tk-q">{g.clockLabel}</span>}
+        {/* A finished card says who won: it has no score that would. */}
+        {diamond ? <Inning g={g} /> : <span className="tk-q">{cardSlot(g)?.lead || g.clockLabel}</span>}
         {g.breakState === 'break' && g.status === 'in_progress' && <em className="tk-b">Commercial</em>}
         {g.breakState === 'halftime' && <em className="tk-b">Halftime</em>}
         {g.breakState === 'intermission' && <em className="tk-b">Intermission</em>}

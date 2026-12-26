@@ -40,6 +40,7 @@ describe('which sport is drawn', () => {
     ['hockey', 'hockey'],
     ['soccer', 'soccer'],
     ['baseball', 'baseball'],
+    ['mma', 'neutral'],
     [undefined, 'football'],
   ])('%s is %s', (sport, drawn) => {
     expect(backdropSport(sport)).toBe(drawn);

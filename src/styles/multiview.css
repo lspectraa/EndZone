@@ -224,7 +224,7 @@
   color: rgba(255, 255, 255, 0.66);
 }
 /* An MMA card's bug (ez-038) has names and no scores. Its grey is darker, to read them on, and at the
-   end the winner has a W and the other name goes quiet. */
+   end the winner has a W and the other name goes quiet, on a darker grey still. */
 .bug[data-card] .tm {
   background: linear-gradient(
     100deg,
@@ -234,6 +234,9 @@
 }
 .bug[data-card] :is(.ab, .clk) {
   text-transform: uppercase;
+}
+.bug[data-card] .tm.trail {
+  background: color-mix(in srgb, var(--c) 35%, var(--black-plate));
 }
 .bug[data-card] .tm.trail .ab {
   color: var(--mut);

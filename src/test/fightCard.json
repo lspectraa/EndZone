@@ -1,0 +1,121 @@
+{
+  "promotion": "ufc",
+  "name": "UFC 901: Castell vs. TBD",
+  "shortName": "UFC 901",
+  "venue": "Harborview Arena · Port Alder",
+  "bouts": [
+    {
+      "id": "b1",
+      "segment": "early_prelims",
+      "fighters": [
+        {
+          "id": "f1",
+          "name": "Sol Arden",
+          "lastName": "Arden",
+          "record": "7-1-0",
+          "country": "Harborland",
+          "flag": "https://a.espncdn.com/i/teamlogos/countries/500/hbl.png"
+        },
+        { "id": "f2", "name": "Mio Tanaka", "lastName": "Tanaka", "record": "9-2-1" }
+      ],
+      "weight": "Flyweight",
+      "rounds": 3,
+      "startsAt": 1798322400000,
+      "phase": "over",
+      "round": 2,
+      "clockSecs": 0,
+      "result": { "winner": 1, "method": "knockout", "round": 2, "atSecs": 252 }
+    },
+    {
+      "id": "b2",
+      "segment": "early_prelims",
+      "fighters": [
+        { "id": "f3", "name": "Ivo Lund", "lastName": "Lund", "record": "5-0-0" },
+        { "id": "f4", "name": "Caio Prado", "lastName": "Prado", "record": "6-3-0" }
+      ],
+      "weight": "Bantamweight",
+      "rounds": 3,
+      "startsAt": 1798322400000,
+      "phase": "called_off",
+      "round": 0,
+      "clockSecs": 0
+    },
+    {
+      "id": "b3",
+      "segment": "prelims",
+      "fighters": [
+        { "id": "f5", "name": "Nora Quist", "lastName": "Quist", "record": "11-4-0" },
+        { "id": "f6", "name": "Bea Halloway", "lastName": "Halloway", "record": "10-5-0" }
+      ],
+      "weight": "Women's Strawweight",
+      "rounds": 3,
+      "startsAt": 1798329600000,
+      "phase": "over",
+      "round": 1,
+      "clockSecs": 0,
+      "result": { "winner": 0, "method": "submission", "round": 1, "atSecs": 187 }
+    },
+    {
+      "id": "b4",
+      "segment": "prelims",
+      "fighters": [
+        { "id": "f7", "name": "Dag Ostrow", "lastName": "Ostrow", "record": "14-6-0" },
+        { "id": "f8", "name": "Ruben Ferro", "lastName": "Ferro", "record": "12-7-0" }
+      ],
+      "weight": "Middleweight",
+      "rounds": 3,
+      "startsAt": 1798329600000,
+      "phase": "over",
+      "round": 3,
+      "clockSecs": 0,
+      "result": { "method": "decision", "round": 3, "atSecs": 300 }
+    },
+    {
+      "id": "b5",
+      "segment": "main",
+      "fighters": [
+        { "id": "f9", "name": "Theo Marsh", "lastName": "Marsh", "record": "13-2-0" },
+        { "id": "f10", "name": "Anton Vale", "lastName": "Vale", "record": "15-4-0" }
+      ],
+      "weight": "Welterweight",
+      "rounds": 3,
+      "startsAt": 1798340400000,
+      "phase": "over",
+      "round": 1,
+      "clockSecs": 0,
+      "result": { "winner": 0, "round": 1, "atSecs": 75 }
+    },
+    {
+      "id": "b6",
+      "segment": "main",
+      "billing": "co_main",
+      "fighters": [
+        { "id": "f11", "name": "Lena Ibarra", "lastName": "Ibarra", "record": "12-1-0" },
+        { "id": "f12", "name": "June Saint Clair", "lastName": "Saint Clair", "record": "16-3-0" }
+      ],
+      "weight": "Women's Flyweight",
+      "rounds": 3,
+      "startsAt": 1798340400000,
+      "phase": "in_round",
+      "round": 2,
+      "clockSecs": 194
+    },
+    {
+      "id": "b7",
+      "segment": "main",
+      "billing": "main",
+      "fighters": [
+        { "id": "f13", "name": "Rafe Castell", "lastName": "Castell", "record": "21-2-0" },
+        { "id": "", "name": "TBD", "lastName": "TBD" }
+      ],
+      "weight": "Lightweight",
+      "rounds": 5,
+      "title": true,
+      "startsAt": 1798340400000,
+      "phase": "scheduled",
+      "round": 0,
+      "clockSecs": 0
+    }
+  ],
+  "at": 5
+}

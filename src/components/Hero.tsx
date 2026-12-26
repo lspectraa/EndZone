@@ -240,7 +240,7 @@ export function Hero({
           {[away, home].map((team, i) => {
             const record = going?.[i];
             return (
-              <span key={team.id}>
+              <span key={i === 0 ? 'away' : 'home'}>
                 {team.name}
                 {record ? <b className="bb-rec"> {record}</b> : null}
               </span>

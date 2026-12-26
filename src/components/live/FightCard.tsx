@@ -16,7 +16,7 @@ export function CardSlot({ game, className }: { game: GameView; className: strin
   const slot = cardSlot(game);
   if (!slot || !(slot.lead || slot.sub)) return null;
   return (
-    <p className={className}>
+    <p className={className} data-over={game.status === 'final' ? '' : undefined}>
       {slot.lead ? <b>{slot.lead}</b> : null}
       {slot.sub ? <span>{slot.sub}</span> : null}
     </p>
