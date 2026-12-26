@@ -20,10 +20,10 @@ report proposed several options; Spectra decided the points below, and they over
    `src/theme/mobile.css`, angular slab menus with readable type, reduced motion respected, real
    logos with the monogram fallback.
 
-   *Amended 2026-12-26 (ez-040):* the phone has one Multiview. The Live page is the board under the games,
-   the player for one stream is gone, and a double tap shows one game on the same wall. Sideways the games
-   fill the screen and there is no navigation. Each way of holding the phone has a layout of its own, Auto
-   until the user picks one. The desktop keeps Live and Multiview apart.
+   *Amended 2026-12-26 (ez-040):* the player for one stream is gone. Watch on Live opens Multiview, and a
+   double tap shows one game on the same wall. Sideways the games fill the screen and there is no
+   navigation. Each way of holding the phone has a layout of its own, Auto until the user picks one.
+   Live and Multiview stay separate tabs. The desktop keeps Live and Multiview apart.
 3. **No provider sign-in on the phone.** `open_provider_window` is desktop-only (cfg + the
    desktop capability); those tiles say "Opens on the desktop".
 4. **Streams are never blocked.** Cleartext is allowed in debug and release

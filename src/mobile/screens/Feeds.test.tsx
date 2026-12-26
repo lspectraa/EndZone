@@ -102,7 +102,7 @@ describe('mobile Feeds', () => {
     expect(bridge.refreshNews).toHaveBeenCalledWith();
 
     const where = screen.getByRole('region', { name: 'Where stories show' });
-    const live = within(where).getByRole('switch', { name: /Headlines on Multiview/ });
+    const live = within(where).getByRole('switch', { name: /Headlines on Live/ });
     expect(live).toHaveAttribute('aria-checked', String(DEFAULT_SETTINGS.newsOnLive));
     await user.click(live);
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsOnLive: !DEFAULT_SETTINGS.newsOnLive });

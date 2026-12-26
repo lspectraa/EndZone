@@ -574,11 +574,13 @@ describe('Watch a list on the phone', () => {
   it('puts nothing over the wall: the stage is what it is with no list', async () => {
     const shell = new Shell(DAY, { phone: true, on: ['a', 'b', 'nba'] });
     const { user } = await phone(shell);
+    await user.click(phoneTab(/Multiview/));
     const stage = screen.getByRole('main', { name: 'Multiview' });
     const wall = stage.querySelector<HTMLElement>('.m-wall')!;
     const drawn = () =>
       [stage, wall].map((at) => [...at.children].map((el) => `${el.tagName}.${el.className}`));
     const before = drawn();
+    await user.click(phoneTab(/Live/));
     await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
     await shell.push();
     expect(localStorage.getItem(KEY)).not.toBeNull();
@@ -614,6 +616,7 @@ describe('Watch a list on the phone', () => {
     await user.click(screen.getByRole('radio', { name: /^On now/ }));
     for (let i = 0; i < 3; i += 1) await shell.push();
     expect(shell.onScreen()).toEqual(['a', 'b', 'nba']);
+    await user.click(phoneTab(/Live/));
     expect(within(row('On now')).getByRole('button', { name: /^Watching On now/ })).toBeInTheDocument();
     await user.click(within(row('On now')).getByRole('button', { name: 'Stop following On now' }));
     expect(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ })).toBeInTheDocument();

@@ -310,6 +310,19 @@ export function NavBar({
   );
 }
 
+/** Multiview with nothing on screen: Live is where a game is picked. */
+export function EmptyMultiview({ onLive }: { onLive: () => void }) {
+  return (
+    <div className="m-empty-card">
+      <b>No games on screen</b>
+      <p>Watch a game on Live, or add one to the multiview.</p>
+      <button type="button" className="m-btn sm" onClick={onLive}>
+        Live
+      </button>
+    </div>
+  );
+}
+
 /** Something went wrong, or was refused. */
 export interface LaneError {
   id: string;

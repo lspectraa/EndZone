@@ -108,21 +108,19 @@ describe('MMA on the phone’s game board', () => {
     expect(screen.getByRole('dialog', { name: UFC })).toBeInTheDocument();
   });
 
-  it('is watched on the one multiview like any other game (ez-040)', async () => {
+  it('Watch opens Multiview, never a player of its own', async () => {
     const s = board([card('round')]);
     const { bridge, user } = await setup({
       ...s,
       tiles: [tile(0, 'on0', { featured: true, audible: true }), tile(1, 'demo-ufc')],
       slots: slotsView([90, 40], [0, 1]),
     });
-    // Its tile is among the games on screen, over the board it is listed on.
-    const stage = screen.getByRole('main', { name: 'Multiview' });
-    expect(stage.querySelector('.m-wall [data-tile="1"]')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'All games' }));
     await user.click(allGames().getByRole('button', { name: 'Watch UFC 900, on screen' }));
     expect(bridge.command).toHaveBeenLastCalledWith({ type: 'feature', tile: 1 });
-    // No page of its own opens over them.
-    expect(screen.getByRole('main', { name: 'Multiview' })).toBe(stage);
+    const stage = screen.getByRole('main', { name: 'Multiview' });
+    expect(stage.querySelector('.m-wall [data-tile="1"]')).toBeInTheDocument();
+    expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.querySelector('.m-page')).toBeNull();
   });

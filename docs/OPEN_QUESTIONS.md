@@ -668,17 +668,18 @@ Open:
 - **Not tried:** a real stream of a card, and a real phone (`docs/android.md`, items 48 to 50).
 - **Boxing** waits for a structured feed.
 
-## The phone's one Multiview: defaults to confirm (ez-040, 2026-12-26)
+## The phone's Multiview: defaults to confirm (ez-040, 2026-12-26)
 
-Spectra asked for one Multiview, a layout for each way of holding the phone, no navigation sideways and only
-errors at the bottom. These came up while building, and Spectra has not decided any of them.
+Spectra asked for a layout for each way of holding the phone, no navigation sideways and only
+errors at the bottom. Live and Multiview stay separate tabs; Watch on Live opens Multiview, and
+there is no player for one game. These came up while building, and Spectra has not decided any of them.
 
 | Question | Shipped default |
 |---|---|
 | Is the desktop one page too? | No. It keeps Live, Multiview and News. It only lost the tile numbers on the score |
-| What is under the games upright? | The board that was the Live page: the featured game, Recommended today, Your teams, Headlines, Clips, the director's queue and Channels |
+| What is on Live? | The board: the featured game, Recommended today, Your teams, Headlines, Clips, the director's queue and Channels. Watch opens Multiview |
 | What does Auto show? | Upright 1 + 3. Sideways 2 × 2, or 1 + 3 with three games. One game alone fills the width or the screen |
-| How do you leave the sideways Multiview? | Turn the phone upright. Adding a game is also in a game's menu (long-press). With no game on screen the board and a narrow rail show |
+| How do you leave the sideways Multiview? | Turn the phone upright. Adding a game is also in a game's menu (long-press). With no game on screen the empty Multiview and a narrow rail show |
 | What happens to a layout picked before? | It is not carried over. Both ways start on Auto |
 | How do you see one game? | The layout "1 game only", or a double tap for now, which lasts until you double-tap again, go Back or pick a layout |
 | Where is Keep, now that messages are gone? | On the game the director put on, for 8 seconds |

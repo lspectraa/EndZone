@@ -174,8 +174,8 @@ export function Feeds({
       <section className="m-feedwhere" aria-labelledby="m-feedwhere-t">
         <h2 id="m-feedwhere-t">Where stories show</h2>
         <Switch
-          label="Headlines on Multiview"
-          sub="A section on the board under your games."
+          label="Headlines on Live"
+          sub="A section on Live, and the Live page when nothing is in play."
           checked={settings.newsOnLive}
           onChange={(newsOnLive) => toggle({ newsOnLive })}
         />

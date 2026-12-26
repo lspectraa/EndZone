@@ -100,8 +100,7 @@
 .m-page[inert] {
   visibility: hidden;
 }
-.m-page::before,
-.m-stage:has(> .m-home)::before {
+.m-page::before {
   content: '';
   position: fixed;
   inset: 0;
@@ -241,21 +240,15 @@
   width: 20px;
   height: 20px;
 }
-/* The board's rail, right under the top bar. Sideways the two are one line (the rail block below). */
-.m-app:not([data-rail='1']) .m-boardbar {
-  top: var(--m-tab-h);
-  z-index: 11;
-}
-/* The games picked for the multiview, under the filters (ez-040). */
-.m-pickbar {
+/* The bar at the end of Live. It sticks 12 px lower than the page's own bottom padding, and it is in
+   the page's flow, so the last row scrolls clear of it. */
+.m-pagedock {
   position: sticky;
-  top: calc(var(--m-tab-h) + 47px);
-  z-index: 11;
-  padding: 6px var(--m-pad) 8px;
+  bottom: -12px;
+  z-index: 12;
+  margin: auto 0 -12px;
+  padding: 8px var(--m-pad);
   background: var(--bg);
-}
-.m-app[data-rail='1'] .m-pickbar {
-  top: 50px;
 }
 /* The page's name. Portrait says it with the tab; landscape shows it. */
 .m-landtitle {
@@ -2144,7 +2137,7 @@ button.m-mvbar-o::after {
   height: calc(var(--m-nav-h) + var(--m-bot));
   padding: 0 var(--m-right) var(--m-bot) var(--m-left);
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   background: var(--m-nav-bg);
   border-top: 1px solid var(--m-nav-line);
   z-index: 31;
@@ -2550,7 +2543,16 @@ button.m-mvbar-o::after {
   margin: 14px var(--m-pad) 4px;
 }
 
-/* ---------- the board: sections and cards (ez-033) ---------- */
+/* ---------- Live ---------- */
+/* As tall as the screen at least, so the docked bar is at the bottom of a short page too. */
+.m-home {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-bottom: 0;
+}
+
+/* ---------- Live: sections and cards (ez-033) ---------- */
 .m-lsec {
   scroll-margin-top: 110px;
 }
@@ -4297,7 +4299,11 @@ button.m-mvbar-o::after {
 }
 /* The room beside the cards: from under the chips (50 px) to the end of the page, 8 px clear of both. */
 .m-app[data-rail='1'] .m-home {
-  --hero-room: calc(100dvh - var(--m-top) - var(--nav-s) - var(--lane-s) - 66px);
+  --hero-dock: 0px;
+  --hero-room: calc(100dvh - var(--m-top) - var(--nav-s) - var(--lane-s) - var(--hero-dock) - 66px);
+}
+.m-app[data-rail='1'] .m-home:has(> .m-pagedock) {
+  --hero-dock: 64px;
 }
 .m-app[data-rail='1'] .m-lead:has(> .m-today) {
   display: grid;
@@ -4358,6 +4364,9 @@ button.m-mvbar-o::after {
 .m-app[data-rail='1'] .m-growlist {
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
 }
+.m-app[data-rail='1'] .m-pagedock {
+  padding: 8px var(--m-pad) 10px;
+}
 .m-app[data-rail='1'] .m-news-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4404,6 +4413,7 @@ button.m-mvbar-o::after {
   }
   .m-fchip.amber:is([aria-pressed='true'], :not([aria-pressed])):hover::before,
   .m-watch[data-state='watch']:hover:not(:disabled)::before,
+  .m-mvbar:hover .m-mvbar-o::before,
   button.m-mvbar-o:hover:not(:disabled)::before {
     background: var(--amber-2);
     border-color: var(--amber-2);
@@ -4456,7 +4466,8 @@ button.m-mvbar-o::after {
   }
   .m-srccard:hover,
   .m-tv:has(.m-tv-open:hover),
-  .m-hero.billboard:has(.bb-match:hover) {
+  .m-hero.billboard:has(.bb-match:hover),
+  button.m-mvbar:hover {
     border-color: var(--amber);
   }
   .m-ncard:hover,

@@ -35,7 +35,7 @@ async function open(settings = DEFAULT_SETTINGS, media: NativeMedia = new NoNati
   const go = (name: string | RegExp) => user.click(screen.getAllByRole('button', { name })[0]!);
   /** Every page of the app that has the background, one after the other. */
   const pages: [string, () => Promise<void>][] = [
-    ['the Multiview', async () => undefined],
+    ['Live', async () => undefined],
     ['All games', () => go('All games')],
     ['News', () => user.click(tabs.getByRole('button', { name: /News/ }))],
     ['Manage feeds', () => go('Feeds')],
@@ -75,15 +75,17 @@ describe('the dynamic background on the phone (ez-026, ez-033)', () => {
     expect(watching.filter((w) => !w.stopped)).toHaveLength(0);
   });
 
-  it('is never behind the games: sideways there is none, upright it is the board’s (ez-040)', async () => {
-    await open();
+  it('is never behind the games: sideways there is none, upright it is Live’s (ez-040)', async () => {
+    const { tabs } = await open();
+    expect(document.querySelector('.bgd')!.closest('.m-home')).not.toBeNull();
+    await userEvent.setup().click(tabs.getByRole('button', { name: /Multiview/ }));
     const wall = document.querySelector('.m-wall')!;
     expect(wall.querySelector('.bgd')).toBeNull();
-    expect(document.querySelector('.bgd')!.closest('.m-home')).not.toBeNull();
     cleanup();
     const mq = { matches: true, addEventListener() {}, removeEventListener() {} };
     vi.stubGlobal('matchMedia', (q: string) => ({ ...mq, matches: q.includes('orientation') }));
-    await open();
+    const again = await open();
+    await again.user.click(again.tabs.getByRole('button', { name: /Multiview/ }));
     expect(document.querySelector('.m-app')).toHaveAttribute('data-landscape', '1');
     expect(document.querySelector('.bgd')).toBeNull();
   });

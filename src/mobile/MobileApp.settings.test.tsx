@@ -124,8 +124,8 @@ describe('the phone’s Settings (ez-033)', () => {
     const { user } = await open();
     // Not modal: focus may go on to the tabs.
     expect(dialog()).not.toHaveAttribute('aria-modal');
-    // The games and the board are one page now (ez-040).
-    const under = document.querySelector('.m-stage')!;
+    // Settings is over Live.
+    const under = document.querySelector('.m-page')!;
     expect(under).toHaveAttribute('inert');
     expect(under.querySelector('.m-home')).not.toBeNull();
     await user.click(tabs().getByRole('button', { name: /News/ }));
@@ -183,7 +183,7 @@ describe('the phone’s Settings (ez-033)', () => {
     await user.click(row(/Playback Phone/));
     await user.click(settings().getByRole('button', { name: 'Close settings' }));
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
-    expect(screen.getByRole('heading', { level: 1, name: 'Multiview' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Live' })).toBeInTheDocument();
   });
 
   it('has no switch for the desktop’s player on any page (SPEC open call 2)', async () => {

@@ -122,7 +122,7 @@ const commands = (bridge: Bridge) =>
   ).mock.calls.map((c) => c[0]);
 
 const cleanupAll = () => cleanup();
-const wallTitle = () => screen.queryByRole('heading', { level: 1, name: 'Multiview' });
+const liveTitle = () => screen.queryByRole('heading', { level: 1, name: 'Live' });
 
 /** The phone's hold, and what turns it. */
 function hold(landscape: boolean) {
@@ -191,23 +191,25 @@ describe('MobileApp', () => {
     failPlayback.tile = null;
   });
 
-  it('opens on the Multiview with two tabs; the gear opens Settings', async () => {
+  it('opens on Live with three tabs; the gear opens Settings', async () => {
     const { user, nav } = await setup();
-    expect(within(nav).getAllByRole('button')).toHaveLength(2);
-    expect(within(nav).getByRole('button', { name: /Multiview/ })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).queryByRole('button', { name: /Live|Games/ })).toBeNull();
+    expect(within(nav).getAllByRole('button')).toHaveLength(3);
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('button', { name: /Multiview/ })).toBeInTheDocument();
+    expect(within(nav).queryByRole('button', { name: /Games/ })).toBeNull();
     const settings = await openSettings(user);
     expect(settings.getByRole('button', { name: /Add-on sources/ })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
-  it('an empty Multiview is its board: games to watch, and no page that sends you elsewhere (ez-040)', async () => {
-    await setup(five(T0, [100, 70], { order: [] }));
-    expect(wallTitle()).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /No games/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Go to Home' })).toBeNull();
+  it('an empty Multiview says so, and Live still has the games to watch', async () => {
+    const { user, nav } = await setup(five(T0, [100, 70], { order: [] }));
+    expect(liveTitle()).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Watch / }).length).toBeGreaterThan(0);
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(screen.getByText('No games on screen')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go to Home' })).toBeNull();
   });
 
   it('shows the director’s reason, never a score, in the queue on the board', async () => {
@@ -223,17 +225,17 @@ describe('MobileApp', () => {
     expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 1 });
   });
 
-  it('lists all games on the board (no Games tab), one tap in and one Back out', async () => {
+  it('lists all games on Live (no Games tab), one tap in and one Back out', async () => {
     const { user, nav } = await setup();
     expect(within(nav).queryByRole('button', { name: /Games/ })).toBeNull();
     const rail = () => within(screen.getByRole('region', { name: 'Filters for this page' }));
-    expect(wallTitle()).toBeInTheDocument();
+    expect(liveTitle()).toBeInTheDocument();
     await openAllGames(user);
     expect(screen.getByRole('heading', { level: 1, name: 'All games' })).toBeInTheDocument();
     expect(rail().getByRole('group', { name: 'Status' })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: /Multiview/ })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
     expect(backGesture()).toBe(true);
-    expect(wallTitle()).toBeInTheDocument();
+    expect(liveTitle()).toBeInTheDocument();
   });
 
   it('turns the core slot layer on and shows the tiles it picks, the program on the big screen', async () => {
@@ -256,7 +258,8 @@ describe('MobileApp', () => {
   it('1 game only fills the wall, and auto does that when one game is on', async () => {
     // Sideways it is picked already, so this makes it one game both ways.
     localStorage.setItem(PREFS_KEY, JSON.stringify({ layouts: { portrait: 'auto', landscape: 'single' } }));
-    const { user, push, bridge } = await setup();
+    const { user, push, bridge, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const wall = document.querySelector('.m-wall');
     expect(wall).toHaveAttribute('data-view', 'p13');
     const lastSetSlots = () =>
@@ -452,6 +455,7 @@ describe('MobileApp', () => {
     act(() => emit({ type: 'noisy' }));
     await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: 'set_session', muted: true }));
     // The phone's bars go away by themselves sideways: there is no button for it.
+    await user.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /Multiview/ }));
     await user.click(screen.getByRole('button', { name: 'Controls' }));
     expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
     expect(screen.getByRole('radio', { name: 'Two by two' })).toBeInTheDocument();
@@ -533,7 +537,7 @@ describe('MobileApp', () => {
     expect(screen.getByText('AAA–HOM off screen · the next best game fills it')).toBeInTheDocument();
   });
 
-  it('the back gesture closes the open page and leaves the app only from the Multiview', async () => {
+  it('the back gesture closes the open page and leaves the app only from Live', async () => {
     const { user, nav } = await setup();
     expect(backGesture()).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Settings' }));
@@ -560,21 +564,24 @@ describe('MobileApp', () => {
     expect(screen.queryByRole('dialog', { name: 'More for BBB–HOM' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'All games' })).toBeInTheDocument();
     expect(backGesture()).toBe(true);
-    expect(wallTitle()).toBeInTheDocument();
+    expect(liveTitle()).toBeInTheDocument();
     expect(backGesture()).toBe(false);
 
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
     t1.focus();
     await user.keyboard('{ContextMenu}');
     expect(screen.getByRole('dialog', { name: /Tile 1/ })).toBeInTheDocument();
     expect(backGesture()).toBe(true);
     expect(screen.queryByRole('dialog', { name: /Tile 1/ })).not.toBeInTheDocument();
+    expect(backGesture()).toBe(true);
+    expect(liveTitle()).toBeInTheDocument();
     expect(backGesture()).toBe(false);
 
-    // News is one Back from it.
+    // News is one Back from Live.
     await user.click(within(nav).getByRole('button', { name: /News/ }));
     expect(backGesture()).toBe(true);
-    expect(within(nav).getByRole('button', { name: /Multiview/ })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
     expect(backGesture()).toBe(false);
   });
 });
@@ -1028,9 +1035,10 @@ describe('MobileApp game board (desktop Live parity)', () => {
     // Making it the program is what puts it on screen.
     await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 5 }));
     expect(pendingSent(bridge)).toEqual([]);
-    // It plays over the list, which is as it was left (ez-040: it had a page of its own).
-    expect(document.querySelector('.m-stage')).toHaveProperty('scrollTop', 0);
-    expect(screen.getByRole('heading', { level: 1, name: 'All games' })).toBeInTheDocument();
+    // Watch opens Multiview. There is no player of its own.
+    expect(screen.getByRole('main', { name: 'Multiview' })).not.toHaveAttribute('aria-hidden');
+    expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 1, name: 'All games' })).toBeNull();
   });
 
   it('a stream found after the user went on to something else goes on screen, and takes no screen over (ez-033)', async () => {
@@ -1051,15 +1059,17 @@ describe('MobileApp game board (desktop Live parity)', () => {
     await user.click(games.getByRole('button', { name: 'Watch CCC–HOM, on screen' }));
     expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 2 });
     expect(bridge.watchGame).not.toHaveBeenCalled();
+    expect(screen.getByRole('main', { name: 'Multiview' })).not.toHaveAttribute('aria-hidden');
+    expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
   });
 
-  it('Multiview pressed again goes back to its top, out of All games (ez-033, ez-040)', async () => {
+  it('Live pressed again goes back to its top, out of All games (ez-033)', async () => {
     const { user, nav } = await setup();
     await openAllGames(user);
-    document.querySelector('.m-stage')!.scrollTop = 700;
-    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    expect(wallTitle()).toBeInTheDocument();
-    expect(document.querySelector('.m-stage')).toHaveProperty('scrollTop', 0);
+    document.querySelector('.m-page')!.scrollTop = 700;
+    await user.click(within(nav).getByRole('button', { name: /Live/ }));
+    expect(liveTitle()).toBeInTheDocument();
+    expect(document.querySelector('.m-page')).toHaveProperty('scrollTop', 0);
   });
 
   it('All games: group by, cards or rows, your teams first; a star saves the team', async () => {
@@ -1221,7 +1231,7 @@ describe('MobileApp game board (desktop Live parity)', () => {
     expect(commands(bridge).filter((c) => c.type === 'feature')).toEqual([]);
   });
 
-  it('pulls add-on channels only on the Multiview with the app in front (2026-12-12 E5)', async () => {
+  it('pulls add-on channels only on Live with the app in front (2026-12-12 E5)', async () => {
     let hidden = true;
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     try {
@@ -1247,8 +1257,8 @@ describe('MobileApp game board (desktop Live parity)', () => {
       act(() => void document.dispatchEvent(new Event('visibilitychange')));
       await new Promise((r) => setTimeout(r, 20));
       expect(list).not.toHaveBeenCalled();
-      // Back on the Multiview: one pull.
-      await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+      // Back on Live: one pull.
+      await user.click(within(nav).getByRole('button', { name: /Live/ }));
       await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
     } finally {
       delete (document as { hidden?: boolean }).hidden;
@@ -1394,7 +1404,7 @@ describe('MobileApp updates (TM2 banner and Settings › About)', () => {
     expect(screen.getByRole('heading', { name: 'News' })).toBeInTheDocument();
   });
 
-  it('the board › headlines under the featured game and the lists, and Clips right after them (ez-040)', async () => {
+  it('Live › headlines under the featured game and the lists, and Clips right after them (ez-040)', async () => {
     await setup();
     const watch = document.querySelector('.m-cta .m-watch') as HTMLElement;
     const headlines = screen.getByRole('region', { name: 'Headlines' });
@@ -1404,7 +1414,7 @@ describe('MobileApp updates (TM2 banner and Settings › About)', () => {
     expect(headlines.nextElementSibling).toBe(screen.getByRole('region', { name: /^Clips/ }));
   });
 
-  it('MobileApp landscape › the rail is beside News and Settings, never beside the games (ez-040)', async () => {
+  it('MobileApp landscape › the rail is beside Live, News and Settings, never beside the games (ez-040)', async () => {
     const turn = hold(false);
     try {
       const { user, nav } = await setup();
@@ -1639,7 +1649,9 @@ describe('MobileApp phone audit (ez-025)', () => {
       push(without4(at));
       expect(screen.queryByRole('dialog')).toBeNull();
     }
-    // The first Back leaves the app; it used to close the menu nobody could see.
+    // Back from Multiview goes to Live; it used to close the menu nobody could see.
+    expect(backGesture()).toBe(true);
+    expect(liveTitle()).toBeInTheDocument();
     expect(backGesture()).toBe(false);
   });
 
@@ -1650,6 +1662,7 @@ describe('MobileApp phone audit (ez-025)', () => {
     try {
       const { nav } = await setup();
       const go = (name: RegExp) => act(() => within(nav).getByRole('button', { name }).click());
+      go(/Multiview/);
       expect(hint()).toHaveTextContent('Tap a game for controls');
       act(() => vi.advanceTimersByTime(4_000));
       expect(hint()).toBeNull();
@@ -1662,6 +1675,7 @@ describe('MobileApp phone audit (ez-025)', () => {
     cleanupAll();
     localStorage.removeItem(PREFS_KEY);
     const again = await setup();
+    await again.user.click(within(again.nav).getByRole('button', { name: /Multiview/ }));
     expect(hint()).not.toBeNull();
     await again.user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(dock()).not.toHaveAttribute('data-hidden');
@@ -1739,6 +1753,7 @@ describe('MobileApp phone audit (ez-025)', () => {
 
   it('Manage feeds from Settings opened from a game goes to News', async () => {
     const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     screen.getByRole('button', { name: /^Tile 1:/ }).focus();
     await user.keyboard('{ContextMenu}');
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^\d*Sources/ }));

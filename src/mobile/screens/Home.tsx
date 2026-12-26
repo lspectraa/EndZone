@@ -36,14 +36,14 @@ import { leagueTag } from '../../lib/thumb/copy';
 import { PHONE_BOARD } from '../../lib/thumb/sizes';
 import { useGameDetail } from '../../lib/useGameDetail';
 import type { GameDetail, GameView, LinearChannel, Settings, UiSnapshot } from '../../types';
-import { LivePill, SettingsButton, TopBar } from '../chrome';
+import { LivePill, OnScreenBar, PageChrome, PageDock, SettingsButton, TopBar } from '../chrome';
 import { PhoneGameSheet } from '../GameSheet';
 import { DirectorQueue } from '../stage';
 import { WinBar } from '../WinBar';
 import { Icon } from '../parts';
 import { newLivePlace, type LivePlace } from '../lib/livePlace';
 import { topEvent } from '../lib/scene';
-import { breakClock, downLine, isCommercial, selectable } from '../lib/view';
+import { breakClock, downLine, gameFor, isCommercial, selectable, tileName } from '../lib/view';
 import { GameMore, MoreButton, WatchButton, type LiveCtx } from './GameCard';
 import {
   FilterSheet,
@@ -58,11 +58,7 @@ import {
   type PhoneFollow,
 } from './LiveBoard';
 
-/**
- * The game board, under the games on screen (ez-040: the page that was Live). The featured game, the
- * day's best games, then teams, headlines, clips, the director's queue and channels. The app's top bar
- * is over it; sideways, where it only shows while nothing plays, it has the bar itself.
- */
+/** Live: the featured game, the day's best games, and the rest of the page under them. */
 export function Home({
   snap,
   settings,
@@ -70,7 +66,7 @@ export function Home({
   sourceCount,
   finding,
   place,
-  landscape = false,
+  onMultiview,
   onSources,
   onSettings,
   onRetry,
@@ -109,8 +105,7 @@ export function Home({
   finding: ReadonlySet<string>;
   /** Kept by the app while another screen covers this one. */
   place?: RefObject<LivePlace>;
-  /** Sideways the board has the top bar in its own, on one line. */
-  landscape?: boolean;
+  onMultiview: () => void;
   onSources: () => void;
   onSettings: () => void;
   onRetry: () => void;
@@ -118,13 +113,13 @@ export function Home({
   suppressNotice?: boolean;
   /** The phone's battery saver is on: the dynamic background keeps still. */
   still?: boolean;
-  /** Make this tile the program and show the games on screen. */
+  /** Watch this tile on the Multiview tab. */
   onTile: (tile: number) => void;
   /** Find a stream for the game and watch it. */
   onPlay: (g: GameView) => void;
-  /** Put a tile on screen. The page stays where it is. */
+  /** Put a tile on screen and stay on Live. */
   onAdd: (tile: number) => void;
-  /** Find a stream for the game and put it on screen. The page stays where it is. */
+  /** Find a stream for the game, put it on screen and stay on Live. */
   onFind: (g: GameView) => void;
   /** Look for another stream of the game on this tile. */
   onSwitchStream?: (tile: number) => void;
@@ -148,7 +143,7 @@ export function Home({
   onWatchChannel?: (ch: LinearChannel) => void;
   /** This channel is on screen in the multiview (ez-030). */
   channelInGrid?: (ch: LinearChannel) => boolean;
-  /** Put a channel on screen and stay here, or take it off. */
+  /** Put a channel on screen without leaving Live, or take it off. */
   onToggleChannel?: (ch: LinearChannel) => void;
   onRemoveTile?: (tile: number) => void;
   onQueuePick?: (tile: number) => void;
@@ -164,30 +159,26 @@ export function Home({
   const at = place ?? ownPlace;
   const [allGames, setAllGames] = useState(at.current.games);
   const openGames = (on: boolean) => {
-    if (on) at.current.scroll.games = null;
+    if (on) at.current.scroll.games = 0;
     at.current.games = on;
     setAllGames(on);
   };
   useBackLayer(allGames, () => openGames(false), BACK.allGames);
   // Each view goes back to where it was scrolled.
   useLayoutEffect(() => {
-    const board = pageRef.current;
-    const page = board?.closest<HTMLElement>('.m-stage');
-    if (!board || !page) return;
+    const page = pageRef.current?.closest<HTMLElement>('.m-page');
+    if (!page) return;
     const key = allGames ? 'games' : 'live';
     const { scroll } = at.current;
-    // All games opens at the top of its list: its own bar right under the app's, over the games on screen.
-    page.scrollTop =
-      scroll[key] ??
-      page.scrollTop +
-        board.getBoundingClientRect().top -
-        (page.querySelector(':scope > .m-chrome') ?? page).getBoundingClientRect().bottom;
+    page.scrollTop = scroll[key];
     const keep = () => (scroll[key] = page.scrollTop);
     page.addEventListener('scroll', keep, { passive: true });
     return () => page.removeEventListener('scroll', keep);
   }, [allGames, at]);
 
   const sum = liveSummary(snap.games);
+  const ft = snap.tiles.find((t) => t.index === snap.featured);
+  const fg = gameFor(snap, ft);
   const hero = topEvent(snap);
   const ds = suppressNotice ? null : snap.dataStatus;
   // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
@@ -270,16 +261,14 @@ export function Home({
           still={still}
         />
       )}
-      <div className="m-chrome m-boardbar">
-        {landscape && (
-          <TopBar>
-            <LivePill count={sum.live} />
-            <SettingsButton onClick={onSettings} />
-          </TopBar>
-        )}
+      <PageChrome>
+        <TopBar>
+          <LivePill count={sum.live} />
+          <SettingsButton onClick={onSettings} />
+        </TopBar>
         {!allGames && (
           <h1 className="m-landtitle" id="m-home-t">
-            Multiview
+            Live
           </h1>
         )}
         {allGames ? (
@@ -292,32 +281,7 @@ export function Home({
         ) : (
           <SportRail tabs={tabs} filters={active} onChange={onChange} onFilters={() => setFiltering(true)} />
         )}
-      </div>
-      {/* Under the filters, not at the bottom of the screen: that place is for errors (ez-040). */}
-      {chosen.length > 0 && (
-        <div className="m-pickbar" role="region" aria-label="Selected games">
-          <div className="m-mvbar pick">
-            <span className="m-mvbar-t">
-              <b>{chosen.length}</b>
-              <span>selected</span>
-            </span>
-            <button type="button" className="m-linkb" onClick={() => setPicked([])}>
-              Clear
-            </button>
-            <button
-              type="button"
-              className="m-mvbar-o"
-              disabled={finding.size > 0}
-              onClick={() => {
-                onAddMany?.(chosen);
-                setPicked([]);
-              }}
-            >
-              Add to multiview
-            </button>
-          </div>
-        </div>
-      )}
+      </PageChrome>
       {ds && (
         <div className={`m-status ${ds.severity}`} role="status">
           <b>{ds.title}</b>
@@ -447,6 +411,32 @@ export function Home({
           />
         </>
       )}
+      {chosen.length > 0 ? (
+        <PageDock label="Selected games">
+          <div className="m-mvbar pick">
+            <span className="m-mvbar-t">
+              <b>{chosen.length}</b>
+              <span>selected</span>
+            </span>
+            <button type="button" className="m-linkb" onClick={() => setPicked([])}>
+              Clear
+            </button>
+            <button
+              type="button"
+              className="m-mvbar-o"
+              disabled={finding.size > 0}
+              onClick={() => {
+                onAddMany?.(chosen);
+                setPicked([]);
+              }}
+            >
+              Add to multiview
+            </button>
+          </div>
+        </PageDock>
+      ) : shown.length > 0 ? (
+        <OnScreenBar count={shown.length} program={ft ? tileName(ft, fg) : null} onOpen={onMultiview} />
+      ) : null}
       {filtering && (
         <FilterSheet
           tabs={tabs}
