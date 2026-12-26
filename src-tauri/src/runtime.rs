@@ -2505,7 +2505,7 @@ impl Runtime {
             self.last_error_toast = now;
             let key = self.stored.secret(SecretKind::Youtube);
             let msg = format!("{what}: {why}");
-            engine.info(now, endzone_core::secret::scrub(&msg, &key));
+            engine.error(now, endzone_core::secret::scrub(&msg, &key));
         }
     }
 
