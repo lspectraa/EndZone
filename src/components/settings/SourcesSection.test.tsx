@@ -141,8 +141,11 @@ describe('Settings › Sources', () => {
         }),
       );
       render(<SourcesSection bridge={bridge} total={9} now={() => clock} />);
-      await vi.waitFor(() => expect(screen.getByText(/Removed/)).toBeInTheDocument());
-      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      // The toast can paint before the countdown interval is scheduled.
+      await vi.waitFor(() => {
+        expect(screen.getByText(/Removed/)).toBeInTheDocument();
+        expect(vi.getTimerCount()).toBeGreaterThan(0);
+      });
       clock = NOW + 11_000;
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1_000);
