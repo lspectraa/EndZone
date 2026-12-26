@@ -2,6 +2,21 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Stream fallback, phone Live buttons, and live-edge resume (2026-12-26)
+
+- **A stream that won't play tries another source on its own.** Opening a stream that fails looks for a saved mirror, then searches the catalogs the way Find another stream does. Tried addresses are skipped, the search is capped, and Stream won't play (Retry / Sources) shows only when nothing else is left. Desktop and phone.
+- **Recommended today on the phone uses real buttons.** All games, Watch in multiview, Watching and Stop are separate hit targets that wrap on a narrow screen.
+- **The phone's empty Multiview is the same No games on panel as the desktop,** sized for portrait and landscape, with Go to Live.
+- **A double tap on Multiview focuses that game** and gives it the audio. The other games stay on screen. Show only this game is still in the tile menu.
+- **Coming back from the background jumps live streams to the live edge,** or reloads them if the paused point is too far behind.
+- **Phone Auto layout hides games in a commercial** the way desktop Auto does, so the live games take the smaller layout. They come back when the commercial ends. If every game is in a commercial, they stay up. A layout you picked still shows them.
+- **The football game clock stays on the phone.** Quarter and time (NCAAF and NFL) show on Multiview tiles, including the small ones, and on Live cards, rows and the game page. Down and distance stay off the phone scorebug.
+- **Upright and sideways Multiview have their own layouts.** Upright offers Auto, 1×N and 2×2, and Auto prefers the stack. Sideways offers Auto, 2×1, Focus, 1+2, 1+3 and 2×2. Desktop still has no 2×1. Turning the phone switches to that hold's saved choice.
+- **The audio chip is off the phone's Multiview pictures.** Mute and listen stay on the bottom controls and in the tile menu.
+- **Sideways Multiview and Live keep the clock, scores and matchup.** Period, quarter and team names stay on every landscape tile and on the landscape Live board.
+- **The PGM chip is off the Multiview scorebug** on desktop and phone. Teams, scores and the clock stay.
+- **A pinned game on the phone comes back as the program** when it leaves a commercial, halftime or intermission, with the audio, the same way a desktop pin does. Pin still keeps the tile on the phone's screens.
+
 ## [Unreleased] — Fixes from the first phone test (ez-040, 2026-12-26)
 
 Ten things Spectra found on a real phone. The fixes were checked with tests and in the browser preview; the

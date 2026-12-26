@@ -144,6 +144,7 @@ describe('phone board: what the page shows and when (ez-025)', () => {
     expect(screen.queryByRole('region', { name: 'The story right now' })).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
     expect(document.body).not.toHaveTextContent(/Situation|Key numbers/i);
+    expect(screen.getByRole('article', { name: /^Featured: / })).toHaveTextContent('Q2 4:13');
   });
 
   it('has a bar that opens the multiview while games are on screen', async () => {

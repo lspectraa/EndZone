@@ -65,6 +65,7 @@ import type { PadAction } from './lib/input/gamepad';
 import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
 import { usePlaybackLife } from './lib/usePlaybackLife';
+import { fallbackFailedStream, STREAM_FALLBACK_TEXT } from './lib/streamFallback';
 import { usePrefersReducedMotion } from './lib/useReducedMotion';
 import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapshot } from './types';
 import { publishNewsArt } from './lib/newsArtStore';
@@ -1482,13 +1483,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onRemove={removeWithToast}
           onKeep={(tile) => void keepWatching(tile)}
           onPlaybackFailed={(tile) =>
-            bridge.tryMirror(tile).then(
+            fallbackFailedStream(bridge, tile).then(
               () => {
-                toast('Trying another stream');
+                toast(STREAM_FALLBACK_TEXT.switching);
               },
               (e: unknown) => {
-                toast(e instanceof Error ? e.message : 'No other stream for this game');
-                return Promise.reject(e instanceof Error ? e : new Error('No other stream for this game'));
+                toast(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
+                return Promise.reject(e instanceof Error ? e : new Error(STREAM_FALLBACK_TEXT.none));
               },
             )
           }

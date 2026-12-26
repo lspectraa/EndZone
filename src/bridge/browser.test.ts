@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { UiSnapshot } from '../types';
-import { audibleTile, BrowserBridge, demoTeamsIn, previewParams } from './browser';
+import { applyOverrides, audibleTile, BrowserBridge, demoTeamsIn, previewParams, type Overrides } from './browser';
 
 /** A frozen browser bridge on the demo timeline plus capture switches. Frame 47: tile 5
  * (index 4) is featured with the audio, tile 2 (index 1) is in a commercial. */
@@ -207,6 +207,42 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
     await b.command({ type: 'clear_audio' });
     expect(snap().tiles.some((t) => t.audible)).toBe(false);
     stop();
+  });
+
+  it('a pin yields while that game is off and takes the feature back when play returns', async () => {
+    const pin = (pinned: number): Overrides => ({
+      directorOn: true,
+      frozenFeatured: null,
+      pinned,
+      chosen: null,
+      audioTile: null,
+      forcedLive: new Set(),
+      commercialsOff: new Set(),
+      hidden: new Set(),
+      kept: new Set(),
+    });
+
+    const live = await open('');
+    const held = applyOverrides(live.snap(), pin(4));
+    expect(held.pinned).toBe(4);
+    expect(held.featured).toBe(4);
+    expect(held.audioTile).toBe(4);
+    live.stop();
+
+    const away = await open('t5=break');
+    const yielded = applyOverrides(away.snap(), pin(4));
+    expect(yielded.pinned).toBe(4);
+    expect(yielded.featured).not.toBe(4);
+    expect(yielded.audioTile).toBe(yielded.featured);
+    expect(tile(yielded, 4).featured).toBe(false);
+    away.stop();
+
+    const back = await open('');
+    const returned = applyOverrides(back.snap(), pin(4));
+    expect(returned.pinned).toBe(4);
+    expect(returned.featured).toBe(4);
+    expect(returned.audioTile).toBe(4);
+    back.stop();
   });
 });
 

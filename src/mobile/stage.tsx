@@ -5,7 +5,7 @@ import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { SectionHead } from './chrome';
 import { Icon, Marks } from './parts';
 import { NAV, type Tab } from './lib/nav';
-import { choiceText, nextChoice, type LayoutChoice } from './lib/tileSlots';
+import { choiceText, nextChoice, type LayoutChoice, type Orientation } from './lib/tileSlots';
 import { gameFor, reasonFor, scoreLine, statusLine } from './lib/view';
 
 // ---------------------------------------------------------------------------------------------
@@ -44,6 +44,8 @@ export function Wall({
     /** The score and the clock on the pictures (Settings). */
     scorebug?: boolean;
     captions: boolean;
+    /** Sideways Multiview keeps clocks and scores on every tile. */
+    landscape?: boolean;
     /** The break band's "Listen to …" game for this tile. */
     listenTo: (tile: number) => { tile: number; label: string } | null;
   };
@@ -80,6 +82,7 @@ export function Wall({
           keep={w.keep}
           crop={w.crop}
           directorOn={common.directorOn}
+          landscape={common.landscape}
           scorebug={common.scorebug}
           captions={common.captions}
           listenTo={common.listenTo(w.tile.index)}
@@ -175,6 +178,7 @@ export function DirectorQueue({
  */
 export function Dock({
   layout,
+  orientation,
   onLayout,
   one = null,
   directorOn,
@@ -189,6 +193,7 @@ export function Dock({
 }: {
   /** The saved choice. */
   layout: LayoutChoice;
+  orientation: Orientation;
   onLayout: (next: LayoutChoice) => void;
   /** One game was picked out of several: the button brings the others back. */
   one?: (() => void) | null;
@@ -204,7 +209,7 @@ export function Dock({
   onUse: () => void;
   hidden: boolean;
 }) {
-  const next = nextChoice(layout);
+  const next = nextChoice(layout, orientation);
   const sound = muted ? 'Muted' : `${heard} · ${volume}%`;
   return (
     <div
@@ -307,19 +312,6 @@ export function NavBar({
         </button>
       ))}
     </nav>
-  );
-}
-
-/** Multiview with nothing on screen: Live is where a game is picked. */
-export function EmptyMultiview({ onLive }: { onLive: () => void }) {
-  return (
-    <div className="m-empty-card">
-      <b>No games on screen</b>
-      <p>Watch a game on Live, or add one to the multiview.</p>
-      <button type="button" className="m-btn sm" onClick={onLive}>
-        Live
-      </button>
-    </div>
   );
 }
 

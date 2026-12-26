@@ -56,6 +56,21 @@ function block(css: string, head: string): string {
   return '';
 }
 
+describe('empty Multiview uses the No games on panel', () => {
+  it('collapses the empty wall so the panel fills the stage', () => {
+    expect(rule(phone, ".m-wall[data-view='single']:has(+ .nogames)").height).toBe('0');
+    expect(rule(phone, ".m-stage:has(.m-wall[data-view='single'] + .nogames)")['overflow-y']).toBe('auto');
+  });
+
+  it('sizes the phone and landscape panels for the stage', () => {
+    expect(rule(news, '.nogames.landscape')['padding-bottom']).toBe(
+      'calc(var(--m-dock-h, 0px) + var(--m-bot, 0px))',
+    );
+    const pad = rule(news, '.nogames.landscape .nogames-c').padding ?? '';
+    expect(pad).toContain('var(--m-pad');
+  });
+});
+
 describe('phone stylesheet: sideways playback fills the screen and never scrolls (ez-040)', () => {
   const LAND = ".m-app[data-landscape='1']";
 
@@ -83,7 +98,7 @@ describe('phone stylesheet: sideways playback fills the screen and never scrolls
   });
 
   it('1+3 is the program and one column that the others share', () => {
-    const wall = `${LAND} .m-wall[data-view='p13']`;
+    const wall = `${LAND} .m-wall:is([data-view='p13'], [data-view='p12'])`;
     expect(rule(phone, `${wall}:has(.r-bench)`)['grid-template-columns']).toBe(
       'minmax(0, 1.65fr) minmax(0, 1fr)',
     );
@@ -111,7 +126,7 @@ describe('phone stylesheet: sideways playback fills the screen and never scrolls
   it('an error sits above the bar, and what a game shows at its lower edge above the error', () => {
     expect(rule(phone, `${LAND} .m-lane:not([data-over])`).bottom).toBe('max(var(--m-bot), var(--dock-s))');
     expect(rule(phone, `${LAND}[data-toast='1'] .m-tile.r-main`)['--m-lift']).toBe('var(--m-lane-h)');
-    for (const part of ['.m-l3', '.m-likely', '.m-likely.sm', '.m-final', '.m-tile:not(.r-main) .m-audb'])
+    for (const part of ['.m-l3', '.m-likely', '.m-likely.sm', '.m-final'])
       expect(rule(phone, part).bottom, part).toContain('var(--m-lift, 0px)');
     expect(rule(phone, '.m-finplate').top).toContain('var(--m-lift, 0px)');
   });
@@ -212,10 +227,6 @@ describe('phone stylesheet: games on the wall (ez-025)', () => {
     const plate = rule(small, '.m-tile .m-finplate');
     expect(plate).toMatchObject({ left: '0', right: '0', top: 'auto', transform: 'none' });
     expect(plate.bottom).toBe('var(--m-lift, 0px)');
-    // The audio chip sits in the same corner: it goes above the strip.
-    expect(rule(small, '.m-tile.is-final:not(.r-main) .m-aud').bottom).toBe(
-      'calc(37px + var(--m-lift, 0px))',
-    );
   });
 });
 

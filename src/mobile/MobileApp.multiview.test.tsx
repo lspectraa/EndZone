@@ -165,7 +165,7 @@ describe('Multiview, upright (ez-040)', () => {
     expect(dockUp()).toBe(false);
     there();
     await doubleTap(user, 1);
-    expect(seen()).toEqual([0]);
+    expect(seen()).toEqual([0, 1, 2, 3]);
     there();
     fireEvent.scroll(stage());
     there();
@@ -203,7 +203,8 @@ describe('Multiview, upright (ez-040)', () => {
   it('with nothing on screen it says so, and Live still has the games', async () => {
     const { push, user } = await open();
     push(board({ order: [], candidates: [] }));
-    expect(screen.getByText('No games on screen')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /No games on right now/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to Live' })).toBeInTheDocument();
     expect(document.querySelector('.m-dock')).toBeNull();
     expect(wall()!.children).toHaveLength(0);
     expect(await screen.findByText('No games on screen.')).toHaveClass('sr-only');
@@ -224,13 +225,11 @@ describe('the quick controls on it (ez-033, ez-040)', () => {
     const { user } = await open();
     await user.click(gameTile(1));
     const next = () => user.click(dock().getByRole('button', { name: /^Layout:/ }));
-    expect(wall()).toHaveAttribute('data-view', 'p13');
+    expect(wall()).toHaveAttribute('data-view', 'stack');
     expect(dock().getByRole('button', { name: /^Layout: Auto layout/ })).toBeInTheDocument();
     await next();
-    expect(wall()).toHaveAttribute('data-view', 'single');
-    expect(saved().layouts).toEqual({ portrait: 'single', landscape: 'auto' });
-    await next();
-    expect(wall()).toHaveAttribute('data-view', 'p13');
+    expect(wall()).toHaveAttribute('data-view', 'stack');
+    expect(saved().layouts).toEqual({ portrait: 'stack', landscape: 'auto' });
     await next();
     expect(wall()).toHaveAttribute('data-view', 'grid');
     expect(saved().layouts).toEqual({ portrait: 'grid', landscape: 'auto' });
@@ -260,29 +259,25 @@ describe('the quick controls on it (ez-033, ez-040)', () => {
 });
 
 describe('one game out of several (ez-040)', () => {
-  it('a double tap shows only that game, and Back or a second one brings the others back', async () => {
+  it('a double tap focuses that game and leaves the others on screen', async () => {
     const { bridge, user } = await open();
     await doubleTap(user, 2);
-    // It is the program from the next snapshot on; the layout follows at once.
     expect(sent(bridge)).toContainEqual({ type: 'feature', tile: 1 });
-    expect(wall()).toHaveAttribute('data-view', 'single');
-    // The others keep playing unseen, so they are back at once.
-    expect(wall()!.children).toHaveLength(4);
-    expect(back()).toBe(true);
-    expect(wall()).toHaveAttribute('data-view', 'p13');
-    await doubleTap(user, 1);
-    expect(seen()).toEqual([0]);
-    await doubleTap(user, 1);
+    expect(wall()).toHaveAttribute('data-view', 'stack');
     expect(seen()).toEqual([0, 1, 2, 3]);
+    expect(wall()!.children).toHaveLength(4);
+    // Back leaves Multiview. A one-game wall would have stayed and shown the others again.
+    expect(back()).toBe(true);
+    expect(liveTitle()).toBeInTheDocument();
     // It is for now: the saved layout stays what it was.
     expect(saved().layouts).toEqual({ portrait: 'auto', landscape: 'auto' });
   });
 
-  it('a third quick tap does not undo it', async () => {
+  it('a third quick tap still leaves every game on screen', async () => {
     const { user } = await open();
     gameTile(1).focus();
     await user.keyboard('{Enter}{Enter}{Enter}');
-    expect(seen()).toEqual([0]);
+    expect(seen()).toEqual([0, 1, 2, 3]);
   });
 
   it('the tile’s menu has it, and the dock then has the way back in the place of Layout', async () => {
@@ -297,7 +292,7 @@ describe('one game out of several (ez-040)', () => {
 
   it('ends when one game is left, so the next one that comes on is seen', async () => {
     const { user, push } = await open();
-    await doubleTap(user, 1);
+    await user.click((await tileMenu(user, 1)).getByRole('button', { name: /^Show only this game/ }));
     push(board({ order: [0] }));
     push(board({ order: [0, 1] }));
     expect(seen()).toEqual([0, 1]);
@@ -319,6 +314,31 @@ describe('sideways it is the games only (ez-040)', () => {
     // Nothing else is in the page, so there is nothing to scroll to.
     expect([...stage().children]).toEqual([wall()]);
     expect(seen()).toEqual([0, 1, 2, 3]);
+    for (const tile of document.querySelectorAll('.m-wall .m-tile:not(.r-hidden)')) {
+      expect(tile.querySelector('.m-bug .clk')).toHaveTextContent(/Q/);
+      expect(tile.querySelectorAll('.m-bug .tm s').length).toBe(2);
+      expect(tile.querySelector('.m-bug')).toHaveTextContent(/AAA|BBB|CCC|DDD/);
+    }
+  });
+
+  it('2×1 puts two games side by side and is not offered upright', async () => {
+    const turn = hold(true);
+    const { user } = await open();
+    expect(app()).toHaveAttribute('data-landscape', '1');
+    await tapOn(user, gameTile(1));
+    const layoutBtn = () => dock().getByRole('button', { name: /^Layout:/ });
+    await tapOn(user, layoutBtn());
+    expect(wall()).toHaveAttribute('data-view', 'single');
+    await tapOn(user, layoutBtn());
+    expect(wall()).toHaveAttribute('data-view', 'side');
+    expect(seen()).toEqual([0, 1]);
+    expect(saved().layouts).toEqual({ portrait: 'auto', landscape: 'side' });
+    turn(false);
+    expect(wall()).toHaveAttribute('data-view', 'stack');
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    await user.click(gameTile(1));
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    expect(screen.queryByRole('radio', { name: 'Two by one' })).toBeNull();
   });
 
   it('a page that was scrolled down is at the games again after a turn', async () => {
@@ -350,14 +370,14 @@ describe('sideways it is the games only (ez-040)', () => {
   it('has its own layout: 1 game only sideways leaves the upright one on Auto', async () => {
     const turn = hold(true);
     const { user, bridge } = await open();
-    expect(wall()).toHaveAttribute('data-view', 'grid');
+    expect(wall()).toHaveAttribute('data-view', 'p13');
     await tapOn(user, gameTile(1));
-    await tapOn(user, dock().getByRole('button', { name: 'Layout: Auto layout. Switch to 1 game only' }));
+    await tapOn(user, dock().getByRole('button', { name: 'Layout: Auto layout. Switch to Focus' }));
     expect(wall()).toHaveAttribute('data-view', 'single');
     expect(seen()).toEqual([0]);
-    expect(saved().layouts).toEqual({ portrait: 'auto', landscape: 'single' });
+    expect(saved().layouts).toEqual({ portrait: 'auto', landscape: 'focus' });
     turn(false);
-    expect(wall()).toHaveAttribute('data-view', 'p13');
+    expect(wall()).toHaveAttribute('data-view', 'stack');
     expect(seen()).toEqual([0, 1, 2, 3]);
     turn(true);
     expect(seen()).toEqual([0]);
@@ -373,6 +393,59 @@ describe('sideways it is the games only (ez-040)', () => {
     await open();
     expect(wall()).toHaveAttribute('data-view', 'p13');
     turn(false);
+    expect(wall()).toHaveAttribute('data-view', 'grid');
+  });
+
+  it('Auto hides a commercial so the live games take the smaller layout, then brings it back', async () => {
+    hold(true);
+    const { push } = await open();
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    push(board({}, { 3: 'break' }));
+    expect(seen()).toEqual([0, 1, 2]);
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    expect(document.querySelector('.m-wall .m-tile[data-tile="3"]')).toHaveClass('r-hidden');
+    push(board());
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+  });
+
+  it('Auto keeps every game up when they are all in a commercial', async () => {
+    hold(true);
+    const { push } = await open();
+    push(board({}, { 0: 'break', 1: 'break', 2: 'break', 3: 'break' }));
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+  });
+
+  it('Auto upright hides a commercial and keeps the vertical stack', async () => {
+    const { push } = await open();
+    expect(wall()).toHaveAttribute('data-view', 'stack');
+    push(board({}, { 3: 'break' }));
+    expect(seen()).toEqual([0, 1, 2]);
+    expect(wall()).toHaveAttribute('data-view', 'stack');
+    push(board());
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    expect(wall()).toHaveAttribute('data-view', 'stack');
+  });
+
+  it('Auto steps from two games to one when the other goes to commercial', async () => {
+    const { push } = await open(board({ order: [0, 1] }));
+    expect(seen()).toEqual([0, 1]);
+    expect(wall()).toHaveAttribute('data-view', 'stack');
+    push(board({ order: [0, 1] }, { 1: 'break' }));
+    expect(seen()).toEqual([0]);
+    expect(wall()).toHaveAttribute('data-view', 'single');
+    push(board({ order: [0, 1] }));
+    expect(seen()).toEqual([0, 1]);
+    expect(wall()).toHaveAttribute('data-view', 'stack');
+  });
+
+  it('a chosen layout keeps a commercial on screen', async () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ layouts: { portrait: 'grid', landscape: 'grid' } }));
+    const { push } = await open();
+    push(board({}, { 3: 'break' }));
+    expect(seen()).toEqual([0, 1, 2, 3]);
     expect(wall()).toHaveAttribute('data-view', 'grid');
   });
 
@@ -397,7 +470,7 @@ describe('sideways it is the games only (ez-040)', () => {
     clock.mockReturnValue(10_200);
     // The controls are in: Director is where the finger comes down again.
     await tap(dock().getByRole('button', { name: /^Director/ }), 505);
-    expect(seen()).toEqual([0]);
+    expect(seen()).toEqual([0, 1, 2, 3]);
   });
 
   it.each([
@@ -434,7 +507,8 @@ describe('sideways it is the games only (ez-040)', () => {
     await open(board({ order: [], candidates: [] }));
     expect(app()).not.toHaveAttribute('data-landscape');
     expect(rail()).toBeInTheDocument();
-    expect(screen.getByText('No games on screen')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /No games on right now/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to Live' })).toBeInTheDocument();
     expect(nav()).toHaveAttribute('data-hidden', '1');
   });
 

@@ -71,7 +71,8 @@ describe('the phone game page', () => {
   it('is the score and the numbers once it is on, then what still applies', async () => {
     const { sheet, user } = await show(game('g'), playedDetail());
     expect(sheet.querySelector('.mu-score')).toHaveTextContent('17');
-    expect(sheet.querySelector('.m-sheet-head .mu-kick')).toHaveTextContent(/^LiveNCAA Football · /);
+    expect(sheet.querySelector('.m-sheet-head .mu-kick')).toHaveTextContent(/^LiveNCAA Football · Q4 2:11/);
+    expect(sheet.querySelector('.mu-state')).toHaveTextContent('Q4 2:11');
     expect(
       within(sheet)
         .getAllByRole('tab')

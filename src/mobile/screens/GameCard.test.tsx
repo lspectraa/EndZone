@@ -159,6 +159,12 @@ describe('the artwork on a phone card (ez-033)', () => {
     expect([...li.querySelectorAll('.mq-sc')].map((el) => el.textContent)).toEqual(['17', '20']);
   });
 
+  it('keeps the NFL quarter and clock on the card too', () => {
+    const li = card({ sport: 'pro_football', clockLabel: 'Q2 1:17' }, ctx());
+    expect(top(li)).toEqual(['NFL', 'Live', 'Q2']);
+    expect(li.querySelector('.mq-time')).toHaveTextContent('1:17');
+  });
+
   it('says a final once, overtime included', () => {
     const li = card({ status: 'final', clockLabel: 'Final / OT', period: 5 }, ctx());
     expect(top(li)).toHaveLength(2);
@@ -187,6 +193,8 @@ describe('the same game on one line (Rows)', () => {
       expect.stringMatching(/IWS20$/),
     ]);
     expect(li).toHaveTextContent('Red zone');
+    expect(li.querySelector('.m-grow-st')).toHaveTextContent('Q3 11:02');
+    expect(li).not.toHaveTextContent('1st & Goal');
     expect(within(li).getByRole('button', { name: 'Watch CWT–IWS, on screen' })).toBeEnabled();
     expect(within(li).getAllByRole('button')).toHaveLength(3);
   });

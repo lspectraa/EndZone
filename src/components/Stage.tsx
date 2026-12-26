@@ -269,6 +269,7 @@ export function Stage(p: Props) {
     return (
       <main id="stage" className="stagew stage" aria-label="Multiview grid" tabIndex={-1}>
         <NoGamesOn
+          variant="desktop"
           parked={p.board.parked}
           firstRun={p.board.firstRun}
           onHome={p.onHome ?? (() => undefined)}

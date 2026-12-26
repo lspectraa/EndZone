@@ -2,10 +2,17 @@ import { render, screen } from '@testing-library/react';
 import { NoGamesOn } from './NoGamesOn';
 
 describe('NoGamesOn', () => {
-  it('tells you to press S only while there are no sources', () => {
-    const { rerender } = render(<NoGamesOn parked={0} firstRun onHome={() => undefined} />);
+  it('only the desktop tells you to press S; phone and landscape point to Settings', () => {
+    const { unmount } = render(<NoGamesOn variant="desktop" parked={0} firstRun onHome={() => undefined} />);
     expect(screen.getByText('No sources yet. Press S to add one.')).toBeInTheDocument();
-    rerender(<NoGamesOn parked={0} firstRun={false} onHome={() => undefined} />);
-    expect(screen.queryByText(/No sources yet/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Go to Home' })).toBeInTheDocument();
+    unmount();
+    for (const variant of ['phone', 'landscape'] as const) {
+      const view = render(<NoGamesOn variant={variant} parked={0} firstRun onHome={() => undefined} />);
+      expect(screen.getByText('No sources yet. Add a source in Settings.')).toBeInTheDocument();
+      expect(screen.queryByText(/Press S/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Go to Live' })).toBeInTheDocument();
+      view.unmount();
+    }
   });
 });

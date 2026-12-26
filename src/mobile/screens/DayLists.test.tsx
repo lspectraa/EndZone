@@ -86,7 +86,7 @@ describe('Recommended today on the phone', () => {
     expect(after(document.getElementById('m-sec-teams')!)).toBeTruthy();
     // All games is its own view, one tap away.
     expect(document.getElementById('m-sec-games')).toBeNull();
-    expect(within(section()!).getByRole('button', { name: 'All games' })).toBeInTheDocument();
+    expect(within(section()!).getByRole('button', { name: 'All games' })).toHaveClass('m-btn');
   });
 
   it('leaves the featured game as it was, and there is no Worth a look (ez-029)', () => {

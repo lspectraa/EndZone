@@ -1064,6 +1064,31 @@ button.m-mvbar-o::after {
 .m-wall[data-view='grid'] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+/* Portrait Auto and 1×N: every game full width, stacked. */
+.m-wall[data-view='stack'] {
+  grid-template-columns: 1fr;
+}
+/* 2×1: two games side by side. Landscape only; desktop has no 2×1. */
+.m-wall[data-view='side'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* 1+2 uses the same program-plus-rest grid as 1+3. */
+.m-wall[data-view='p12'] {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.m-wall[data-view='p12'] .m-tile.r-main {
+  grid-column: 1 / -1;
+}
+.m-wall[data-view='p12'] .m-tile.r-bench {
+  grid-column: span var(--m-span, 3);
+}
+/* Nothing is on: "No games on" fills the stage, not below an empty wall, and scrolls if it must. */
+.m-wall[data-view='single']:has(+ .nogames) {
+  height: 0;
+}
+.m-stage:has(.m-wall[data-view='single'] + .nogames) {
+  overflow-y: auto;
+}
 /* One game chosen for a 2×2 has the row to itself. */
 .m-wall[data-view='grid'] .m-tile.r-grid:only-child {
   grid-column: 1 / -1;
@@ -1267,19 +1292,13 @@ button.m-mvbar-o::after {
   left: 5px;
   --bh: 20px;
 }
+.m-tile:not(.r-main) .m-bug .clk {
+  padding: 0 6px 0 8px;
+}
 .m-bug > span {
   display: flex;
   align-items: center;
   height: var(--bh);
-}
-/* On the program only (ez-040: the tiles have no numbers). */
-.m-bug .air {
-  padding: 0 10px 0 7px;
-  background: var(--tally);
-  color: var(--on-acc);
-  font: 800 10px var(--f-num);
-  letter-spacing: 0.08em;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
 }
 .m-bug .tm {
   gap: 4px;
@@ -1384,89 +1403,6 @@ button.m-mvbar-o::after {
   margin-left: -5px;
 }
 
-/* audio chip (top right) */
-.m-aud {
-  position: absolute;
-  z-index: 7;
-  top: 8px;
-  right: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  background: var(--amber);
-  color: var(--amber-ink);
-  font: 800 11px var(--f-num);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  clip-path: var(--shard);
-  pointer-events: none;
-}
-.m-aud .m-i {
-  width: 16px;
-  height: 16px;
-}
-/* Director off: the chip is a button. The padding is the touch target (the chip is clipped). */
-.m-audb {
-  position: absolute;
-  z-index: 7;
-  top: 0;
-  right: 0;
-  padding: 8px;
-  border: 0;
-  background: none;
-  color: inherit;
-}
-.m-audb .m-aud {
-  position: static;
-}
-.m-tile:not(.r-main) .m-audb {
-  top: auto;
-  bottom: var(--m-lift, 0px);
-  padding: 11px 5px 5px 11px;
-}
-.m-tile:not(.r-main) .m-audb .m-aud {
-  height: 22px;
-  padding: 0 7px;
-}
-.m-audb:focus-visible {
-  outline: none;
-}
-.m-audb:focus-visible .m-aud {
-  outline: 2px solid var(--focus, var(--amber));
-  outline-offset: 2px;
-}
-.m-aud.off {
-  background: var(--chip-am-bg);
-  color: var(--amber);
-}
-.m-tile:not(.r-main) .m-aud {
-  top: auto;
-  bottom: calc(5px + var(--m-lift, 0px));
-  right: 5px;
-  height: 22px;
-  padding: 0 7px;
-}
-/* On a phone-width main tile the bug needs the full row, so the chip drops to its icon. */
-@container (max-width: 560px) {
-  .m-tile.r-main .m-aud {
-    width: 30px;
-    padding: 0;
-    justify-content: center;
-  }
-  .m-tile.r-main .m-aud > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .m-tile.r-main.listen .m-bug {
-    right: 46px;
-  }
-}
 /* A narrow phone: a slightly smaller bug keeps the clock beside the scores. */
 @container (max-width: 345px) {
   .m-tile.r-main .m-bug {
@@ -1790,7 +1726,7 @@ button.m-mvbar-o::after {
   background: var(--paper);
 }
 /* Two games side by side in portrait are narrower than the plate: there it is a strip along the
-   bottom, clear of the score, with the audio chip above it. */
+   bottom, clear of the score. */
 @container (max-width: 220px) {
   .m-tile .m-finplate {
     left: 0;
@@ -1816,12 +1752,6 @@ button.m-mvbar-o::after {
   }
   .m-tile .m-finplate button::after {
     inset: -12px 0 0 -4px;
-  }
-  .m-tile.is-final:not(.r-main) .m-aud {
-    bottom: calc(37px + var(--m-lift, 0px));
-  }
-  .m-tile.is-final:not(.r-main) .m-audb {
-    bottom: calc(32px + var(--m-lift, 0px));
   }
 }
 /* Three small games in a row (1+3 upright): the score bug drops the logos, a break and a final take
@@ -2579,11 +2509,27 @@ button.m-mvbar-o::after {
 }
 .m-gsec-a {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex: none;
-  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
   letter-spacing: 0;
   text-transform: none;
+}
+.m-today .m-shead {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.m-today .m-gsec-h {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.m-today .m-shead .m-btn,
+.m-today .m-gsec-a .m-btn {
+  min-height: 44px;
 }
 /* Under "Recommended today" the parts of the day are its second line. */
 .m-today .m-gsec-h {
@@ -3637,7 +3583,7 @@ button.m-mvbar-o::after {
 }
 .m-app[data-landscape='1']
   .m-tile
-  > :is(.m-bug, .m-aud, .m-audb, .m-pinb, .m-l3, .m-likely, .m-final, .m-finplate) {
+  > :is(.m-bug, .m-pinb, .m-l3, .m-likely, .m-final, .m-finplate) {
   margin-right: var(--m-in-r, 0px);
   margin-left: var(--m-in-l, 0px);
 }
@@ -3688,18 +3634,19 @@ button.m-mvbar-o::after {
   height: auto;
 }
 /* Two games are side by side over the whole height. A second row comes with the third. */
-.m-app[data-landscape='1'] .m-wall[data-view='grid'] {
+.m-app[data-landscape='1'] .m-wall[data-view='grid'],
+.m-app[data-landscape='1'] .m-wall[data-view='side'] {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 /* The program, and the others in a column beside it that they share. */
-.m-app[data-landscape='1'] .m-wall[data-view='p13']:has(.r-bench) {
+.m-app[data-landscape='1'] .m-wall:is([data-view='p13'], [data-view='p12']):has(.r-bench) {
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
 }
-.m-app[data-landscape='1'] .m-wall[data-view='p13']:has(.r-bench) .m-tile.r-main {
+.m-app[data-landscape='1'] .m-wall:is([data-view='p13'], [data-view='p12']):has(.r-bench) .m-tile.r-main {
   grid-column: 1;
   grid-row: 1 / span var(--m-rows, 3);
 }
-.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench {
+.m-app[data-landscape='1'] .m-wall:is([data-view='p13'], [data-view='p12']) .m-tile.r-bench {
   grid-column: 2;
 }
 
@@ -4343,10 +4290,6 @@ button.m-mvbar-o::after {
 .m-app[data-rail='1'] .m-lead:has(> .m-today) .m-htag.league {
   display: none;
 }
-/* The whole card fits over the docked bar: without records the names only repeat its title. */
-.m-app[data-rail='1'] .m-hero .bb-names:not(:has(.bb-rec)) {
-  display: none;
-}
 .m-app[data-rail='1'] .m-today :is(.m-shead, .m-gsec-h, .m-cardgrid) {
   margin-inline: 0;
   padding-inline: 0;
@@ -4449,13 +4392,6 @@ button.m-mvbar-o::after {
     color: var(--amber-ink);
     background: var(--amber-2);
     border-color: var(--amber-2);
-  }
-  .m-audb:hover .m-aud {
-    background: var(--amber-2);
-  }
-  .m-audb:hover .m-aud.off {
-    background: var(--chip-am-bg);
-    color: var(--amber-2);
   }
   /* rows and cards */
   .m-queue li button:hover:not(:disabled),

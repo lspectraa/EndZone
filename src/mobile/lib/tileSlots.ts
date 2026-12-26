@@ -1,6 +1,6 @@
-import type { Command, Promotion, SlotGuard, SlotsView, TileView } from '../../types';
+import type { AutoStyle, Command, Promotion, SlotGuard, SlotsView, TileView } from '../../types';
 import { freeTiles } from '../../lib/addAtStart';
-import { MAX_DESKTOP_TILES } from '../../lib/slots';
+import { autoPresence, MAX_DESKTOP_TILES } from '../../lib/slots';
 
 /**
  * The phone's screens, seen from the UI. The decisions (which four tiles play, protection, break
@@ -11,51 +11,143 @@ import { MAX_DESKTOP_TILES } from '../../lib/slots';
 
 export type { Promotion, SlotGuard, SlotsView };
 
+/** Portrait modes: Auto, a vertical stack, and 2×2. `single` is the one-game preview link. */
+export type PortraitChoice = 'auto' | 'stack' | 'grid' | 'single';
+/**
+ * Landscape modes: Auto, 2×1, plus the desktop arrangements that fit four games (Focus, 1+2,
+ * 1+3 and 2×2). Desktop itself has no 2×1. `single` is the same one-game preview link.
+ */
+export type LandscapeChoice = 'auto' | 'focus' | 'side' | 'main2' | 'main3' | 'quad' | 'single';
 /** What the user saved. `auto` picks a screen arrangement as the phone moves. */
-export type LayoutChoice = 'auto' | 'single' | 'one_plus_three' | 'grid';
+export type LayoutChoice = PortraitChoice | LandscapeChoice;
 
 /** How the phone is held. Each way has a layout of its own (ez-040). */
 export type Orientation = 'portrait' | 'landscape';
-export type Layouts = Record<Orientation, LayoutChoice>;
+export type Layouts = { portrait: PortraitChoice; landscape: LandscapeChoice };
 
 export const ORIENTATION_TEXT: Record<Orientation, string> = { portrait: 'Upright', landscape: 'Sideways' };
 
 /** The arrangement actually drawn. */
-export type Layout = 'single' | 'one_plus_three' | 'grid';
+export type Layout = 'single' | 'stack' | 'side' | 'main2' | 'one_plus_three' | 'grid';
 
-/** `?layout=` and a stored preference. Unknown values are not a choice. */
-export function layoutChoice(raw: string | null | undefined): LayoutChoice | null {
+type ChoiceInfo = { value: LayoutChoice; label: string; aria: string };
+
+/** Portrait picker: Auto, 1×N, 2×2. */
+export const PORTRAIT_CHOICES: readonly ChoiceInfo[] = [
+  { value: 'auto', label: 'Auto', aria: 'Auto layout' },
+  { value: 'stack', label: '1×N', aria: 'Vertical stack' },
+  { value: 'grid', label: '2×2', aria: 'Two by two' },
+];
+
+/** Landscape picker: Auto, 2×1, and the desktop arrangements that fit four games. */
+export const LANDSCAPE_CHOICES: readonly ChoiceInfo[] = [
+  { value: 'auto', label: 'Auto', aria: 'Auto layout' },
+  { value: 'focus', label: 'Focus', aria: 'Focus' },
+  { value: 'side', label: '2×1', aria: 'Two by one' },
+  { value: 'main2', label: '1+2', aria: 'One plus two' },
+  { value: 'main3', label: '1+3', aria: 'One plus three' },
+  { value: 'quad', label: '2×2', aria: 'Two by two' },
+];
+
+/** Every choice, for labels. The picker uses the list for the way the phone is held. */
+export const LAYOUT_CHOICES: readonly ChoiceInfo[] = [
+  ...PORTRAIT_CHOICES,
+  ...LANDSCAPE_CHOICES.filter((c) => !PORTRAIT_CHOICES.some((p) => p.value === c.value)),
+  { value: 'single', label: '1', aria: '1 game only' },
+];
+
+/** Modes the Layout picker shows for this hold. */
+export function layoutChoices(held: Orientation): readonly ChoiceInfo[] {
+  return held === 'portrait' ? PORTRAIT_CHOICES : LANDSCAPE_CHOICES;
+}
+
+const PORTRAIT_OK = new Set<string>(['auto', 'stack', 'grid', 'single']);
+const LANDSCAPE_OK = new Set<string>(['auto', 'focus', 'side', 'main2', 'main3', 'quad', 'single']);
+
+/**
+ * `?layout=` and a stored preference. Unknown values are not a choice. An earlier build saved
+ * `single`, `one_plus_three` and `grid` for both holds; those map onto this hold's modes.
+ */
+export function layoutChoice(raw: string | null | undefined, held: 'portrait'): PortraitChoice | null;
+export function layoutChoice(raw: string | null | undefined, held: 'landscape'): LandscapeChoice | null;
+export function layoutChoice(raw: string | null | undefined, held?: Orientation): LayoutChoice | null;
+export function layoutChoice(raw: string | null | undefined, held?: Orientation): LayoutChoice | null {
+  if (raw == null || raw === '') return null;
+  let value: string = raw;
   switch (raw) {
-    case 'auto':
-    case 'single':
-    case 'one_plus_three':
-    case 'grid':
-      return raw;
     case '1':
     case '1p1':
-      return 'single';
+      value = 'single';
+      break;
+    case '1pn':
+    case '1xn':
+      value = 'stack';
+      break;
+    case '1p2':
+      value = 'main2';
+      break;
     case '1p3':
-      return 'one_plus_three';
+    case 'one_plus_three':
+      value = held === 'portrait' ? 'stack' : 'main3';
+      break;
     case '2x2':
-      return 'grid';
+      value = held === 'landscape' ? 'quad' : 'grid';
+      break;
+    case '2x1':
+    case '2×1':
+      value = held === 'portrait' ? 'stack' : 'side';
+      break;
+    case 'focus':
+      value = held === 'portrait' ? 'single' : 'focus';
+      break;
     default:
-      return null;
+      break;
   }
+  if (held === 'portrait') {
+    if (value === 'quad') value = 'grid';
+    if (value === 'main3') value = 'stack';
+    return PORTRAIT_OK.has(value) ? (value as PortraitChoice) : null;
+  }
+  if (held === 'landscape') {
+    if (value === 'grid') value = 'quad';
+    if (value === 'single') value = 'focus';
+    if (value === 'stack') return null;
+    return LANDSCAPE_OK.has(value) ? (value as LandscapeChoice) : null;
+  }
+  if (PORTRAIT_OK.has(value) || LANDSCAPE_OK.has(value)) return value as LayoutChoice;
+  return null;
 }
 
 /**
- * Auto: one game has the whole width (sideways, the whole screen). Upright, more than one is 1+3.
- * Sideways, two are side by side and four are 2×2; three are 1+3, which leaves no empty cell.
+ * Auto upright prefers a vertical stack. Auto sideways follows the desktop: Focus for one game,
+ * otherwise 1+3 when one game leads and 2×2 when they are close. A chosen mode draws that
+ * arrangement; one game still fills the screen.
  */
-export function resolveLayout(choice: LayoutChoice, landscape: boolean, shown: number): Layout {
+export function resolveLayout(
+  choice: LayoutChoice,
+  landscape: boolean,
+  shown: number,
+  style: AutoStyle = 'main_plus',
+): Layout {
+  if (shown <= 1 && choice !== 'grid' && choice !== 'quad' && choice !== 'stack') return 'single';
   switch (choice) {
     case 'single':
-    case 'one_plus_three':
+    case 'focus':
+      return 'single';
+    case 'stack':
+      return shown <= 1 ? 'single' : 'stack';
+    case 'side':
+      return 'side';
+    case 'main2':
+      return 'main2';
+    case 'main3':
+      return 'one_plus_three';
     case 'grid':
-      return choice;
+    case 'quad':
+      return 'grid';
     case 'auto':
-      if (shown <= 1) return 'single';
-      return landscape && shown !== 3 ? 'grid' : 'one_plus_three';
+      if (!landscape) return 'stack';
+      return style === 'grid' ? 'grid' : 'one_plus_three';
     default: {
       const never: never = choice;
       return never;
@@ -63,13 +155,25 @@ export function resolveLayout(choice: LayoutChoice, landscape: boolean, shown: n
   }
 }
 
-/** Every choice, in the order the dock's Layout button goes through them. */
-export const LAYOUT_CHOICES: readonly { value: LayoutChoice; label: string; aria: string }[] = [
-  { value: 'auto', label: 'Auto', aria: 'Auto layout' },
-  { value: 'single', label: '1', aria: '1 game only' },
-  { value: 'one_plus_three', label: '1+3', aria: 'One plus three' },
-  { value: 'grid', label: '2×2', aria: 'Two by two' },
-];
+/** How many games this arrangement puts on screen. The rest stay mounted and hidden. */
+export function layoutTiles(layout: Layout): number {
+  switch (layout) {
+    case 'single':
+      return 1;
+    case 'side':
+      return 2;
+    case 'main2':
+      return 3;
+    case 'stack':
+    case 'one_plus_three':
+    case 'grid':
+      return 4;
+    default: {
+      const never: never = layout;
+      return never;
+    }
+  }
+}
 
 /** What a choice is called on the dock and in Controls. */
 export function choiceText(choice: LayoutChoice): { label: string; aria: string } {
@@ -77,16 +181,23 @@ export function choiceText(choice: LayoutChoice): { label: string; aria: string 
 }
 
 /** The dock's Layout button: the next choice for the way the phone is held. */
-export function nextChoice(choice: LayoutChoice): LayoutChoice {
-  const at = LAYOUT_CHOICES.findIndex((c) => c.value === choice);
-  return LAYOUT_CHOICES[(at + 1) % LAYOUT_CHOICES.length]!.value;
+export function nextChoice(choice: LayoutChoice, held: Orientation): LayoutChoice {
+  const choices = layoutChoices(held);
+  const at = choices.findIndex((c) => c.value === choice);
+  return choices[(at + 1) % choices.length]!.value;
 }
 
 /** Wall `data-view` for a resolved layout. */
-export function wallView(layout: Layout): 'single' | 'p13' | 'grid' {
+export function wallView(layout: Layout): 'single' | 'stack' | 'side' | 'p12' | 'p13' | 'grid' {
   switch (layout) {
     case 'single':
       return 'single';
+    case 'stack':
+      return 'stack';
+    case 'side':
+      return 'side';
+    case 'main2':
+      return 'p12';
     case 'one_plus_three':
       return 'p13';
     case 'grid':
@@ -98,12 +209,30 @@ export function wallView(layout: Layout): 'single' | 'p13' | 'grid' {
   }
 }
 
+/**
+ * Auto on the phone, matching desktop Auto: a commercial does not size the layout. When at least
+ * one game is on, commercials (and a pinned game in a commercial) stay off so the live games get
+ * the smaller layout. When every on-screen game is in a commercial, they stay up. A chosen
+ * layout (1, 1+3, 2×2) keeps every screen the core put on.
+ */
+export function autoShown(order: readonly number[], tiles: readonly TileView[], auto: boolean): number[] {
+  if (!auto) return [...order];
+  const byIndex = new Map(tiles.map((t) => [t.index, t]));
+  const presence = (i: number) => {
+    const t = byIndex.get(i);
+    return t ? autoPresence(t) : 'empty';
+  };
+  const live = order.some((i) => presence(i) === 'on');
+  if (!live) return [...order];
+  return order.filter((i) => presence(i) !== 'commercial');
+}
+
 /** Hard limit on the phone (decision 6; core `SlotConfig::MAX_SCREENS`). */
 export const MAX_MOBILE_TILES = 4;
 
-/** Screen order for a layout: 1+3 and single put the program on the big screen. Doesn't change the state. */
+/** Screen order for a layout: 1+2, 1+3 and single put the program on the big screen. Doesn't change the state. */
 export function displayOrder(order: number[], program: number | null, layout: Layout): number[] {
-  if (layout === 'grid' || program === null) return order;
+  if (layout === 'grid' || layout === 'stack' || layout === 'side' || program === null) return order;
   const at = order.indexOf(program);
   if (at <= 0) return order;
   const out = order.slice();

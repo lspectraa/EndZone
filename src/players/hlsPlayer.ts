@@ -1,4 +1,5 @@
 import type Hls from 'hls.js';
+import { liveCatchUpPlan, onAppForeground } from './liveEdge';
 import type { CapturedFrame, Player } from './types';
 
 /** Plain-words playback errors. Never include the URL: it can carry access tokens. */
@@ -88,6 +89,7 @@ export class HlsPlayer implements Player {
   private errorCb: ((message: string) => void) | null = null;
   private failed = false;
   private grab: HTMLCanvasElement | null = null;
+  private stopForeground: (() => void) | null = null;
 
   constructor(
     private url: string,
@@ -100,6 +102,7 @@ export class HlsPlayer implements Player {
     this.video.setAttribute('aria-hidden', 'true');
     // Native playback (and hls.js when the media element itself gives up).
     this.video.addEventListener('error', () => this.fail(this.video.error?.code));
+    this.stopForeground = onAppForeground(() => this.catchUpLive());
   }
 
   onError(cb: (message: string) => void): void {
@@ -217,8 +220,64 @@ export class HlsPlayer implements Player {
     }
   }
 
+  /**
+   * After the app was in the background, jump to the live edge (or reload if the paused point
+   * is too far behind). Live sports should not resume from a stale timestamp.
+   */
+  catchUpLive(): void {
+    if (this.destroyed || this.failed) return;
+    const video = this.video;
+    const seekable = video.seekable;
+    const seekableStart = seekable.length > 0 ? seekable.start(0) : null;
+    const seekableEnd = seekable.length > 0 ? seekable.end(seekable.length - 1) : null;
+    const liveSync =
+      this.hls && typeof this.hls.liveSyncPosition === 'number' ? this.hls.liveSyncPosition : null;
+    const plan = liveCatchUpPlan({
+      currentTime: video.currentTime,
+      liveSyncPosition: liveSync,
+      seekableStart,
+      seekableEnd,
+      readyState: video.readyState,
+      paused: video.paused,
+      ended: video.ended,
+    });
+    switch (plan.action) {
+      case 'none':
+        if (video.paused) void video.play().catch(() => undefined);
+        return;
+      case 'seek':
+        video.currentTime = plan.target;
+        void video.play().catch(() => undefined);
+        return;
+      case 'reload':
+        this.reloadLive();
+        return;
+      default: {
+        const _never: never = plan;
+        void _never;
+      }
+    }
+  }
+
+  private reloadLive(): void {
+    if (this.destroyed) return;
+    if (this.hls) {
+      this.hls.stopLoad();
+      this.hls.loadSource(this.url);
+      this.hls.startLoad(-1);
+    } else if (this.video.src) {
+      const src = this.video.src;
+      this.video.removeAttribute('src');
+      this.video.load();
+      this.video.src = src;
+    }
+    void this.video.play().catch(() => undefined);
+  }
+
   destroy(): void {
     this.destroyed = true;
+    this.stopForeground?.();
+    this.stopForeground = null;
     this.hls?.destroy();
     this.hls = null;
     this.video.removeAttribute('src');

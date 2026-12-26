@@ -16,6 +16,7 @@ import {
 } from '../lib/picture';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { STREAM_ERRORS } from '../players/hlsPlayer';
+import { STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
 import { BACK, useBackLayer } from '../lib/backStack';
@@ -182,7 +183,7 @@ function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact:
   );
 }
 
-/** The per-tile score bug (top-left): PGM on the program, team slabs with marks, clock, situation. */
+/** The per-tile score bug (top-left): team slabs with marks, clock, situation. */
 function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string | null; size: TileSize }) {
   const st = t.brk.state;
   const live = st === 'live' || st === 'likely_break';
@@ -214,7 +215,6 @@ function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string |
   const dd = live && !size.compact && situation && !b && !g.scorePending ? situation : '';
   return (
     <div className="bug" aria-hidden="true" data-card={g.fightCard ? '' : undefined}>
-      {t.featured && !size.compact ? <span className="air">PGM</span> : null}
       {team(away, g.awayScore, g.homeScore, 'away')}
       {team(home, g.homeScore, g.awayScore, 'home')}
       {b && g.status === 'in_progress' ? (
@@ -241,8 +241,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const size = tileSize(w, h);
   const key = sourceKey(t);
   const [playError, setPlayError] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const reported = useRef<string | null>(null);
+  const tried = useRef(new Set<string>());
+  const switches = useRef(0);
+  const openGame = useRef(t.gameId);
+  if (openGame.current !== t.gameId) {
+    openGame.current = t.gameId;
+    tried.current = new Set();
+    switches.current = 0;
+  }
   const onFrame = useRef(p.onFrame);
   onFrame.current = p.onFrame;
   const [menu, setMenu] = useState<{ x: number; y: number; keyboard?: boolean } | null>(null);
@@ -277,6 +285,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     const el = host.current;
     if (!el || !t.source || stopped) return;
     setPlayError(null);
+    setSwitching(false);
     const pl = createPlayer(t.source.kind, t.index, { useMpvForTuners: p.useMpvForTuners });
     const sourceId = t.source.id;
     const kind = t.source.kind.kind;
@@ -286,29 +295,38 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     const show = (msg: string) => {
       if (cancel || shown) return;
       shown = msg;
+      setSwitching(false);
       setPlayError(msg);
     };
-    // Ask for another source before showing the error. A second failure of the
-    // same address, or no other source, is what the overlay is for.
+    // Ask for another source before showing the error. Tried addresses and a cap keep this
+    // from looping; the overlay is for when nothing else is left.
     const fail = (msg: string) => {
       if (giveUp) {
         window.clearTimeout(giveUp);
         giveUp = 0;
       }
       const tryNext =
-        (pl.backend === 'hls' || pl.backend === 'unsupported') && !!sourceId && reported.current !== sourceId;
+        (pl.backend === 'hls' || pl.backend === 'unsupported') &&
+        !!sourceId &&
+        !tried.current.has(sourceId) &&
+        switches.current < STREAM_FALLBACK_CAP;
       if (!tryNext) {
         show(msg);
         return;
       }
-      reported.current = sourceId;
+      tried.current.add(sourceId);
       const pending = p.onPlaybackFailed?.(t.index);
       if (pending == null) {
         show(msg);
         return;
       }
+      setSwitching(true);
       void Promise.resolve(pending).then(
-        () => undefined,
+        () => {
+          if (cancel) return;
+          switches.current += 1;
+          setSwitching(false);
+        },
         () => show(msg),
       );
     };
@@ -531,13 +549,27 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           )}
         </div>
       )}
+      {switching && !playError && (
+        <div className="player-note play-error" role="status">
+          <div>
+            <b>{STREAM_FALLBACK_TEXT.switching}</b>
+          </div>
+        </div>
+      )}
       {playError && (
         <div className="player-note play-error" role="status">
           <div>
             <b>Stream won’t play</b>
             {playError}
             <br />
-            <button className="btn" onClick={() => setAttempt((n) => n + 1)}>
+            <button
+              className="btn"
+              onClick={() => {
+                tried.current = new Set();
+                switches.current = 0;
+                setAttempt((n) => n + 1);
+              }}
+            >
               Retry
             </button>
             {p.onOpenSources && (
@@ -577,11 +609,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         />
       )}
       {g && <Bug t={t} g={g} clock={st === 'final' ? null : t.screenClock} size={size} />}
-      {!g && t.featured && !size.compact && (
-        <div className="bug" aria-hidden="true">
-          <span className="air">PGM</span>
-        </div>
-      )}
       <div className="tact">
         {hasPicture && (
           <button

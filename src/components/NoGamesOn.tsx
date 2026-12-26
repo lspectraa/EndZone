@@ -3,6 +3,8 @@ import type { NoGamesCause } from '../lib/useNoGamesCause';
 import { Heading } from './Heading';
 
 interface Props {
+  /** Desktop is the default so the multiview stage stays as it is. */
+  variant?: 'desktop' | 'phone' | 'landscape';
   parked: number;
   firstRun: boolean;
   onHome: () => void;
@@ -16,10 +18,10 @@ function holdsFocus(el: Element | null): boolean {
 }
 
 /**
- * The desktop's multiview when nothing is live and nothing is waiting out a commercial. The phone's
- * Multiview tab has its own empty state; Live is the board of games.
+ * The multiview when nothing is live and nothing is waiting out a commercial. Phone and
+ * landscape keep the same panel, sized for the stage, and the action goes to Live.
  */
-export function NoGamesOn({ parked, firstRun, onHome, cause }: Props) {
+export function NoGamesOn({ variant = 'desktop', parked, firstRun, onHome, cause }: Props) {
   const home = useRef<HTMLButtonElement>(null);
   const entry = useRef(cause);
   const [said, setSaid] = useState('');
@@ -37,7 +39,7 @@ export function NoGamesOn({ parked, firstRun, onHome, cause }: Props) {
     return () => window.clearTimeout(id);
   }, []);
   return (
-    <section className="nogames" aria-labelledby="nogames-title">
+    <section className={`nogames ${variant}`} aria-labelledby="nogames-title">
       <p className="sr-only" aria-live="polite">
         {said}
       </p>
@@ -45,8 +47,10 @@ export function NoGamesOn({ parked, firstRun, onHome, cause }: Props) {
         <p className="kick">Multiview</p>
         <Heading lines={['No games', 'on right now']} as="h1" id="nogames-title" tone="amber" run={0} />
         <p>
-          Nothing is live, and nothing is waiting to close. Go to Home to find something to watch: what's on
-          later, your teams and the headlines.
+          Nothing is live, and nothing is waiting to close.{' '}
+          {variant === 'desktop'
+            ? "Go to Home to find something to watch: what's on later, your teams and the headlines."
+            : "Go to Live to find something to watch: what's on later, your teams and the headlines."}
         </p>
         {parked > 0 && (
           <p>
@@ -54,10 +58,21 @@ export function NoGamesOn({ parked, firstRun, onHome, cause }: Props) {
             resumes.
           </p>
         )}
-        <button ref={home} type="button" className="fbtn pri" onClick={onHome}>
-          Go to Home
+        <button
+          ref={home}
+          type="button"
+          className={variant === 'desktop' ? 'fbtn pri' : 'm-btn pri'}
+          onClick={onHome}
+        >
+          {variant === 'desktop' ? 'Go to Home' : 'Go to Live'}
         </button>
-        {firstRun && <p className="nogames-n">No sources yet. Press S to add one.</p>}
+        {firstRun && (
+          <p className="nogames-n">
+            {variant === 'desktop'
+              ? 'No sources yet. Press S to add one.'
+              : 'No sources yet. Add a source in Settings.'}
+          </p>
+        )}
       </div>
     </section>
   );

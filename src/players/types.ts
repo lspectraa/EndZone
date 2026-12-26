@@ -28,6 +28,8 @@ export interface Player {
   captureFrame?(opts?: { bands?: boolean }): CapturedFrame | null;
   /** Called once when playback fails for good, with a short message that never includes the URL. */
   onError?(cb: (message: string) => void): void;
+  /** Jump a live stream to the live edge after the app returns from the background. */
+  catchUpLive?(): void;
   destroy(): void;
 }
 

@@ -420,7 +420,7 @@ function FollowLinks({
         <>
           <button
             type="button"
-            className="m-linkb on"
+            className="m-btn xs pri"
             aria-label={`${FOLLOW_TEXT.watching} ${title}, go to the multiview`}
             onClick={onGoWatch}
           >
@@ -428,7 +428,7 @@ function FollowLinks({
           </button>
           <button
             type="button"
-            className="m-linkb"
+            className="m-btn xs ghost"
             aria-label={`${FOLLOW_TEXT.stop} following ${title}`}
             onClick={list.stop}
           >
@@ -438,7 +438,7 @@ function FollowLinks({
       ) : (
         <button
           type="button"
-          className="m-linkb"
+          className="m-btn xs"
           aria-label={`${FOLLOW_TEXT.watch}: ${title}`}
           onClick={() => onWatch(scope)}
         >
@@ -474,6 +474,7 @@ export function PhoneDayLists({
         title={RECOMMENDED_TODAY.title}
         note={RECOMMENDED_TODAY.phoneNote}
         action={onAllGames ? { label: 'All games', onClick: onAllGames } : null}
+        actionButton
       />
       {lists.map((list) => (
         <section key={list.id} className="m-gsec" aria-label={list.title} {...listAttrs(list.games, playing)}>

@@ -107,7 +107,10 @@ export function statusLine(g: GameView | undefined, t: TileView | undefined, now
     case 'scheduled':
       return 'Later';
     default:
-      return [g.clockLabel, g.scorePending ? '' : g.situationLabel].filter(Boolean).join(' · ');
+      // Football keeps the game clock. Down and distance stay off the phone (ez-040).
+      return [g.clockLabel, g.scorePending || isFootball(g) ? '' : g.situationLabel]
+        .filter(Boolean)
+        .join(' · ');
   }
 }
 
