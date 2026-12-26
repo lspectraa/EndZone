@@ -20,6 +20,7 @@ import { useConnectQuiet } from '../lib/connectQuiet';
 import { busyText } from '../lib/addAtStart';
 import { tooEarly } from '../lib/beforeStart';
 import { matchup } from '../lib/format';
+import { loadSettings } from '../lib/loadSettings';
 import { gameOpener } from '../lib/gameOpener';
 import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
 import type { Quality } from '../lib/multiview';
@@ -60,6 +61,7 @@ import {
   unplayableTiles,
   wallView,
 } from './lib/tileSlots';
+import { sampleEveryMs } from './lib/sampling';
 import { useAutoHide } from './lib/useAutoHide';
 import { hintAnchor, type HintAnchor } from './lib/hintAnchor';
 import { useLandscape } from './lib/useLandscape';
@@ -306,16 +308,19 @@ export function MobileApp({
     const id = `i${toastSeq.current}`;
     setInfos((xs) => [...xs, { id, text, kind: 'info' as const }].slice(-3));
   }, []);
-  useEffect(() => {
-    void bridge
-      .getSettings()
-      .then((s) => {
-        settingsRef.current = s;
-        setSettings(s);
-        setSettingsReady(true);
-      })
-      .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
-  }, [bridge, toast]);
+  useEffect(
+    () =>
+      loadSettings(
+        bridge,
+        (s) => {
+          settingsRef.current = s;
+          setSettings(s);
+          setSettingsReady(true);
+        },
+        toast,
+      ),
+    [bridge, toast],
+  );
   /** Read again on the way in and out of Settings › Sources, so its card is up to date at once. */
   const onSources = settingsOpen && page === 'sources';
   useEffect(() => {
@@ -1296,15 +1301,7 @@ export function MobileApp({
     ];
   });
   const checkMs = timingMs(COMMERCIAL_CHECK_METER, settings.breakCheckMs);
-  // The slower of the screen's own rate and the engine's for the tile (its lower-scoring half
-  // samples at half rate; ez-006). A faster frame would only be dropped by the engine.
-  const sampleMs = (role: TileRole, t: TileView) =>
-    docHidden
-      ? null
-      : Math.max(
-          t.sampleMs ?? 0,
-          role === 'main' || role === 'pip' ? checkMs : Math.max(checkMs, role === 'hidden' ? 3000 : 2000),
-        );
+  const sampleMs = (role: TileRole, t: TileView) => sampleEveryMs(role, t.sampleMs, checkMs, docHidden);
   const slotScores = scoresOf(slots);
   const rowActions: RowActions = {
     onMenu: (tile) => setOverlay({ kind: 'slab', tile }),

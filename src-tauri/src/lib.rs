@@ -14,6 +14,7 @@ mod net;
 mod ocr;
 mod runtime;
 mod settings;
+mod startup;
 mod window_away;
 
 use endzone_core::clips::{self, ClipAddress, ClipSourceCheck, ClipSourceStatus};
@@ -32,7 +33,7 @@ use endzone_core::sources::url::{parse_http_url, MAX_URL_LEN};
 use fullscreen_win::window_mode;
 use runtime::Runtime;
 use serde::Serialize;
-use settings::{SecretKind, SettingsView, Store};
+use settings::{SecretKind, SettingsView};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -2245,6 +2246,7 @@ pub fn run() {
         .plugin(mobile::android::init_ocr())
         .plugin(android_update::android::init());
     builder
+        .plugin(startup::init(display))
         .register_uri_scheme_protocol(logos::SCHEME, |ctx, request| {
             let cache = ctx
                 .app_handle()
@@ -2259,39 +2261,13 @@ pub fn run() {
                 .map(|s| Arc::clone(&s));
             imgcache::respond(cache.as_deref().map(|c| c.cache()), request.uri().path())
         })
+        // The state behind the commands is managed already (startup.rs): the page can call them
+        // before this closure runs.
         .setup(|app| {
-            let dir = app.path().app_config_dir()?;
-            let state = AppState::new(Runtime::new(Store::new(&dir), now_ms()));
-            // Team logos from the data feeds, cached on disk and served as `ezlogo:` URLs.
-            // Without a cache dir the snapshot keeps no logos and the UI draws monograms.
-            if let (Ok(cache), Ok(fetcher)) =
-                (app.path().app_cache_dir(), logos::HttpFetcher::new())
-            {
-                let cache = Arc::new(logos::LogoCache::new(
-                    logos::cache_dir(&cache),
-                    Arc::new(fetcher),
-                ));
-                app.manage(Arc::clone(&cache));
-                state.lock().set_logo_cache(cache);
-            }
-            // News pictures, cached on disk and served as `ezimg:` URLs. Remote image URLs never
-            // reach the webview; without a cache dir the cards have no pictures.
-            if let Ok(dir) = app.path().app_cache_dir() {
-                state.lock().set_news_dir(dir.join("news"));
-                if let Ok(fetcher) = imgcache::HttpFetcher::new(imgcache::NEWS_MAX_FILE) {
-                    let cache = Arc::new(imgcache::NewsImageCache::new(
-                        imgcache::news_cache_dir(&dir),
-                        Arc::new(fetcher),
-                    ));
-                    app.manage(Arc::clone(&cache));
-                    state.lock().set_news_images(cache);
-                }
-            }
-            apply_display_at_start(app.handle(), &display);
-            app.manage(display);
+            apply_display_at_start(app.handle(), &app.state::<DisplayState>());
             // Controllers, read natively: the webview's Gamepad API can't be relied on.
             gamepad::spawn(app.handle().clone());
-            app.manage(state.clone());
+            let state = app.state::<AppState>().inner().clone();
             spawn_loop(app.handle().clone(), state);
             smoke_exit(app.handle());
             Ok(())
