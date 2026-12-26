@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
 import type { TileView } from '../types';
+import { STREAM_FALLBACK_CAP } from '../lib/streamFallback';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
 // A fake player that lets the test fire a playback error.
@@ -152,6 +153,119 @@ describe('Tile stream errors', () => {
     await act(async () => {
       made[0]!.onErr!(message);
     });
+    expect(screen.getByText('Stream won’t play')).toBeInTheDocument();
+  });
+
+  it('keeps trying untried sources until they run out, then shows the error', async () => {
+    const message = "Couldn't load the stream. Check the URL, or whether the server is up and reachable.";
+    const src = (id: string, url: string) =>
+      tile(0, 'g1', {
+        source: {
+          id,
+          label: 'Add-on channel',
+          typeLabel: 'HLS stream URL',
+          detail: '',
+          kind: { kind: 'stream_url', url },
+        },
+      });
+    const props = {
+      game: game('g1'),
+      caption: null,
+      dwell: null,
+      captionDelayed: false,
+      useMpvForTuners: false,
+      onPin: noop,
+      onFeature: noop,
+      onToggleMute: noop,
+      onRemove: noop,
+      onKeep: noop,
+      onBack: noop,
+      onNotBreak: noop,
+      onOpenProvider: noop,
+      onFocusTile: noop,
+    };
+    made.length = 0;
+    let n = 0;
+    const fallback = vi.fn(() => {
+      n += 1;
+      return n < 2 ? Promise.resolve() : Promise.reject(new Error('No other stream for this game'));
+    });
+    const { rerender } = render(<Tile {...props} tile={src('src-1', 'https://stream.example.org/a.m3u8')} onPlaybackFailed={fallback} />);
+    await act(async () => {
+      made[0]!.onErr!(message);
+    });
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Stream won’t play')).toBeNull();
+    made.length = 0;
+    rerender(<Tile {...props} tile={src('src-2', 'https://stream.example.org/b.m3u8')} onPlaybackFailed={fallback} />);
+    await act(async () => {
+      made[0]!.onErr!(message);
+    });
+    expect(fallback).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Stream won’t play')).toBeInTheDocument();
+  });
+
+  it('keeps the fallback cap when a source change cancels the previous open', async () => {
+    const message = "Couldn't load the stream. Check the URL, or whether the server is up and reachable.";
+    const src = (id: string, url: string) =>
+      tile(0, 'g1', {
+        source: {
+          id,
+          label: 'Add-on channel',
+          typeLabel: 'HLS stream URL',
+          detail: '',
+          kind: { kind: 'stream_url', url },
+        },
+      });
+    const props = {
+      game: game('g1'),
+      caption: null,
+      dwell: null,
+      captionDelayed: false,
+      useMpvForTuners: false,
+      onPin: noop,
+      onFeature: noop,
+      onToggleMute: noop,
+      onRemove: noop,
+      onKeep: noop,
+      onBack: noop,
+      onNotBreak: noop,
+      onOpenProvider: noop,
+      onFocusTile: noop,
+    };
+    made.length = 0;
+    const fallback = vi.fn(() => Promise.resolve());
+    const { rerender } = render(
+      <Tile {...props} tile={src('src-0', 'https://stream.example.org/0.m3u8')} onPlaybackFailed={fallback} />,
+    );
+    for (let i = 0; i < STREAM_FALLBACK_CAP; i++) {
+      if (i > 0) {
+        made.length = 0;
+        rerender(
+          <Tile
+            {...props}
+            tile={src(`src-${i}`, `https://stream.example.org/${i}.m3u8`)}
+            onPlaybackFailed={fallback}
+          />,
+        );
+      }
+      await act(async () => {
+        made[0]!.onErr!(message);
+      });
+    }
+    expect(fallback).toHaveBeenCalledTimes(STREAM_FALLBACK_CAP);
+    made.length = 0;
+    rerender(
+      <Tile
+        {...props}
+        tile={src(`src-${STREAM_FALLBACK_CAP}`, `https://stream.example.org/${STREAM_FALLBACK_CAP}.m3u8`)}
+        onPlaybackFailed={fallback}
+      />,
+    );
+    await act(async () => {
+      made[0]!.onErr!(message);
+    });
+    expect(fallback).toHaveBeenCalledTimes(STREAM_FALLBACK_CAP);
     expect(screen.getByText('Stream won’t play')).toBeInTheDocument();
   });
 
@@ -829,11 +943,14 @@ describe('Tile baseball bug', () => {
     expect(c.querySelector('.bug .qc')).not.toHaveTextContent('Q4 2:11');
   });
 
-  it('has PGM on the program and no tile number anywhere (ez-040)', () => {
+  it('has no PGM chip on the program and no tile number anywhere (ez-040)', () => {
     const scores = { awayScore: 21, homeScore: 24, clockLabel: 'Half', situationLabel: '' };
     const c = show(tile(6, 'g1', { featured: true }), game('g1', scores));
-    expect(c.querySelector('.bug .air')).toHaveTextContent(/^PGM$/);
+    expect(c.querySelector('.bug .air')).toBeNull();
+    expect(c.querySelector('.bug')).not.toHaveTextContent('PGM');
     expect(c.querySelector('.bug')).not.toHaveTextContent('7');
+    expect(c.querySelector('.bug')!.firstElementChild).toHaveClass('tm');
+    expect(c.querySelector('.bug .qc')).toHaveTextContent('Half');
     // It is still how the menus, the keys and a screen reader name a tile.
     expect(screen.getByRole('button', { name: /^Tile 7:/ })).toBeInTheDocument();
     cleanup();

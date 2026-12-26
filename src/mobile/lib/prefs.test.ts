@@ -16,13 +16,17 @@ describe('parsePrefs', () => {
   it('keeps one layout upright and one sideways, each checked on its own (ez-040)', () => {
     const layouts = (v: unknown) => parsePrefs(JSON.stringify({ layouts: v })).layouts;
     expect(layouts({ portrait: 'one_plus_three', landscape: 'single' })).toEqual({
-      portrait: 'one_plus_three',
-      landscape: 'single',
+      portrait: 'stack',
+      landscape: 'focus',
     });
-    expect(layouts({ landscape: 'grid' })).toEqual({ portrait: 'auto', landscape: 'grid' });
+    expect(layouts({ landscape: 'grid' })).toEqual({ portrait: 'auto', landscape: 'quad' });
     expect(layouts({ portrait: 'nope', landscape: 'grid' })).toEqual({
       portrait: 'auto',
-      landscape: 'grid',
+      landscape: 'quad',
+    });
+    expect(layouts({ portrait: 'stack', landscape: 'side' })).toEqual({
+      portrait: 'stack',
+      landscape: 'side',
     });
   });
 
@@ -83,11 +87,11 @@ describe('capacityFor', () => {
   });
 
   it('1 game only plays one stream when it is picked both ways, so a turn never drops a game (ez-040)', () => {
-    const held = (portrait: 'auto' | 'single', landscape: 'auto' | 'single') =>
+    const held = (portrait: 'auto' | 'single', landscape: 'auto' | 'focus') =>
       capacityFor({ ...DEFAULT_PREFS, layouts: { portrait, landscape } }, 'wifi');
-    expect(held('auto', 'single')).toBe(MAX_MOBILE_TILES);
+    expect(held('auto', 'focus')).toBe(MAX_MOBILE_TILES);
     expect(held('single', 'auto')).toBe(MAX_MOBILE_TILES);
-    expect(held('single', 'single')).toBe(1);
+    expect(held('single', 'focus')).toBe(1);
   });
 });
 
@@ -96,7 +100,7 @@ describe('load and save', () => {
 
   it('round-trips through localStorage', () => {
     expect(loadPrefs()).toEqual(DEFAULT_PREFS);
-    const layouts = { portrait: 'grid', landscape: 'single' } as const;
+    const layouts = { portrait: 'grid', landscape: 'focus' } as const;
     savePrefs({ ...DEFAULT_PREFS, layouts, cellularTiles: 1 });
     expect(loadPrefs()).toEqual({ ...DEFAULT_PREFS, layouts, cellularTiles: 1 });
   });

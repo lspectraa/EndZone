@@ -51,15 +51,64 @@ describe('the score bug (ez-040)', () => {
   const main = (over: Partial<GameView>, more: Partial<Props> = {}, t = tile(1, 'g1', { featured: true })) =>
     render(<MobileTile {...props(t, { role: 'main', game: game('g1', over), ...more })} />);
 
-  it('has the program mark, the teams and the clock on a football game, and nothing else', () => {
+  it('has the teams and the clock on a football game, and nothing else', () => {
     main({ sport: 'college_football', situationLabel: '3rd & 4 · CWT 45' });
-    expect(bug()).toEqual(['air', 'tm', 'tm', 'clk']);
+    expect(bug()).toEqual(['tm', 'tm', 'clk']);
+    expect(document.querySelector('.m-bug .air')).toBeNull();
+    expect(document.querySelector('.m-bug')).not.toHaveTextContent('PGM');
     expect(document.querySelector('.m-bug')).not.toHaveTextContent('3rd & 4');
   });
 
   it('leaves the down and distance out of the NFL too', () => {
     main({ sport: 'pro_football', situationLabel: '4th & 1 · IWS 2' });
     expect(document.querySelector('.m-bug .dd')).toBeNull();
+  });
+
+  it.each([
+    ['college_football', 'main'],
+    ['college_football', 'bench'],
+    ['college_football', 'grid'],
+    ['pro_football', 'main'],
+    ['pro_football', 'grid'],
+  ] as const)('keeps the %s game clock on a %s tile', (sport, role) => {
+    render(
+      <MobileTile
+        {...props(tile(1, 'g1', { featured: true }), {
+          role,
+          game: game('g1', { sport, clockLabel: 'Q2 1:17', situationLabel: '3rd & 4 · CWT 45' }),
+        })}
+      />,
+    );
+    expect(document.querySelector('.m-bug .clk')).toHaveTextContent('Q2 1:17');
+    expect(document.querySelector('.m-bug')).not.toHaveTextContent('3rd & 4');
+  });
+
+  it('keeps the football clock when the scorebug is off', () => {
+    main({ sport: 'college_football', clockLabel: 'Q2 1:17' }, { scorebug: false });
+    expect(document.querySelector('.m-bug .clk')).toHaveTextContent('Q2 1:17');
+    expect(document.querySelectorAll('.m-bug .tm')).toHaveLength(0);
+  });
+
+  it('sideways, a small tile still shows the clock, scores and matchup', () => {
+    render(
+      <MobileTile
+        {...props(tile(1, 'g1'), {
+          role: 'grid',
+          landscape: true,
+          game: game('g1', {
+            sport: 'baseball',
+            clockLabel: 'Bot 8',
+            situationLabel: '2 outs · Runner on 3rd',
+            awayScore: 3,
+            homeScore: 5,
+          }),
+        })}
+      />,
+    );
+    expect(document.querySelector('.m-bug .clk')).toHaveTextContent('Bot 8');
+    expect([...document.querySelectorAll('.m-bug .tm s')].map((el) => el.textContent)).toEqual(['3', '5']);
+    expect(document.querySelector('.m-bug')).toHaveTextContent('CWT');
+    expect(document.querySelector('.m-bug .dd')).toHaveTextContent('2 outs · Runner on 3rd');
   });
 
   it('keeps the situation of a sport that has no down', () => {
@@ -73,9 +122,10 @@ describe('the score bug (ez-040)', () => {
     expect(document.querySelector('.m-bug')).not.toHaveTextContent('7');
   });
 
-  it('names the program only among other games', () => {
+  it('has no PGM chip on a lone game or among others', () => {
     main({}, { bare: true });
     expect(document.querySelector('.m-bug .air')).toBeNull();
+    expect(document.querySelector('.m-bug')).not.toHaveTextContent('PGM');
     expect(document.querySelectorAll('.m-bug .tm')).toHaveLength(2);
   });
 });
@@ -96,15 +146,27 @@ describe('a game the director just brought in (ez-040)', () => {
 });
 
 describe('the scorebug switch (ez-033)', () => {
-  it('off, a tile has no score; the program is still named', () => {
+  it('off, a tile has no score; a football clock stays and there is no PGM chip', () => {
     render(<MobileTile {...props(tile(2, 'g1', { featured: true }), { role: 'main', scorebug: false })} />);
-    expect(document.querySelector('.m-bug')).toHaveTextContent(/^PGM$/);
+    expect(document.querySelector('.m-bug')).toHaveTextContent(/^Q4 2:11$/);
+    expect(document.querySelector('.m-bug')).not.toHaveTextContent('PGM');
+    expect(document.querySelectorAll('.m-bug .tm')).toHaveLength(0);
     // A screen reader is told the score either way.
     expect(screen.getByRole('button', { name: /^Tile 3:.*17/ })).toBeInTheDocument();
   });
 
-  it('off, another tile has nothing over its picture at all', () => {
+  it('off, another football tile still shows the game clock', () => {
     render(<MobileTile {...props(tile(2, 'g1'), { scorebug: false })} />);
+    expect(document.querySelector('.m-bug .clk')).toHaveTextContent('Q4 2:11');
+    expect(document.querySelectorAll('.m-bug .tm')).toHaveLength(0);
+  });
+
+  it('off, another tile of a sport that is not football has nothing over its picture', () => {
+    render(
+      <MobileTile
+        {...props(tile(2, 'g1'), { scorebug: false, game: game('g1', { sport: 'baseball' }) })}
+      />,
+    );
     expect(document.querySelector('.m-bug')).toBeNull();
   });
 });
@@ -188,32 +250,11 @@ describe('MobileTile', () => {
     expect(onNotBreak).toHaveBeenCalledWith(1);
   });
 
-  it('the audio chip is a button only with the director off', () => {
-    const onAudio = vi.fn();
+  it('has no audio chip on the picture: the Multiview controls handle audio', () => {
     const t = tile(0, 'g1', { audible: true });
-    const { unmount } = render(<MobileTile {...props(t, { role: 'main', listening: true, onAudio })} />);
-    expect(screen.queryByRole('button', { name: /Press to mute/ })).toBeNull();
-    expect(screen.getByText('Audio')).toBeInTheDocument();
-    unmount();
-    const r = render(
-      <MobileTile {...props(t, { role: 'main', listening: true, directorOn: false, onAudio })} />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Audio on tile 1. Press to mute this tile' }));
-    expect(onAudio).toHaveBeenCalledWith(0);
-    // After Mute nothing is heard; the chip says so and listens again.
-    r.rerender(
-      <MobileTile
-        {...props(tile(0, 'g1', { audible: false }), {
-          role: 'main',
-          listening: true,
-          directorOn: false,
-          onAudio,
-        })}
-      />,
-    );
-    expect(screen.getByText('Muted')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Listen to tile 1' }));
-    expect(onAudio).toHaveBeenCalledTimes(2);
+    render(<MobileTile {...props(t, { role: 'main', listening: true, directorOn: false })} />);
+    expect(document.querySelector('.m-aud, .m-audb')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Press to mute|Listen to tile/ })).toBeNull();
   });
 
   it('carries the Picture choice for the crop rules', () => {

@@ -451,7 +451,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in seven named layouts (Focus, 1 + 3,
   Quad, 1 + 5, Six, 1 + 7, Eight; Side by side and its "Also live" bench were removed on
   2026-12-05); `src/lib/slots.ts` computes exact 16:9 rects for the measured stage and the slot
-  order. The featured tile wears the red PGM tally.
+  order. The featured tile keeps its scores and clock; the scorebug has no PGM chip.
   - Layout: Auto until the user picks one (persisted); `G` cycles. Auto sizes by the games on
     and takes its shape from the core (`snap.autoStyle`, `director/auto_layout.rs`): an equal
     grid when no game leads the others by more than the switch margin, else 1 + n (ADR-010
@@ -514,15 +514,16 @@ ADR-012; build and run steps in [`android.md`](android.md).
   with CSS `order` so streams never remount, the four quick controls, the tabs and the error lane;
   `MobileTile.tsx` a tile's player and overlays; `overlays.tsx` the Controls sheet, the tile menu and the
   swap sheet; `chrome.tsx` the opaque top bar, the rail of chips under it, the on-screen bar and section
-  heads. There is no page for one stream: a double tap shows one game on the wall, and the others keep
-  their players. Tokens in `src/theme/mobile.css`, layout in `src/styles/mobile.css`.
+  heads. There is no page for one stream: a double tap focuses that game on the wall, and the others stay
+  on screen. Tokens in `src/theme/mobile.css`, layout in `src/styles/mobile.css`.
 - **Sideways (ez-040).** With a game on screen the wall is the whole screen, the page can't scroll, and there
   is no navigation. The controls take their own strip under the wall for as long as they are up. With no game
   on screen, and on Live, News and Settings, the page is beside a 60 px rail (`LandscapeRail.tsx`).
-- **Layouts (ez-040).** `prefs.layouts` has one choice for `portrait` and one for `landscape`: `auto` (the
-  default), `single`, `1p3` or `grid`. `resolveLayout` in `src/mobile/lib/tileSlots.ts` turns it into the wall
-  for the number of games on. The core is told to play one game only when both are `single` (`capacityFor`), so
-  turning the phone never stops a stream.
+- **Layouts.** `prefs.layouts` has one choice for `portrait` (`auto`, `stack`, `grid`) and one for
+  `landscape` (`auto`, `focus`, `side` for 2×1, `main2`, `main3`, `quad`). `resolveLayout` in
+  `src/mobile/lib/tileSlots.ts` turns it into the wall for the number of games on. Auto upright prefers
+  the vertical stack. Auto sideways follows the desktop shape. Desktop has no 2×1. The core is told to play one game only
+  when both holds are a one-game mode (`capacityFor`), so turning the phone never stops a stream.
 - **What the phone says (ez-040).** The lane at the bottom is for errors: the app's own (`fail`) and the
   engine's `ToastKind::Error`. The engine's other toasts are not shown, and what went well is in a
   screen-reader-only live region (`say`). A promotion is a stamp on its tile, with Keep on it for 8 s. With a

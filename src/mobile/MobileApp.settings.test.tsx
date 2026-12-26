@@ -222,13 +222,15 @@ describe('the phone’s Settings (ez-033)', () => {
     const { user } = await open();
     await user.click(row(/Multiview/));
     const layout = (held: string) => within(settings().getByRole('radiogroup', { name: `Layout ${held}` }));
-    for (const held of ['upright', 'sideways']) {
-      expect(layout(held).getByRole('radio', { name: 'Auto layout' })).toBeChecked();
-      expect(layout(held).getAllByRole('radio')).toHaveLength(4);
-    }
-    await user.click(layout('sideways').getByRole('radio', { name: '1 game only' }));
+    expect(layout('upright').getByRole('radio', { name: 'Auto layout' })).toBeChecked();
+    expect(layout('upright').getAllByRole('radio')).toHaveLength(3);
+    expect(layout('sideways').getByRole('radio', { name: 'Auto layout' })).toBeChecked();
+    expect(layout('sideways').getAllByRole('radio')).toHaveLength(6);
+    expect(layout('sideways').getByRole('radio', { name: 'Two by one' })).toBeInTheDocument();
+    expect(layout('upright').queryByRole('radio', { name: 'Two by one' })).toBeNull();
+    await user.click(layout('sideways').getByRole('radio', { name: 'Focus' }));
     await user.click(layout('upright').getByRole('radio', { name: 'Two by two' }));
-    expect(saved()).toMatchObject({ layouts: { portrait: 'grid', landscape: 'single' } });
+    expect(saved()).toMatchObject({ layouts: { portrait: 'grid', landscape: 'focus' } });
     await user.click(tabs().getByRole('button', { name: /Multiview/ }));
     await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     await user.click(screen.getByRole('button', { name: 'Controls' }));

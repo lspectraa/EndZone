@@ -598,7 +598,7 @@ decided any of them.
 | "All live" in All games | Every game, the ones that are on first, as in the picture. Live only is in the Filters sheet, and becomes a chip while it is on |
 | Worth a look | Not brought back (ez-029 took it off Live). Recommended today has its place under the featured game |
 | Are the controls up when Multiview opens? | No, as before: a tap brings them up for 4 seconds. The pictures have them up |
-| Layout in the quick controls | Goes between 1 + 3 and 2 × 2. Auto and one game are in Controls and in Settings |
+| Layout in the quick controls | Cycles the modes for the way the phone is held. Upright: Auto, 1×N, 2×2. Sideways: Auto, Focus, 2×1, 1+2, 1+3, 2×2 |
 | Audio in the quick controls | Mutes or unmutes everything. The volume is in Controls |
 | The games that wait off screen | Listed beside or under the picture, best first, each with Swap in. One whose break is over says Put back |
 | The player's `…` and `⛶` | `…` opens the tile's menu with Controls in it. `⛶` opens Picture, for the shape and Score sync |
@@ -608,7 +608,7 @@ decided any of them.
 | The counts, the last update and Feed status on News | At the end of the page. The pictures leave them out |
 | Settings | A page over the tab you were on, and the tabs stay. A tap on a tab closes it |
 | What the rows of Settings say | What is really in each group. The pictures also name a start screen, game alerts, quality and licenses, which the app does not have |
-| Lower-third scorebug, off | Hides the score and clock on the games. The tile's number and PGM stay |
+| Lower-third scorebug, off | Hides the score on the games. A football clock stays. There is no PGM chip |
 | The background behind News and Settings | The one at the top of Live, held still. With a sport picked on News it is that sport's |
 | Battery saver | Keeps the background still on every page, as reduced motion does |
 | The red of the LIVE marks and of the count on Multiview | A little darker than in the pictures, so the white words on it reach 4.5:1 |
@@ -678,10 +678,10 @@ there is no player for one game. These came up while building, and Spectra has n
 |---|---|
 | Is the desktop one page too? | No. It keeps Live, Multiview and News. It only lost the tile numbers on the score |
 | What is on Live? | The board: the featured game, Recommended today, Your teams, Headlines, Clips, the director's queue and Channels. Watch opens Multiview |
-| What does Auto show? | Upright 1 + 3. Sideways 2 × 2, or 1 + 3 with three games. One game alone fills the width or the screen |
+| What does Auto show? | Upright 1×N. Sideways the desktop shape: 1+3 when one game leads, 2×2 when they are close. One game alone fills the width or the screen |
 | How do you leave the sideways Multiview? | Turn the phone upright. Adding a game is also in a game's menu (long-press). With no game on screen the empty Multiview and a narrow rail show |
 | What happens to a layout picked before? | It is not carried over. Both ways start on Auto |
-| How do you see one game? | The layout "1 game only", or a double tap for now, which lasts until you double-tap again, go Back or pick a layout |
+| How do you see one game? | Focus sideways, or Show only this game in the tile menu. A double tap focuses that game and leaves the others on screen |
 | Where is Keep, now that messages are gone? | On the game the director put on, for 8 seconds |
 | Is the down and distance gone everywhere on the phone? | Only from the score on a game's picture. The featured game's card, the queue and the game page still have it. So do the desktop's games |
 | What about the switch Fill spare multiview tiles? | It is a desktop setting now. The phone has no headline lists to turn off |

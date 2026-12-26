@@ -52,8 +52,8 @@ export function parsePrefs(raw: string | null): MobilePrefs {
   const bool = (k: keyof MobilePrefs) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_PREFS[k]);
   const ct = o.cellularTiles;
   const saved = (o.layouts && typeof o.layouts === 'object' ? o.layouts : {}) as Record<string, unknown>;
-  const layoutFor = (k: keyof Layouts) =>
-    layoutChoice(typeof saved[k] === 'string' ? saved[k] : null) ?? DEFAULT_PREFS.layouts[k];
+  const layoutFor = <K extends keyof Layouts>(k: K): Layouts[K] =>
+    (layoutChoice(typeof saved[k] === 'string' ? saved[k] : null, k) ?? DEFAULT_PREFS.layouts[k]) as Layouts[K];
   return {
     layouts: { portrait: layoutFor('portrait'), landscape: layoutFor('landscape') },
     cellularTiles: ct === 1 || ct === 2 || ct === 4 ? ct : DEFAULT_PREFS.cellularTiles,
@@ -88,7 +88,9 @@ export type NetKind = 'wifi' | 'cellular' | 'unknown';
  * other games keep playing unseen, or a turn of the phone would drop them and load others.
  */
 export function capacityFor(p: MobilePrefs, net: NetKind): number {
-  if (p.layouts.portrait === 'single' && p.layouts.landscape === 'single') return 1;
+  const portraitOne = p.layouts.portrait === 'single';
+  const landscapeOne = p.layouts.landscape === 'single' || p.layouts.landscape === 'focus';
+  if (portraitOne && landscapeOne) return 1;
   return net === 'cellular' ? p.cellularTiles : MAX_MOBILE_TILES;
 }
 

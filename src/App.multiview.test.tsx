@@ -81,6 +81,8 @@ describe('Multiview keys', () => {
     await user.click(screen.getByRole('button', { name: /Layout: Auto/ }));
     const menu = screen.getByRole('dialog', { name: 'Layouts' });
     expect(within(menu).queryByText('Side by side')).not.toBeInTheDocument();
+    expect(within(menu).queryByText('2×1')).not.toBeInTheDocument();
+    expect(within(menu).queryByText('2x1')).not.toBeInTheDocument();
     expect(menu.querySelector('[data-layout="two"]')).toBeNull();
   });
 

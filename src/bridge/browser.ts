@@ -95,7 +95,7 @@ const DESKTOP_ONLY = 'Available in the desktop app (the browser preview runs the
 const SETTINGS_KEY = 'endzone.preview.settings';
 
 /** Local, approximate overrides so controls respond in the browser preview. */
-interface Overrides {
+export interface Overrides {
   directorOn: boolean;
   frozenFeatured: number | null;
   pinned: number | null;
@@ -128,17 +128,23 @@ export function audibleTile(
   return t.index === audioTile && (!t.brk.muted || keptFinal || (main && !quiet));
 }
 
-function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
+export function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
   let featured = o.chosen ?? s.featured;
   if (o.pinned != null) featured = o.pinned;
   else if (!o.directorOn && o.frozenFeatured != null) featured = o.frozenFeatured;
   // The director never features a game that's off (R7). Recorded frames already obey it;
-  // this covers states forced by the capture switches.
+  // this covers states forced by the capture switches. A pin yields the same way: a
+  // commercial, a halftime or an intermission moves the picture, and play returning
+  // takes it back (director/mod.rs pin_away).
   const off = (i: number | null) => {
     const st = s.tiles.find((t) => t.index === i)?.brk.state;
     return st != null && gameOff(st) && !o.forcedLive.has(i!);
   };
-  if (o.directorOn && o.pinned == null && o.chosen == null && off(featured)) {
+  if (o.directorOn && o.pinned != null && off(o.pinned)) {
+    featured =
+      s.tiles.find((t) => t.index !== o.pinned && !gameOff(t.brk.state) && !o.hidden.has(t.index))
+        ?.index ?? o.pinned;
+  } else if (o.directorOn && o.pinned == null && o.chosen == null && off(featured)) {
     featured = s.tiles.find((t) => !gameOff(t.brk.state) && !o.hidden.has(t.index))?.index ?? featured;
   }
   const audioTile = o.directorOn ? featured : o.audioTile;

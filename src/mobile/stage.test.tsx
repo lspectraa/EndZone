@@ -7,7 +7,8 @@ import { Dock, ErrorLane, NavBar } from './stage';
 type Props = ComponentProps<typeof Dock>;
 function dock(over: Partial<Props> = {}) {
   const p: Props = {
-    layout: 'one_plus_three',
+    layout: 'stack',
+    orientation: 'portrait',
     onLayout: vi.fn(),
     directorOn: true,
     onDirector: vi.fn(),
@@ -29,7 +30,7 @@ describe('the quick controls under the thumb (ez-033)', () => {
     dock();
     expect(screen.getByRole('group', { name: 'Quick controls' })).toBeInTheDocument();
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
-      '1+3Layout',
+      '1×NLayout',
       'Director On',
       'AudioPGM · 70%',
       'Controls',
@@ -40,9 +41,8 @@ describe('the quick controls under the thumb (ez-033)', () => {
 
   // Every choice is one tap from the next, and the last goes back to Auto (ez-040).
   it.each<[Props['layout'], string, Props['layout']]>([
-    ['auto', 'Layout: Auto layout. Switch to 1 game only', 'single'],
-    ['single', 'Layout: 1 game only. Switch to One plus three', 'one_plus_three'],
-    ['one_plus_three', 'Layout: One plus three. Switch to Two by two', 'grid'],
+    ['auto', 'Layout: Auto layout. Switch to Vertical stack', 'stack'],
+    ['stack', 'Layout: Vertical stack. Switch to Two by two', 'grid'],
     ['grid', 'Layout: Two by two. Switch to Auto layout', 'auto'],
   ])('Layout on %s says what it is and what a tap gives', async (layout, name, next) => {
     const { p, user } = dock({ layout });

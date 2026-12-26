@@ -208,7 +208,8 @@ describe('MobileApp', () => {
     expect(liveTitle()).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Watch / }).length).toBeGreaterThan(0);
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    expect(screen.getByText('No games on screen')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /No games on right now/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to Live' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Go to Home' })).toBeNull();
   });
 
@@ -261,7 +262,7 @@ describe('MobileApp', () => {
     const { user, push, bridge, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const wall = document.querySelector('.m-wall');
-    expect(wall).toHaveAttribute('data-view', 'p13');
+    expect(wall).toHaveAttribute('data-view', 'stack');
     const lastSetSlots = () =>
       commands(bridge)
         .filter((c) => c.type === 'set_slots')
@@ -270,21 +271,21 @@ describe('MobileApp', () => {
     expect(lastSetSlots()).toMatchObject({ capacity: 4 });
     await user.click(screen.getByRole('button', { name: 'Controls' }));
     expect(screen.getByRole('radio', { name: 'Auto layout' })).toBeChecked();
-    await user.click(screen.getByRole('radio', { name: '1 game only' }));
-    expect(wall).toHaveAttribute('data-view', 'single');
-    // Dec 9 audit E6: it asks the core for one screen, so no hidden stream keeps playing.
-    expect(lastSetSlots()).toMatchObject({ capacity: 1 });
+    await user.click(screen.getByRole('radio', { name: 'Two by two' }));
+    expect(wall).toHaveAttribute('data-view', 'grid');
+    expect(lastSetSlots()).toMatchObject({ capacity: 4 });
     push(five(T0 + 1_000, [100, 70, 50, 40, 10], { order: [0], capacity: 1 }));
-    expect(document.querySelectorAll('.m-tile.r-main')).toHaveLength(1);
-    expect(document.querySelector('.m-tile.r-main')).toHaveClass('bare');
-    expect(document.querySelector('.m-aud')).toBeNull();
+    expect(wall).toHaveAttribute('data-view', 'grid');
+    expect(document.querySelectorAll('.m-tile:not(.r-hidden)')).toHaveLength(1);
+    expect(document.querySelector('.m-tile:not(.r-hidden)')).toHaveAttribute('data-tile', '0');
+    expect(document.querySelector('.m-aud, .m-audb')).toBeNull();
     expect(document.querySelectorAll('.m-tile.r-hidden')).toHaveLength(0);
     await user.click(screen.getByRole('radio', { name: 'Auto layout' }));
     expect(lastSetSlots()).toMatchObject({ capacity: 4 });
     push(five(T0 + 2_000, [100, 70, 50, 40, 10]));
-    expect(wall).toHaveAttribute('data-view', 'p13');
+    expect(wall).toHaveAttribute('data-view', 'stack');
     expect(document.querySelector('.m-tile.bare')).toBeNull();
-    expect(document.querySelector('.m-aud')).not.toBeNull();
+    expect(document.querySelector('.m-aud, .m-audb')).toBeNull();
     push(five(T0 + 5_000, [100, 70, 50, 40, 10], { order: [2] }));
     expect(wall).toHaveAttribute('data-view', 'single');
     expect(document.querySelector('.m-tile.r-main')).toHaveAttribute('data-tile', '2');
@@ -321,7 +322,7 @@ describe('MobileApp', () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const wall = document.querySelector('.m-wall');
-    expect(wall).toHaveAttribute('data-view', 'p13');
+    expect(wall).toHaveAttribute('data-view', 'stack');
     await user.click(screen.getByRole('button', { name: 'Controls' }));
     await user.click(screen.getByRole('radio', { name: 'Two by two' }));
     expect(wall).toHaveAttribute('data-view', 'grid');
@@ -381,8 +382,56 @@ describe('MobileApp', () => {
     await user.keyboard('{ContextMenu}');
     const menu = screen.getByRole('dialog', { name: /Tile 3/ });
     await user.click(within(menu).getByRole('button', { name: /Pin tile/ }));
-    expect(commands(bridge)).toContainEqual({ type: 'pin_slot', tile: 2 });
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'toggle_pin', tile: 2 }));
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'pin_slot', tile: 2 }));
     expect(await screen.findByText(refusal)).toBeInTheDocument();
+    // Slot pin refused: the director pin is released so the tile is not left half-pinned.
+    expect(commands(bridge).filter((c) => c.type === 'toggle_pin' && c.tile === 2)).toHaveLength(2);
+  });
+
+  it('a pinned game takes focus and audio back when it returns from a commercial', async () => {
+    const { user, nav, bridge, push } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(screen.getByRole('button', { name: /Pin tile/ }));
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'toggle_pin', tile: 2 }));
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'pin_slot', tile: 2 }));
+
+    const featuredOn = (s: UiSnapshot, tile: number, audio: number): UiSnapshot => ({
+      ...s,
+      featured: tile,
+      pinned: 2,
+      audioTile: audio,
+      tiles: s.tiles.map((t) => ({
+        ...t,
+        featured: t.index === tile,
+        audible: t.index === audio,
+        pinned: t.index === 2,
+      })),
+      slots: slotsView([100, 70, 50, 40, 10], [0, 1, 2, 3], {
+        guards: { 0: 'listening' },
+        pins: [2],
+      }),
+    });
+
+    const live = featuredOn(five(T0 + 1_000, [100, 70, 50, 40, 10]), 2, 2);
+    push(live);
+    expect(document.querySelector('.m-tile.r-main')).toHaveAttribute('data-tile', '2');
+    expect(document.querySelector('.m-tile.heard')).toHaveAttribute('data-tile', '2');
+
+    const brk = five(T0 + 2_000, [100, 70, 50, 40, 10]);
+    brk.tiles = brk.tiles.map((t) =>
+      t.index === 2 ? { ...t, brk: { ...t.brk, state: 'break', muted: true } } : t,
+    );
+    push(featuredOn(brk, 0, 0));
+    expect(document.querySelector('.m-tile.r-main')).toHaveAttribute('data-tile', '0');
+    expect(document.querySelector('.m-tile.heard')).toHaveAttribute('data-tile', '0');
+
+    push(featuredOn(five(T0 + 3_000, [100, 70, 50, 40, 10]), 2, 2));
+    expect(document.querySelector('.m-tile.r-main')).toHaveAttribute('data-tile', '2');
+    expect(document.querySelector('.m-tile.heard')).toHaveAttribute('data-tile', '2');
+    expect(document.querySelector('.m-tile[data-tile="2"] .m-pinb')).not.toBeNull();
   });
 
   it('removing a tile is an engine command too', async () => {
@@ -846,7 +895,7 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     const sheet = screen.getByRole('dialog', { name: 'Controls' });
     expect(sheet).toHaveTextContent(/Layout · upright/i);
     expect(sheet).toHaveTextContent(/4 of 4 games/);
-    expect(within(sheet).getByRole('radio', { name: '1 game only' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('radio', { name: 'Vertical stack' })).toBeInTheDocument();
     expect(document.querySelectorAll('.m-tile:not(.r-hidden)').length).toBeLessThanOrEqual(4);
   });
 });
@@ -1414,6 +1463,24 @@ describe('MobileApp updates (TM2 banner and Settings › About)', () => {
     expect(headlines.nextElementSibling).toBe(screen.getByRole('region', { name: /^Clips/ }));
   });
 
+  it('MobileApp landscape › Live still shows the clock, scores and matchup', async () => {
+    hold(true);
+    try {
+      await setup();
+      const hero = screen.getByRole('article', { name: /^Featured: / });
+      expect(hero.querySelector('.bb-score')).toHaveTextContent(/\d/);
+      expect(hero).toHaveTextContent(/Q\d|:\d/);
+      expect(hero.querySelector('.bb-names, .bb-match')).not.toBeNull();
+      const card = document.querySelector('.m-tv');
+      if (card) {
+        expect(card.querySelector('.mq-clk, .mq-time')).not.toBeNull();
+        expect(card.querySelector('.mq-sc')).not.toBeNull();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('MobileApp landscape › the rail is beside Live, News and Settings, never beside the games (ez-040)', async () => {
     const turn = hold(false);
     try {
@@ -1429,6 +1496,10 @@ describe('MobileApp updates (TM2 banner and Settings › About)', () => {
       await user.click(within(rail()!).getByRole('button', { name: /Multiview/ }));
       expect(rail()).toBeNull();
       expect(document.querySelector('.m-app')).toHaveAttribute('data-landscape', '1');
+      for (const tile of document.querySelectorAll('.m-wall .m-tile:not(.r-hidden)')) {
+        expect(tile.querySelector('.m-bug .clk')).not.toBeNull();
+        expect(tile.querySelectorAll('.m-bug .tm').length).toBe(2);
+      }
       await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
       expect(rail()).toBeNull();
     } finally {
@@ -1485,6 +1556,7 @@ describe('MobileApp phone audit (ez-025)', () => {
   it('a button on a game only does its own job: the controls neither slide in nor go away', async () => {
     const s = five(T0, [100, 70, 50, 40, 10]);
     s.tiles[1] = { ...s.tiles[1]!, brk: { ...s.tiles[1]!.brk, state: 'break', muted: true } };
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ layouts: { portrait: 'grid', landscape: 'grid' } }));
     const { user, nav, bridge } = await setup(s);
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const back = screen.getByRole('button', { name: 'It’s back, tile 2' });

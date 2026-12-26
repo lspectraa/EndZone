@@ -8,7 +8,7 @@ import type { GameView, Settings, SlotsView, TileView, UiSnapshot } from '../typ
 import { Icon, Marks, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
 import type { NativeView } from './lib/useNativeMedia';
 import {
-  LAYOUT_CHOICES,
+  layoutChoices,
   MAX_MOBILE_TILES,
   ORIENTATION_TEXT,
   type LayoutChoice,
@@ -206,7 +206,7 @@ export function ControlsSheet({
           onChange={onDirector}
           label="Director"
           sub={
-            snap.directorOn ? 'Cutting · audio follows the program' : 'Off · tap a tile’s speaker to listen'
+            snap.directorOn ? 'Cutting · audio follows the program' : 'Off · listen from the tile menu'
           }
         />
         <Switch
@@ -273,7 +273,7 @@ export function LayoutCard({
         className="compact"
         value={layout}
         onChange={onLayout}
-        options={LAYOUT_CHOICES}
+        options={layoutChoices(orientation)}
       />
     </div>
   );

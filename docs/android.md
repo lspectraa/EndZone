@@ -1,8 +1,8 @@
 # EndZone on Android
 
 The Android app is the same EndZone (same Rust core, shell and engine), with a phone UI
-(`src/mobile`) built for a 6–7" screen: a 1 + 3 or 2 × 2 multiview of at most **four** playing
-tiles, Live and Multiview as separate tabs, background audio and picture-in-picture. Decisions are in
+(`src/mobile`) built for a 6–7" screen: a multiview of at most **four** playing
+tiles (1×N or 2×2 upright; 2×1, Focus, 1+2, 1+3 or 2×2 sideways), Live and Multiview as separate tabs, background audio and picture-in-picture. Decisions are in
 [ADR-012](adr/ADR-012-android.md).
 
 > Status: built and checked on the build machine (Rust, Vitest and Kotlin JVM tests,
@@ -15,10 +15,10 @@ tiles, Live and Multiview as separate tabs, background audio and picture-in-pict
 | Area | Phone | Desktop |
 |---|---|---|
 | Tiles | Up to 4 playing (fewer on mobile data, see Settings › Playback) | Up to 8 |
-| Layouts | Auto, 1 game only, 1 + 3 and 2 × 2, one choice for upright and one for sideways. Auto is the default: 1 + 3 upright, 2 × 2 sideways (1 + 3 with three games), and one game alone fills the width or the screen | Auto and eight named layouts |
+| Layouts | Upright: Auto, 1×N and 2×2. Sideways: Auto, 2×1, and the desktop arrangements that fit four games (Focus, 1+2, 1+3, 2×2). Desktop has no 2×1. Each hold keeps its own choice, Auto until you pick one. Auto upright prefers 1×N. Auto sideways follows the desktop shape. One game alone fills the screen. Auto hides a game in a commercial while another is live, so the live games take the smaller layout, and brings it back when the commercial ends. If every game is in a commercial, they stay up | Auto and eight named layouts |
 | Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Multiview), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. A game the director puts on has a stamp, and for 8 s a **Keep** button with the name of the game it replaced (puts that one back and holds the choice) | Director picks the featured tile |
 | Live | One column under a top bar and one row of sports: the featured game, Recommended today (the best games for each part of the day), Your teams, headlines, Clips (play in a sheet; paused in the background, closed by picture-in-picture), the director's queue and Channels from a saved add-on (pin, Watch, put on screen). A bar over the tabs says how many games are on screen and opens Multiview. Watch opens Multiview. All games is a view of its own: every game, live, final or upcoming, and a Filters sheet (sport, league or conference, Top 25, My teams, group by, cards or rows, your teams first, Clear filters). The background follows the games (it moves half as far as on the desktop) | The same sections on one page |
-| Multiview | The games on screen, edge to edge. Upright the tabs stay. Sideways the games fill the screen: nothing scrolls and there is no navigation. With no game on screen it says so and offers Live, both ways round. There is no player for one game: a double tap shows one game on the same wall | Live and Multiview are two pages |
+| Multiview | The games on screen, edge to edge. Upright the tabs stay. Sideways the games fill the screen: nothing scrolls and there is no navigation. With no game on screen it says so and offers Live, both ways round. There is no player for one game: a double tap focuses that game and leaves the others on screen | Live and Multiview are two pages |
 | A game | One button: watch it on its tile, find a stream and watch it, mark it to be added at its start, or open its page. Its `…` menu has the rest: put it on screen or take it off, select several, switch its stream, favorite a team. A tap on the card opens the game page (matchup before the start, numbers once it is on) | A button for each |
 | News and feeds | One row for Top stories, Clips, My teams and Feeds. The newest story leads over its own art, then two more, the clips, and the older ones by day, with Show more past the first 60. Sport, publisher and team (your teams, or any in the news) are in a Filters sheet; what is on stands over the stories. The counts, the last update and Feed status (the desktop's Your feeds aside) are at the end, and a feed in trouble is said at the top. Feeds is Manage feeds. It has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Live, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
 | Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
@@ -34,15 +34,16 @@ after your last touch, on the bar too. A tap on hidden controls only brings them
 game (It's back, Keep watching, Close now, Not a break) only does its own job: it neither shows nor hides
 them.
 
-Double-tap a game to have it alone; the others keep playing, and a second double-tap or Back brings
-them back. Long-press for its menu, which has the
-desktop tile menu's actions under the same conditions: Listen or Mute, Show only this game, Pin,
+Double-tap a game to make it the program and give it the audio; the other games stay on screen.
+Long-press for its menu, which has the
+desktop tile menu's actions under the same conditions: Listen or Mute, Show only this game, Pin
+(the director pin: a commercial yields the picture, and play returning takes it back with the audio; the slot pin keeps the tile on screen),
 Not a break, It's back, Keep watching and Swap in a live game (finals), Swap game (trade places
 with a tile on screen, or pick a game off screen), Picture (Fit, Fill, Stretch, Zoom, 4:3, 16:9),
 Score sync for that tile, Reset scorebug, commercial detection off/on, Find another stream,
 Remove tile and Sources. Sideways it also has Add a game, because the board isn't there. Remove and Swap work on the audio or program tile too: its audio moves
-to the next best game (or the one you picked) first. With the director off, the tile's audio chip
-mutes it or listens to it.
+to the next best game (or the one you picked) first. With the director off, Listen and Mute are in
+the tile menu, and the bottom Audio control mutes everything.
 
 Only errors show at the bottom of the screen, above the controls, for 6 s. With a sheet, a menu or
 Settings open they show on top of it. What went well ("Added", "Layout: Auto") is read out by TalkBack and
@@ -228,7 +229,8 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   engine clock: required tiles (the one you hear, the program), pins, silent fills, at most one
   margin promotion per tick, break grace, Keep = revert + suppress. The phone turns it on with
   `set_slots` and reads `snap.slots`; Keep, pin, swap, trade places, add and remove are engine
-  commands. The swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
+  commands. Pin sends `toggle_pin` with `pin_slot`, so a pinned game that goes to a commercial
+  yields the feature and takes it back, with the audio, when play returns. The swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
 - **One wall.** All playing tiles live in one grid ordered with CSS `order`, so a stream never
   reloads when you turn the phone, change the layout, show one game or go to PiP.
 - **Native media plugin** (`src-tauri/gen/android/.../EndZoneMediaPlugin.kt`), reached only
@@ -282,7 +284,7 @@ Run these on the phone before relying on the app; none of them has been run on a
 1. Install the debug APK; the app opens on *Live* with the demo slate. Watch opens Multiview. Settings is the gear, not a tab.
 2. Add your own HLS stream (http and https) in Settings › Sources; it plays in a tile.
 3. Multiview: every layout, both ways round; controls hide after ~4 s; a tap brings them back;
-   double-tap shows one game, and again shows all; long-press opens the tile menu.
+   double-tap focuses that game and leaves the others on screen; long-press opens the tile menu.
 4. Director: a promotion has its stamp and **Keep**, which puts the old game back and it stays back for
    about 20 s. A pinned tile and the tile you hear are never taken off; a new tile stays at least
    20 s; a big moment (ADR-011) comes on at once.

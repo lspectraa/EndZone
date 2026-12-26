@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { slotsView, tile } from '../../test/fixtures';
+import { liveBrk, slotsView, tile } from '../../test/fixtures';
 import type { TileView } from '../../types';
 import {
+  autoShown,
   batchRoom,
   displayOrder,
   handoffTarget,
   isRequired,
-  LAYOUT_CHOICES,
+  LANDSCAPE_CHOICES,
   layoutChoice,
   MAX_MOBILE_TILES,
   nextChoice,
+  PORTRAIT_CHOICES,
   resolveLayout,
+  type LayoutChoice,
   setSlots,
   slotScores,
   unplayableTiles,
@@ -32,29 +35,64 @@ describe('tileSlots adapter', () => {
     expect(order).toEqual([0, 1, 2, 3]);
   });
 
-  it('auto is one game alone, 1+3 upright, and no empty screen sideways (ez-040)', () => {
+  it('auto prefers a vertical stack upright, and the desktop shape sideways', () => {
     expect(resolveLayout('auto', false, 0)).toBe('single');
     expect(resolveLayout('auto', true, 1)).toBe('single');
-    expect(resolveLayout('auto', false, 4)).toBe('one_plus_three');
-    expect(resolveLayout('auto', true, 4)).toBe('grid');
-    expect(resolveLayout('auto', true, 2)).toBe('grid');
-    // Three in 2×2 would leave a quarter of the screen black.
-    expect(resolveLayout('auto', true, 3)).toBe('one_plus_three');
-    expect(resolveLayout('auto', false, 3)).toBe('one_plus_three');
-    expect(resolveLayout('single', true, 4)).toBe('single');
-    expect(resolveLayout('one_plus_three', true, 4)).toBe('one_plus_three');
+    expect(resolveLayout('auto', false, 4)).toBe('stack');
+    expect(resolveLayout('auto', false, 2)).toBe('stack');
+    expect(resolveLayout('auto', true, 4)).toBe('one_plus_three');
+    expect(resolveLayout('auto', true, 4, 'grid')).toBe('grid');
+    expect(resolveLayout('auto', true, 2)).toBe('one_plus_three');
+    expect(resolveLayout('stack', false, 4)).toBe('stack');
     expect(resolveLayout('grid', false, 4)).toBe('grid');
+    expect(resolveLayout('focus', true, 4)).toBe('single');
+    expect(resolveLayout('side', true, 4)).toBe('side');
+    expect(resolveLayout('side', true, 2)).toBe('side');
+    expect(resolveLayout('main2', true, 4)).toBe('main2');
+    expect(resolveLayout('main3', true, 4)).toBe('one_plus_three');
+    expect(resolveLayout('quad', true, 4)).toBe('grid');
   });
 
-  it('has 1 game only, 1+3, 2×2 and Auto, and the button goes through all of them (ez-040)', () => {
-    expect(LAYOUT_CHOICES.map((c) => c.value)).toEqual(['auto', 'single', 'one_plus_three', 'grid']);
-    const seen = LAYOUT_CHOICES.map(() => 'auto' as Parameters<typeof nextChoice>[0]);
-    for (let i = 1; i < seen.length; i += 1) seen[i] = nextChoice(seen[i - 1]!);
-    expect(seen).toEqual(LAYOUT_CHOICES.map((c) => c.value));
-    expect(nextChoice(seen.at(-1)!)).toBe('auto');
-    // Every one of them can be saved and read back.
-    for (const { value } of LAYOUT_CHOICES) expect(layoutChoice(value)).toBe(value);
-    expect(layoutChoice('1p3')).toBe('one_plus_three');
+  it('Auto hides commercials when a live game is still on, and keeps them when every game is in one', () => {
+    const ad = (n: number) => tile(n, `g${n}`, { brk: { ...liveBrk, state: 'break', muted: true } });
+    const on = (n: number) => tile(n, `g${n}`);
+    const four = [on(0), on(1), on(2), ad(3)];
+    expect(autoShown([0, 1, 2, 3], four, true)).toEqual([0, 1, 2]);
+    expect(resolveLayout('auto', false, autoShown([0, 1, 2, 3], four, true).length)).toBe('stack');
+    expect(resolveLayout('auto', true, autoShown([0, 1, 2, 3], four, true).length)).toBe('one_plus_three');
+    const two = [on(0), ad(1)];
+    expect(autoShown([0, 1], two, true)).toEqual([0]);
+    expect(resolveLayout('auto', false, 1)).toBe('single');
+    expect(autoShown([0, 1], [ad(0), ad(1)], true)).toEqual([0, 1]);
+    expect(autoShown([0, 1, 2, 3], four, false)).toEqual([0, 1, 2, 3]);
+    expect(autoShown([0, 1], [on(0), on(1)], true)).toEqual([0, 1]);
+  });
+
+  it('offers portrait 1×N and 2×2, and 2×1 plus the desktop modes sideways', () => {
+    expect(PORTRAIT_CHOICES.map((c) => c.value)).toEqual(['auto', 'stack', 'grid']);
+    expect(LANDSCAPE_CHOICES.map((c) => c.value)).toEqual(['auto', 'focus', 'side', 'main2', 'main3', 'quad']);
+    expect(LANDSCAPE_CHOICES.find((c) => c.value === 'side')?.label).toBe('2×1');
+    let portrait: LayoutChoice = 'auto';
+    const seenP: LayoutChoice[] = [];
+    for (let i = 0; i < PORTRAIT_CHOICES.length; i += 1) {
+      seenP.push(portrait);
+      portrait = nextChoice(portrait, 'portrait');
+    }
+    expect(seenP).toEqual(['auto', 'stack', 'grid']);
+    expect(portrait).toBe('auto');
+    let landscape: LayoutChoice = 'auto';
+    const seenL: LayoutChoice[] = [];
+    for (let i = 0; i < LANDSCAPE_CHOICES.length; i += 1) {
+      seenL.push(landscape);
+      landscape = nextChoice(landscape, 'landscape');
+    }
+    expect(seenL).toEqual(['auto', 'focus', 'side', 'main2', 'main3', 'quad']);
+    expect(landscape).toBe('auto');
+    expect(layoutChoice('1p3', 'portrait')).toBe('stack');
+    expect(layoutChoice('1p3', 'landscape')).toBe('main3');
+    expect(layoutChoice('grid', 'landscape')).toBe('quad');
+    expect(layoutChoice('2x1', 'landscape')).toBe('side');
+    expect(layoutChoice('2x1', 'portrait')).toBe('stack');
     expect(layoutChoice('player')).toBeNull();
   });
 

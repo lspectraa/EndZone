@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { base64Bytes, fitCanvas, grayBytes, HlsPlayer, levelCapIndex } from './hlsPlayer';
+import { liveCatchUpPlan } from './liveEdge';
 
 describe('levelCapIndex', () => {
   it('caps at the lowest rendition when none fit under the chosen height', () => {
@@ -96,6 +97,75 @@ describe('fitCanvas', () => {
     expect(writes).toBe(2);
     fitCanvas(canvas, 416, 180);
     expect([canvas.width, canvas.height, writes]).toEqual([416, 180, 3]);
+  });
+});
+
+describe('catchUpLive', () => {
+  it('seeks a live stream that resumed behind the live edge', () => {
+    const player = new HlsPlayer('https://stream.example.org/live.m3u8');
+    const video = (player as unknown as { video: HTMLVideoElement }).video;
+    Object.defineProperty(video, 'readyState', { configurable: true, value: 4 });
+    Object.defineProperty(video, 'paused', { configurable: true, value: true });
+    Object.defineProperty(video, 'ended', { configurable: true, value: false });
+    Object.defineProperty(video, 'seekable', {
+      configurable: true,
+      value: { length: 1, start: () => 40, end: () => 100 },
+    });
+    let t = 92;
+    Object.defineProperty(video, 'currentTime', {
+      configurable: true,
+      get: () => t,
+      set: (v: number) => {
+        t = v;
+      },
+    });
+    const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+    expect(
+      liveCatchUpPlan({
+        currentTime: 92,
+        liveSyncPosition: null,
+        seekableStart: 40,
+        seekableEnd: 100,
+        readyState: 4,
+        paused: true,
+        ended: false,
+      }).action,
+    ).toBe('seek');
+    video.dispatchEvent(new Event('loadeddata'));
+    player.catchUpLive();
+    expect(t).toBe(100);
+    expect(play).toHaveBeenCalled();
+    player.destroy();
+  });
+
+  it('does not interrupt an in-progress initial load or reload', () => {
+    const player = new HlsPlayer('https://stream.example.org/live.m3u8');
+    const video = (player as unknown as { video: HTMLVideoElement }).video;
+    const host = document.createElement('div');
+    document.body.append(host);
+    player.attach(host);
+    Object.defineProperty(video, 'readyState', { configurable: true, value: 0 });
+    Object.defineProperty(video, 'paused', { configurable: true, value: true });
+    Object.defineProperty(video, 'ended', { configurable: true, value: false });
+    const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+    const load = vi.spyOn(video, 'load').mockImplementation(() => undefined);
+    player.catchUpLive();
+    expect(load).not.toHaveBeenCalled();
+
+    video.dispatchEvent(new Event('loadeddata'));
+    Object.defineProperty(video, 'seekable', {
+      configurable: true,
+      value: { length: 1, start: () => 40, end: () => 100 },
+    });
+    Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 10 });
+    const reload = vi.spyOn(player as unknown as { reloadLive: () => void }, 'reloadLive');
+    player.catchUpLive();
+    expect(reload).toHaveBeenCalledTimes(1);
+    player.catchUpLive();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(play).toHaveBeenCalled();
+    player.destroy();
+    host.remove();
   });
 });
 

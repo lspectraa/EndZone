@@ -79,7 +79,11 @@ describe('names and lines', () => {
     });
     expect(breakClock(brk, 1_000_000)).toBe('1:42');
     expect(statusLine(g1, brk, 1_000_000)).toBe('Commercial · 1:42');
-    expect(statusLine(g1, tile(0, 'g1'), 0)).toBe('Q4 2:11 · 1st & Goal · IWS 4');
+    expect(statusLine(g1, tile(0, 'g1'), 0)).toBe('Q4 2:11');
+    expect(statusLine({ ...g1, sport: 'pro_football' }, tile(0, 'g1'), 0)).toBe('Q4 2:11');
+    expect(statusLine({ ...g1, sport: 'basketball' }, tile(0, 'g1'), 0)).toBe(
+      'Q4 2:11 · 1st & Goal · IWS 4',
+    );
     expect(statusLine({ ...g1, scorePending: true }, tile(0, 'g1'), 0)).toBe('Q4 2:11');
     expect(statusLine({ ...g1, status: 'halftime' }, undefined, 0)).toBe('Halftime');
     expect(statusLine({ ...g1, status: 'delayed' }, undefined, 0)).toBe('Weather delay');

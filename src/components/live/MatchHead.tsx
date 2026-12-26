@@ -32,7 +32,7 @@ export function StatusPill({ game }: { game: GameView }) {
 }
 
 /** The down, the spot, the clock and the ball, over the field. The field's own label says the same. */
-function SituationChips({ game, phone }: { game: GameView; phone: boolean }) {
+function SituationChips({ game }: { game: GameView }) {
   const { head, spot } = situationParts(game.situationLabel);
   const dir = driveDir(game.possession);
   const ball = game.possession === 'home' ? game.home : game.away;
@@ -46,7 +46,7 @@ function SituationChips({ game, phone }: { game: GameView; phone: boolean }) {
           <span>At {spot}</span>
         </b>
       ) : null}
-      {game.clockLabel && !phone ? (
+      {game.clockLabel ? (
         <b>
           <span>{game.clockLabel}</span>
         </b>
@@ -77,7 +77,7 @@ function Situation({ game, phone }: { game: GameView; phone: boolean }) {
       if (liveDown(game.situationLabel))
         return (
           <div className="mu-field">
-            <SituationChips game={game} phone={phone} />
+            <SituationChips game={game} />
             <FieldIndicator game={game} bare />
           </div>
         );

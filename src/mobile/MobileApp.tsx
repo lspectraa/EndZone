@@ -46,12 +46,14 @@ import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
 import { swallowRelease } from './lib/swallowRelease';
 import {
+  autoShown,
   batchRoom,
   displayOrder,
   freeScreens,
   handoffTarget,
   isRequired,
   layoutChoice,
+  layoutTiles,
   resolveLayout,
   type LayoutChoice,
   type Orientation,
@@ -100,7 +102,9 @@ import {
   SettingsList,
 } from './screens/Settings';
 import { PageBackdrop } from './chrome';
-import { Dock, EmptyMultiview, ErrorLane, NavBar, Wall, type LaneError, type WallTile } from './stage';
+import { NoGamesOn } from '../components/NoGamesOn';
+import { Dock, ErrorLane, NavBar, Wall, type LaneError, type WallTile } from './stage';
+import { fallbackFailedStream, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
 import { publishNewsArt } from '../lib/newsArtStore';
 import { sourcesLine } from '../lib/sourcesText';
 import { updatesShown } from '../updater/platform';
@@ -185,7 +189,7 @@ interface MobilePreview {
   pip: boolean;
   sheet: 'controls' | 'slab' | 'swap' | 'picture' | null;
   page: SettingsPage | null;
-  layout: LayoutChoice | null;
+  layout: string | null;
   chrome: 'hidden' | null;
   hint: boolean;
   /** `tab=feeds` opens Manage feeds on the News tab. */
@@ -211,7 +215,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
     pip: get('pip') === '1',
     sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' || sheet === 'picture' ? sheet : null,
     page: settingsPage(get('page')),
-    layout: layoutChoice(get('layout')),
+    layout: get('layout'),
     chrome: get('chrome') === 'hidden' ? 'hidden' : null,
     hint: get('hint') === '1',
     feeds: tab === 'feeds',
@@ -247,7 +251,15 @@ export function MobileApp({
   const appUpdate = useAppUpdate({ ready: settingsReady });
   const [prefs, setPrefsState] = useState<MobilePrefs>(() => {
     const p = loadPrefs();
-    return preview.layout ? { ...p, layouts: { portrait: preview.layout, landscape: preview.layout } } : p;
+    return preview.layout
+      ? {
+          ...p,
+          layouts: {
+            portrait: layoutChoice(preview.layout, 'portrait') ?? p.layouts.portrait,
+            landscape: layoutChoice(preview.layout, 'landscape') ?? p.layouts.landscape,
+          },
+        }
+      : p;
   });
   const [net, setNet] = useState<NetKind>(() => currentNet());
   const [tab, setTab] = useState<Tab>(preview.tab);
@@ -448,12 +460,22 @@ export function MobileApp({
   const program = snap?.featured ?? null;
   const listening = snap ? (snap.audioTile ?? snap.featured) : null;
   const landscape = useLandscape();
-  const shownOrder = slots?.order;
-  const shownCount = shownOrder?.length ?? 0;
+  const slotOrder = slots?.order;
   const orientation: Orientation = landscape ? 'landscape' : 'portrait';
+  const autoOn = !one && prefs.layouts[orientation] === 'auto';
+  const shownOrder = useMemo(
+    () => (slotOrder ? autoShown(slotOrder, snap?.tiles ?? [], autoOn) : undefined),
+    [slotOrder, snap?.tiles, autoOn],
+  );
+  const shownCount = shownOrder?.length ?? 0;
   // With one game left there is nothing to go back to, and the next one added must show.
-  if (one && shownCount <= 1) setOne(false);
-  const layout = resolveLayout(one ? 'single' : prefs.layouts[orientation], landscape, shownCount);
+  if (one && (slotOrder?.length ?? 0) <= 1) setOne(false);
+  const layout = resolveLayout(
+    one ? 'single' : prefs.layouts[orientation],
+    landscape,
+    shownCount,
+    snap?.autoStyle,
+  );
   const setLayout = useCallback(
     (held: Orientation, next: LayoutChoice) => {
       setOne(false);
@@ -462,18 +484,23 @@ export function MobileApp({
     [prefs.layouts, setPrefs],
   );
   useEffect(() => {
-    if (!shownOrder) return;
+    if (!slotOrder) return;
     setDropped((prev) => {
       let changed = false;
       const next = new Set<number>();
       for (const t of prev) {
-        if (shownOrder.includes(t)) next.add(t);
+        if (slotOrder.includes(t)) next.add(t);
         else changed = true;
       }
       return changed ? next : prev;
     });
-  }, [shownOrder]);
-  const order = useMemo(() => displayOrder(shownOrder ?? [], program, layout), [shownOrder, program, layout]);
+  }, [slotOrder]);
+  const wallProgram =
+    program != null && (shownOrder ?? []).includes(program) ? program : (shownOrder?.[0] ?? null);
+  const order = useMemo(() => {
+    const arranged = displayOrder(shownOrder ?? [], wallProgram, layout);
+    return arranged.slice(0, layoutTiles(layout));
+  }, [shownOrder, wallProgram, layout]);
 
   // A tile menu, Picture or Swap whose tile has gone (its game ended, the stream was taken off) has
   // nothing left to show: close it, or it keeps the controls away and takes the next Back.
@@ -500,7 +527,7 @@ export function MobileApp({
   // ---- native media (Android) ----
   const lt = snap?.tiles.find((t) => t.index === listening);
   const lg = snap ? gameFor(snap, lt) : undefined;
-  const onScreen = !!lt && !!shownOrder?.includes(lt.index);
+  const onScreen = !!lt && !!slotOrder?.includes(lt.index);
   /**
    * Stop (the notification, or the picture-in-picture window closed) ends the phone's session until
    * the sound is back on. Mute alone keeps it, so the notification can unmute.
@@ -700,7 +727,7 @@ export function MobileApp({
     },
     [send, showWall],
   );
-  /** Only this game, or all of them again: a double tap, and the tile menu. The saved layout stays. */
+  /** Only this game, or all of them again: the tile menu. The saved layout stays. */
   const toggleOne = useCallback(
     (tile: number) => {
       if (one) setOne(false);
@@ -710,6 +737,21 @@ export function MobileApp({
       }
     },
     [one, layout, send],
+  );
+  /**
+   * Double tap: make this game the program and give it the audio. The other games stay on
+   * screen (ADR-012, docs/adr/ADR-012-android.md).
+   */
+  const focusGame = useCallback(
+    (tile: number) => {
+      const s = snapRef.current;
+      if (!s) return;
+      if (s.featured !== tile) void send({ type: 'feature', tile });
+      if (!s.directorOn && (s.audioTile ?? s.featured) !== tile) {
+        void send({ type: 'set_audio_tile', tile });
+      }
+    },
+    [send],
   );
   /** The last tap on a game, where it was, and whether it brought the controls in or sent them away. */
   const lastTap = useRef<{ tile: number; at: number; moved: boolean; x: number; y: number } | null>(null);
@@ -731,7 +773,7 @@ export function MobileApp({
         pressHides.current = false;
         // A third quick tap starts over, or it would undo this one.
         lastTap.current = null;
-        toggleOne(tile);
+        focusGame(tile);
         return;
       }
       if (pressHides.current) {
@@ -741,7 +783,7 @@ export function MobileApp({
       if (autoHide.touch()) return; // the first tap only reveals the controls
       if (snapRef.current?.featured !== tile) void send({ type: 'feature', tile });
     },
-    [view, toggleOne, autoHide, hideChrome, send],
+    [view, focusGame, autoHide, hideChrome, send],
   );
   /**
    * Sideways the games make room for the controls (ez-033), so the second press of a double tap finds
@@ -758,7 +800,7 @@ export function MobileApp({
     lastTap.current = null;
     e.stopPropagation();
     swallowRelease();
-    toggleOne(first.tile);
+    focusGame(first.tile);
   };
   /** "BOS–LAL", the way messages name what is on a tile: the tiles have no number (ez-040). */
   const nameOf = useCallback((tile: number) => {
@@ -1235,11 +1277,11 @@ export function MobileApp({
   );
   const onPlaybackFailed = useCallback(
     (tile: number) =>
-      bridge.tryMirror(tile).then(
-        () => say('Trying another stream'),
+      fallbackFailedStream(bridge, tile).then(
+        () => say(STREAM_FALLBACK_TEXT.switching),
         (e: unknown) => {
-          fail(e instanceof Error ? e.message : 'No other stream for this game');
-          return Promise.reject(e instanceof Error ? e : new Error('No other stream for this game'));
+          fail(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
+          return Promise.reject(e instanceof Error ? e : new Error(STREAM_FALLBACK_TEXT.none));
         },
       ),
     [bridge, fail, say],
@@ -1284,7 +1326,8 @@ export function MobileApp({
   }
 
   // ---- wall ----
-  const shown = shownOrder ?? [];
+  const shown = order;
+  const mounted = slotOrder ?? [];
   const pipTile =
     listening != null && shown.includes(listening)
       ? listening
@@ -1292,8 +1335,14 @@ export function MobileApp({
         ? program
         : (order[0] ?? null);
   const roleFor = (tile: number, pos: number): TileRole => {
+    if (!shown.includes(tile)) return 'hidden';
     if (view === 'pip') return tile === pipTile ? 'pip' : 'hidden';
     if (layout === 'grid') return 'grid';
+    // Stack and side keep every game the same size; the program is still the main tile for the
+    // final card, the program mark and picture quality.
+    if (layout === 'stack' || layout === 'side') {
+      return tile === (program ?? shown[0]) ? 'main' : 'grid';
+    }
     if (layout === 'single') return pos === 0 ? 'main' : 'hidden';
     return pos === 0 ? 'main' : 'bench';
   };
@@ -1301,7 +1350,7 @@ export function MobileApp({
   // desktop tile, a wall tile reads its crop when its stream comes on and keeps it, so a pick on
   // one tile changes only that tile and the next stream opened (2026-12-12 audit E2).
   const wallCrops = new Map<number, TileCrop>();
-  for (const i of order) {
+  for (const i of mounted) {
     const t = snap.tiles.find((x) => x.index === i);
     if (!t || !hasPicture(t)) continue;
     const key = pictureKey(t.source?.id, t.index);
@@ -1315,7 +1364,8 @@ export function MobileApp({
     hasPicture(t)
       ? (wallCrops.get(t.index)?.mode ?? loadPicture(pictureKey(t.source?.id, t.index), 'fit'))
       : null;
-  const items: WallTile[] = order.flatMap((i, pos) => {
+  const wallIds = [...order, ...mounted.filter((i) => !order.includes(i))];
+  const items: WallTile[] = wallIds.flatMap((i, pos) => {
     const t = snap.tiles.find((x) => x.index === i);
     if (!t) return [];
     return [
@@ -1324,7 +1374,7 @@ export function MobileApp({
         game: gameFor(snap, t),
         role: roleFor(i, pos),
         position: pos,
-        pinned: !!slots?.pins.includes(i),
+        pinned: !!slots?.pins.includes(i) || snap.pinned === i,
         promoted: !!last && last.kind !== 'manual' && last.incoming === i && snap.now - last.at < STAMP_MS,
         keep: promo && last?.incoming === i ? promo.keep : null,
         crop: cropFor(t),
@@ -1361,7 +1411,9 @@ export function MobileApp({
   /** The long-press menu: the desktop tile menu's actions, under the same conditions. */
   function tileMenu(t: TileView): SlabItem[] {
     const st = t.brk.state;
-    const pinned = !!slots?.pins.includes(t.index);
+    const slotPinned = !!slots?.pins.includes(t.index);
+    const directorPinned = snap!.pinned === t.index;
+    const pinned = slotPinned || directorPinned;
     const later = (next: Overlay) => () => setTimeout(() => setOverlay(next), 0);
     const crop = cropFor(t);
     const items: SlabItem[] = [];
@@ -1391,16 +1443,32 @@ export function MobileApp({
       items.push({
         id: 'watch',
         label: one ? 'Show all games' : 'Show only this game',
-        sub: one ? 'Back to your layout' : 'The others keep playing · a double tap does this too',
+        sub: one ? 'Back to your layout' : 'The others keep playing',
         icon: one ? 'grid' : 'watch',
         run: () => toggleOne(t.index),
       });
     items.push({
       id: 'pin',
       label: pinned ? 'Unpin tile' : 'Pin tile',
-      sub: pinned ? 'The director may swap it again' : 'Director won’t take it off',
+      sub: pinned
+        ? 'The director may swap it again'
+        : 'Stays featured · comes back after a break',
       icon: 'pin',
-      run: () => void send({ type: 'pin_slot', tile: t.index }),
+      run: () => {
+        void (async () => {
+          if (pinned) {
+            if (directorPinned) await send({ type: 'toggle_pin', tile: t.index });
+            if (slotPinned) await send({ type: 'pin_slot', tile: t.index });
+            return;
+          }
+          // Desktop pin: the director yields on a commercial and returns with the audio.
+          // The slot pin keeps the tile on the phone's screens while that happens.
+          const held = await send({ type: 'toggle_pin', tile: t.index });
+          if (!held) return;
+          const kept = await send({ type: 'pin_slot', tile: t.index });
+          if (!kept) await send({ type: 'toggle_pin', tile: t.index });
+        })();
+      },
     });
     if (st === 'likely_break')
       items.push({
@@ -1618,6 +1686,7 @@ export function MobileApp({
             sampleMs,
             maxHeight,
             directorOn: snap.directorOn,
+            landscape,
             scorebug: prefs.scorebug,
             captions,
             listenTo: listenFor,
@@ -1638,7 +1707,13 @@ export function MobileApp({
           }}
         />
         {view !== 'pip' && tab === 'multiview' && shown.length === 0 && (
-          <EmptyMultiview onLive={() => setTab('home')} />
+          <NoGamesOn
+            variant={landscape ? 'landscape' : 'phone'}
+            parked={snap.games.filter((g) => g.status === 'halftime').length}
+            firstRun={sourceCount === 0}
+            onHome={() => setTab('home')}
+            cause={emptied}
+          />
         )}
       </main>
 
@@ -1678,7 +1753,7 @@ export function MobileApp({
             <Home
               snap={snap}
               settings={settings}
-              shown={shown}
+              shown={slotOrder ?? []}
               sourceCount={sourceCount}
               key={liveVisit}
               place={livePlace}
@@ -1727,7 +1802,7 @@ export function MobileApp({
                 onGoWatch: showWall,
               }}
               onWatchChannel={(ch) => void watchChannel(ch)}
-              channelInGrid={(ch) => shown.includes(channelTileOf(ch) ?? -1)}
+              channelInGrid={(ch) => (slotOrder ?? []).includes(channelTileOf(ch) ?? -1)}
               onToggleChannel={toggleChannel}
               onRemoveTile={removeFromScreen}
               onQueuePick={watchTile}
@@ -1845,6 +1920,7 @@ export function MobileApp({
       {watching && (
         <Dock
           layout={prefs.layouts[orientation]}
+          orientation={orientation}
           onLayout={(next) => setLayout(orientation, next)}
           one={one ? () => setOne(false) : null}
           directorOn={snap.directorOn}
@@ -1922,7 +1998,7 @@ export function MobileApp({
         <SwapSheet
           snap={snap}
           tile={overlay.tile}
-          shown={shown}
+          shown={slotOrder ?? []}
           liveOnly={overlay.liveOnly}
           required={overlay.tile != null && isRequired(snap.audioTile, snap.featured, overlay.tile)}
           onClose={() => setOverlay(null)}

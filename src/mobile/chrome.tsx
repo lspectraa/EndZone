@@ -221,6 +221,7 @@ export function SectionHead({
   note,
   count,
   action,
+  actionButton,
 }: {
   id?: string;
   title: string;
@@ -228,6 +229,8 @@ export function SectionHead({
   /** "4 games", at the right. */
   count?: ReactNode;
   action?: { label: string; name?: string; onClick: () => void } | null;
+  /** Recommended today uses a real button; other sections keep the small link. */
+  actionButton?: boolean;
 }) {
   return (
     <div className="m-shead">
@@ -237,9 +240,14 @@ export function SectionHead({
       </h2>
       {count ? <span className="m-shead-n">{count}</span> : null}
       {action ? (
-        <button type="button" className="m-shead-a" aria-label={action.name} onClick={action.onClick}>
+        <button
+          type="button"
+          className={actionButton ? 'm-btn xs ghost' : 'm-shead-a'}
+          aria-label={action.name}
+          onClick={action.onClick}
+        >
           {action.label}
-          <span aria-hidden="true"> ›</span>
+          {actionButton ? null : <span aria-hidden="true"> ›</span>}
         </button>
       ) : null}
     </div>

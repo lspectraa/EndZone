@@ -166,17 +166,6 @@
 .tile .bug .qc {
   flex: 0 1 auto;
 }
-/* On the program only (ez-040: the tiles have no numbers). */
-.bug .air {
-  display: flex;
-  align-items: center;
-  padding: 0 14px 0 10px;
-  background: var(--tally);
-  color: var(--on-acc);
-  font: 800 11px var(--f-num);
-  letter-spacing: 0.1em;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-}
 .bug .tm {
   display: flex;
   align-items: center;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { canEmbed } from '../lib/embed';
 import { tileAriaLabel } from '../lib/format';
+import { STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
 import { createPlayer, DemoFieldPlayer, type CapturedFrame, type Player } from '../players';
 import { STREAM_ERRORS } from '../players/hlsPlayer';
 import type { GameView, TileView } from '../types';
@@ -25,7 +26,7 @@ export interface TileHandlers {
   onRemove: (tile: number) => void;
   /** "Not a break" on a likely break. */
   onNotBreak: (tile: number) => void;
-  /** The audio chip with the director off: mute this tile, or listen to it. */
+  /** Mute this tile, or listen to it, from the tile menu when the director is off. */
   onAudio: (tile: number) => void;
   /** Listen to another game (the break band's shortcut). */
   onListen: (tile: number) => void;
@@ -61,12 +62,14 @@ interface Props extends TileHandlers {
   promoted: boolean;
   /** "Keep MICH": the button that undoes the promotion, while it is on offer. */
   keep?: string | null;
-  /** The only game drawn: no program frame or audio chip. */
+  /** The only game drawn: no program frame. */
   bare: boolean;
   /** The score and the clock on the picture (Settings). */
   scorebug?: boolean;
-  /** Audio follows the director, so the audio chip only shows where it is. */
+  /** Audio follows the director. The picture itself has no audio chip. */
   directorOn: boolean;
+  /** Sideways Multiview: tiles are wide enough for the clock, scores and matchup. */
+  landscape?: boolean;
   /** How the picture is scaled (Picture menu); null for tiles without a picture. */
   crop: PictureMode | null;
   /** Closed captions on the stream that is heard. */
@@ -89,9 +92,17 @@ export function MobileTile(p: Props) {
   const host = useRef<HTMLDivElement | null>(null);
   const player = useRef<Player | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  const reported = useRef<string | null>(null);
+  const tried = useRef(new Set<string>());
+  const switches = useRef(0);
+  const openGame = useRef(t.gameId);
+  if (openGame.current !== t.gameId) {
+    openGame.current = t.gameId;
+    tried.current = new Set();
+    switches.current = 0;
+  }
   const cb = useRef(p);
   cb.current = p;
   const key = sourceKey(t);
@@ -113,6 +124,7 @@ export function MobileTile(p: Props) {
     const el = host.current?.querySelector<HTMLElement>('.m-surface');
     if (!el || !t.source || blocked) return;
     setError(null);
+    setSwitching(false);
     const pl = createPlayer(t.source.kind, t.index, { useMpvForTuners: false });
     const sourceId = t.source.id;
     let cancel = false;
@@ -121,17 +133,28 @@ export function MobileTile(p: Props) {
     const show = (msg: string) => {
       if (cancel || shown) return;
       shown = msg;
+      setSwitching(false);
       setError(msg);
     };
     const fail = (msg: string) => {
       if (giveUp) window.clearTimeout(giveUp);
       giveUp = 0;
-      if (!sourceId || reported.current === sourceId) {
+      if (!sourceId || tried.current.has(sourceId) || switches.current >= STREAM_FALLBACK_CAP) {
         show(msg);
         return;
       }
-      reported.current = sourceId;
-      cb.current.onPlaybackFailed(t.index).catch(() => show(msg));
+      tried.current.add(sourceId);
+      // Count the switch before the source change can cancel this effect, so the cap
+      // still holds across retries of the same stream-open.
+      switches.current += 1;
+      setSwitching(true);
+      cb.current.onPlaybackFailed(t.index).then(
+        () => {
+          if (cancel) return;
+          setSwitching(false);
+        },
+        () => show(msg),
+      );
     };
     pl.onError?.((msg) => (pl.backend === 'hls' ? fail(msg) : !cancel && setError(msg)));
     pl.attach(el);
@@ -185,7 +208,7 @@ export function MobileTile(p: Props) {
     const pl = player.current;
     if (!pl) return;
     // The engine decides who is heard (R1–R11); master mute and volume are a gain on top.
-    pl.setMuted(!t.audible || p.masterMuted);
+    pl.setMuted(!t.audible || p.masterMuted || (role === 'hidden' && commercial));
     pl.setVolume(p.masterVolume / 100);
     pl.setQuality(role === 'main' || role === 'pip' ? 'featured' : 'small');
     pl.setMaxHeight?.(p.maxHeight);
@@ -225,7 +248,8 @@ export function MobileTile(p: Props) {
   };
 
   const heard = t.audible && !p.masterMuted && !error;
-  const small = role === 'bench' || role === 'grid';
+  // Portrait bench and grid tiles are small. Sideways every tile keeps the clock, scores and matchup.
+  const small = !p.landscape && (role === 'bench' || role === 'grid');
   const cls = [
     'm-tile',
     `r-${role}`,
@@ -306,22 +330,12 @@ export function MobileTile(p: Props) {
         </div>
       )}
       {role !== 'pip' && g && (
-        <Bug t={t} g={g} small={small} score={p.scorebug !== false} pgm={!small && !p.bare} />
+        <Bug t={t} g={g} small={small} score={p.scorebug !== false} />
       )}
       {role !== 'pip' && !g && t.source && (
         <div className="m-bug">
           <span className="lbl">{t.source.label}</span>
         </div>
-      )}
-      {role !== 'pip' && !p.bare && (
-        <AudioChip
-          t={t}
-          listening={p.listening}
-          masterMuted={p.masterMuted}
-          small={small}
-          directorOn={p.directorOn}
-          onAudio={p.onAudio}
-        />
       )}
       {p.pinned && role !== 'pip' && (
         <span className="m-pinb" title="Pinned">
@@ -369,12 +383,25 @@ export function MobileTile(p: Props) {
           )}
         </span>
       )}
+      {switching && !error && (
+        <div className="m-note" role="status">
+          <b>{STREAM_FALLBACK_TEXT.switching}</b>
+        </div>
+      )}
       {error && (
         <div className="m-note err" role="status">
           <b>Stream won’t play</b>
           <span>{error}</span>
           <span className="m-note-a">
-            <button type="button" className="m-btn sm" onClick={() => setAttempt((n) => n + 1)}>
+            <button
+              type="button"
+              className="m-btn sm"
+              onClick={() => {
+                tried.current = new Set();
+                switches.current = 0;
+                setAttempt((n) => n + 1);
+              }}
+            >
               Retry
             </button>
             <button type="button" className="m-btn sm ghost" onClick={p.onSources}>
@@ -389,23 +416,20 @@ export function MobileTile(p: Props) {
 }
 
 /**
- * Score bug: PGM on the program, team slabs with marks and scores, and the clock (ez-040: no tile number,
+ * Score bug: team slabs with marks and scores, and the clock (ez-040: no tile number,
  * and no down and distance). A sport whose situation is short (outs, power play, the bout) has it under
- * them on the big tile. Without `score` only PGM is left, so the stream's own score box stays clear.
+ * them on the big tile. Without `score` the stream's own score box stays clear.
  */
 function Bug({
   t,
   g,
   small,
   score,
-  pgm,
 }: {
   t: TileView;
   g: GameView;
   small: boolean;
   score: boolean;
-  /** Says which tile is the program. The only game on screen has no need to. */
-  pgm: boolean;
 }) {
   const hide = !!g.scorePending || g.status === 'scheduled';
   const st = t.brk.state;
@@ -426,70 +450,23 @@ function Bug({
   // An MMA card's situation is the two names already here, so this says what kind of bout it is.
   const about = g.fightCard ? boutTag(g) : isFootball(g) ? '' : g.situationLabel;
   const sit = !small && st === 'live' && !g.scorePending ? about : '';
-  const mark = t.featured && pgm ? <span className="air">PGM</span> : null;
+  // Football always keeps the game clock (quarter and time), including on a small tile and when
+  // the scorebug is off. Other sports drop the clock only on a small portrait tile.
+  const showClock = !!clock && (isFootball(g) || !small);
+  const clockEl = showClock ? <span className="clk">{clock}</span> : null;
   if (!score)
-    return mark ? (
+    return isFootball(g) && clockEl ? (
       <div className="m-bug" aria-hidden="true">
-        {mark}
+        {clockEl}
       </div>
     ) : null;
   return (
     <div className="m-bug" aria-hidden="true" data-card={g.fightCard ? '' : undefined}>
-      {mark}
       {team('away', away, g.awayScore, g.homeScore)}
       {team('home', home, g.homeScore, g.awayScore)}
-      {!small && <span className="clk">{clock}</span>}
+      {clockEl}
       {sit && <span className="dd">{sit}</span>}
     </div>
-  );
-}
-
-/**
- * The listening tile's audio state. With the director on it only shows where the audio is (as on
- * the desktop); with it off, pressing it mutes this tile or, when nothing is heard, listens to it.
- */
-function AudioChip({
-  t,
-  listening,
-  masterMuted,
-  small,
-  directorOn,
-  onAudio,
-}: {
-  t: TileView;
-  listening: boolean;
-  masterMuted: boolean;
-  small: boolean;
-  directorOn: boolean;
-  onAudio: (tile: number) => void;
-}) {
-  if (!listening) return null;
-  const autoMuted = t.brk.muted && !(t.brk.state === 'final' && t.kept);
-  // `clear_audio` (Mute) leaves nothing heard while this tile stays the listening one.
-  const cleared = !t.audible && !autoMuted;
-  const muted = autoMuted || masterMuted || cleared;
-  const text = masterMuted ? 'Muted' : autoMuted ? 'Auto-muted' : cleared ? 'Muted' : 'Audio';
-  const chip = (
-    <span className={`m-aud${muted ? ' off' : ''}`}>
-      <Icon name={muted ? 'muted' : 'speaker'} />
-      {small ? <span className="sr-only">{text}</span> : <span>{text}</span>}
-    </span>
-  );
-  if (directorOn) return chip;
-  return (
-    <button
-      type="button"
-      className="m-audb"
-      aria-pressed={t.audible}
-      aria-label={
-        t.audible
-          ? `Audio on tile ${t.index + 1}${masterMuted ? ', all streams muted' : ''}. Press to mute this tile`
-          : `Listen to tile ${t.index + 1}`
-      }
-      onClick={() => onAudio(t.index)}
-    >
-      {chip}
-    </button>
   );
 }
 
