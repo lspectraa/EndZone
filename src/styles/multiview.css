@@ -141,11 +141,13 @@
 .tile.is-final:not(.kept) video {
   filter: saturate(0.8) brightness(0.78);
 }
-/* A pinned game stays at full picture through a commercial. Other breaks dim slightly. */
+/* A pinned game stays at full picture through a commercial. Other commercials dim the
+   picture so live games stand out. The lower-third, scorebug and tile controls sit
+   above the picture and keep their own contrast (ez-051). */
 .tile.is-break:not(.is-pinned) canvas,
 .tile.is-break:not(.is-pinned) video,
 .tile.is-break:not(.is-pinned) iframe {
-  filter: brightness(0.82);
+  filter: brightness(0.52) saturate(0.7);
 }
 .tile.is-error canvas,
 .tile.is-error video {

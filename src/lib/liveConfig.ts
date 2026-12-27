@@ -141,8 +141,8 @@ export type DayWindowId = keyof typeof DAY_WINDOW_TITLES;
  */
 export const DAY_WINDOW_STARTS = { morning: 6, afternoon: 12, evening: 17, late: 21 } as const;
 
-/** Most games in one part of the day: about a row of cards. All games has the rest. */
-export const DAY_LIST_CAP = { desktop: 6, phone: 4 } as const;
+/** Most games in one Recommended today list (ez-052). All games has the rest. */
+export const DAY_LIST_CAP = { desktop: 8, phone: 8 } as const;
 
 /** (h) Offer "Add at game start" on a game that has not started (ez-020, `useAddAtStart`). */
 export const WATCH_LATER_AUTO_ADD = true;

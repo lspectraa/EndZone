@@ -1,15 +1,18 @@
 import type { GameView } from '../types';
-import { isFootball, showsOnBoard } from './boards';
+import { isFootball, isNfl, showsOnBoard } from './boards';
 import { DAY_WINDOW_STARTS, DAY_WINDOW_TITLES, type DayWindowId } from './liveConfig';
 import { statusOf } from './liveFilters';
 import { inRankOrder } from './recommend';
 
 /**
- * Recommended today (ez-021): the best games for each part of the day. The order is the core's
- * (`topRank`, ADR-017, docs/adrs/017-top-game-ranking.md); this file only splits the day.
+ * Recommended today (ez-021): the best games for each part of the day. Inside a part the
+ * core's order stands (`topRank`, ADR-017, docs/adrs/017-top-game-ranking.md), with NFL
+ * games ahead of every other league (ez-052). This file splits the day and applies that
+ * league rule; favorite-team and live-priority places stay as the core ranked them
+ * within NFL and within the other leagues.
  */
 
-/** One part of the day with its best games, in the core's order. */
+/** One part of the day with its best games: NFL first, then the core's order. */
 export interface DayList {
   id: DayWindowId;
   title: string;
@@ -65,8 +68,24 @@ function byStart(a: GameView, b: GameView): number {
 }
 
 /**
+ * NFL games first, then every other league. Each group keeps the order it already had,
+ * so a favorite team's place and the live ranking still decide among NFL games and
+ * among the rest (ez-052).
+ */
+function nflFirst(games: readonly GameView[]): GameView[] {
+  const nfl: GameView[] = [];
+  const rest: GameView[] = [];
+  for (const game of games) {
+    if (isNfl(game.sport)) nfl.push(game);
+    else rest.push(game);
+  }
+  return [...nfl, ...rest];
+}
+
+/**
  * The day's lists in time order, each capped at `cap`. A part of the day with no game is left out.
- * The feed's game id is the same on every board, so a repeated id is one game.
+ * The feed's game id is the same on every board, so a repeated id is one game. NFL games
+ * lead each list, then the cap keeps the first `cap` (ez-052).
  */
 export function dayLists(games: readonly GameView[], now: number, cap: number): DayList[] {
   const byWindow = new Map<DayWindowId, GameView[]>();
@@ -81,7 +100,9 @@ export function dayLists(games: readonly GameView[], now: number, cap: number): 
   }
   return WINDOWS.flatMap((id) => {
     const list = byWindow.get(id);
-    return list ? [{ id, title: DAY_WINDOW_TITLES[id], games: list.slice(0, cap), total: list.length }] : [];
+    if (!list) return [];
+    const ranked = nflFirst(list);
+    return [{ id, title: DAY_WINDOW_TITLES[id], games: ranked.slice(0, cap), total: ranked.length }];
   });
 }
 

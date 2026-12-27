@@ -126,6 +126,16 @@ describe('Recommended today on the phone', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'All games' })).toBeInTheDocument();
   });
 
+  it('puts NFL games ahead of other leagues', () => {
+    render(
+      page([
+        soon('nba', at(19), { topRank: 1, sport: 'basketball' }),
+        soon('nfl', at(19), { topRank: 2, sport: 'pro_football' }),
+      ]),
+    );
+    expect(shown()).toEqual([['This evening 2 games', ['NFL', 'NBA']]]);
+  });
+
   it('caps a list, and orders by start time when the snapshot has no places', () => {
     const n = DAY_LIST_CAP.phone + 2;
     render(page(Array.from({ length: n }, (_, i) => soon(`g${i}`, at(20, 30 - i)))));

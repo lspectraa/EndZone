@@ -501,10 +501,10 @@ describe('Watch a list on the phone', () => {
     expect(phoneTab(/Multiview/)).toHaveAttribute('aria-current', 'page');
     await shell.push();
     await shell.push();
-    // The row shows four games; three screens are free. "mine" is not touched.
+    // The row shows all five live games; three screens are free. "mine" is not touched.
     expect(shell.onScreen()).toEqual(['mine', 'a', 'b', 'nba']);
     await shell.push();
-    expect(words(await controls(user))).toContain('FollowingOn now3 of 4 games on · 1 waiting for a tile');
+    expect(words(await controls(user))).toContain('FollowingOn now3 of 5 games on · 2 waiting for a tile');
     expect(shell.commands().filter((c) => c !== 'map_tile')).toEqual(['add_slot', 'add_slot', 'add_slot']);
   });
 

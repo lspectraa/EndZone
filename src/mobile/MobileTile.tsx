@@ -285,6 +285,7 @@ export function MobileTile(p: Props) {
     p.listening && 'listen',
     heard && 'heard',
     commercial && 'is-break',
+    p.pinned && 'is-pinned',
     st === 'final' && 'is-final',
     p.promoted && 'promoted',
     error && 'is-error',

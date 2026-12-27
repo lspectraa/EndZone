@@ -338,8 +338,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   Live, so the shell's pre-start check (ez-035) covers both. `useFitNames` makes long names smaller on
   the phone.
 - **Recommended today (ez-021).** `dayLists` (`src/lib/dayLists.ts`) splits today's board into On now
-  (every live status) and the later parts of the day by local start time. It only groups; the order
-  inside each part is `topRank`. Hours, titles and caps are in `src/lib/liveConfig.ts`. The day ends
+  (every live status) and the later parts of the day by local start time. Inside each part the
+  core's `topRank` order stands, with NFL games ahead of every other league (ez-052). Hours, titles
+  and caps are in `src/lib/liveConfig.ts`. The day ends
   at 06:00 local, as the core's midnight carry-over does. Finals, postponed games and `offBoard`
   games are left out, and an empty part is hidden. With no start time, a game is under Time TBD,
   except football: its board is a week, so the game may be on another day and is not listed.
