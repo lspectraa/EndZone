@@ -15,7 +15,10 @@ import { hintAnchor } from './lib/hintAnchor';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
 
-const { failPlayback } = vi.hoisted(() => ({ failPlayback: { tile: null as number | null } }));
+const { failPlayback, freezePlayback } = vi.hoisted(() => ({
+  failPlayback: { tile: null as number | null },
+  freezePlayback: { tile: null as number | null },
+}));
 
 vi.mock('../players', async () => {
   const actual = await vi.importActual<typeof import('../players')>('../players');
@@ -26,6 +29,29 @@ vi.mock('../players', async () => {
       tile: number,
       opts: Parameters<typeof actual.createPlayer>[2],
     ) => {
+      if (freezePlayback.tile != null && source.kind === 'stream_url') {
+        const frozen = freezePlayback.tile === tile;
+        return {
+          backend: 'hls' as const,
+          canReadFrames: false,
+          attach: (el: HTMLElement) => {
+            const video = document.createElement('video');
+            Object.defineProperty(video, 'paused', { configurable: true, get: () => false });
+            Object.defineProperty(video, 'readyState', { configurable: true, get: () => 4 });
+            Object.defineProperty(video, 'currentTime', {
+              configurable: true,
+              get: () => (frozen ? 12 : Date.now() / 1000),
+              set: () => undefined,
+            });
+            el.append(video);
+          },
+          isExternalWindow: false,
+          setMuted: () => undefined,
+          setVolume: () => undefined,
+          setQuality: () => undefined,
+          destroy: () => undefined,
+        };
+      }
       const pl = actual.createPlayer(source, tile, opts);
       if (failPlayback.tile !== tile) return pl;
       let report: ((message: string) => void) | null = null;
@@ -189,6 +215,7 @@ describe('MobileApp', () => {
   beforeEach(() => {
     localStorage.removeItem(PREFS_KEY);
     failPlayback.tile = null;
+    freezePlayback.tile = null;
   });
 
   it('opens on Live with three tabs; the gear opens Settings', async () => {
@@ -504,7 +531,9 @@ describe('MobileApp', () => {
     act(() => emit({ type: 'noisy' }));
     await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: 'set_session', muted: true }));
     // The phone's bars go away by themselves sideways: there is no button for it.
-    await user.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /Multiview/ }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /Multiview/ }),
+    );
     await user.click(screen.getByRole('button', { name: 'Controls' }));
     expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
     expect(screen.getByRole('radio', { name: 'Two by two' })).toBeInTheDocument();
@@ -640,6 +669,7 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     localStorage.removeItem(PREFS_KEY);
     localStorage.removeItem('endzone.picture');
     failPlayback.tile = null;
+    freezePlayback.tile = null;
   });
 
   async function menuFor(n: number, first?: UiSnapshot) {
@@ -906,6 +936,7 @@ describe('MobileApp game board (desktop Live parity)', () => {
     localStorage.removeItem('endzone.live.view');
     localStorage.removeItem('endzone.channels.pinned');
     failPlayback.tile = null;
+    freezePlayback.tile = null;
   });
 
   /** Five games on tiles 0–4 (0–3 on screen) and one game with no stream yet. */
@@ -1548,6 +1579,7 @@ describe('MobileApp phone audit (ez-025)', () => {
   beforeEach(() => {
     localStorage.removeItem(PREFS_KEY);
     failPlayback.tile = null;
+    freezePlayback.tile = null;
   });
   afterEach(cleanupAll);
 
@@ -1976,6 +2008,115 @@ describe('MobileApp phone audit (ez-025)', () => {
       expect(away()).toBe(false);
       act(() => vi.advanceTimersByTime(1_000));
       expect(away()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('replaces a frozen featured and audio tile after handing those roles over', async () => {
+    freezePlayback.tile = 0;
+    const stream = {
+      id: 'live',
+      label: 'Live',
+      typeLabel: 'HLS',
+      detail: '',
+      kind: { kind: 'stream_url' as const, url: 'https://example.test/live.m3u8' },
+    };
+    const first = five(T0, [100, 70, 50, 40, 90]);
+    first.tiles = first.tiles.map((row) => ({ ...row, source: { ...stream, id: `s${row.index}` } }));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { bridge, push } = await setup(first);
+      vi.mocked(bridge.command).mockImplementation(async (cmd) => {
+        if (cmd.type === 'feature') {
+          push({
+            ...first,
+            now: first.now + 1,
+            featured: cmd.tile,
+            audioTile: cmd.tile,
+          });
+        }
+        return { ok: true, message: null };
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      await waitFor(() =>
+        expect(commands(bridge)).toContainEqual({ type: 'swap_slot', outgoing: 0, incoming: 4 }),
+      );
+      expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 4 });
+      expect(bridge.assignSource).toHaveBeenCalledWith(0, null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a newly opened stream when the hand-off already promoted it onto the wall', async () => {
+    freezePlayback.tile = 0;
+    const stream = {
+      id: 'live',
+      label: 'Live',
+      typeLabel: 'HLS',
+      detail: '',
+      kind: { kind: 'stream_url' as const, url: 'https://example.test/live.m3u8' },
+    };
+    const first = five(T0, [100, 70, 50, 40, 10]);
+    first.tiles = first.tiles.map((row) => ({ ...row, source: { ...stream, id: `s${row.index}` } }));
+    first.games = [
+      ...first.games,
+      game('g5', {
+        away: { id: 'a5', abbr: 'FFF', name: 'Away 5', color: '#336699', rank: null },
+        home: { id: 'h5', abbr: 'HOM', name: 'Home 5', color: '#996633', rank: null },
+        redZone: false,
+      }),
+    ];
+    first.scores = [
+      ...first.scores,
+      {
+        tile: 5,
+        gameId: 'g5',
+        matchup: 'FFF–HOM',
+        score: 95,
+        reason: 'close_late',
+        reasonText: 'Live',
+        content: 'live_gameplay',
+        anticipation: false,
+        garbage: false,
+        excluded: false,
+        breakState: 'live',
+        breakdown: breakdown(95),
+      },
+    ];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { bridge, push } = await setup(first);
+      vi.mocked(bridge.watchGame).mockResolvedValue(5);
+      vi.mocked(bridge.command).mockImplementation(async (cmd) => {
+        if (cmd.type === 'feature' && cmd.tile === 5) {
+          // The command tick promoted the new stream and took the frozen tile off before React painted.
+          push({
+            ...first,
+            now: first.now + 1,
+            featured: 5,
+            audioTile: 5,
+            tiles: [
+              ...first.tiles.map((row) => ({ ...row, featured: false, audible: false })),
+              tile(5, 'g5', { featured: true, audible: true, source: { ...stream, id: 's5' } }),
+            ],
+            slots: slotsView([100, 70, 50, 40, 10, 95], [5, 1, 2, 3], { guards: { 5: 'listening' } }),
+          });
+        }
+        if (cmd.type === 'swap_slot') return { ok: false, message: 'Already on screen' };
+        return { ok: true, message: null };
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 5 }));
+      expect(commands(bridge).some((cmd) => cmd.type === 'swap_slot')).toBe(false);
+      expect(bridge.assignSource).not.toHaveBeenCalledWith(5, null);
+      expect(document.querySelector('.m-lane')).not.toHaveAttribute('data-on');
+      expect(screen.queryByText('Already on screen')).toBeNull();
     } finally {
       vi.useRealTimers();
     }

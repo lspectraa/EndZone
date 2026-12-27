@@ -17,12 +17,12 @@ async function open(query: string) {
 const tile = (s: UiSnapshot, i: number) => s.tiles.find((t) => t.index === i)!;
 
 describe('finals', () => {
-  it('browser driver closes after 5:00', async () => {
+  it('browser driver closes after 1:00', async () => {
     const start = 1_700_000_000_000;
     vi.spyOn(Date, 'now').mockReturnValue(start);
     const { b, snap, stop } = await open('t1=final');
-    expect(tile(snap(), 0).closesAt).toBe(snap().now + 300_000);
-    vi.spyOn(Date, 'now').mockReturnValue(start + 300_000);
+    expect(tile(snap(), 0).closesAt).toBe(snap().now + 60_000);
+    vi.spyOn(Date, 'now').mockReturnValue(start + 60_000);
     await b.command({ type: 'unpin' });
     expect(snap().tiles.some((t) => t.index === 0)).toBe(false);
     stop();

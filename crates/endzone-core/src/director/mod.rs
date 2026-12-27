@@ -168,7 +168,7 @@ pub enum DecisionKind {
     LeaveBreak,
     Pin,
     Unpin,
-    /// A big moment (scoring play or lead change) preempted the hysteresis.
+    /// A big moment (scoring play, lead change or other exciting play) preempted the hysteresis.
     BigMoment,
 }
 
@@ -244,6 +244,7 @@ pub struct MomentHold {
 struct MomentState {
     seen_at: Millis,
     side: Side,
+    kind: moments::MomentKind,
     done: bool,
 }
 
@@ -1232,8 +1233,9 @@ impl Director {
         // The challenger the featured game is measured against (the dwell's switch pressure).
         let mut rival: Option<(u8, f32)> = best.as_ref().map(|b| (b.c.tile, b.challenger.total));
 
-        // Big moments first (ADR-011): a scoring play or lead change the feed reports
-        // cuts to its game before the delayed stream shows it, past the hysteresis.
+        // Big moments first (ADR-011, ez-048): a scoring play, lead change or other
+        // exciting play the feed reports cuts to its game before the delayed stream
+        // shows it, past the hysteresis.
         let mut moment_pending = None;
         let mut moment_cut = false;
         if self.featured.is_some() && featured_entry.is_some() {
@@ -1750,13 +1752,23 @@ impl Director {
         }
     }
 
-    /// Mark a moment (and its twin log entries) handled.
+    /// Mark a moment (and its twin log entries of the same kind) handled.
     fn finish_moment(&mut self, m: &BigMoment) {
         for ((g, at), st) in self.moments.iter_mut() {
-            if g == &m.game_id && st.side == m.side && at.abs_diff(m.at) <= moments::SAME_MOMENT_MS
+            if g == &m.game_id
+                && st.side == m.side
+                && st.kind == m.kind
+                && at.abs_diff(m.at) <= moments::SAME_MOMENT_MS
             {
                 st.done = true;
             }
+        }
+    }
+
+    /// Mark only this non-preempting play handled. A later touchdown on the same side stays live.
+    fn skip_moment(&mut self, m: &BigMoment) {
+        if let Some(st) = self.moments.get_mut(&(m.game_id.clone(), m.at)) {
+            st.done = true;
         }
     }
 
@@ -1855,12 +1867,14 @@ impl Director {
                         .find(|((g, at), st)| {
                             g == &m.game_id
                                 && st.side == m.side
+                                && st.kind == m.kind
                                 && at.abs_diff(m.at) <= moments::SAME_MOMENT_MS
                         })
                         .map(|(_, st)| *st);
                     let st = twin.unwrap_or(MomentState {
                         seen_at: now,
                         side: m.side,
+                        kind: m.kind,
                         done: false,
                     });
                     self.moments.insert(key.clone(), st);
@@ -1902,6 +1916,12 @@ impl Director {
                 self.extend_hold(tile, until, &d.m, d.air_at);
                 self.finish_moment(&d.m);
                 self.record_moment(&d, tile, MomentOutcome::Held);
+            } else if !d.m.preempts() {
+                // A mid-game interception or other non-decisive exciting play stays a label
+                // and a hold. It does not pull the feature off another game (ez-048).
+                if now >= d.cut_at {
+                    self.skip_moment(&d.m);
+                }
             } else if now >= d.air_at.saturating_add(bm.late_window_ms) {
                 self.finish_moment(&d.m);
                 self.record_moment(&d, tile, MomentOutcome::Missed);

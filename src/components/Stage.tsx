@@ -250,6 +250,7 @@ export function Stage(p: Props) {
     onFindAnother: p.onFindAnother,
     onKeep: p.onKeep,
     onPlaybackFailed: p.onPlaybackFailed,
+    onStreamFrozen: p.onStreamFrozen,
     onMakeMain: p.onMakeMain,
     onSwap: p.onSwap,
   });

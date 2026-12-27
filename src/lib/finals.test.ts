@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { countdownLabel, FINAL_AUTO_CLOSE_MS, lastMinuteLine, remaining, spokenCountdown } from './finals';
 
 describe('finals', () => {
-  it('pins the five-minute close next to the Rust bound', () => {
+  it('pins the one-minute close next to the Rust bound', () => {
     // director/config.rs FinalsConfig::AUTO_CLOSE.default
-    expect(FINAL_AUTO_CLOSE_MS).toBe(300_000);
-    expect(remaining(1_000, 1_000 + FINAL_AUTO_CLOSE_MS)).toBe(300_000);
-    expect(remaining(400_000, 300_000)).toBe(0);
+    expect(FINAL_AUTO_CLOSE_MS).toBe(60_000);
+    expect(remaining(1_000, 1_000 + FINAL_AUTO_CLOSE_MS)).toBe(60_000);
+    expect(remaining(400_000, 60_000)).toBe(0);
     expect(countdownLabel(252_000)).toBe('4:12');
   });
 

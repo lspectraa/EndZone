@@ -27,7 +27,7 @@ a highlight or replay counts for a bit more than half of live play. Garbage time
 to a tenth, and it stays there until the margin comes back. A new game has to beat the featured
 one by a clear margin, so the stage doesn't flicker.
 
-**Big moments cut in (ADR-011).** When a touchdown, field goal, goal, home run or lead-changing
+**Big moments cut in (ADR-011).** When a touchdown, field goal, interception, fumble, goal, home run or lead-changing
 basket happens in another game, the director cuts to it, timed so the cut lands about 10 s
 before the play reaches that stream (the score feed usually runs ahead of the video). It then
 holds that game for a while (15 s by default, longer while the stream shows the replay). Two

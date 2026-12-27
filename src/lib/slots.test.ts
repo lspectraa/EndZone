@@ -127,6 +127,77 @@ describe('named layouts', () => {
     expect(autoBoard([], null, [], 'grid')).toEqual({ layout: 'focus', order: [] });
   });
 
+  it('keeps Auto on 1 + n while a game is pinned', () => {
+    const on = (index: number, pinned = false) => ({
+      index,
+      source: {},
+      pinned,
+      brk: { state: 'live' as const, halftime: false },
+    });
+    expect(autoBoard([on(0, true), on(1)], 0, [], 'grid').layout).toBe('main3');
+    expect(autoBoard([on(0, true), on(1), on(2)], 0, [], 'grid').layout).toBe('main3');
+    expect(autoBoard([on(0, true), on(1), on(2), on(3)], 0, [], 'grid').layout).toBe('main3');
+    expect(autoBoard([on(0, true), on(1), on(2), on(3), on(4)], 0, [], 'grid').layout).toBe('main5');
+    expect(autoBoard([on(0, true)], 0, [], 'grid').layout).toBe('focus');
+    expect(autoBoard([on(0), on(1), on(2), on(3)], 0, [], 'grid').layout).toBe('quad');
+    expect(autoBoard([on(0, true), on(1)], 0, [], 'grid').order[0]).toBe(0);
+  });
+
+  it('uses the usual Auto shape while the pinned game is on a commercial or intermission', () => {
+    const on = (index: number) => ({
+      index,
+      source: {},
+      brk: { state: 'live' as const, halftime: false },
+    });
+    const held = (
+      index: number,
+      state: 'break' | 'halftime' | 'intermission',
+    ) => ({
+      index,
+      source: {},
+      pinned: true,
+      brk: { state, halftime: state === 'halftime' },
+    });
+    const live = [on(1), on(2), on(3), on(4)];
+    expect(autoBoard([held(0, 'break'), ...live], 1, [], 'grid').layout).toBe('quad');
+    expect(autoBoard([held(0, 'halftime'), ...live], 1, [], 'grid').layout).toBe('quad');
+    expect(autoBoard([held(0, 'intermission'), ...live], 1, [], 'grid').layout).toBe('quad');
+    expect(autoBoard([held(0, 'break'), ...live], 1, [], 'main_plus').layout).toBe('main3');
+    expect(
+      autoBoard([{ ...on(0), pinned: true }, on(1), on(2), on(3)], 0, [], 'grid').layout,
+    ).toBe('main3');
+    expect(
+      autoBoard(
+        [
+          {
+            index: 0,
+            source: {},
+            pinned: true,
+            breaksOff: true,
+            brk: { state: 'break', halftime: true },
+          },
+          ...live,
+        ],
+        1,
+        [],
+        'grid',
+      ).layout,
+    ).toBe('quad');
+    expect(
+      autoBoard(
+        [
+          { index: 0, source: {}, pinned: true, brk: { state: 'final', halftime: false } },
+          on(1),
+          on(2),
+          on(3),
+        ],
+        1,
+        [],
+        'grid',
+      ).layout,
+    ).toBe('quad');
+  });
+
   it('sizes Auto from games on, hides intermissions, and focuses a single game', () => {
     const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
     const ad = (index: number) => ({
@@ -270,6 +341,15 @@ describe('named layouts', () => {
     const left = row3[0]!.x - eight[0]!.x;
     const right = eight[2]!.x + eight[2]!.w - (row3[1]!.x + row3[1]!.w);
     expect(left).toBeCloseTo(right, 6);
+  });
+
+  it('centres a 16:9 group vertically when the stage is taller than the tiles (ez-044)', () => {
+    const { rects } = layoutGeometry('quad', 900, 900);
+    const top = Math.min(...rects.map((r) => r.y));
+    const bottom = Math.max(...rects.map((r) => r.y + r.h));
+    expect(top).toBeGreaterThan(1);
+    expect(top).toBeCloseTo(900 - bottom, 5);
+    expect(layoutGeometry('focus', 900, 900).rects[0]).toEqual({ x: 0, y: 0, w: 900, h: 900 });
   });
 });
 

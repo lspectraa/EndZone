@@ -83,7 +83,15 @@
 .m-stage {
   bottom: calc(var(--nav-s) + var(--dock-s) + var(--lane-s));
   z-index: 1;
-  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  /* Opaque, with the same floodlight wash as the desktop stage (ez-044). */
+  background:
+    linear-gradient(115deg, transparent 0 58%, var(--amber-soft) 58% 66%, transparent 66%),
+    radial-gradient(520px 300px at 10% -6%, var(--amber-soft), transparent 62%),
+    var(--grain),
+    var(--bg);
 }
 /* A page is see-through, so the dynamic background (ez-026) shows around and between its cards: the
    board's own, or the one picture of News and Settings. The multiview keeps playing under it, unseen, the way
@@ -1042,6 +1050,12 @@ button.m-mvbar-o::after {
   grid-template-columns: 1fr;
   gap: 2px;
   align-items: start;
+  /* Centre the wall itself. The stage stays top-aligned so a tall stack can scroll (ez-044). */
+  margin-block: auto;
+  flex-shrink: 0;
+}
+.m-stage > * {
+  flex-shrink: 0;
 }
 /* 1+3: the program, then the small games in one row, as many as there are (ez-033). Six columns, so
    one, two or three of them fill it. */

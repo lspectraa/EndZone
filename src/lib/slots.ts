@@ -134,9 +134,10 @@ export function layoutInfo(id: NamedLayout): LayoutInfo {
 /**
  * The layout used until the user picks one, sized for the games on. The core decides the shape
  * from the director's scores (`snap.autoStyle`, `director/auto_layout.rs`): `main_plus` when one
- * game leads the others by more than the switch margin, `grid` when they are close. One game is
- * Focus either way. Two games use the 4-tile layouts (1 + 3 or Quad); the spare slots take games
- * in commercial, else stay empty.
+ * game leads the others by more than the switch margin, `grid` when they are close. A pinned
+ * game that is still live keeps `main_plus` so Auto stays on 1 + n (ez-050). One game is Focus either way. Two
+ * games use the 4-tile layouts (1 + 3 or Quad); the spare slots take games in commercial, else
+ * stay empty.
  */
 export function autoLayout(count: number, style: AutoStyle = 'main_plus'): NamedLayout {
   if (count <= 1) return 'focus';
@@ -167,6 +168,29 @@ export interface AutoTile {
  * stream with commercial detection off, or a linear channel, is never in a commercial (core
  * `TileView::layout_state`); the engine already sends it live.
  */
+/** A pin forces 1 + n only while that game is live (ez-050). */
+export function pinHoldsMainPlus(tiles: readonly AutoTile[]): boolean {
+  const pin = tiles.find((t) => t.pinned && t.source != null);
+  if (!pin) return false;
+  // Halftime stays a break even when commercial detection is off.
+  if (
+    pin.brk.halftime ||
+    pin.brk.state === 'halftime' ||
+    pin.brk.state === 'intermission' ||
+    pin.brk.state === 'delay' ||
+    pin.brk.state === 'final'
+  ) {
+    return false;
+  }
+  if (
+    (pin.breaksOff === true || pin.linear === true) &&
+    (pin.brk.state === 'break' || pin.brk.state === 'likely_break')
+  ) {
+    return true;
+  }
+  return pin.brk.state !== 'break';
+}
+
 export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty' {
   if (t.source == null) return 'empty';
   if (
@@ -242,7 +266,8 @@ export function autoBoard(
   }
   const count = on.length > 0 ? on.length : commercial.length;
   if (count === 0) return { layout: 'focus', order: [] };
-  const layout = autoLayout(count, style);
+  // ADR-010 / ez-050: a live pinned game keeps Auto on 1 + n. See docs/adr/ADR-010-featured-game-algorithm.md
+  const layout = autoLayout(count, pinHoldsMainPlus(tiles) ? 'main_plus' : style);
   const spare = Math.max(0, layoutInfo(layout).tiles - (on.length > 0 ? on.length : 0));
   const sparePool = commercial.filter((i) => !on.includes(i));
   const pinIds = new Set(tiles.filter((t) => t.pinned).map((t) => t.index));
@@ -302,7 +327,7 @@ export interface Rect {
 /**
  * Slot rectangles for a stage of `width` × `height` px, slot 0 first (the main tile in the
  * 1 + N layouts). Focus fills the stage so the picture runs behind the control bar. Every
- * other slot is 16:9 and the group is centred.
+ * other slot is 16:9 and the group is centred in the stage, horizontally and vertically.
  */
 export function layoutGeometry(id: NamedLayout, width: number, height: number, gap = 8): { rects: Rect[] } {
   const W = Math.max(0, width);
@@ -375,6 +400,14 @@ export function layoutGeometry(id: NamedLayout, width: number, height: number, g
       for (let k = 0; k < 2; k++) put(x0 + (w + G) / 2 + k * (w + G), 2 * (h + G), w, h);
       break;
     }
+  }
+  // 16:9 slots are often shorter than the stage. Centre the group so leftover height
+  // sits equally above and below (ez-044). Focus already fills the stage.
+  if (id !== 'focus' && r.length > 0) {
+    let bottom = 0;
+    for (const rect of r) bottom = Math.max(bottom, rect.y + rect.h);
+    const dy = (H - bottom) / 2;
+    if (dy > 0.01) for (const rect of r) rect.y += dy;
   }
   return { rects: r };
 }

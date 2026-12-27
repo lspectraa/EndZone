@@ -366,8 +366,10 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
     expect(rule(phone, ".m-app[data-covered='1'] .m-stage").opacity).toBe('0');
     expect(rule(phone, ".m-app[data-covered='1']::before").display).toBe('none');
     const opaque = /^(#[0-9a-f]{6}|var\(--bg\))$/;
-    for (const surface of ['.m-chrome', '.m-pagedock', '.m-stage'])
+    for (const surface of ['.m-chrome', '.m-pagedock'])
       expect(rule(phone, surface).background, surface).toMatch(opaque);
+    // The stage stays opaque (`var(--bg)` under the wash) so a page never shows through a stream.
+    expect(rule(phone, '.m-stage').background).toContain('var(--bg)');
     const cards = ['.m-tv', '.m-grow', '.m-lnote', '.m-nlead', '.m-ncard', '.m-feedlist .feed-row'];
     const settings = [
       '.m-srccard',
@@ -492,7 +494,11 @@ describe('phone stylesheet: Multiview (ez-033)', () => {
   };
 
   it('its games play on an opaque stage, so the dynamic background never shows behind a stream', () => {
-    expect(rule(phone, '.m-stage').background).toBe('var(--bg)');
+    expect(rule(phone, '.m-stage').background).toContain('var(--bg)');
+    expect(rule(phone, '.m-stage')['justify-content']).toBe('flex-start');
+    expect(rule(phone, '.m-wall')['margin-block']).toBe('auto');
+    expect(rule(phone, '.m-wall')['flex-shrink']).toBe('0');
+    expect(rule(phone, '.m-stage > *')['flex-shrink']).toBe('0');
   });
 
   it('the four quick controls are 50 px high, 44 sideways, on an opaque bar', () => {

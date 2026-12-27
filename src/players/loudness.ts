@@ -1,0 +1,191 @@
+/**
+ * Loudness leveling for decoded streams (ez-043).
+ *
+ * hls.js plays through Media Source, whose blob URL is same-origin, so Web Audio can read it.
+ * A native HLS `<video src>` on a cross-origin host cannot be routed without CORS, and asking
+ * for CORS would break streams that do not send it. Those keep the element's own mute and volume.
+ *
+ * While the graph is active the element stays at full volume. The analyser hears the decoded
+ * stream, and the output gain alone applies the master volume.
+ */
+
+/** Target RMS the leveling gain aims for. Quiet streams rise; loud ones ease down. */
+export const LOUDNESS_TARGET_RMS = 0.12;
+/** How far the leveling gain may move from unity. */
+export const LOUDNESS_GAIN_MIN = 0.35;
+export const LOUDNESS_GAIN_MAX = 2.4;
+/** Time constant for the leveling gain, so a step does not zipper. */
+export const LOUDNESS_LEVEL_SMOOTH_S = 0.08;
+/** Ceiling of the post-compressor limiter, in dB. */
+export const LOUDNESS_LIMITER_THRESHOLD_DB = -1;
+const LEVEL_MS = 120;
+const RMS_FLOOR = 0.004;
+
+export interface LoudnessHandle {
+  readonly active: boolean;
+  setMuted(muted: boolean): void;
+  setVolume(volume: number): void;
+  destroy(): void;
+}
+
+const idle: LoudnessHandle = {
+  active: false,
+  setMuted() {},
+  setVolume() {},
+  destroy() {},
+};
+
+let shared: AudioContext | null = null;
+let resumeBound = false;
+
+function audioContext(): AudioContext | null {
+  const Ctor =
+    typeof AudioContext !== 'undefined'
+      ? AudioContext
+      : typeof window !== 'undefined'
+        ? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        : undefined;
+  if (!Ctor) return null;
+  if (!shared || shared.state === 'closed') shared = new Ctor();
+  return shared;
+}
+
+/** Drop the shared context so a later attach builds a fresh one. */
+export function resetLoudnessContext(): void {
+  shared = null;
+}
+
+/** Resume the shared context after a gesture, an unmute, or a return to the foreground. */
+export function resumeLoudnessContext(): void {
+  const ctx = shared;
+  if (!ctx || ctx.state !== 'suspended') return;
+  void ctx.resume().catch(() => undefined);
+}
+
+function bindResume(): void {
+  if (resumeBound || typeof window === 'undefined') return;
+  resumeBound = true;
+  const resume = () => resumeLoudnessContext();
+  window.addEventListener('pointerdown', resume);
+  window.addEventListener('keydown', resume);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') resume();
+  });
+}
+
+/** True when the media is same-origin (blob, mediastream, or this page) and Web Audio may tap it. */
+export function canRouteMediaElement(video: HTMLMediaElement, pageOrigin = location.origin): boolean {
+  const src = video.currentSrc || video.src;
+  if (!src) return false;
+  if (src.startsWith('blob:') || src.startsWith('mediastream:')) return true;
+  try {
+    return new URL(src, pageOrigin).origin === pageOrigin;
+  } catch {
+    return false;
+  }
+}
+
+/** Next leveling gain from a measured RMS, clamped so silence does not explode. */
+export function nextLoudnessGain(rms: number, current: number): number {
+  if (!Number.isFinite(rms) || rms < RMS_FLOOR) return current;
+  const wanted = LOUDNESS_TARGET_RMS / rms;
+  const blended = current * 0.82 + wanted * 0.18;
+  return Math.min(LOUDNESS_GAIN_MAX, Math.max(LOUDNESS_GAIN_MIN, blended));
+}
+
+function rmsOf(analyser: AnalyserNode, buf: Float32Array<ArrayBuffer>): number {
+  analyser.getFloatTimeDomainData(buf);
+  let sum = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const v = buf[i] ?? 0;
+    sum += v * v;
+  }
+  return Math.sqrt(sum / buf.length);
+}
+
+function limiter(ctx: AudioContext): DynamicsCompressorNode {
+  const node = ctx.createDynamicsCompressor();
+  node.threshold.value = LOUDNESS_LIMITER_THRESHOLD_DB;
+  node.knee.value = 0;
+  node.ratio.value = 20;
+  node.attack.value = 0.001;
+  node.release.value = 0.05;
+  return node;
+}
+
+/**
+ * Route `video` through a leveling gain, a compressor and a limiter. Returns an idle handle when
+ * Web Audio is missing, the source is cross-origin, or `createMediaElementSource` throws.
+ * Playback itself is left alone in that case.
+ */
+export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
+  if (!canRouteMediaElement(video)) return idle;
+  const ctx = audioContext();
+  if (!ctx) return idle;
+  let source: MediaElementAudioSourceNode;
+  try {
+    source = ctx.createMediaElementSource(video);
+  } catch {
+    return idle;
+  }
+  bindResume();
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.value = -24;
+  compressor.knee.value = 18;
+  compressor.ratio.value = 4;
+  compressor.attack.value = 0.003;
+  compressor.release.value = 0.25;
+  const level = ctx.createGain();
+  const ceiling = limiter(ctx);
+  const output = ctx.createGain();
+  // Level sits before the compressor and limiter so a boost cannot clip the destination.
+  source.connect(analyser);
+  analyser.connect(level);
+  level.connect(compressor);
+  compressor.connect(ceiling);
+  ceiling.connect(output);
+  output.connect(ctx.destination);
+  resumeLoudnessContext();
+
+  const samples = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
+  let gain = 1;
+  let muted = video.muted;
+  let volume = 1;
+  const apply = () => {
+    output.gain.value = muted ? 0 : volume;
+  };
+  apply();
+  const timer = window.setInterval(() => {
+    if (muted) return;
+    gain = nextLoudnessGain(rmsOf(analyser, samples), gain);
+    level.gain.setTargetAtTime(gain, ctx.currentTime, LOUDNESS_LEVEL_SMOOTH_S);
+  }, LEVEL_MS);
+
+  return {
+    active: true,
+    setMuted(next) {
+      muted = next;
+      if (!next) resumeLoudnessContext();
+      apply();
+    },
+    setVolume(next) {
+      volume = Number.isFinite(next) ? Math.min(1, Math.max(0, next)) : 1;
+      apply();
+    },
+    destroy() {
+      window.clearInterval(timer);
+      try {
+        source.disconnect();
+        analyser.disconnect();
+        level.disconnect();
+        compressor.disconnect();
+        ceiling.disconnect();
+        output.disconnect();
+      } catch {
+        // The graph may already be gone with the element.
+      }
+    },
+  };
+}

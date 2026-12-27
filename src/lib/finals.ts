@@ -1,5 +1,5 @@
 /** Same number as `FinalsConfig::AUTO_CLOSE.default` in `director/config.rs`. */
-export const FINAL_AUTO_CLOSE_MS = 300_000;
+export const FINAL_AUTO_CLOSE_MS = 60_000;
 
 /** Milliseconds left on a final's countdown. Never negative. */
 export function remaining(now: number, closesAt: number): number {

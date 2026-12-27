@@ -970,7 +970,7 @@ function useSections({
           <Box title="Big-moment hold" aside="stay after a score airs · 0–120 s">
             <TimingMeter spec={BIG_MOMENT_HOLD_METER} stored={s.bigMomentHoldMs} onSave={save} />
             <p className="hint">
-              After a touchdown, goal or home run reaches the stream, the director stays this long before it
+              After a touchdown, interception, fumble, goal or home run reaches the stream, the director stays this long before it
               cuts away again. A stronger moment elsewhere still cuts in.
             </p>
           </Box>
