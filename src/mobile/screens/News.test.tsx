@@ -371,6 +371,20 @@ describe('mobile News, the redesign (ez-033)', () => {
     expect(props.onPlayClip).toHaveBeenCalledWith('two');
   });
 
+  it('filters News clips to My teams from the linked game', async () => {
+    const { user } = open({
+      games: [game('g1'), game('g2', { away: { id: 'eru', abbr: 'ERU', name: 'Ember Ridge', color: '#e05a7a', rank: null }, home: { id: 'lks', abbr: 'LKS', name: 'Lakeshire', color: '#5aa0e0', rank: null } })],
+      favorites: [{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' }],
+      clips: [clip('one', { gameId: 'g1', title: 'Coldwater Tech highlights' }), clip('two', { gameId: 'g2' })],
+    });
+    await screen.findByRole('button', { name: 'See all clips' });
+    await user.click(
+      within(screen.getByRole('group', { name: 'Clip filters' })).getByRole('button', { name: 'My teams' }),
+    );
+    expect(screen.getByRole('button', { name: /Coldwater Tech highlights/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Play clip: Clip two/ })).toBeNull();
+  });
+
   it('without clips there is no Clips chip, and the first day is not parted', async () => {
     open({ clips: [], strip: 'hidden' });
     await screen.findByText('Story B');
@@ -391,6 +405,7 @@ describe('mobile News, the redesign (ez-033)', () => {
     expect(chip('Clips')).toHaveAttribute('aria-pressed', 'true');
     const list = screen.getByRole('region', { name: /Clips/ });
     expect(within(list).getAllByRole('button', { name: /^Play clip/ })).toHaveLength(2);
+    expect(within(list).getByRole('group', { name: 'Clip filters' })).toBeInTheDocument();
     expect(list).toHaveTextContent('2 clips');
     expect(screen.queryByText('Story B')).toBeNull();
     // Sport, publisher and team are about stories.

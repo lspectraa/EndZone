@@ -7,6 +7,8 @@ import {
   groupGames,
   heroPool,
   isFavoriteGame,
+  matchesGameSearch,
+  searchGames,
   slate,
   statusCounts,
   withStatus,
@@ -93,5 +95,34 @@ describe('live slate', () => {
   it('conference chips follow the feed, with All, Top 25 and Mine', () => {
     expect(confChips(board, 'all')).toEqual(['all', 'top25', 'Lakes', 'Ridge', 'mine']);
     expect(confChips([game('plain')], 'cfb')).toEqual(['all', 'top25', 'mine']);
+  });
+});
+
+describe('live game search', () => {
+  const bowl = game('bowl', {
+    status: 'scheduled',
+    note: 'Rose Bowl',
+    league: 'NCAA Football',
+    away: { id: 'cwt', abbr: 'CWT', name: 'Coldwater Tech', color: '#36b3a8', rank: 9, shortName: 'Coldwater' },
+  });
+  const nfl = game('nfl', { sport: 'pro_football', league: 'NFL', status: 'final' });
+  const card = ufcCard('round');
+
+  it('matches team name, school, abbreviation, league, sport, and event words', () => {
+    expect(matchesGameSearch(bowl, 'Coldwater')).toBe(true);
+    expect(matchesGameSearch(bowl, 'CWT')).toBe(true);
+    expect(matchesGameSearch(bowl, 'Ironwood')).toBe(true);
+    expect(matchesGameSearch(bowl, 'bowl')).toBe(true);
+    expect(matchesGameSearch(nfl, 'NFL')).toBe(true);
+    expect(matchesGameSearch(card, 'UFC')).toBe(true);
+    expect(matchesGameSearch(bowl, 'hockey')).toBe(false);
+  });
+
+  it('keeps live, upcoming, final games and fight cards that match, and drops the rest', () => {
+    const slateNow = [bowl, nfl, card, game('live')];
+    expect(searchGames(slateNow, 'Coldwater').map((g) => g.id)).toEqual(['bowl', 'nfl', 'live']);
+    expect(searchGames(slateNow, 'UFC').map((g) => g.id)).toEqual([card.id]);
+    expect(searchGames(slateNow, '  ')).toHaveLength(4);
+    expect(searchGames(slateNow, 'zzzz')).toEqual([]);
   });
 });

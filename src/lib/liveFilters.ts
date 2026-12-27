@@ -3,7 +3,7 @@ import { showsOnBoard, boardFor } from './boards';
 import type { FavoriteTeam } from './favorites';
 import { starTeams } from './fightCard';
 import { STATUS_CHIP_FILTERS_HERO } from './liveConfig';
-import { tabFor, type SportTab } from './sportTabs';
+import { gameLeagueName, sportTabName, tabFor, type SportTab } from './sportTabs';
 
 export type GameFilter = 'all' | 'live' | 'later' | 'final' | 'fav';
 
@@ -154,4 +154,57 @@ export function heroPool(
 
 export function hasConference(g: GameView): boolean {
   return conferenceOf(g) != null;
+}
+
+/** Live search copy (ez-062). */
+export const LIVE_SEARCH = {
+  label: 'Search games',
+  placeholder: 'Team, league, or event',
+  empty: 'No games match that search.',
+  clear: 'Clear search',
+} as const;
+
+function searchHaystack(g: GameView): string {
+  const parts: string[] = [
+    g.away.name,
+    g.home.name,
+    g.away.abbr,
+    g.home.abbr,
+    g.away.shortName ?? '',
+    g.home.shortName ?? '',
+    g.league ?? '',
+    gameLeagueName(g),
+    sportTabName(tabFor(g)),
+    g.sport ?? '',
+    g.note ?? '',
+    ...(g.broadcasts ?? []),
+  ];
+  if (g.fightCard) {
+    parts.push(g.fightCard.name, g.fightCard.shortName, g.fightCard.promotion, g.fightCard.venue ?? '');
+    for (const bout of g.fightCard.bouts) {
+      for (const fighter of bout.fighters) {
+        parts.push(fighter.name, fighter.lastName);
+      }
+    }
+  } else {
+    for (const team of starTeams(g)) parts.push(team.name, team.abbr);
+  }
+  return parts.join(' ').toLowerCase();
+}
+
+/** Every word of the query appears in the game's names, league, sport, or event note. */
+export function matchesGameSearch(g: GameView, query: string): boolean {
+  const tokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  const hay = searchHaystack(g);
+  return tokens.every((token) => hay.includes(token));
+}
+
+export function searchGames(games: readonly GameView[], query: string): GameView[] {
+  if (!query.trim()) return [...games];
+  return games.filter((g) => matchesGameSearch(g, query));
 }

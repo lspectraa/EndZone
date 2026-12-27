@@ -1543,6 +1543,22 @@
 }
 
 /* ----- Live page: sticky filters, sections, channel grid ----- */
+.live-search {
+  display: block;
+  margin: 0 0 12px;
+}
+.live-search input {
+  width: min(420px, 100%);
+  font: 600 15px/1.3 var(--f-ui);
+  color: var(--ink);
+  background: var(--field);
+  border: 1px solid var(--line-2);
+  padding: 8px 12px;
+}
+.live-search input:focus {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
 .fbar {
   position: sticky;
   top: -22px;

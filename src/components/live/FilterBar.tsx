@@ -4,10 +4,11 @@ import type { LiveFilters } from '../../lib/liveFilters';
 import { RECOMMENDED_TODAY } from '../../lib/liveConfig';
 import type { LeagueChip } from '../../lib/sportTabs';
 
+const JUMP_TEAMS = 'sec-teams';
 const JUMP_TODAY = 'sec-today';
 const JUMP_CLIPS = 'sec-clips';
 const JUMPS: { id: string; label: string }[] = [
-  { id: 'sec-teams', label: 'Your teams' },
+  { id: JUMP_TEAMS, label: 'Your teams' },
   { id: JUMP_TODAY, label: RECOMMENDED_TODAY.title },
   { id: JUMP_CLIPS, label: CLIP_TEXT.title },
   { id: 'sec-games', label: 'All games' },
@@ -36,6 +37,7 @@ export function FilterBar({
   conferences,
   today = false,
   clips = false,
+  teams = true,
   onChange,
   onJump,
 }: {
@@ -50,6 +52,8 @@ export function FilterBar({
   today?: boolean;
   /** The Clips section is on the page. */
   clips?: boolean;
+  /** Your teams is on the page. */
+  teams?: boolean;
   onChange: (next: LiveFilters) => void;
   onJump: (id: string) => void;
 }) {
@@ -108,7 +112,10 @@ export function FilterBar({
         ))}
       </div>
       <nav aria-label="Jump to a section">
-        {JUMPS.filter((j) => (today || j.id !== JUMP_TODAY) && (clips || j.id !== JUMP_CLIPS)).map((j) => (
+        {JUMPS.filter(
+          (j) =>
+            (teams || j.id !== JUMP_TEAMS) && (today || j.id !== JUMP_TODAY) && (clips || j.id !== JUMP_CLIPS),
+        ).map((j) => (
           <button key={j.id} type="button" onClick={() => onJump(j.id)}>
             {j.label}
           </button>

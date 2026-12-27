@@ -12,6 +12,9 @@ import { DAY_LIST_CAP, LIVE_SECTION_ORDER, RECOMMENDED_TODAY, type LiveSectionId
 import {
   confChips,
   heroPool,
+  isFavoriteGame,
+  LIVE_SEARCH,
+  searchGames,
   slate,
   statusCounts,
   statusOf,
@@ -47,6 +50,7 @@ import { FilterBar } from './live/FilterBar';
 import { GameSheet, type PageBar } from './live/GameSheet';
 import { GamesList, type GamesView } from './live/GamesList';
 import { LiveHead } from './live/LiveHead';
+import { LiveSearch } from './live/LiveSearch';
 import { OnMultiview } from './live/OnMultiview';
 import { Section } from './live/Section';
 import { YourTeams } from './live/YourTeams';
@@ -174,6 +178,7 @@ export function Home({
   const [picked, setPicked] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [sheet, setSheet] = useState<GameView | null>(null);
+  const [query, setQuery] = useState('');
   const barRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [barStuck, setBarStuck] = useState(false);
@@ -216,10 +221,11 @@ export function Home({
   const chips = leagueChips(games, now, (g) => statusOf(g) === 'live');
   const sport = tabs.includes(filters.sport) ? filters.sport : 'all';
   const active: LiveFilters = { ...filters, sport };
-  const base = slate(games, active, favorites, now);
+  const board = slate(games, active, favorites, now);
+  const base = searchGames(board, query);
   const counts = statusCounts(base);
   const listed = withStatus(base, active.status);
-  const pool = heroPool(games, active, favorites, now);
+  const pool = searchGames(heroPool(games, active, favorites, now), query);
   const playing = open.filter((t) => t.sourceId || t.label);
   const liveGames = withStatus(pool, 'live');
   // ADR-017: the core's order picks the lead. See docs/adrs/017-top-game-ranking.md.
@@ -235,7 +241,9 @@ export function Home({
   const extra = [summary.line2, soon > 0 ? `${soon} upcoming` : null]
     .filter((b): b is string => !!b)
     .join(' · ');
-  const narrowed = active.sport !== 'all' || active.conf !== 'all';
+  const searching = query.trim().length > 0;
+  const shownGames = searchGames(games, query);
+  const narrowed = active.sport !== 'all' || active.conf !== 'all' || searching;
   // Off-season strips are the unfiltered league list. Live / Final hide them too.
   const gamesFiltered = narrowed || active.status !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
@@ -351,7 +359,8 @@ export function Home({
           </button>
         </section>
       ) : null,
-    teams: (
+    teams:
+      searching && favorites.length > 0 && !shownGames.some((g) => isFavoriteGame(g, favorites)) ? null : (
       <Section
         key="teams"
         id="sec-teams"
@@ -364,7 +373,7 @@ export function Home({
       >
         <YourTeams
           favorites={favorites}
-          games={games}
+          games={shownGames}
           tiles={playing}
           pendingId={pendingId}
           selected={selected}
@@ -427,6 +436,8 @@ export function Home({
             now={newsAt ?? now}
             onPlay={(id) => onPlayClip?.(id)}
             onSettings={() => onClipSettings?.()}
+            favorites={favorites}
+            wallIds={playing.flatMap((t) => (t.gameId ? [t.gameId] : []))}
           />
         </Section>
       ),
@@ -466,7 +477,10 @@ export function Home({
           onOpen={setSheet}
           startAdds={startAdds}
           filtered={gamesFiltered}
-          onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
+          onClear={() => {
+            setQuery('');
+            writeView({ ...view, sport: 'all', status: 'all', conf: 'all' });
+          }}
         />
       </Section>
     ),
@@ -483,6 +497,7 @@ export function Home({
         mode={mode}
         animate={animateTitle}
       />
+      <LiveSearch query={query} onQuery={setQuery} />
       <FilterBar
         barRef={barRef}
         stuck={barStuck}
@@ -492,9 +507,18 @@ export function Home({
         conferences={confChips(sportBoard, sport)}
         today={todayLists.length > 0}
         clips={clipStrip !== 'hidden'}
+        teams={sections.teams != null}
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />
+      {searching && base.length === 0 ? (
+        <p className="empty-note" role="status">
+          {LIVE_SEARCH.empty}
+          <button type="button" className="fbtn sm" onClick={() => setQuery('')}>
+            {LIVE_SEARCH.clear}
+          </button>
+        </p>
+      ) : null}
       {hero ? (
         <div className="st-top" {...sceneAttrs(sceneOf(hero.game))}>
           <div className="feat-wrap rise d1">

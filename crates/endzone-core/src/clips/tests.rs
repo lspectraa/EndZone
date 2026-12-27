@@ -217,6 +217,20 @@ fn a_public_feed_becomes_clips_without_a_key() {
         Some("https://www.youtube.com/watch?v=full0000001")
     );
     assert_eq!(c.at, 1_794_657_600_000, "published, not updated");
+    assert_eq!(c.game_id, None, "the feed has no board yet");
+}
+
+#[test]
+fn a_feed_clip_links_to_todays_game() {
+    let mut clips = parse_feed(CHANNEL_FEED.as_bytes(), NOW).unwrap().clips;
+    let mut g = crate::model::test_support::game("g1");
+    g.home = crate::model::test_support::team("OMU", "Old Mill");
+    g.away = crate::model::test_support::team("LKS", "Lakeshire");
+    g.starts_at = Some(NOW);
+    g.status = crate::model::GameStatus::InProgress;
+    link_games(&mut clips, &[g], NOW);
+    assert_eq!(clips[0].game_id.as_deref(), Some("g1"));
+    assert!(clips[1].game_id.is_none());
 }
 
 #[test]
