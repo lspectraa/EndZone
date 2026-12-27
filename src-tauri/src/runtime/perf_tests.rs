@@ -143,77 +143,107 @@ fn events(_r: &mut Runtime, snap: &UiSnapshot) -> Vec<(&'static str, String)> {
     vec![("snapshot", serde_json::to_string(snap).unwrap())]
 }
 
+/// One run of the loop. `phone` sends what the phone UI sends first (four screens). Results are
+/// written under `EZ_PERF_OUT/<record>` for the page's harness.
+fn shell_loop(channels: usize, secs: u32, phone: bool, record: Option<&str>) {
+    let out = record
+        .and_then(|name| std::env::var_os("EZ_PERF_OUT").map(|dir| PathBuf::from(dir).join(name)));
+    let (mut r, dir) = saturday_app(&format!("loop{channels}{phone}"), channels);
+    if phone {
+        let set = Command::SetSlots {
+            capacity: 4,
+            unplayable: vec![],
+        };
+        assert!(r.command(NOW + 5, set).ok);
+        r.tick(NOW + 6);
+    }
+    let start = serde_json::to_string(&r.snapshot(NOW + 7)).unwrap();
+    let (mut jobs, mut tick, mut quiet, mut send, mut ingest) =
+        <(Cost, Cost, Cost, Cost, Cost)>::default();
+    let mut bytes = 0usize;
+    let mut sum = DIGEST_START;
+    let mut events_sent = String::new();
+    for s in 1..=secs {
+        let now = NOW + 1_000 * u64::from(s);
+        jobs.run(|| r.due_jobs(now));
+        let fresh = s % 15 == 0;
+        if fresh {
+            poll(&mut r, s / 15, now);
+            ingest.run(|| r.remap_if_needed(now));
+        }
+        let snap = if fresh { &mut tick } else { &mut quiet }.run(|| r.tick(now));
+        let sent = send.run(|| events(&mut r, &snap));
+        sum = digest(sum, &serde_json::to_string(&snap).unwrap());
+        for (name, body) in sent {
+            bytes += body.len();
+            if out.is_some() {
+                events_sent.push_str(&format!("{s}\t{name}\t{body}\n"));
+            }
+        }
+    }
+    let kind = if phone { "phone" } else { "desktop" };
+    println!(
+        "\n== {kind}, {channels} playlist channels, {GAMES} games, {secs} s, digest {sum:016x}"
+    );
+    jobs.line("due_jobs");
+    ingest.line("remap after a poll");
+    tick.line("tick with new boards");
+    quiet.line("tick, nothing new");
+    send.line("build the events");
+    let ms =
+        (jobs.total + tick.total + quiet.total + send.total + ingest.total).as_secs_f64() * 1e3;
+    println!(
+        "loop work {:.3} ms per second, events {:.1} KB per second",
+        ms / f64::from(secs),
+        bytes as f64 / 1024.0 / f64::from(secs)
+    );
+    let mut list = Cost::default();
+    let mut size = 0;
+    for _ in 0..20 {
+        size = list
+            .run(|| serde_json::to_string(&r.sources()).unwrap())
+            .len();
+    }
+    list.line("list_sources + JSON");
+    println!("list_sources {:.1} KB", size as f64 / 1024.0);
+    let mut page = Cost::default();
+    for i in 0..20 {
+        page.run(|| {
+            serde_json::to_string(&r.get_news(NOW + 90_000 + i, NewsQuery::default())).unwrap()
+        });
+    }
+    page.line("get_news + JSON");
+    if let Some(out) = out {
+        let news = serde_json::to_string(&r.get_news(NOW + 90_000, NewsQuery::default())).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        for (name, body) in [
+            ("start.json", start),
+            ("events.tsv", events_sent),
+            ("sources.json", serde_json::to_string(&r.sources()).unwrap()),
+            (
+                "settings.json",
+                serde_json::to_string(&r.settings()).unwrap(),
+            ),
+            ("news.json", news),
+        ] {
+            std::fs::write(out.join(name), body).unwrap();
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 #[ignore = "timing harness; run in release with --ignored --nocapture"]
 fn perf_shell_loop() {
-    let out = std::env::var_os("EZ_PERF_OUT").map(PathBuf::from);
-    for (channels, secs) in [(0usize, 60u32), (200, 60), (1000, 30)] {
-        let (mut r, dir) = saturday_app(&format!("loop{channels}"), channels);
-        let (mut jobs, mut tick, mut quiet, mut send, mut ingest) =
-            <(Cost, Cost, Cost, Cost, Cost)>::default();
-        let mut bytes = 0usize;
-        let mut sum = DIGEST_START;
-        let mut record = String::new();
-        for s in 1..=secs {
-            let now = NOW + 1_000 * u64::from(s);
-            jobs.run(|| r.due_jobs(now));
-            let fresh = s % 15 == 0;
-            if fresh {
-                poll(&mut r, s / 15, now);
-                ingest.run(|| r.remap_if_needed(now));
-            }
-            let snap = if fresh { &mut tick } else { &mut quiet }.run(|| r.tick(now));
-            let sent = send.run(|| events(&mut r, &snap));
-            sum = digest(sum, &serde_json::to_string(&snap).unwrap());
-            for (name, body) in sent {
-                bytes += body.len();
-                if channels == 200 {
-                    record.push_str(&format!("{s}\t{name}\t{body}\n"));
-                }
-            }
-        }
-        println!("\n== {channels} playlist channels, {GAMES} games, {secs} s, digest {sum:016x}");
-        jobs.line("due_jobs");
-        ingest.line("remap after a poll");
-        tick.line("tick with new boards");
-        quiet.line("tick, nothing new");
-        send.line("build the events");
-        let ms =
-            (jobs.total + tick.total + quiet.total + send.total + ingest.total).as_secs_f64() * 1e3;
-        println!(
-            "loop work {:.3} ms per second, events {:.1} KB per second",
-            ms / f64::from(secs),
-            bytes as f64 / 1024.0 / f64::from(secs)
-        );
-        let mut list = Cost::default();
-        let mut size = 0;
-        for _ in 0..20 {
-            size = list
-                .run(|| serde_json::to_string(&r.sources()).unwrap())
-                .len();
-        }
-        list.line("list_sources + JSON");
-        println!("list_sources {:.1} KB", size as f64 / 1024.0);
-        let mut page = Cost::default();
-        for i in 0..20 {
-            page.run(|| {
-                serde_json::to_string(&r.get_news(NOW + 90_000 + i, NewsQuery::default())).unwrap()
-            });
-        }
-        page.line("get_news + JSON");
-        if let (Some(out), 200) = (&out, channels) {
-            std::fs::create_dir_all(out).unwrap();
-            std::fs::write(out.join("events.tsv"), record).unwrap();
-            let sources = serde_json::to_string(&r.sources()).unwrap();
-            std::fs::write(out.join("sources.json"), sources).unwrap();
-            let settings = serde_json::to_string(&r.settings()).unwrap();
-            std::fs::write(out.join("settings.json"), settings).unwrap();
-            let news =
-                serde_json::to_string(&r.get_news(NOW + 90_000, NewsQuery::default())).unwrap();
-            std::fs::write(out.join("news.json"), news).unwrap();
-        }
-        let _ = std::fs::remove_dir_all(dir);
-    }
+    shell_loop(0, 60, false, None);
+    shell_loop(200, 60, false, Some("desktop"));
+    shell_loop(1000, 30, false, None);
+}
+
+#[test]
+#[ignore = "timing harness; run in release with --ignored --nocapture"]
+fn perf_shell_loop_phone() {
+    shell_loop(200, 60, true, Some("phone"));
 }
 
 /// One feed body: parse, sanitize, match every headline against the board and merge.
