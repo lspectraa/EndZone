@@ -10,6 +10,7 @@ pub mod check;
 pub mod detect;
 pub mod entries;
 pub mod lineup;
+pub mod match_book;
 pub mod matching;
 pub mod mpv;
 pub mod url;

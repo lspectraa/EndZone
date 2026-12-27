@@ -617,10 +617,9 @@ struct FoundChannel {
 fn channel_score(
     text: &str,
     game: &endzone_core::model::Game,
-    games: &[endzone_core::model::Game],
-) -> endzone_core::sources::matching::MatchRank {
+    slate: &endzone_core::sources::matching::Slate,
+) -> Option<endzone_core::sources::matching::MatchRank> {
     use endzone_core::model::{Source, SourceKind};
-    use endzone_core::sources::matching::{fits_game, match_rank, MatchRank};
     let source = Source {
         id: String::new(),
         label: text.to_string(),
@@ -631,10 +630,7 @@ fn channel_score(
         linear: false,
         breaks_off: false,
     };
-    if !fits_game(&source, game, games) {
-        return MatchRank { points: 0, tags: 0 };
-    }
-    match_rank(&source, game, games)
+    slate.fit_rank(&source, game)
 }
 
 /// Catalogs first. Stream lists are fetched one channel at a time by the caller,
@@ -644,6 +640,7 @@ fn rank_channels(
     game: &endzone_core::model::Game,
     games: &[endzone_core::model::Game],
 ) -> Result<Vec<(String, AddonChannel)>, String> {
+    let slate = endzone_core::sources::matching::Slate::new(games);
     let mut ranked = Vec::new();
     for (url, off) in urls {
         let Ok(channels) = addon_channels_for_game(url, off, game) else {
@@ -651,8 +648,7 @@ fn rank_channels(
         };
         for channel in channels {
             let blob = addon::channel_blob(&channel.name, &channel.description);
-            let score = channel_score(&blob, game, games);
-            if score.points >= 1 {
+            if let Some(score) = channel_score(&blob, game, &slate) {
                 ranked.push((score, url.clone(), channel));
             }
         }
@@ -1708,6 +1704,7 @@ fn search_addon_catalogs(
     games: &[endzone_core::model::Game],
     query: &str,
 ) -> Vec<FoundStream> {
+    let asked = endzone_core::sources::entries::CatalogQuery::new(games, query);
     let mut out = Vec::new();
     for addon in addons {
         let Ok(client) = AddonClient::from_manifest_url(&addon.address) else {
@@ -1745,14 +1742,7 @@ fn search_addon_catalogs(
                     continue;
                 }
                 let description = meta.description.clone().unwrap_or_default();
-                let Some((game_id, game, reason)) =
-                    endzone_core::sources::entries::catalog_query_hit(
-                        games,
-                        query,
-                        &meta.name,
-                        &description,
-                    )
-                else {
+                let Some((game_id, game, reason)) = asked.hit(&meta.name, &description) else {
                     continue;
                 };
                 let kind = if addon::is_listable_type(&meta.kind) {

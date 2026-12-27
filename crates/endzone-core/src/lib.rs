@@ -31,6 +31,12 @@ pub mod update;
 
 #[cfg(test)]
 mod perf_tests;
+// The fixtures under `tests/support` name this crate from outside; unit tests use them too.
+#[cfg(test)]
+extern crate self as endzone_core;
+#[cfg(test)]
+#[path = "../tests/support/titles.rs"]
+mod titles;
 
 /// Crate version, surfaced in the UI "about" line.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

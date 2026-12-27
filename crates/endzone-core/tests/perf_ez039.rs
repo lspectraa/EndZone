@@ -22,6 +22,7 @@ use endzone_core::model::{
 };
 use endzone_core::news::relevance::{Matcher, TeamDirectory};
 use endzone_core::news::{self, ItemFeed};
+use endzone_core::sources::match_book::MatchBook;
 use endzone_core::sources::{lineup, matching};
 use saturday::{digest, held, Cost, DIGEST_START};
 use std::collections::{BTreeMap, BTreeSet};
@@ -294,10 +295,21 @@ fn perf_matching() {
     let (mut rank, mut best, mut fits, mut stale, mut dupes, mut linear) =
         <(Cost, Cost, Cost, Cost, Cost, Cost)>::default();
     println!("\n{} games, {} titles", games.len(), sources.len());
+    let mut index = Cost::default();
+    for _ in 0..100 {
+        index.run(|| matching::Slate::new(games));
+    }
+    index.line("Slate::new");
 
+    let slate = matching::Slate::new(games);
     let ranks = rank.run(|| {
-        let of = |s| games.iter().map(move |g| matching::match_rank(s, g, games));
-        sources.iter().flat_map(of).collect::<Vec<_>>()
+        let mut all = vec![matching::MatchRank { points: 0, tags: 0 }; sources.len() * games.len()];
+        for (row, s) in all.chunks_mut(games.len()).zip(&sources) {
+            for (at, rank) in slate.ranks(&matching::Title::of(s)) {
+                row[at] = rank;
+            }
+        }
+        all
     });
     let named = ranks.iter().filter(|r| r.points > 0).count();
     rank.line("match_rank, every pair");
@@ -306,8 +318,9 @@ fn perf_matching() {
         digest(DIGEST_START, &format!("{ranks:?}"))
     );
     let picks: Vec<_> = best.run(|| {
-        let on = |g: &&Game| g.status == GameStatus::InProgress || g.card().is_some();
-        let one = |s| matching::best_matched(s, games.iter().filter(on), games);
+        let on = |g: &Game| g.status == GameStatus::InProgress || g.card().is_some();
+        let slate = matching::Slate::new(games);
+        let one = |s| slate.best(s, on);
         sources
             .iter()
             .map(|s| one(s).map(|g| g.id.as_str()))
@@ -319,7 +332,7 @@ fn perf_matching() {
         digest(DIGEST_START, &format!("{picks:?}"))
     );
     let fit: Vec<bool> = fits.run(|| {
-        let of = |s| games.iter().map(move |g| matching::fits_game(s, g, games));
+        let of = |s| games.iter().map(|g| slate.fits(s, g)).collect::<Vec<_>>();
         some.iter().flat_map(of).collect()
     });
     fits.line("fits_game, 300 titles");
@@ -328,7 +341,12 @@ fn perf_matching() {
         digest(DIGEST_START, &format!("{fit:?}"))
     );
     let keep = BTreeSet::from(["src-3".to_string(), "src-77".to_string()]);
-    let old = stale.run(|| matching::stale_addon_ids(&sources, &games, &keep));
+    let old = stale.run(|| {
+        let games: Vec<&Game> = games.iter().collect();
+        let mut book = MatchBook::default();
+        book.sync(&sources, &games);
+        book.stale_addon_ids(&sources, &games, &keep)
+    });
     stale.line("stale_addon_ids");
     println!(
         "    digest {:016x}",

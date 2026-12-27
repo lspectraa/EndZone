@@ -21,6 +21,8 @@ use endzone_core::sources::addon::{self, AcceptedStream, StreamTriage};
 use endzone_core::sources::entries::FallbackStep;
 #[cfg(test)]
 use endzone_core::sources::lineup::Channel;
+use endzone_core::sources::match_book::MatchBook;
+use endzone_core::sources::matching::FindGame;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
@@ -205,6 +207,8 @@ pub struct Runtime {
     logos: Option<Arc<LogoCache>>,
     /// News and clip pictures. `None` until a cache is attached, so cards have no image.
     news_images: Option<Arc<NewsImageCache>>,
+    /// Which games every saved stream names, kept between passes over the board.
+    matches: MatchBook,
     news_store: NewsStore,
     news_path: std::path::PathBuf,
     news_in_flight: BTreeSet<String>,
@@ -331,6 +335,7 @@ impl Runtime {
             tried_urls: BTreeMap::new(),
             logos: None,
             news_images: None,
+            matches: MatchBook::default(),
             news_store,
             news_path,
             news_in_flight: BTreeSet::new(),
@@ -436,9 +441,11 @@ impl Runtime {
                     t.delay_locked = e.delay_locked;
                 }
             }
-            let games: Vec<_> = engine.slate.games().cloned().collect();
-            let sources = self.stored.session.sources.sources.clone();
-            session::auto_map(&mut tiles, &sources, &games);
+            let games: Vec<_> = engine.slate.games().collect();
+            let (sources, book) = (&self.stored.session.sources.sources, &mut self.matches);
+            book.sync(sources, &games);
+            let find: FindGame = &|s, keep| book.best(s, &games, keep);
+            session::auto_map_with(&mut tiles, sources, &games, find);
             let tile_sources = self.stored.session.tile_sources();
             let previous: Vec<(u8, Option<String>)> = engine
                 .tiles
@@ -475,15 +482,15 @@ impl Runtime {
             self.refresh_tiles();
             return;
         }
-        let games = match &self.mode {
-            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
-            Mode::Demo { .. } => return,
-        };
         let Mode::Live { engine, .. } = &mut self.mode else {
             return;
         };
+        let games: Vec<_> = engine.slate.games().collect();
         let mut tiles = engine.tiles.clone();
-        session::auto_map(&mut tiles, &self.stored.session.sources.sources, &games);
+        let (sources, book) = (&self.stored.session.sources.sources, &mut self.matches);
+        book.sync(sources, &games);
+        let find: FindGame = &|s, keep| book.best(s, &games, keep);
+        session::auto_map_with(&mut tiles, sources, &games, find);
         if tiles != engine.tiles {
             let sources = self.stored.session.tile_sources();
             engine.set_tiles(tiles, sources);
@@ -493,13 +500,12 @@ impl Runtime {
     /// Drop duplicate streams, take period breaks off the grid, and put a stream back
     /// when the picture's clock says play has resumed.
     fn reconcile_board(&mut self, now: Millis) -> bool {
-        if self.is_demo() {
-            return false;
-        }
-        let games = match &self.mode {
-            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
+        let games: Vec<_> = match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().collect(),
             Mode::Demo { .. } => return false,
         };
+        let sources = &self.stored.session.sources.sources;
+        self.matches.sync(sources, &games);
         let mut changed = false;
         let keep: BTreeSet<String> = self
             .stored
@@ -508,21 +514,10 @@ impl Runtime {
             .iter()
             .filter_map(|t| t.source_id.clone())
             .collect();
-        let dupes = endzone_core::sources::matching::duplicate_source_ids(
-            &self.stored.session.sources.sources,
-            &keep,
-        );
-        for id in dupes {
-            self.watched.remove(&id);
-            self.stored.session.watched.remove(&id);
-            changed |= self.stored.session.remove_source(&id);
-        }
-        let stale = endzone_core::sources::matching::stale_addon_ids(
-            &self.stored.session.sources.sources,
-            &games,
-            &keep,
-        );
-        for id in stale {
+        // Whether a stream is stale does not depend on the others, so both lists come off together.
+        let dupes = self.matches.duplicate_source_ids(sources, &keep);
+        let stale = self.matches.stale_addon_ids(sources, &games, &keep);
+        for id in dupes.into_iter().chain(stale) {
             self.watched.remove(&id);
             self.stored.session.watched.remove(&id);
             changed |= self.stored.session.remove_source(&id);
@@ -530,7 +525,7 @@ impl Runtime {
         changed |= self.drop_unopened_finals();
         changed |= self.keep_one_copy();
         changed |= self.park_period_breaks(now);
-        changed |= self.place_idle_sources(&games, now);
+        changed |= self.place_idle_sources(now);
         if changed {
             let _ = self.store.save(&self.stored);
         }
@@ -654,15 +649,18 @@ impl Runtime {
     /// A second tile for a game already on the grid steps aside. The source stays saved
     /// so it can be tried if the one on screen fails.
     fn keep_one_copy(&mut self) -> bool {
-        let games = match &self.mode {
-            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
+        let games: Vec<_> = match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().collect(),
             Mode::Demo { .. } => return false,
         };
+        let sources = &self.stored.session.sources.sources;
+        self.matches.sync(sources, &games);
         let extra = endzone_core::sources::matching::extra_tiles_for_same_game(
             &self.stored.session.tiles,
-            &self.stored.session.sources.sources,
+            sources,
             &games,
             &self.watched,
+            &|s, keep| self.matches.best(s, &games, keep),
         );
         let mut changed = false;
         for index in extra {
@@ -734,65 +732,63 @@ impl Runtime {
 
     /// Saved sources open on a free tile when the stream's clock says the game is in progress.
     /// One source per game.
-    fn place_idle_sources(&mut self, games: &[endzone_core::model::Game], now: Millis) -> bool {
-        let playing: Vec<_> = games
-            .iter()
-            .filter(|g| self.on_the_stream(g, now) == endzone_core::model::GameStatus::InProgress)
-            .cloned()
-            .collect();
-        if playing.is_empty() {
+    fn place_idle_sources(&mut self, now: Millis) -> bool {
+        let session = &self.stored.session;
+        let full = session.tiles.len() >= endzone_core::sources::MAX_TILES
+            && session.tiles.iter().all(|t| t.source_id.is_some());
+        if full {
             return false;
         }
-        let assigned: std::collections::BTreeSet<String> = self
-            .stored
-            .session
+        let Mode::Live { engine, .. } = &self.mode else {
+            return false;
+        };
+        let games: Vec<_> = engine.slate.games().collect();
+        let on = |g: &&endzone_core::model::Game| {
+            self.on_the_stream(g, now) == endzone_core::model::GameStatus::InProgress
+        };
+        let playing: Vec<bool> = games.iter().map(on).collect();
+        if !playing.contains(&true) {
+            return false;
+        }
+        let list = &session.sources;
+        self.matches.sync(&list.sources, &games);
+        let best = |at: usize, s| self.matches.best_at(at, s, &games, |i, _| playing[i]);
+        let assigned: BTreeSet<&str> = session
             .tiles
             .iter()
-            .filter_map(|t| t.source_id.clone())
+            .filter_map(|t| t.source_id.as_deref())
             .collect();
-        let mut taken: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for t in &self.stored.session.tiles {
-            let Some(id) = t.source_id.as_deref() else {
+        // The game each stream would open for, and the games that already have one on a tile.
+        let mut idle: HashMap<&str, &str> = HashMap::new();
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        for (at, s) in list.sources.iter().enumerate() {
+            let on_tile = assigned.contains(s.id.as_str());
+            if !on_tile && s.origin == "Add-on manifest" {
                 continue;
-            };
-            let Some(src) = self
-                .stored
-                .session
-                .sources
-                .sources
-                .iter()
-                .find(|s| s.id == id)
-            else {
-                continue;
-            };
-            if let Some(g) =
-                endzone_core::sources::matching::best_matched(src, playing.iter(), games)
-            {
-                taken.insert(g.id.clone());
+            }
+            match best(at, s) {
+                Some(g) if on_tile => _ = taken.insert(g.id.clone()),
+                Some(g) => _ = idle.insert(&s.id, &g.id),
+                None => {}
             }
         }
         // Pinned streams first, then the user's ranking. Paused sources and hidden channels
         // never open by themselves.
-        let list = &self.stored.session.sources;
-        let mut picks: Vec<(String, String)> = playing
-            .iter()
-            .filter_map(|g| {
+        let on_now = games.iter().zip(&playing).filter(|(_, on)| **on);
+        let mut picks: Vec<(String, String)> = on_now
+            .filter_map(|(g, _)| {
                 let pin = list.pin_for(&g.id)?;
                 (list.usable(pin) && !assigned.contains(pin))
                     .then(|| (pin.to_string(), g.id.clone()))
             })
             .collect();
-        picks.extend(
-            list.ranked_usable()
-                .into_iter()
-                .filter(|s| s.origin != "Add-on manifest")
-                .filter(|s| !assigned.contains(&s.id))
-                .filter_map(|s| {
-                    let g =
-                        endzone_core::sources::matching::best_matched(s, playing.iter(), games)?;
-                    Some((s.id.clone(), g.id.clone()))
-                }),
-        );
+        idle.retain(|_, game| !taken.contains(*game));
+        if !idle.is_empty() {
+            let ranked = list.ranked_usable().into_iter();
+            picks.extend(
+                ranked.filter_map(|s| Some((s.id.clone(), idle.get(s.id.as_str())?.to_string()))),
+            );
+        }
         let mut placed = false;
         for (id, game_id) in picks {
             if !taken.insert(game_id.clone()) {
@@ -1162,18 +1158,14 @@ impl Runtime {
             }
         }
         // Best match wins; between equal matches, the higher-ranked source.
+        let slate = endzone_core::sources::matching::Slate::new(games);
         list.ranked_usable()
             .into_iter()
             .enumerate()
             .filter(|(_, s)| !busy.contains(s.id.as_str()))
-            .filter(|(_, s)| endzone_core::sources::matching::fits_game(s, game, games))
-            .max_by_key(|(i, s)| {
-                (
-                    endzone_core::sources::matching::match_rank(s, game, games),
-                    std::cmp::Reverse(*i),
-                )
-            })
-            .map(|(_, s)| s.id.clone())
+            .filter_map(|(i, s)| Some((slate.fit_rank(s, game)?, std::cmp::Reverse(i), s)))
+            .max_by_key(|(rank, i, _)| (*rank, *i))
+            .map(|(_, _, s)| s.id.clone())
     }
 
     /// Put a saved source on a free tile. A source already on a tile stays there.
@@ -2126,6 +2118,7 @@ impl Runtime {
         let hint = source.broadcast_hint.clone().filter(|h| !h.is_empty())?;
         let kind = source.kind.clone();
         let game = game_id.and_then(|id| games.iter().find(|g| g.id == id));
+        let slate = endzone_core::sources::matching::Slate::new(games);
         self.stored
             .session
             .sources
@@ -2138,7 +2131,7 @@ impl Runtime {
                     && s.broadcast_hint.as_deref() == Some(hint.as_str())
                     && s.kind != kind
                     && game.is_some_and(|g| {
-                        endzone_core::sources::matching::fits_game(s, g, games)
+                        slate.fits(s, g)
                             || self.stored.session.tiles.iter().any(|t| {
                                 t.source_id.as_deref() == Some(s.id.as_str())
                                     && t.game_id.as_deref() == Some(g.id.as_str())
