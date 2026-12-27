@@ -71,11 +71,71 @@ describe('GameThumb', () => {
     };
     const [away, home] = at(true);
     const [mid] = at();
-    // Mirrored about the middle, level, and out of the way of the scores and the clock.
+    // Mirrored about the middle, level, and out of the way of the badges, the scores and the clock.
     expect(away!.left + home!.left).toBe(100);
     expect(away!.left).toBeLessThan(mid!.left);
     expect(away!.top).toBe(home!.top);
     expect(away!.width).toBeLessThan(mid!.width);
+    // ez-053: 30px on the 164px card, centred at 61% of its height.
+    expect((away!.width / 100) * 164).toBeCloseTo(30, 1);
+    expect(away!.top).toBe('61%');
+    expect(at(true)[0]!.width).toBe(home!.width);
+  });
+
+  describe('for a championship and a starred team (ez-053)', () => {
+    /** What is drawn, from the back to the front. */
+    const layers = (over: Partial<ThumbRequest>) => {
+      const { container } = render(<GameThumb paint={paint(over)} />);
+      const all = '[data-bloom], [data-motif], [data-foil], [data-watermark], [data-seam]';
+      const order = [...container.querySelectorAll<SVGElement>(all)].map((e) => {
+        const { bloom, motif, foil, watermark, seam } = e.dataset;
+        return bloom ? `bloom ${bloom}` : motif ? 'motif' : watermark ? 'trophy' : (foil ?? `seam ${seam}`);
+      });
+      const rings = [...container.querySelectorAll('.mk.is-fav')].map((e) => e.getAttribute('data-team'));
+      return { order, rings, container };
+    };
+
+    it('leaves a regular game its two stripes and no gold', () => {
+      expect(layers({})).toMatchObject({ order: ['motif', 'seam away', 'seam home'], rings: [] });
+    });
+
+    it('puts rays, the trophy and the foil ribbon over the motif, in place of the stripes', () => {
+      const { order, container } = layers({ champLabel: 'NATIONAL TITLE' });
+      expect(order).toEqual(['motif', 'rays', 'trophy', 'ribbon', 'hairline', 'hairline']);
+      expect(container.querySelector('[data-watermark]')).toHaveAttribute(
+        'data-watermark',
+        'champ-watermark-football',
+      );
+      const ribbon = container.querySelector('[data-foil="ribbon"]')!;
+      const [left, right] = ribbon.getAttribute('points')!.split(' ').map(parseFloat) as [number, number];
+      expect(right - left).toBeCloseTo(24);
+      expect(ribbon).toHaveAttribute('opacity', '0.92');
+      const stops = container.querySelectorAll(`${ribbon.getAttribute('fill')!.slice(4, -1)} stop`);
+      expect([...stops].map((s) => s.getAttribute('stop-color'))).toEqual([
+        '#fff0bc',
+        '#d89e3c',
+        '#ffe599',
+        '#9e6d20',
+      ]);
+    });
+
+    it.each([
+      ['away', ['bloom away'], ['CWT']],
+      ['home', ['bloom home'], ['IWS']],
+      ['both', ['bloom away', 'bloom home'], ['CWT', 'IWS']],
+    ] as const)('lights the starred side (%s) behind the motif and rings its mark', (fav, blooms, marks) => {
+      const { order, rings, container } = layers({ fav });
+      expect(order).toEqual([...blooms, 'motif', 'seam away', 'seam home']);
+      expect(rings).toEqual([...marks]);
+      for (const bloom of container.querySelectorAll('[data-bloom]'))
+        expect(container.querySelector(bloom.getAttribute('fill')!.slice(4, -1))).not.toBeNull();
+    });
+
+    it('stacks both, with no blur in the art', () => {
+      const { order, container } = layers({ fav: 'away', champLabel: 'FINALS' });
+      expect(order).toEqual(['bloom away', 'motif', 'rays', 'trophy', 'ribbon', 'hairline', 'hairline']);
+      expect(container.querySelector('filter, feGaussianBlur, [filter]')).toBeNull();
+    });
   });
 
   it('draws the art for a look and a monogram when there is no logo', () => {

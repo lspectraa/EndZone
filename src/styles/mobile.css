@@ -89,9 +89,7 @@
   /* Opaque, with the same floodlight wash as the desktop stage (ez-044). */
   background:
     linear-gradient(115deg, transparent 0 58%, var(--amber-soft) 58% 66%, transparent 66%),
-    radial-gradient(520px 300px at 10% -6%, var(--amber-soft), transparent 62%),
-    var(--grain),
-    var(--bg);
+    radial-gradient(520px 300px at 10% -6%, var(--amber-soft), transparent 62%), var(--grain), var(--bg);
 }
 /* A page is see-through, so the dynamic background (ez-026) shows around and between its cards: the
    board's own, or the one picture of News and Settings. The multiview keeps playing under it, unseen, the way
@@ -2610,6 +2608,20 @@ button.m-mvbar-o::after {
   height: 96px;
   clip-path: none;
 }
+/* A 16-character title tag (ez-053) stays whole beside "Live" on the narrowest cards: a row's, and the
+   grid's on a 360px phone. */
+.m-tv .mq-ov {
+  container: m-art / inline-size;
+}
+@container m-art (max-width: 160px) {
+  .m-tv .mq-top > .gt-champ {
+    --gt-size: 9px;
+    --gt-track: 0.03em;
+  }
+  .m-tv .mq-top:has(> .gt-champ) > .mq-pill {
+    padding-inline: 4px;
+  }
+}
 /* League, status and period on one line above the marks. The league gives way first, then a long
    period. */
 .m-tv .mq-top {
@@ -2653,25 +2665,25 @@ button.m-mvbar-o::after {
   background: var(--m-art-plate);
   color: var(--ink);
 }
-/* The scores stand under the marks at the two sides, the clock between them. */
+/* The scores stand beside the marks, level with them (GameThumb's `CORNER`), and the clock is under
+   them. The narrow face: a three-digit score fits between its mark and the middle. */
 .m-tv .mq-sc {
-  bottom: 4px;
-  min-width: 34px;
-  font: italic 800 30px/1 var(--f-head);
-  text-align: center;
+  top: 61%;
+  bottom: auto;
+  font: 800 26px/1 var(--f-disp);
   text-shadow:
     -1px -1px 0 var(--m-art-ink),
     1px -1px 0 var(--m-art-ink),
     -1px 1px 0 var(--m-art-ink),
     1px 1px 0 var(--m-art-ink),
     0 2px 6px var(--m-art-ink);
-  transform: none;
+  transform: translateY(-50%);
 }
 .m-tv .mq-sc.l {
-  left: 5px;
+  left: 25.5%;
 }
 .m-tv .mq-sc.r {
-  right: 5px;
+  right: 25.5%;
   left: auto;
 }
 /* An MMA card (ez-038): the round and the clock, over whose bout it is. */
@@ -2681,24 +2693,29 @@ button.m-mvbar-o::after {
   left: 6px;
   gap: 1px;
 }
+/* It is between the two marks. The line under it is under them, so it has the whole width. */
 .m-tv .mq-bout b {
-  font: italic 800 22px/1 var(--f-head);
+  margin-inline: 32px;
+  font: italic 800 20px/1 var(--f-head);
+  white-space: nowrap;
 }
-/* "Papadimitriou won" is longer than any clock, so it is in the narrow face. */
+/* "Papadimitriou won" is longer than any clock, so it is in the narrow face, on two lines. */
 .m-tv .mq-bout[data-over] b {
-  font: 800 18px/1 var(--f-disp);
+  font: 800 16px/1 var(--f-disp);
+  white-space: normal;
 }
 .m-tv .mq-bout span {
   font: 700 10.5px/1.25 var(--f-ui);
 }
 .mq-time {
   position: absolute;
-  bottom: 8px;
+  bottom: 4px;
   left: 50%;
   padding: 1px 5px;
   background: var(--m-art-plate);
   color: var(--ink);
   font: 700 10px/1.35 var(--f-num);
+  white-space: nowrap;
   transform: translateX(-50%);
 }
 .m-tv .mq-when {
@@ -3621,9 +3638,7 @@ button.m-mvbar-o::after {
 .m-app[data-landscape='1'] .m-tile:is(.bare, .r-bench, .r-grid[data-pos='10'], .r-grid[data-pos='30']) {
   --m-in-r: var(--m-right);
 }
-.m-app[data-landscape='1']
-  .m-tile
-  > :is(.m-bug, .m-pinb, .m-l3, .m-likely, .m-final, .m-finplate) {
+.m-app[data-landscape='1'] .m-tile > :is(.m-bug, .m-pinb, .m-l3, .m-likely, .m-final, .m-finplate) {
   margin-right: var(--m-in-r, 0px);
   margin-left: var(--m-in-l, 0px);
 }

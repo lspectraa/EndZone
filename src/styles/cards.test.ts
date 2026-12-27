@@ -49,6 +49,31 @@ describe('the cards’ stylesheet', () => {
     for (const entrance of ['.feat-wrap.rise', '.set-panel.in']) expect(rule?.selector).toContain(entrance);
   });
 
+  it('draws a starred card with the amber rim and glow, under the focus ring’s weight (ez-053)', () => {
+    const rim = cardRules.filter((r) => r.css.border === '2px solid var(--ez-fav)');
+    expect(rim).toHaveLength(1);
+    expect(rim[0]!.css['box-shadow']).toBe('var(--ez-fav-shadow)');
+    for (const card of ['.gc.marquee', '.m-tv', '.m-hero.billboard'])
+      expect(rim[0]!.selector).toContain(`${card}.is-fav`);
+    expect(rim[0]!.selector).toContain('.hero-card:has(.billboard.is-fav)');
+    // All of it is in `:where()`: anything more than the prefix would hide the controller's focus halo.
+    expect(rim[0]!.selector.slice(PREFIX.length).trim()).toMatch(/^:where\(.*\)$/);
+    // After the slab, or the slab's own rim would win.
+    expect(cardRules.indexOf(rim[0]!)).toBeGreaterThan(cardRules.indexOf(SLAB_RULES[0]!));
+  });
+
+  it('moves PICKED out of the corner the tag has', () => {
+    const rule = cardRules.find((r) =>
+      r.selector.endsWith(':where(.gc.marquee.is-picked:has(.mq-meta))::after'),
+    );
+    expect(rule?.css).toEqual({ top: 'auto', bottom: '0' });
+  });
+
+  it('never shrinks or wraps the tag and the pill', () => {
+    const rule = cardRules.find((r) => r.selector.endsWith(':where(.gt-champ, .gt-fav)'));
+    expect(rule?.css).toMatchObject({ flex: 'none', 'white-space': 'nowrap' });
+  });
+
   it('starts every rule with the prefix that outranks the sheets loaded after it', () => {
     for (const { selector } of cardRules) {
       expect(selector.startsWith(PREFIX), selector).toBe(true);

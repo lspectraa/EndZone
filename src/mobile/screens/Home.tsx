@@ -9,11 +9,12 @@ import { CardSummary } from '../../components/live/FightCard';
 import { MatchupSummary } from '../../components/live/MatchupSections';
 import { SituationBar } from '../../components/SituationBar';
 import { TeamLogo } from '../../components/TeamLogo';
+import { ChampTag, FavTag } from '../../components/live/GameTags';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
 import { pageScene, sceneAttrs, sceneOf } from '../../lib/backdrop';
 import { BACK, useBackLayer } from '../../lib/backStack';
 import { dayLists } from '../../lib/dayLists';
-import type { FavoriteTeam } from '../../lib/favorites';
+import { favoriteSides, type FavoriteTeam } from '../../lib/favorites';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { clipStrip } from '../../lib/clips';
 import { liveSummary } from '../../lib/hero';
@@ -186,9 +187,7 @@ export function Home({
   const [query, setQuery] = useState('');
   const searching = query.trim().length > 0;
   // Search narrows the hero too: a featured stream that does not match stays off the card (ez-062).
-  const hero = topEvent(
-    searching ? { ...snap, games: searchGames(snap.games, query), tiles: [] } : snap,
-  );
+  const hero = topEvent(searching ? { ...snap, games: searchGames(snap.games, query), tiles: [] } : snap);
   const ds = suppressNotice ? null : snap.dataStatus;
   // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
   const [view, setView] = useState(() => loadLiveView('cards', PHONE_VIEW_DEFAULTS));
@@ -551,7 +550,9 @@ function HeroCard({ g, c, detail }: { g: GameView; c: LiveCtx; detail: GameDetai
   const { away, home } = sidesNow(g);
   /** An MMA card has its round and clock where the score goes (ez-038). */
   const slot = cardSlot(g);
+  const fav = favoriteSides(g, c.favorites);
   const records = recordsNow(g) ?? (upcoming ? detail?.matchup?.records.map((r) => r?.overall) : undefined);
+  const starred = (side: 'away' | 'home') => fav === side || fav === 'both';
   const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
   return (
     <>
@@ -559,14 +560,14 @@ function HeroCard({ g, c, detail }: { g: GameView; c: LiveCtx; detail: GameDetai
         {kicker}
       </p>
       <article
-        className={`m-hero billboard sp-${themeFor(g.sport)}`}
+        className={`m-hero billboard sp-${themeFor(g.sport)}${fav !== 'none' ? ' is-fav' : ''}`}
         data-card-tone="primary"
         style={style}
         aria-label={`Featured: ${matchup(g)}`}
         {...sceneAttrs(sceneOf(g))}
       >
         <div className="bb-art">
-          <MarqueeArt game={g} width={PHONE_BOARD.w} height={PHONE_BOARD.h} chrome={false} />
+          <MarqueeArt game={g} art={PHONE_BOARD} favorites={c.favorites} chrome={false} />
         </div>
         <div className="bb-copy">
           <p className="m-hero-top">
@@ -576,6 +577,12 @@ function HeroCard({ g, c, detail }: { g: GameView; c: LiveCtx; detail: GameDetai
             <span className="m-htag league">{leagueDay(g)}</span>
             <span className={`m-htag st${live ? ' live' : ''}`}>{state}</span>
           </p>
+          {g.champLabel || fav !== 'none' ? (
+            <p className="m-hero-marks">
+              <FavTag sides={fav} />
+              {g.champLabel ? <ChampTag label={g.champLabel} /> : null}
+            </p>
+          ) : null}
           <button type="button" className="bb-match" onClick={() => c.a.onDetails(g)}>
             <span className="sr-only">Details for {matchup(g)}: </span>
             {g.fightCard ? (
@@ -587,7 +594,7 @@ function HeroCard({ g, c, detail }: { g: GameView; c: LiveCtx; detail: GameDetai
             )}
           </button>
           <div className="m-hero-mid">
-            <TeamLogo team={away} size={40} sticker />
+            <TeamLogo team={away} size={40} sticker className={starred('away') ? 'is-fav' : ''} />
             {start ? (
               <time className="bb-start" dateTime={new Date(g.startsAt ?? 0).toISOString()}>
                 {start.day ? <small>{start.day}</small> : null}
@@ -606,7 +613,7 @@ function HeroCard({ g, c, detail }: { g: GameView; c: LiveCtx; detail: GameDetai
                 <b>{hide ? '–' : g.homeScore}</b>
               </div>
             )}
-            <TeamLogo team={home} size={40} sticker />
+            <TeamLogo team={home} size={40} sticker className={starred('home') ? 'is-fav' : ''} />
           </div>
           <div className="m-hero-tags">
             {why && <span className="m-pill paper">{why}</span>}

@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { FavoriteTeam } from '../../lib/favorites';
 import { kickoffLabel } from '../../lib/format';
-import { game } from '../../test/fixtures';
+import { baseballGame, game } from '../../test/fixtures';
 import { ItemMenuHost } from '../ItemMenu';
 import { GameCard } from './GameCard';
 
-function card(g = game('g1'), col = 0, now?: number) {
+function card(g = game('g1'), col = 0, now?: number, favorites: FavoriteTeam[] = []) {
   return render(
     <ItemMenuHost>
       <ul>
@@ -16,7 +17,7 @@ function card(g = game('g1'), col = 0, now?: number) {
           tile={undefined}
           selected={false}
           pending={false}
-          favorites={[]}
+          favorites={favorites}
           onPlay={vi.fn()}
           onToggleSelect={vi.fn()}
           onGoWatch={vi.fn()}
@@ -116,6 +117,64 @@ describe('GameCard', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(cardFocus).toHaveBeenCalled();
     expect(document.activeElement).toBe(kebab);
+  });
+
+  describe('with a corner tag (ez-053)', () => {
+    const star = (id: string): FavoriteTeam => ({ id, sport: 'college_football', name: id, abbr: id });
+    const parts = (root: HTMLElement) => {
+      const words = (sel: string) => [...root.querySelectorAll(`${sel} > *`)].map((e) => e.textContent);
+      return { top: words('.mq-top'), under: words('.mq-meta') };
+    };
+
+    it('leaves a regular card as it was: league, status and clock on the art, no rim', () => {
+      const { container } = card(game('g1', { clockLabel: 'Q4 2:19' }));
+      expect(parts(container)).toEqual({ top: ['NCAA Football', 'Live', 'Q4 2:19'], under: [] });
+      expect(screen.getByRole('listitem')).not.toHaveClass('is-fav');
+    });
+
+    it('has the gold tag at the right for a championship, and the league and clock under the art', () => {
+      const g = game('g1', { champLabel: 'NATIONAL TITLE', clockLabel: 'Q4 2:19' });
+      const { container } = card(g);
+      expect(parts(container)).toEqual({
+        top: ['Live', 'NATIONAL TITLE'],
+        under: ['NCAA Football', 'Q4 2:19'],
+      });
+      expect(container.querySelector('.mq-top > .gt-champ')).not.toBeNull();
+      expect(screen.getByRole('listitem')).not.toHaveClass('is-fav');
+    });
+
+    it('has the pill there for a starred team, and the amber rim', () => {
+      const one = card(game('g1'), 0, undefined, [star('cwt')]);
+      expect(parts(one.container).top).toEqual(['Live', 'Your team']);
+      expect(screen.getByRole('listitem')).toHaveClass('is-fav');
+      one.unmount();
+      const two = card(game('g1'), 0, undefined, [star('cwt'), star('iws')]);
+      expect(parts(two.container).top).toEqual(['Live', '2 favorites']);
+      expect(two.container.querySelectorAll('.mk.is-fav')).toHaveLength(2);
+    });
+
+    it('gives the corner to the championship when it is both, and the pill goes beside the league', () => {
+      const { container } = card(
+        game('g1', { champLabel: 'FINAL FOUR', clockLabel: 'Q4 2:19' }),
+        0,
+        undefined,
+        [star('iws')],
+      );
+      expect(parts(container)).toEqual({
+        top: ['Live', 'FINAL FOUR'],
+        under: ['NCAA Football', 'Your team', 'Q4 2:19'],
+      });
+    });
+
+    it('still says a long final and which game of a doubleheader', () => {
+      const over = { status: 'final', period: 5, clockLabel: 'FINAL', champLabel: 'SUPER BOWL' } as const;
+      const long = card(game('g1', over));
+      expect(parts(long.container).under).toEqual(['NCAA Football', 'Final / OT']);
+      long.unmount();
+      const two = baseballGame('bb', { clockLabel: 'Bot 8th', champLabel: 'WORLD SERIES' });
+      const second = { ...two, baseball: { ...two.baseball!, doubleheaderGame: 2 } };
+      expect(parts(card(second).container).under.at(-1)).toBe('Game 2 · Bot 8th');
+    });
   });
 
   it('reads Tonight and the start time from the page clock', () => {

@@ -686,3 +686,23 @@ there is no player for one game. These came up while building, and Spectra has n
 | Where is Keep, now that messages are gone? | On the game the director put on, for 8 seconds |
 | Is the down and distance gone everywhere on the phone? | Only from the score on a game's picture. The featured game's card, the queue and the game page still have it. So do the desktop's games |
 | What about the switch Fill spare multiview tiles? | It is a desktop setting now. The phone has no headline lists to turn off |
+
+## Championship thumbnails: defaults to confirm (ez-053, 2026-12-27)
+
+Spectra locked Direction A, when a game gets the foil, and the words of the tags. These came up while building.
+
+| Question | Shipped default |
+|---|---|
+| Does a college conference title game get the foil? | No. The feed lists it as a regular-season game, and the foil is for the postseason |
+| Does a soccer cup final? | Not from the feed yet. Its season type is a number of its own, so the core can't tell it is a postseason |
+| Does a bowl game? | Only one whose headline names the national title. A semifinal has none |
+| Where is the desktop banner's score? | At the left, as before. The board drew the names and score at the right; the seam is at 0.41 all the same |
+| Where are the scores on the phone's card? | Beside the marks. The marks are lower now, and the scores were under them |
+| Where do the league and clock go on a card with a tag? | Under the art. There is no room for them beside the tag |
+| Which motif does softball have? | Its own four, and baseball's trophy. It has no games in the app |
+
+Open:
+
+- **Titles in MMA** are the reigning champion's bouts only, as in the ez-038 list above.
+- **Not seen with live data:** every headline in the tests is from a recorded board or written like one. The
+  first live check is the January playoffs.

@@ -1,7 +1,8 @@
 /**
- * The thumbnail asset kit in `src/assets/thumbs`: the 40 ez-011 SVGs plus the 24 ez-012 news
- * category glyphs and motifs (`news-cat-NN-<key>-glyph|motif`). White line art (sport colour
- * only in the hockey lines and the softball seams). Loaded as local URLs; nothing is fetched.
+ * The thumbnail asset kit in `src/assets/thumbs`: the 40 ez-011 SVGs, the 24 ez-012 news category
+ * glyphs and motifs (`news-cat-NN-<key>-glyph|motif`), and the 18 motifs and 6 championship watermarks
+ * of ez-053. White line art (sport colour only in the hockey lines and the softball seams), except the
+ * watermarks, which are gold. Loaded as local URLs; nothing is fetched.
  * No logos: team and league marks come from the data feeds at runtime.
  */
 
@@ -26,30 +27,45 @@ export const MOTIFS: Readonly<Record<string, readonly string[]>> = {
     'football-motif-02-perspective',
     'football-motif-03-endzone',
     'football-motif-04-hashfield',
+    'football-motif-05-endzone-chevrons',
+    'football-motif-06-midfield-arc-hashes',
+    'football-motif-07-goalpost',
   ],
   basketball: [
     'basketball-motif-01-centrecourt',
     'basketball-motif-02-key',
     'basketball-motif-03-arcs',
     'basketball-motif-04-hoop',
+    'basketball-motif-05-paint-key',
+    'basketball-motif-06-herringbone',
+    'basketball-motif-07-rim-net',
   ],
   baseball: [
     'baseball-motif-01-diamond',
     'baseball-motif-02-infield',
     'baseball-motif-03-seams',
     'baseball-motif-04-outfield',
+    'baseball-motif-05-infield-diamond',
+    'baseball-motif-06-stitch-seam',
+    'baseball-motif-07-outfield-wall',
   ],
   hockey: [
     'hockey-motif-01-rink',
     'hockey-motif-02-goalcrease',
     'hockey-motif-03-faceoff',
     'hockey-motif-04-boards',
+    'hockey-motif-05-faceoff-marks',
+    'hockey-motif-06-crease-goal',
+    'hockey-motif-07-skate-etchings',
   ],
   soccer: [
     'soccer-motif-01-pitch',
     'soccer-motif-02-penaltybox',
     'soccer-motif-03-ball',
     'soccer-motif-04-corner',
+    'soccer-motif-05-center-circle',
+    'soccer-motif-06-penalty-box',
+    'soccer-motif-07-net-hex',
   ],
   softball: [
     'softball-motif-01-diamond',
@@ -57,6 +73,18 @@ export const MOTIFS: Readonly<Record<string, readonly string[]>> = {
     'softball-motif-03-pitchcircle',
     'softball-motif-04-bat',
   ],
+  mma: ['mma-motif-01-octagon-mesh', 'mma-motif-02-spotlight-ring', 'mma-motif-03-canvas-tape'],
+};
+
+/** The trophy behind a championship game's seam (ez-053). Softball has baseball's until it gets its own. */
+export const WATERMARKS: Readonly<Record<string, string>> = {
+  football: 'champ-watermark-football',
+  basketball: 'champ-watermark-basketball',
+  baseball: 'champ-watermark-baseball',
+  hockey: 'champ-watermark-hockey',
+  soccer: 'champ-watermark-soccer',
+  softball: 'champ-watermark-baseball',
+  mma: 'champ-watermark-mma',
 };
 
 export const EQUIP: Readonly<Record<string, string>> = {

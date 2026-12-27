@@ -418,6 +418,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (`useCardsBatterySaver`, `html[data-battery-saver]`), when the system asks for reduced transparency, or
   with the class `reduced-transparency` on `<html>`. Nothing in the app sets that class yet, and the desktop has no
   battery signal. A game's page has its own scene behind its cards (the game page's `dynamicBackground`).
+- **Championship foil and starred teams on the thumbnails (ez-053, Direction A).** `championship.rs` in the
+  core decides which game is for a title, and `GameView.champ_label` (TS `champLabel`) is its tag, at most
+  16 characters: a postseason game whose board headline (`Game.note`) names a title round, or the fight card's
+  bout on screen when it is for a belt. A round the headline names is used as it is ("CONF FINAL",
+  "FINALS - GM 7"); else the sport's own word. No label, no gold: the UI decides nothing.
+  `favoriteSides` (`src/lib/favorites.ts`) says which of the two drawn sides are starred. `paintGame`
+  puts both in the art: gold and amber are in `src/lib/thumb/foil.ts`, the tag, the pill and the rim in the
+  `--ez-champ-*` and `--ez-fav*` tokens. A card with a tag has its league and clock under the art. A sport with
+  seven motifs has one for each of the six looks, and the first look shares the seventh (`motifIndex`).
 - **Add at game start (ez-020).** A scheduled game's sheet (desktop and phone) and its right-click
   menu (desktop) offer it while `WATCH_LATER_AUTO_ADD` is on. The rules are in
   `src/lib/addAtStart.ts`; `src/lib/useAddAtStart.ts` runs them on each snapshot, for `App` and

@@ -3,14 +3,17 @@
  * Memoised for the session. The SVG is rebuilt from this; it does not store pixels.
  */
 import type { GameView, Sport, Team } from '../../types';
+import { favoriteSides, type FavoriteSides, type FavoriteTeam } from '../favorites';
 import { sidesNow } from '../fightCard';
-import { EQUIP, MOTIFS, NEWS_MOTIFS, TEXTURES } from './assets';
+import { EQUIP, MOTIFS, NEWS_MOTIFS, TEXTURES, WATERMARKS } from './assets';
 import { thumbCacheKey, memoThumb } from './cache';
 import { resolveNews, resolvePair, type ResolvedSide, type ThumbSideIn } from './colors';
-import { fnv1a, lookAt, newsMotifIndex, baseLook, TEXTURE_OPACITY, type Look } from './looks';
+import { ribbon } from './foil';
+import { fnv1a, lookAt, motifIndex, newsMotifIndex, baseLook, TEXTURE_OPACITY, type Look } from './looks';
+import type { ArtBox } from './sizes';
 
 export type ThumbSport =
-  'football' | 'basketball' | 'baseball' | 'hockey' | 'soccer' | 'softball' | 'generic';
+  'football' | 'basketball' | 'baseball' | 'hockey' | 'soccer' | 'softball' | 'mma' | 'generic';
 
 export type ThumbState = 'live' | 'upcoming' | 'final' | 'offseason';
 
@@ -27,10 +30,17 @@ export interface ThumbPaint {
   motifOpacity: number;
   texture: { name: string; opacity: number; flip: boolean } | null;
   equip: string | null;
+  /** A championship game: its tag, the trophy behind the seam and the foil ribbon's measures (ez-053). */
+  champ: { label: string; watermark: string | null; ribbon: ReturnType<typeof ribbon> } | null;
+  /** The sides the user starred. Each one has the amber bloom and ring. */
+  fav: FavoriteSides;
   news: boolean;
   width: number;
   height: number;
 }
+
+/** The card has a corner tag, so its league and its clock are under the art (ez-053). */
+export const isTagged = (paint: ThumbPaint) => paint.champ != null || paint.fav !== 'none';
 
 export function thumbSportOf(sport: Sport | undefined): ThumbSport {
   switch (sport) {
@@ -47,9 +57,8 @@ export function thumbSportOf(sport: Sport | undefined): ThumbSport {
       return 'hockey';
     case 'soccer':
       return 'soccer';
-    // The kit has no fight art: the beams, with the fighters' flags on them.
     case 'mma':
-      return 'generic';
+      return 'mma';
     default: {
       const never: never = sport;
       return never;
@@ -112,6 +121,12 @@ export interface ThumbRequest {
   height: number;
   /** Row-adjusted look. Omitted: the base look of `id`. */
   look?: number;
+  /** A billboard's own seam and ribbon (`ArtBox`). */
+  seam?: number;
+  foil?: number;
+  /** The core's championship tag. Omitted or empty: an ordinary game. */
+  champLabel?: string | null;
+  fav?: FavoriteSides;
   away?: ThumbSideIn | null;
   home?: ThumbSideIn | null;
   /** News: the one team, when the item names one. */
@@ -123,13 +138,16 @@ function motifFor(sport: ThumbSport, look: Look, news: boolean, id: string): str
   if (news) return NEWS_MOTIFS[newsMotifIndex(id)] ?? NEWS_MOTIFS[0] ?? null;
   const list = MOTIFS[sport];
   if (!list) return null;
-  return list[look.motif % list.length] ?? null;
+  return list[motifIndex(look, id, list.length)] ?? null;
 }
 
 export function paintThumb(req: ThumbRequest): ThumbPaint {
   const news = req.kind === 'news';
   const lookIndex = req.look ?? (news ? newsMotifIndex(req.id) : baseLook(req.id));
-  const look = lookAt(news ? baseLook(req.id) : lookIndex);
+  const ownLook = lookAt(news ? baseLook(req.id) : lookIndex);
+  const look = req.seam == null ? ownLook : { ...ownLook, seam: req.seam };
+  const label = news ? '' : (req.champLabel?.trim() ?? '');
+  const fav = news ? 'none' : (req.fav ?? 'none');
   const awayIn = news ? (req.team ?? null) : req.away;
   const homeIn = news ? null : req.home;
   const key = thumbCacheKey({
@@ -143,6 +161,14 @@ export function paintThumb(req: ThumbRequest): ThumbPaint {
     width: req.width,
     height: req.height,
     colorLogo: hashSides(awayIn, news ? { abbr: req.league, color: req.sport } : homeIn),
+    extra: [
+      label && `champ=${label}`,
+      fav !== 'none' && `fav=${fav}`,
+      req.seam != null && `seam=${req.seam}`,
+      req.foil != null && `foil=${req.foil}`,
+    ]
+      .filter(Boolean)
+      .join(':'),
   });
   return memoThumb(key, () => {
     const pair = news
@@ -164,7 +190,12 @@ export function paintThumb(req: ThumbRequest): ThumbPaint {
         textureName && look.texture
           ? { name: textureName, opacity: TEXTURE_OPACITY[look.texture], flip: look.flip }
           : null,
-      equip: equipName,
+      // The trophy has the ball's place.
+      equip: label ? null : equipName,
+      champ: label
+        ? { label, watermark: WATERMARKS[req.sport] ?? null, ribbon: ribbon(req.width, req.foil) }
+        : null,
+      fav,
       news,
       width: req.width,
       height: req.height,
@@ -172,16 +203,25 @@ export function paintThumb(req: ThumbRequest): ThumbPaint {
   });
 }
 
-export function paintGame(game: GameView, width: number, height: number, look?: number): ThumbPaint {
+/** `look`: after the row rule. Omitted: the game's own (the billboard). `favorites`: the starred teams. */
+export function paintGame(
+  game: GameView,
+  art: ArtBox,
+  { look, favorites = [] }: { look?: number; favorites?: readonly FavoriteTeam[] } = {},
+): ThumbPaint {
   const { away, home } = sidesNow(game);
   return paintThumb({
     kind: 'game',
     sport: thumbSportOf(game.sport),
     id: game.id,
     state: cardState(game.status),
-    width,
-    height,
+    width: art.w,
+    height: art.h,
+    seam: art.seam,
+    foil: art.foil,
     look,
+    champLabel: game.champLabel,
+    fav: favoriteSides(game, favorites),
     away: sideFromTeam(away),
     home: sideFromTeam(home),
   });

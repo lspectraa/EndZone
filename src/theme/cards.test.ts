@@ -64,6 +64,20 @@ describe('the card tokens (ez-041)', () => {
     expect(new Set(Object.values(read()))).toEqual(new Set(['']));
   });
 
+  it('have the locked amber and gold of a starred team and a championship (ez-053)', () => {
+    const now = getComputedStyle(root);
+    const locked = {
+      '--ez-fav': '#ffb547',
+      '--ez-fav-shadow': '0 0 18px rgba(255, 181, 71, 0.28), 0 10px 24px rgba(0, 0, 0, 0.52)',
+      '--ez-fav-mark': '0 0 14px rgba(255, 181, 71, 0.45), 0 4px 14px rgba(0, 0, 0, 0.55)',
+      '--ez-champ-bg': 'linear-gradient(135deg, #f7df99 0%, #c99136 55%, #f5d37d 100%)',
+      '--ez-champ-ink': '#12100b',
+      '--ez-champ-clip': 'polygon(6px 0, 100% 0, 100% 100%, 0 100%)',
+    };
+    for (const [name, value] of Object.entries(locked))
+      expect(now.getPropertyValue(name).trim(), name).toBe(value);
+  });
+
   it('are 92% solid with no blur in battery saver, and the plates and edges stay', () => {
     root.dataset.batterySaver = 'true';
     expect(read()).toEqual({ ...PLATES, ...EDGES, ...SOLID });
@@ -137,6 +151,9 @@ describe('the contrast on them', () => {
         }
       }
     }
+    // The gold tag, at the darkest and the lightest of its gradient.
+    for (const gold of ['#c99136', '#f7df99'])
+      expect(contrast('#12100b', parse(gold).rgb)).toBeGreaterThan(4.5);
     // Without a card the quiet ink fails, which is why there are cards.
     expect(contrast(ink('--mut'), BRIGHTEST)).toBeLessThan(4.5);
   });

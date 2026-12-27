@@ -35,7 +35,16 @@ import {
   type ResolvedSide,
   type ThumbSideIn,
 } from './colors';
-import { baseLook, fnv1a, lookAt, placeTransform, seamEnds, type Look, type TextureName } from './looks';
+import {
+  baseLook,
+  fnv1a,
+  lookAt,
+  motifIndex,
+  placeTransform,
+  seamEnds,
+  type Look,
+  type TextureName,
+} from './looks';
 import { thumbSportOf, type ThumbSport } from './paint';
 
 export type NewsTier = 'team' | 'sport' | 'generic';
@@ -289,7 +298,7 @@ function build(
     if (name) motif = { name, opacity: 0.2, transform: null };
   } else {
     const list = MOTIFS[sport];
-    const name = list ? list[look.motif % list.length] : undefined;
+    const name = list ? list[motifIndex(look, input.id, list.length)] : undefined;
     if (name) motif = { name, opacity: 0.26, transform: placeTransform(look.place, look.flip, W, H) };
   }
   const catMotif = {

@@ -1,6 +1,6 @@
 import type { GameView, RosterTeam } from '../types';
 import { boardFor } from './boards';
-import { starTeams } from './fightCard';
+import { sidesNow, starTeams } from './fightCard';
 
 /** A team the user starred. Names come from the live feed or from what they typed. */
 export interface FavoriteTeam {
@@ -40,6 +40,23 @@ export const FAVORITE_SPORTS: FavoriteSport[] = [
 
 export function favoriteKey(sport: string, id: string): string {
   return `${sport}:${id}`;
+}
+
+export function starred(favorites: readonly FavoriteTeam[], sportId: string, id: string): boolean {
+  return favorites.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(sportId, id));
+}
+
+/** Which of the two sides on a game's picture the user starred (ez-053). */
+export type FavoriteSides = 'none' | 'away' | 'home' | 'both';
+
+/** The two sides that are drawn: for a fight card, those in the bout it is at, not everyone on it. */
+export function favoriteSides(game: GameView, favorites: readonly FavoriteTeam[]): FavoriteSides {
+  const sport = boardFor(game.sport).favoriteId;
+  const { away, home } = sidesNow(game);
+  // A side with no id is not announced yet, and can't be starred.
+  const [a, h] = [away, home].map((t) => t.id !== '' && starred(favorites, sport, t.id));
+  if (a && h) return 'both';
+  return a ? 'away' : h ? 'home' : 'none';
 }
 
 export interface TeamGroup {

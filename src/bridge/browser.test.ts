@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { UiSnapshot } from '../types';
-import { applyOverrides, audibleTile, BrowserBridge, demoTeamsIn, previewParams, type Overrides } from './browser';
+import {
+  applyOverrides,
+  audibleTile,
+  BrowserBridge,
+  demoTeamsIn,
+  previewParams,
+  type Overrides,
+} from './browser';
 
 /** A frozen browser bridge on the demo timeline plus capture switches. Frame 47: tile 5
  * (index 4) is featured with the audio, tile 2 (index 1) is in a commercial. */
@@ -362,6 +369,31 @@ describe('browser preview switches', () => {
     expect(previewParams('?nogames=1').nogames).toBe(true);
     expect(previewParams('?slate=multi').slate).toBe(true);
     expect(previewParams('?channels=demo').channels).toBe(true);
+  });
+
+  it('champs=demo has a title game in each sport, and tags the featured one (ez-053)', async () => {
+    const plain = await open('');
+    expect(plain.snap().games.some((g) => g.champLabel)).toBe(false);
+    plain.stop();
+    const { snap, stop } = await open('champs=demo&mma=title');
+    const tagged = snap().games.filter((g) => g.champLabel);
+    const featured = snap().tiles.find((t) => t.featured)?.gameId;
+    expect(tagged.find((g) => g.id === featured)?.champLabel).toBe('NATIONAL TITLE');
+    expect(new Set(tagged.map((g) => g.sport ?? 'college_football'))).toEqual(
+      new Set([
+        'college_football',
+        'pro_football',
+        'college_basketball',
+        'basketball',
+        'baseball',
+        'hockey',
+        'soccer',
+        'mma',
+      ]),
+    );
+    // What the core promises, so the phone's card has room for it.
+    for (const g of tagged) expect(g.champLabel!.length, g.champLabel!).toBeLessThanOrEqual(16);
+    stop();
   });
 
   it('slate=multi appends fictional games and channels=demo serves a lineup', async () => {

@@ -5,13 +5,13 @@ import { beforeStart } from '../../lib/beforeStart';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { padSkip } from '../../lib/input/focusNav';
 import { cardLine } from '../../lib/thumb/copy';
-import { paintGame } from '../../lib/thumb/paint';
-import { DESK_ART } from '../../lib/thumb/sizes';
+import { isTagged, paintGame } from '../../lib/thumb/paint';
+import { DESK_ART, type ArtBox } from '../../lib/thumb/sizes';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { SelectMark } from '../Hero';
 import { useItemMenu } from '../useItemMenu';
 import { MenuButton } from '../MenuButton';
-import { MarqueeArt } from './MarqueeArt';
+import { MarqueeArt, MarqueeMeta } from './MarqueeArt';
 import { gameMenu } from './menus';
 import { Star, WatchButton, matchName, sportIdOf, starred, teamVars, type OpenTile } from './bits';
 
@@ -45,7 +45,7 @@ export function GameCard({
   col?: number;
   /** Look after the row rule. Omitted: the game's base look. */
   look?: number;
-  art?: { w: number; h: number };
+  art?: ArtBox;
   /** The page clock ("Tonight", the start time). Omitted: the wall clock. */
   now?: number;
   onPlay: (game: GameView) => void;
@@ -63,7 +63,7 @@ export function GameCard({
   const title = matchName(game);
   const tone = over ? ' is-final' : paused ? ' is-paused' : upcoming ? ' is-soon' : '';
   const line = cardLine(game, now);
-  const paint = paintGame(game, art.w, art.h, look);
+  const paint = paintGame(game, art, { look, favorites });
   const atStart = startAdds?.option(game, tile != null) ?? null;
   const menuProps = useItemMenu();
   const build = () =>
@@ -100,7 +100,7 @@ export function GameCard({
   };
   return (
     <li
-      className={`gc home-card marquee${tone}${selected ? ' is-picked' : ''}`}
+      className={`gc home-card marquee${tone}${selected ? ' is-picked' : ''}${paint.fav !== 'none' ? ' is-fav' : ''}`}
       style={{ ...teamVars(game), width: art.w }}
       tabIndex={0}
       data-focus-card=""
@@ -136,6 +136,7 @@ export function GameCard({
           {star('home')}
         </div>
         <div className="mq-sub">
+          {isTagged(paint) ? <MarqueeMeta game={game} paint={paint} /> : null}
           {line.reason ? <span className="mq-reason">{line.reason}</span> : null}
           <span className="mq-rest">
             {line.rest}

@@ -107,6 +107,60 @@ describe('a game card on the phone (ez-033)', () => {
     expect(c.a.onPlay).not.toHaveBeenCalled();
   });
 
+  describe('with a corner tag (ez-053)', () => {
+    const star = (id: string) => ({ id, sport: 'college_football', name: id, abbr: id });
+    const seen = (li: HTMLElement, sel: string) =>
+      [...li.querySelectorAll(`${sel} > *`)].map((e) => {
+        const copy = e.cloneNode(true) as HTMLElement;
+        for (const hidden of copy.querySelectorAll('.sr-only')) hidden.remove();
+        return copy.textContent;
+      });
+    const face = (li: HTMLElement) => ({
+      top: seen(li, '.mq-top'),
+      time: li.querySelector('.mq-time')?.textContent,
+      under: seen(li, '.mq-meta'),
+    });
+
+    it('leaves a regular card its league, status and period, and the clock on its own', () => {
+      const li = card({}, ctx());
+      expect(face(li)).toEqual({ top: ['NCAAF', 'Live', 'Q3'], time: '11:02', under: [] });
+      expect(li).not.toHaveClass('is-fav');
+    });
+
+    it('has the status and the gold tag, the whole clock under the scores, and the league below', () => {
+      const li = card({ champLabel: 'NATIONAL TITLE' }, ctx());
+      expect(face(li)).toEqual({ top: ['Live', 'NATIONAL TITLE'], time: 'Q3 11:02', under: ['NCAAF'] });
+    });
+
+    it('says FAV and 2 FAVS, with the whole words for a screen reader', () => {
+      const li = card({}, ctx([], { favorites: [star('cwt')] }));
+      expect(face(li)).toMatchObject({ top: ['Live', 'Fav'], under: ['NCAAF'] });
+      expect(li).toHaveClass('is-fav');
+      expect(li.querySelector('.gt-fav .sr-only')).toHaveTextContent('Your team');
+      expect(li.querySelector('.gt-fav > span:first-of-type')).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('puts the pill beside the league when it is a championship too', () => {
+      const li = card({ champLabel: 'FINAL FOUR' }, ctx([], { favorites: [star('cwt'), star('iws')] }));
+      expect(face(li)).toMatchObject({ top: ['Live', 'FINAL FOUR'], under: ['NCAAF', '2 favs'] });
+    });
+
+    it.each([
+      ['halftime', 'Half', 'Halftime'],
+      ['intermission', 'Int', 'Intermission'],
+      ['delayed', 'Delay', 'Delayed'],
+    ] as const)('shortens %s, so the longest tag fits beside it', (status, short, full) => {
+      const li = card({ status, champLabel: 'CUP FINAL - GM 5' }, ctx());
+      expect(face(li).top).toEqual([short, 'CUP FINAL - GM 5']);
+      expect(li.querySelector('.mq-pill .sr-only')).toHaveTextContent(full);
+    });
+
+    it('says once that a final went long', () => {
+      const li = card({ status: 'final', period: 5, champLabel: 'SUPER BOWL' }, ctx());
+      expect(face(li)).toMatchObject({ top: ['Final', 'SUPER BOWL'], time: 'OT' });
+    });
+  });
+
   it('before the start it marks Add at game start, and never plays or looks (ez-020, ez-035)', async () => {
     const toggle = vi.fn();
     const off = ctx([], { atStart: () => ({ on: false, toggle }) });

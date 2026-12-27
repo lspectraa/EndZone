@@ -5,7 +5,7 @@ import { beforeStart, startsText } from '../lib/beforeStart';
 import { cardPlace, cardProgress, cardSlot, recordsNow, sidesNow, versus } from '../lib/fightCard';
 import { gameName, sportLabel, wpPercents } from '../lib/format';
 import type { HeroPick } from '../lib/hero';
-import type { FavoriteTeam } from '../lib/favorites';
+import { favoriteSides, type FavoriteTeam } from '../lib/favorites';
 import { MATCHUP_TEXT, startParts } from '../lib/matchup';
 import { gameReason } from '../lib/recommend';
 import { themeFor } from '../lib/sportTheme';
@@ -14,6 +14,7 @@ import type { StartOption } from '../lib/useAddAtStart';
 import { SituationBar } from './SituationBar';
 import { SportIcon } from './SportIcon';
 import { useItemMenu } from './useItemMenu';
+import { ChampTag, FavTag } from './live/GameTags';
 import { MarqueeArt } from './live/MarqueeArt';
 import { gameMenu } from './live/menus';
 
@@ -185,9 +186,10 @@ export function Hero({
   const going = recordsNow(g) ?? (upcoming ? records?.map((r) => r?.overall) : null);
   const place = cardPlace(g) ?? venue;
   const headingId = `hero-${g.id}`;
+  const fav = favoriteSides(g, favorites);
   return (
     <article
-      className={`feat billboard sp-${theme}`}
+      className={`feat billboard sp-${theme}${fav !== 'none' ? ' is-fav' : ''}`}
       aria-labelledby={headingId}
       style={style}
       data-game={g.id}
@@ -212,7 +214,10 @@ export function Hero({
         <h2 className="sr-only" id={headingId}>
           {program ? 'On program' : lead}: {name}
         </h2>
-        <p className="bb-where">{where}</p>
+        <p className="bb-where">
+          {where}
+          <FavTag sides={fav} />
+        </p>
         <p className="bb-match" aria-hidden="true">
           <b>{away.abbr}</b>
           <span>{versus(g)}</span>
@@ -317,7 +322,8 @@ export function Hero({
         </div>
       </div>
       <div className="bb-art">
-        <MarqueeArt game={g} width={BOARD_ART.w} height={BOARD_ART.h} chrome={false} />
+        <MarqueeArt game={g} art={BOARD_ART} favorites={favorites} chrome={false} />
+        {g.champLabel ? <ChampTag label={g.champLabel} /> : null}
       </div>
     </article>
   );
