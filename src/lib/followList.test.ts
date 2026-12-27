@@ -143,6 +143,16 @@ describe('nextMove', () => {
     expect(move(input({ follow: f, snap: s, failed: new Set(['a']) }))).toEqual({ add: 'b', drop: null });
   });
 
+  it('opens an NFL game ahead of a higher-ranked game from another league', () => {
+    const f = followed({ games: ['nba', 'nfl'] });
+    const s = board([live('nba', 1, { sport: 'basketball' }), live('nfl', 4, { sport: 'pro_football' })]);
+    expect(move(input({ follow: f, snap: s }))).toEqual({ add: 'nfl', drop: null });
+    expect(move(input({ follow: f, snap: s, landed: new Map([['nfl', 0]]) }))).toEqual({
+      add: 'nba',
+      drop: null,
+    });
+  });
+
   it('leaves out games already on a tile, closed by the user, or not on the list', () => {
     const f = followed({ games: ['a', 'b'], off: ['b'] });
     const s = board([live('a', 1), live('b', 2), live('c', 3)], [tile(0, 'a')]);
@@ -173,6 +183,53 @@ describe('nextMove', () => {
     it('a game that starts takes the lowest-ranked list tile it outranks', () => {
       expect(move(input({ follow: f, snap: full(2.5), started }))).toEqual({ add: 'new', drop: 'd' });
       expect(nextMove(input({ follow: f, snap: full(9), started }))).toBeNull();
+    });
+
+    it('a newly started NFL game bumps a non-NFL game even with a worse topRank', () => {
+      const tiles = [
+        tile(0, 'nfl-on', { featured: true }),
+        tile(1, 'nba-a'),
+        tile(2, 'nba-b'),
+        tile(3, 'nba-c'),
+      ];
+      const games = [
+        live('nfl-on', 2, { sport: 'pro_football' }),
+        live('nba-a', 1, { sport: 'basketball' }),
+        live('nba-b', 3, { sport: 'basketball' }),
+        live('nba-c', 4, { sport: 'basketball' }),
+        live('nfl-new', 9, { sport: 'pro_football' }),
+      ];
+      const follow = followed({
+        games: ['nfl-on', 'nba-a', 'nba-b', 'nba-c', 'nfl-new'],
+        opened: ['nfl-on', 'nba-a', 'nba-b', 'nba-c'],
+      });
+      const s = board(games, tiles, { featured: 0, audioTile: 0 });
+      expect(move(input({ follow, snap: s, started: new Set(['nfl-new']) }))).toEqual({
+        add: 'nfl-new',
+        drop: 'nba-c',
+      });
+    });
+
+    it('a newly started non-NFL game does not bump an NFL game with a worse topRank', () => {
+      const tiles = [
+        tile(0, 'nba-on', { featured: true }),
+        tile(1, 'nfl-a'),
+        tile(2, 'nfl-b'),
+        tile(3, 'nfl-c'),
+      ];
+      const games = [
+        live('nba-on', 1, { sport: 'basketball' }),
+        live('nfl-a', 5, { sport: 'pro_football' }),
+        live('nfl-b', 6, { sport: 'pro_football' }),
+        live('nfl-c', 7, { sport: 'pro_football' }),
+        live('nba-new', 2, { sport: 'basketball' }),
+      ];
+      const follow = followed({
+        games: ['nba-on', 'nfl-a', 'nfl-b', 'nfl-c', 'nba-new'],
+        opened: ['nba-on', 'nfl-a', 'nfl-b', 'nfl-c'],
+      });
+      const s = board(games, tiles, { featured: 0, audioTile: 0 });
+      expect(nextMove(input({ follow, snap: s, started: new Set(['nba-new']) }))).toBeNull();
     });
 
     it('a change of rank alone never closes a game', () => {

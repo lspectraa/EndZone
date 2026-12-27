@@ -72,7 +72,7 @@ function byStart(a: GameView, b: GameView): number {
  * so a favorite team's place and the live ranking still decide among NFL games and
  * among the rest (ez-052).
  */
-function nflFirst(games: readonly GameView[]): GameView[] {
+export function nflFirst(games: readonly GameView[]): GameView[] {
   const nfl: GameView[] = [];
   const rest: GameView[] = [];
   for (const game of games) {
@@ -80,6 +80,18 @@ function nflFirst(games: readonly GameView[]): GameView[] {
     else rest.push(game);
   }
   return [...nfl, ...rest];
+}
+
+/** NFL first, then `topRank`. Lower is better. A missing place sorts last. */
+export function recommendedOrder(a: GameView, b: GameView): number {
+  const league = Number(!isNfl(a.sport)) - Number(!isNfl(b.sport));
+  if (league !== 0) return league;
+  return (a.topRank ?? Number.MAX_SAFE_INTEGER) - (b.topRank ?? Number.MAX_SAFE_INTEGER);
+}
+
+/** True when `a` should open or stay ahead of `b` on a Recommended list (ez-052). */
+export function ranksAhead(a: GameView, b: GameView): boolean {
+  return recommendedOrder(a, b) < 0;
 }
 
 /**

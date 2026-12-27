@@ -19,12 +19,15 @@ function brightness(css: string, selector: string): number | null {
 describe('commercial-break tiles dim further than a live game (ez-051)', () => {
   it('dims the desktop picture and leaves a pinned commercial at full strength', () => {
     expect(desktop).toContain('.tile.is-break:not(.is-pinned) canvas');
+    expect(desktop).toContain('.tile.is-break:not(.is-pinned) video');
+    expect(desktop).toContain('.tile.is-break:not(.is-pinned) iframe');
     expect(brightness(desktop, '.tile.is-break:not(.is-pinned) canvas')).toBeLessThan(0.82);
     expect(brightness(desktop, '.tile.is-break:not(.is-pinned) canvas')).toBeGreaterThan(0.4);
   });
 
   it('dims the phone picture the same way, and not a pinned commercial', () => {
     expect(phone).toContain('.m-tile.is-break:not(.is-pinned) .m-surface');
+    expect(phone).toContain('.m-tile.is-break:not(.is-pinned) .m-embed');
     expect(brightness(phone, '.m-tile.is-break:not(.is-pinned) .m-surface')).toBe(
       brightness(desktop, '.tile.is-break:not(.is-pinned) canvas'),
     );

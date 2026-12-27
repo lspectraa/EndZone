@@ -5,7 +5,7 @@ All notable changes to EndZone. Dates are UTC.
 ## [Unreleased] — Stream fallback, phone Live buttons, and live-edge resume (2026-12-26)
 
 - **Commercial-break tiles dim further** on desktop and phone Multiview, so live games stand out. The lower-third, scorebug and tile controls stay at full contrast. A pinned game keeps its full picture through a commercial (ez-051).
-- **Recommended today lists at most 8 games,** on desktop and on the phone, and NFL games lead every other league. Each league group keeps the ranking order, including a favorite team's place (ez-052).
+- **Recommended today lists at most 8 games,** on desktop and on the phone, and NFL games lead every other league. Each league group keeps the ranking order, including a favorite team's place. Watching a list in the multiview opens and replaces games in that same NFL-first order (ez-052).
 - **A stream frozen for more than 5 seconds switches to another live game.** The frozen slot is replaced in place, including when that tile is the featured or audio game. A failed replacement is cooled down, and a stream opened for the switch is closed if it does not land (ez-045).
 - **A final closes after 1:00** unless you keep watching. The countdown, Keep watching copy and tests use that one-minute default (ez-049).
 - **Auto layout stays on 1 + n while the pinned game is live,** on the desktop and the phone. If that game is on a commercial, halftime, intermission, delay or final, Auto uses its usual shape, then returns to 1 + n when the game is back. Halftime still counts as a break when commercial detection is off. A layout you picked by hand stays as you set it (ez-050).

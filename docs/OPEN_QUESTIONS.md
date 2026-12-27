@@ -317,7 +317,7 @@ and the words are in `FOLLOW_TEXT` there.
 | Which games are on the list? | On now: the row as shown, so it moves with the ranking. A later part of the day: its row, plus its games that have started, because the page moves those to On now |
 | How many tiles does it fill? | As many as the row has games: 8 on desktop and on the phone, and never past the picked layout. A game that starts while the list is followed may use any other free tile |
 | Which games go first? | NFL games, then the top-game order (ez-019, ez-052) |
-| What if every tile is in use when a game starts? | It takes the tile of the lowest-ranked game the list opened, if it ranks above it. Otherwise it waits for a free tile. A change of rank alone never closes a game |
+| What if every tile is in use when a game starts? | It takes the tile of the lowest-ranked game the list opened, if it ranks above it (NFL first, then the top-game order). Otherwise it waits for a free tile. A change of rank alone never closes a game |
 | Which tiles are never taken? | Ones the user opened, pinned or kept, the main game, the one being heard, and finals |
 | What about ended games? | The usual one-minute countdown, or Keep watching. The next game on the list gets the tile after it closes |
 | The user closes a list game | It stays closed until another list is picked. The next game on the list may use the tile |

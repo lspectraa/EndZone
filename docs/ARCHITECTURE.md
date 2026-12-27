@@ -424,7 +424,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and phone, and the multiview has its own picker (the control bar's List button and `L`; Controls on
   the phone). The rules are pure functions in `src/lib/followList.ts`: `refreshList` keeps the list's
   games and which tiles are the list's own, and `nextMove` picks the next game to open or the tile to
-  give up. `src/lib/useFollowList.ts` runs them on each snapshot, one search at a time, for `App` and
+  give up, NFL first and then the top-game order (ez-052). `src/lib/useFollowList.ts` runs them on each snapshot, one search at a time, for `App` and
   `MobileApp`. It opens streams with the same `gameOpener` as Watch and frees a tile with
   `assignSource(tile, null)`, so a saved stream is never deleted. It only ever frees a tile it filled.
   Like Add at game start it never features a tile, moves the audio or changes the layout. The followed

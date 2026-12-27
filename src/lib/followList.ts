@@ -1,6 +1,6 @@
 import type { GameView, TileView, UiSnapshot } from '../types';
 import { isOpen, startPhase } from './addAtStart';
-import { dayEnd, dayListCount, dayLists, type DayList } from './dayLists';
+import { dayEnd, dayListCount, dayLists, nflFirst, ranksAhead, recommendedOrder, type DayList } from './dayLists';
 import type { FavoriteTeam } from './favorites';
 import { kickoffLabel, matchup } from './format';
 import { DAY_WINDOW_TITLES, type DayWindowId } from './liveConfig';
@@ -175,7 +175,13 @@ export interface MoveInput {
   cap: number;
 }
 
-const place = (g: GameView | undefined) => g?.topRank ?? Number.MAX_SAFE_INTEGER;
+/** Worse Recommended-list place first, so that tile is the one a better game can take. */
+function worseFirst(a: GameView | undefined, b: GameView | undefined): number {
+  if (a == null && b == null) return 0;
+  if (a == null) return -1;
+  if (b == null) return 1;
+  return recommendedOrder(b, a);
+}
 
 /** The snapshot as it will be once these tiles have no stream. */
 function without(snap: UiSnapshot, gone: (t: TileView) => boolean): UiSnapshot {
@@ -217,9 +223,9 @@ function survey(m: MoveInput) {
     .flatMap((tile) => {
       const id = tile.gameId;
       if (id == null || !canGiveUp(f, snap, tile)) return [];
-      return [{ tile, spent: spent(id), place: place(byId.get(id)) }];
+      return [{ tile, spent: spent(id), game: byId.get(id) }];
     })
-    .sort((a, b) => Number(b.spent) - Number(a.spent) || b.place - a.place);
+    .sort((a, b) => Number(b.spent) - Number(a.spent) || worseFirst(a.game, b.game));
   const givesUp = closable.filter((t) => makes([t.tile]));
   // More games are on than the layout has tiles, as after a switch while one was replacing another.
   // Closing one frees nothing then, so the spent ones go one by one until there is room.
@@ -235,10 +241,11 @@ function survey(m: MoveInput) {
 /**
  * The next thing to do for the followed list, or null when there is nothing.
  *
- * Games that are on open in the core's order, on free tiles. With no free tile, a game that starts
- * takes the tile of the lowest-ranked game the list opened, when it ranks above it. Tiles of the
- * list followed before, and of games that will not be played, go first and to any game. Never the
- * main game, the one being heard, a final, or a tile the list did not open.
+ * Games that are on open NFL first, then in the core's order, on free tiles. With no free tile, a
+ * game that starts takes the tile of the lowest-ranked game the list opened, when it ranks above
+ * it on that same order. Tiles of the list followed before, and of games that will not be played,
+ * go first and to any game. Never the main game, the one being heard, a final, or a tile the list
+ * did not open.
  */
 export function nextMove(m: MoveInput): ListMove | null {
   const { snap, free, owed, givesUp, extra, byId, phase, on } = survey(m);
@@ -252,22 +259,26 @@ export function nextMove(m: MoveInput): ListMove | null {
   const held = f.opened.filter(
     (id) => (isUp(snap, id) || m.landed.has(id)) && phase(byId.get(id)) === 'on',
   ).length;
-  const waiting = inRankOrder(
-    snap.games.filter(
-      (g) =>
-        f.games.includes(g.id) &&
-        phase(g) === 'on' &&
-        !on(g.id) &&
-        !f.off.includes(g.id) &&
-        !m.marked(g) &&
-        !m.failed.has(g.id) &&
-        !m.dropped.has(g.id),
+  const waiting = nflFirst(
+    inRankOrder(
+      snap.games.filter(
+        (g) =>
+          f.games.includes(g.id) &&
+          phase(g) === 'on' &&
+          !on(g.id) &&
+          !f.off.includes(g.id) &&
+          !m.marked(g) &&
+          !m.failed.has(g.id) &&
+          !m.dropped.has(g.id),
+      ),
     ),
   );
   for (const g of waiting) {
     const justStarted = m.started.has(g.id);
     if (free > owed && (justStarted || held < m.cap)) return { add: g, drop: null };
-    const drop = givesUp.find((t) => t.spent || (justStarted && place(g) < t.place));
+    const drop = givesUp.find(
+      (t) => t.spent || (justStarted && (t.game == null || ranksAhead(g, t.game))),
+    );
     if (drop) return { add: g, drop: drop.tile };
     if (free <= owed && extra) return { add: null, drop: extra };
   }

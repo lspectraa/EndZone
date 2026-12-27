@@ -132,7 +132,8 @@
   display: none;
 }
 /* A kept final keeps playing, a little quieter in colour. A commercial dims only the
-   picture, milder than a final, so the lower-third stays at full strength. */
+   picture, further than a final, so live games stand out and the lower-third stays at
+   full strength. */
 .tile.is-final.kept canvas,
 .tile.is-final.kept video {
   filter: saturate(0.85);
