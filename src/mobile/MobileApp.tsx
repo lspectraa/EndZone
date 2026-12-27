@@ -1276,7 +1276,11 @@ export function MobileApp({
   );
   const onPlaybackFailed = useCallback(
     (tile: number) =>
-      fallbackFailedStream(bridge, tile).then(
+      fallbackFailedStream(
+        bridge,
+        tile,
+        snapRef.current?.tiles.find((x) => x.index === tile)?.gameId ?? undefined,
+      ).then(
         () => say(STREAM_FALLBACK_TEXT.switching),
         (e: unknown) => {
           fail(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);

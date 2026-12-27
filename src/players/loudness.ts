@@ -33,6 +33,8 @@ export interface LoudnessHandle {
   readonly active: boolean;
   /** Current leveling gain. 1 when the graph is idle. */
   readonly gain: number;
+  /** True after the RMS window has measured real audible samples and moved the gain. */
+  readonly measured: boolean;
   setMuted(muted: boolean): void;
   setVolume(volume: number): void;
   destroy(): void;
@@ -41,6 +43,7 @@ export interface LoudnessHandle {
 const idle: LoudnessHandle = {
   active: false,
   gain: 1,
+  measured: false,
   setMuted() {},
   setVolume() {},
   destroy() {},
@@ -171,6 +174,7 @@ export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
   const samples = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
   const windowRms: number[] = [];
   let gain = 1;
+  let measured = false;
   let muted = video.muted;
   let volume = 1;
   const apply = () => {
@@ -182,7 +186,11 @@ export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
     windowRms.push(rmsOf(analyser, samples));
     if (windowRms.length > LOUDNESS_RMS_WINDOW) windowRms.shift();
     if (windowRms.length < LOUDNESS_RMS_WINDOW) return;
-    gain = nextLoudnessGain(integratedRms(windowRms), gain);
+    const rms = integratedRms(windowRms);
+    // Silence and a still-filling window leave the default gain of 1; do not treat that as a trim.
+    if (!Number.isFinite(rms) || rms < RMS_FLOOR) return;
+    gain = nextLoudnessGain(rms, gain);
+    measured = true;
     level.gain.setTargetAtTime(gain, ctx.currentTime, LOUDNESS_LEVEL_SMOOTH_S);
   }, LOUDNESS_LEVEL_MS);
 
@@ -190,6 +198,9 @@ export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
     active: true,
     get gain() {
       return gain;
+    },
+    get measured() {
+      return measured;
     },
     setMuted(next) {
       muted = next;

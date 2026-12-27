@@ -5,6 +5,13 @@
 
 /** Pointer travel, in CSS pixels, before a press becomes a drag. */
 export const TILE_DRAG_THRESHOLD_PX = 8;
+/** Ignore a click only this long after a drag ends, so a missing click cannot stick. */
+export const TILE_SKIP_CLICK_MS = 200;
+
+/** True when a click arrived inside the post-drag ignore window. */
+export function tileSkipClickActive(until: number, now = Date.now()): boolean {
+  return until > 0 && now < until;
+}
 
 const BLOCK = 'button, a, input, textarea, select, iframe, [role="menu"], [role="dialog"]';
 
@@ -20,6 +27,7 @@ export function tileDragStarted(dx: number, dy: number, threshold = TILE_DRAG_TH
 
 /** The multiview tile under this point, or null. */
 export function tileIndexAt(x: number, y: number): number | null {
+  if (typeof document.elementFromPoint !== 'function') return null;
   const el = document.elementFromPoint(x, y);
   const tile = el instanceof Element ? el.closest('[data-tile]') : null;
   if (!(tile instanceof HTMLElement)) return null;

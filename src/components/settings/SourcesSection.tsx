@@ -17,7 +17,7 @@ import type {
 import { ChevronIcon, CloseIcon, EyeIcon, PlugIcon, RefreshIcon } from '../icons';
 import { gameName } from '../../lib/format';
 import { checkedAgo, sourcesSummary } from '../../lib/sourcesText';
-import { clearFailedForSource } from '../../lib/failedSources';
+import { bindSourceEntries, clearFailedForSource } from '../../lib/failedSources';
 import { Box, SectionHead } from './parts';
 
 /**
@@ -213,9 +213,24 @@ export function SourcesSection({ bridge, total, games = [], onOpenDelay, onSumma
         update(s);
         // A source that passes Check is no longer treated as failed for games on the slate (ez-061).
         for (const e of s.entries ?? []) {
-          if (list.includes(e.id) && e.status === 'working') {
-            clearFailedForSource({ id: e.id, address: e.address, host: e.host });
+          if (!list.includes(e.id) || e.status !== 'working') continue;
+          let channelIds: string[] = [];
+          let channelHosts: string[] = [];
+          try {
+            const channels = await bridge.listChannels(e.id);
+            channelIds = channels.map((c) => c.id);
+            channelHosts = channels.map((c) => c.host).filter((h) => h.length > 0);
+            bindSourceEntries(e.id, channelIds);
+          } catch {
+            // Channel list is extra matching; the entry id and host still clear what they can.
           }
+          clearFailedForSource({
+            id: e.id,
+            address: e.address,
+            host: e.host,
+            channelIds,
+            channelHosts,
+          });
         }
       }
     } catch (e) {
@@ -1096,7 +1111,13 @@ function ChannelsView({
   const load = useCallback(() => {
     void bridge
       .listChannels(e.id)
-      .then(setRows)
+      .then((rows) => {
+        bindSourceEntries(
+          e.id,
+          rows.map((c) => c.id),
+        );
+        setRows(rows);
+      })
       .catch((x: unknown) => onError(errText(x)));
   }, [bridge, e.id, onError]);
   useEffect(load, [load, e.channelCount, e.hiddenCount, e.lastChecked]);

@@ -171,7 +171,7 @@ export class HlsPlayer implements Player {
     handle.setVolume(this.volume);
     if (!this.trimTimer) {
       this.trimTimer = window.setInterval(() => {
-        if (this.destroyed || !this.loudness?.active) return;
+        if (this.destroyed || !this.loudness?.active || !this.loudness.measured) return;
         saveSourceTrim(this.url, this.loudness.gain);
       }, 2_000);
     }
@@ -359,7 +359,7 @@ export class HlsPlayer implements Player {
       window.clearInterval(this.trimTimer);
       this.trimTimer = 0;
     }
-    if (this.loudness?.active) saveSourceTrim(this.url, this.loudness.gain);
+    if (this.loudness?.active && this.loudness.measured) saveSourceTrim(this.url, this.loudness.gain);
     this.loudness?.destroy();
     this.loudness = null;
     this.video.volume = this.volume;

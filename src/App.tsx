@@ -1538,7 +1538,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onKeep={(tile) => void keepWatching(tile)}
           onStreamFrozen={(tile) => void switchFrozen(tile)}
           onPlaybackFailed={(tile) =>
-            fallbackFailedStream(bridge, tile).then(
+            fallbackFailedStream(bridge, tile, snap?.tiles.find((x) => x.index === tile)?.gameId ?? undefined).then(
               () => {
                 toast(STREAM_FALLBACK_TEXT.switching);
               },

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { tileDragBlocked, tileDragStarted, TILE_DRAG_THRESHOLD_PX } from './tileDrag';
+import {
+  tileDragBlocked,
+  tileDragStarted,
+  tileIndexAt,
+  tileSkipClickActive,
+  TILE_DRAG_THRESHOLD_PX,
+  TILE_SKIP_CLICK_MS,
+} from './tileDrag';
 
 describe('tile drag (ez-063)', () => {
   it('treats a short press as a click and a longer travel as a drag', () => {
@@ -15,5 +22,21 @@ describe('tile drag (ez-063)', () => {
     expect(tileDragBlocked(pin)).toBe(true);
     expect(tileDragBlocked(tile)).toBe(false);
     tile.remove();
+  });
+
+  it('ignores a click only inside the short window after a drag', () => {
+    const until = 1_000 + TILE_SKIP_CLICK_MS;
+    expect(tileSkipClickActive(until, 1_000)).toBe(true);
+    expect(tileSkipClickActive(until, until)).toBe(false);
+    expect(tileSkipClickActive(0, 1_000)).toBe(false);
+  });
+
+  it('returns no tile when the environment has no elementFromPoint', () => {
+    const original = document.elementFromPoint;
+    // jsdom leaves this unimplemented.
+    // @ts-expect-error -- testing the missing-API guard
+    document.elementFromPoint = undefined;
+    expect(tileIndexAt(10, 10)).toBeNull();
+    document.elementFromPoint = original;
   });
 });

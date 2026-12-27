@@ -20,10 +20,20 @@ import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze'
 import {
   STREAM_FALLBACK_CAP,
   STREAM_FALLBACK_TEXT,
+  clearFailedPlayback,
   failedForGame,
+  noteGameSource,
+  notedSourcesForGame,
+  orderSourcesForGame,
   rememberFailedSource,
 } from '../lib/streamFallback';
-import { tileDragBlocked, tileDragStarted, tileIndexAt } from '../lib/tileDrag';
+import {
+  TILE_SKIP_CLICK_MS,
+  tileDragBlocked,
+  tileDragStarted,
+  tileIndexAt,
+  tileSkipClickActive,
+} from '../lib/tileDrag';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
 import { BACK, useBackLayer } from '../lib/backStack';
@@ -265,7 +275,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const openGame = useRef(t.gameId);
   /** Retry plays the current source even if it failed earlier in the slate. */
   const retrying = useRef(false);
-  const skipClick = useRef(false);
+  const skipClickUntil = useRef(0);
   const drag = useRef<{ x: number; y: number; pointer: number; active: boolean } | null>(null);
   if (openGame.current !== t.gameId) {
     openGame.current = t.gameId;
@@ -372,38 +382,69 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       if (pl.backend === 'hls' || pl.backend === 'unsupported') fail(msg);
       else setPlayError(msg);
     });
-    // Reopening a game later in the slate: skip a source that already failed for it (ez-061).
+    if (gameId) noteGameSource(gameId, sourceId ?? '', address);
+    const startPlayback = () => {
+      if (cancel) return;
+      skipped = false;
+      pl.attach(el);
+      player.current = pl;
+      setLoudnessActive(pl.loudnessActive);
+      const video = el.querySelector('video');
+      const onPlaying = () => {
+        if (cancel || !gameId) return;
+        clearFailedPlayback(gameId, sourceId ?? '', address);
+      };
+      video?.addEventListener('playing', onPlaying);
+      video?.addEventListener('loadeddata', onPlaying);
+      if (pl.backend === 'hls' && (kind === 'stream_url' || kind === 'tuner')) {
+        // A stream that never delivers a frame is the same as a fatal error.
+        giveUp = window.setTimeout(() => {
+          const media = el.querySelector('video');
+          if (media && media.readyState >= 1) return;
+          fail(STREAM_ERRORS.timeout);
+        }, 20_000);
+      }
+      if (pl.backend === 'unsupported' && (kind === 'stream_url' || kind === 'tuner')) {
+        fail(STREAM_ERRORS.network);
+      }
+    };
+    // Reopening a game later in the slate: try other sources first. Do not bump the TTL.
+    // Failed sources stay in the ranked list and play last if nothing else is left.
+    const ranked = gameId
+      ? orderSourcesForGame(gameId, notedSourcesForGame(gameId), (s) => s.id, (s) => s.url)
+      : [];
     const skipKnownFail =
       !retrying.current &&
       !!gameId &&
       !!sourceId &&
       failedForGame(gameId, sourceId, address) &&
+      ranked.some((s) => s.id === sourceId || s.url === address) &&
       (pl.backend === 'hls' || pl.backend === 'unsupported') &&
       !!p.onPlaybackFailed;
     retrying.current = false;
     if (skipKnownFail) {
       skipped = true;
-      fail(STREAM_ERRORS.network);
+      setSwitching(true);
+      void Promise.resolve(p.onPlaybackFailed?.(t.index)).then(
+        () => {
+          if (cancel) return;
+          setSwitching(false);
+        },
+        () => {
+          if (cancel) return;
+          setSwitching(false);
+          // Nothing else left: play this failed source last rather than dead-ending.
+          startPlayback();
+        },
+      );
       return () => {
         cancel = true;
+        if (giveUp) window.clearTimeout(giveUp);
         pl.destroy();
         player.current = null;
       };
     }
-    pl.attach(el);
-    player.current = pl;
-    setLoudnessActive(pl.loudnessActive);
-    if (pl.backend === 'hls' && (kind === 'stream_url' || kind === 'tuner')) {
-      // A stream that never delivers a frame is the same as a fatal error.
-      giveUp = window.setTimeout(() => {
-        const video = el.querySelector('video');
-        if (video && video.readyState >= 1) return;
-        fail(STREAM_ERRORS.timeout);
-      }, 20_000);
-    }
-    if (pl.backend === 'unsupported' && (kind === 'stream_url' || kind === 'tuner')) {
-      fail(STREAM_ERRORS.network);
-    }
+    startPlayback();
     return () => {
       cancel = true;
       if (giveUp) window.clearTimeout(giveUp);
@@ -552,8 +593,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       aria-label={tileAriaLabel(t, g)}
       data-tile={t.index}
       onClick={(e) => {
-        if (skipClick.current) {
-          skipClick.current = false;
+        if (tileSkipClickActive(skipClickUntil.current)) {
+          skipClickUntil.current = 0;
           return;
         }
         if ((e.target as HTMLElement).closest('button, a, [role="menu"], [role="dialog"]')) return;
@@ -583,7 +624,10 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         drag.current = null;
         if (!d || d.pointer !== e.pointerId) return;
         if (!d.active) return;
-        skipClick.current = true;
+        skipClickUntil.current = Date.now() + TILE_SKIP_CLICK_MS;
+        window.setTimeout(() => {
+          skipClickUntil.current = 0;
+        }, TILE_SKIP_CLICK_MS);
         const over = tileIndexAt(e.clientX, e.clientY);
         p.onTileDrag?.(null, null);
         if (over != null && over !== t.index) p.onTrade?.(t.index, over);

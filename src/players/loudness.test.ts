@@ -6,7 +6,9 @@ import {
   LOUDNESS_GAIN_BLEND,
   LOUDNESS_GAIN_MAX,
   LOUDNESS_GAIN_MIN,
+  LOUDNESS_LEVEL_MS,
   LOUDNESS_LEVEL_SMOOTH_S,
+  LOUDNESS_RMS_WINDOW,
   LOUDNESS_TARGET_RMS,
   nextLoudnessGain,
   resetLoudnessContext,
@@ -92,6 +94,7 @@ describe('attachLoudness (ez-043)', () => {
     resetLoudnessContext();
     globalThis.AudioContext = original;
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   const media = (src: string) =>
@@ -127,6 +130,8 @@ describe('attachLoudness (ez-043)', () => {
     );
     const handle = attachLoudness(media('blob:https://endzone.local/1'));
     expect(handle.active).toBe(true);
+    expect(handle.measured).toBe(false);
+    expect(handle.gain).toBe(1);
     expect(ctx.createMediaElementSource).toHaveBeenCalledOnce();
     expect(ctx.createDynamicsCompressor).toHaveBeenCalledTimes(2);
     handle.setVolume(0.25);
@@ -136,5 +141,37 @@ describe('attachLoudness (ez-043)', () => {
     resumeLoudnessContext();
     handle.destroy();
     expect(ctx.createGain.mock.results[0]?.value.disconnect).toHaveBeenCalled();
+  });
+
+  it('marks a trim measured only after the RMS window has real audible samples', () => {
+    vi.useFakeTimers();
+    const ctx = new FakeAudioContext();
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          return ctx;
+        }
+      },
+    );
+    const analyser = new FakeNode();
+    analyser.getFloatTimeDomainData = vi.fn((buf: Float32Array) => {
+      buf.fill(0.2);
+    });
+    ctx.createAnalyser = vi.fn(() => analyser);
+    const handle = attachLoudness(media('blob:https://endzone.local/1'));
+    expect(handle.measured).toBe(false);
+    handle.setMuted(true);
+    vi.advanceTimersByTime(LOUDNESS_LEVEL_MS * LOUDNESS_RMS_WINDOW);
+    expect(handle.measured).toBe(false);
+    expect(handle.gain).toBe(1);
+    handle.setMuted(false);
+    vi.advanceTimersByTime(LOUDNESS_LEVEL_MS * (LOUDNESS_RMS_WINDOW - 1));
+    expect(handle.measured).toBe(false);
+    vi.advanceTimersByTime(LOUDNESS_LEVEL_MS);
+    expect(handle.measured).toBe(true);
+    expect(handle.gain).not.toBe(1);
+    handle.destroy();
+    vi.useRealTimers();
   });
 });

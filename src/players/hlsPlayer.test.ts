@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { base64Bytes, fitCanvas, grayBytes, HlsPlayer, levelCapIndex } from './hlsPlayer';
 import { liveCatchUpPlan } from './liveEdge';
-import { saveSourceTrim } from './sourceTrim';
+import { resetLoudnessContext } from './loudness';
+import { loadSourceTrim, saveSourceTrim } from './sourceTrim';
 
 describe('levelCapIndex', () => {
   it('caps at the lowest rendition when none fit under the chosen height', () => {
@@ -211,6 +212,8 @@ describe('captureFrame bands (ez-006 PERF-3)', () => {
 describe('native loudness trim (ez-057)', () => {
   afterEach(() => {
     localStorage.removeItem('endzone.sourceTrim');
+    resetLoudnessContext();
+    vi.unstubAllGlobals();
   });
 
   it('applies remembered trim on a cross-origin stream and keeps mute on the element', () => {
@@ -232,5 +235,49 @@ describe('native loudness trim (ez-057)', () => {
     expect(video.volume).toBeCloseTo(0.5, 5);
     player.destroy();
     host.remove();
+  });
+
+  it('does not overwrite a learned trim with the default gain on early destroy', () => {
+    const url = 'blob:https://endzone.local/live';
+    saveSourceTrim(url, 0.5);
+    class FakeParam {
+      value = 0;
+      setTargetAtTime = vi.fn();
+    }
+    class FakeNode {
+      connect = vi.fn();
+      disconnect = vi.fn();
+      fftSize = 1024;
+      threshold = new FakeParam();
+      knee = new FakeParam();
+      ratio = new FakeParam();
+      attack = new FakeParam();
+      release = new FakeParam();
+      gain = new FakeParam();
+      getFloatTimeDomainData = vi.fn();
+    }
+    class FakeAudioContext {
+      state: AudioContextState = 'running';
+      currentTime = 0;
+      destination = {};
+      resume = vi.fn(async () => undefined);
+      createMediaElementSource = vi.fn(() => new FakeNode());
+      createAnalyser = vi.fn(() => new FakeNode());
+      createDynamicsCompressor = vi.fn(() => new FakeNode());
+      createGain = vi.fn(() => new FakeNode());
+    }
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    const player = new HlsPlayer(url);
+    const video = (player as unknown as { video: HTMLVideoElement }).video;
+    const host = document.createElement('div');
+    document.body.append(host);
+    player.attach(host);
+    video.src = url;
+    video.dispatchEvent(new Event('loadeddata'));
+    player.setMuted(true);
+    player.destroy();
+    host.remove();
+    vi.unstubAllGlobals();
+    expect(loadSourceTrim(url)).toBe(0.5);
   });
 });

@@ -5,7 +5,7 @@ import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
 import type { TileView } from '../types';
 import { STREAM_FALLBACK_CAP } from '../lib/streamFallback';
-import { rememberFailedSource, resetFailedSources } from '../lib/failedSources';
+import { failedAt, failedForGame, rememberFailedSource, resetFailedSources } from '../lib/failedSources';
 import { LOUDNESS_MENU_NOTE } from './Tile';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
@@ -37,7 +37,10 @@ vi.mock('../players', async (orig) => {
         backend,
         canReadFrames: backend === 'hls',
         isExternalWindow: backend === 'mpv' || backend === 'provider',
-        attach: () => undefined,
+        attach: (container: HTMLElement) => {
+          const video = document.createElement('video');
+          container.prepend(video);
+        },
         setMuted: () => undefined,
         setVolume: () => undefined,
         setQuality: () => undefined,
@@ -153,6 +156,7 @@ describe('Tile stream errors', () => {
     expect(swapped).toHaveBeenCalledWith(0);
     expect(screen.queryByText('Stream won’t play')).toBeNull();
     unmount();
+    resetFailedSources();
 
     made.length = 0;
     const none = vi.fn(() => Promise.reject(new Error('No other stream for this game')));
@@ -1302,6 +1306,18 @@ describe('Tile failed-source memory, loudness note, and drag (ez-061, ez-057, ez
     render(<Tile {...props} tile={stream('src-1', url)} onPlaybackFailed={fallback} />);
     await act(async () => undefined);
     expect(fallback).toHaveBeenCalledWith(0);
+    expect(failedAt('g1', 'src-1', url)).not.toBeNull();
+  });
+
+  it('does not refresh a known failure TTL when the tile skips that source', async () => {
+    const url = 'https://stream.example.org/a.m3u8';
+    const at = Date.now();
+    rememberFailedSource('g1', 'src-1', url, at);
+    const fallback = vi.fn(() => Promise.resolve());
+    render(<Tile {...props} tile={stream('src-1', url)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledWith(0);
+    expect(failedAt('g1', 'src-1', url)).toBe(at);
   });
 
   it('says in the tile menu when the stream is not Web-Audio leveled', async () => {
@@ -1331,5 +1347,41 @@ describe('Tile failed-source memory, loudness note, and drag (ez-061, ez-057, ez
     document.elementFromPoint = original;
     expect(onTrade).toHaveBeenCalledWith(0, 1);
     expect(onFeature).not.toHaveBeenCalled();
+  });
+
+  it('does not swallow a later click when the browser omits the click after a drag', () => {
+    vi.useFakeTimers();
+    const onFeature = vi.fn();
+    render(<Tile {...props} tile={stream('src-1', 'https://stream.example.org/a.m3u8')} onTrade={noop} onFeature={onFeature} />);
+    const a = document.querySelector<HTMLElement>('[data-tile="0"]')!;
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => a;
+    fireEvent.pointerDown(a, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    fireEvent.pointerUp(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    document.elementFromPoint = original;
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    fireEvent.click(a);
+    expect(onFeature).toHaveBeenCalledWith(0);
+    vi.useRealTimers();
+  });
+
+  it('clears a remembered failure when the stream starts playing after Retry', async () => {
+    const url = 'https://stream.example.org/a.m3u8';
+    rememberFailedSource('g1', 'src-1', url);
+    const user = userEvent.setup();
+    made.length = 0;
+    render(<Tile {...props} tile={stream('src-1', url)} />);
+    act(() =>
+      made[0]!.onErr!("Couldn't load the stream. Check the URL, or whether the server is up and reachable."),
+    );
+    expect(failedForGame('g1', 'src-1', url)).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const video = document.querySelector('video');
+    expect(video).not.toBeNull();
+    fireEvent(video!, new Event('playing'));
+    expect(failedForGame('g1', 'src-1', url)).toBe(false);
   });
 });
