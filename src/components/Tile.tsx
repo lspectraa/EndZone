@@ -18,6 +18,8 @@ import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Pl
 import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze';
 import { STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
+import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
+import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
 import { BACK, useBackLayer } from '../lib/backStack';
@@ -314,9 +316,21 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         !tried.current.has(sourceId) &&
         switches.current < STREAM_FALLBACK_CAP;
       if (!tryNext) {
+        recordDiagEvent({
+          kind: 'fallback',
+          tile: t.index,
+          source: eventSourceName(t),
+          reason: msg,
+        });
         show(msg);
         return;
       }
+      recordDiagEvent({
+        kind: 'fallback',
+        tile: t.index,
+        source: eventSourceName(t),
+        reason: `${DIAG_TEXT.fallbackTrying}: ${msg}`,
+      });
       tried.current.add(sourceId);
       const pending = p.onPlaybackFailed?.(t.index);
       if (pending == null) {
@@ -331,8 +345,22 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         () => {
           if (cancel) return;
           setSwitching(false);
+          recordDiagEvent({
+            kind: 'fallback',
+            tile: t.index,
+            source: eventSourceName(t),
+            reason: DIAG_TEXT.fallbackFound,
+          });
         },
-        () => show(msg),
+        () => {
+          recordDiagEvent({
+            kind: 'fallback',
+            tile: t.index,
+            source: eventSourceName(t),
+            reason: DIAG_TEXT.fallbackNone,
+          });
+          show(msg);
+        },
       );
     };
     pl.onError?.((msg) => {
@@ -360,6 +388,19 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, t.index, p.useMpvForTuners, attempt, stopped, life]);
+
+  useEffect(() => () => clearTilePlayback(t.index), [t.index]);
+  useEffect(() => {
+    if (!t.source) {
+      reportTilePlayback(t.index, 'idle');
+    } else if (playError) {
+      reportTilePlayback(t.index, 'error', playError);
+    } else if (switching) {
+      reportTilePlayback(t.index, 'loading');
+    } else if (!decoded) {
+      reportTilePlayback(t.index, stopped ? 'idle' : 'playing');
+    }
+  }, [t.index, t.source, playError, switching, decoded, stopped]);
 
   const st = t.brk.state;
   // Sample the whole time a decoded stream is up. A commercial has to be visible before any
@@ -399,6 +440,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   useEffect(() => {
     if (!decoded || stopped || p.offscreen) return;
     let watch = emptyFreezeWatch();
+    let wasFrozen = false;
     const id = window.setInterval(() => {
       const video = host.current?.querySelector('video');
       if (!video) return;
@@ -413,10 +455,27 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         hidden: document.hidden,
       });
       watch = step.watch;
+      const play = playbackFromFlags({
+        hasSource: !!t.source,
+        error: playError,
+        switching,
+        frozen: step.frozen,
+        readyState: video.readyState,
+      });
+      reportTilePlayback(t.index, play.state, play.detail);
+      if (step.frozen && !wasFrozen) {
+        recordDiagEvent({
+          kind: 'freeze',
+          tile: t.index,
+          source: eventSourceName(t),
+          reason: DIAG_TEXT.freezeReason,
+        });
+      }
+      wasFrozen = step.frozen;
       if (step.frozen) onFrozen.current?.(t.index);
     }, FREEZE_POLL_MS);
     return () => window.clearInterval(id);
-  }, [decoded, stopped, p.offscreen, key, t.index, playError, switching, attempt, life]);
+  }, [decoded, stopped, p.offscreen, key, t.index, playError, switching, attempt, life, t]);
 
   const masterMuted = p.masterMuted ?? false;
   const volume = (p.masterVolume ?? 100) / 100;
