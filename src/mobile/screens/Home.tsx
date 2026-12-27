@@ -481,6 +481,8 @@ export function Home({
           }
           atStart={atStart(sheetGame)}
           atStartNote={isOpen(sheetGame) ? null : (startAdds?.note(sheetGame.id) ?? null)}
+          dynamicBackground={settings.dynamicBackground}
+          still={still}
           onClose={() => setSheet(null)}
         />
       ) : null}
@@ -529,11 +531,12 @@ function HeroCard({ g, c, detail }: { g: GameView; c: LiveCtx; detail: GameDetai
   const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
   return (
     <>
-      <p className="m-kick" aria-hidden="true">
+      <p className="m-kick" data-card-tone="primary" aria-hidden="true">
         {kicker}
       </p>
       <article
         className={`m-hero billboard sp-${themeFor(g.sport)}`}
+        data-card-tone="primary"
         style={style}
         aria-label={`Featured: ${matchup(g)}`}
         {...sceneAttrs(sceneOf(g))}

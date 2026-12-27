@@ -399,6 +399,17 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and they keep it (`PageBackdrop`, with a little more scrim for their small text). The phone's battery
   saver (`NativeState.powerSave`) keeps it still, as reduced motion does. `Settings.dynamicBackground`
   (core `Prefs::dynamic_background`, on by default) turns it off, and then nothing of it is rendered.
+- **Cards over the background (ez-041, Hybrid CB).** Nothing is read straight off the dynamic background.
+  A section's name and the words at its right are opaque slanted nameplates, and what they stand over is
+  a frosted slab. The locked values are the `--ez-*` tokens in `src/theme/cards.css`; `src/styles/cards.css`
+  draws with them, for both UIs. `applyCards` (`src/lib/cards.ts`) puts `data-cards="hybrid-cb"` on
+  `<html>`, and only there: `.app` and `.m-app` have `data-theme` too, and the tokens set again on them
+  would undo the fallback. It is not a choice in Settings. A section is slate unless its markup says
+  `data-card-tone="primary"`, which is amber: Your teams, Sources, Box score, Channels, On the grid, On the
+  multiview and the featured game. The slabs are 92% solid with no blur while the phone saves battery
+  (`useCardsBatterySaver`, `html[data-battery-saver]`), when the system asks for reduced transparency, or
+  with the class `reduced-transparency` on `<html>`. Nothing in the app sets that class yet, and the desktop has no
+  battery signal. A game's page has its own scene behind its cards (the game page's `dynamicBackground`).
 - **Add at game start (ez-020).** A scheduled game's sheet (desktop and phone) and its right-click
   menu (desktop) offer it while `WATCH_LATER_AUTO_ADD` is on. The rules are in
   `src/lib/addAtStart.ts`; `src/lib/useAddAtStart.ts` runs them on each snapshot, for `App` and
@@ -555,7 +566,8 @@ ADR-012; build and run steps in [`android.md`](android.md).
   session, notification, audio focus and wake/Wi-Fi locks; `MainActivity` keeps the WebView
   running in the background/PiP, sets `STREAM_MUSIC` and the PiP params. No Kotlin plugin command
   is granted to the webview. `src/mobile/lib/focusPolicy.ts` decides mute/restore on focus. The state also
-  has the battery saver (`powerSave`), and a `power_save` event says when it changes.
+  has the battery saver (`powerSave`), and a `power_save` event says when it changes. It keeps the
+  background still and turns the cards' blur off.
 - **Scorebug OCR.** `ocr.rs` sends the same bands to `ScorebugOcrPlugin.kt` (ML Kit, bundled
   Latin model) through the inline plugin `endzone-ocr`, with a 3 s limit; on Android a failed
   read skips the frame and five in a row rest the reader for 15 s (ez-040, ADR-007). The core reader is not

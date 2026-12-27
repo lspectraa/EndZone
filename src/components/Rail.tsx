@@ -117,7 +117,12 @@ export function Rail({
   return (
     <aside className="rail" aria-label="Director and news">
       {list}
-      <section className="rail-streams" aria-labelledby="streams-h" onKeyDown={upToList}>
+      <section
+        className="rail-streams"
+        data-card-tone="primary"
+        aria-labelledby="streams-h"
+        onKeyDown={upToList}
+      >
         <h2 id="streams-h">
           <b>On the grid</b> <span>{open.length === 0 ? 'none' : `${open.length} open`}</span>
         </h2>

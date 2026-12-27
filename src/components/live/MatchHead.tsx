@@ -181,7 +181,13 @@ export function MatchHead({
   };
   const day = start?.day ?? MATCHUP_TEXT.today;
   return (
-    <div className={`mu-head${phone ? ' mob' : ''}`} data-phase={phase} style={teamVars(game)}>
+    <div
+      className={`mu-head${phone ? ' mob' : ''}`}
+      // The desktop's hero is the card, with the buttons under this in it.
+      data-card-tone={phone ? 'primary' : undefined}
+      data-phase={phase}
+      style={teamVars(game)}
+    >
       {phone ? null : (
         <div className="mu-over">
           <p className="mu-kick">

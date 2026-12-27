@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import type { FormGame, GameView, LeaderRow, Matchup, StatRow } from '../../types';
+import type { CardTone } from '../../lib/cards';
 import {
   barShare,
   FORM_SHOWN,
@@ -25,13 +26,15 @@ import { matchName, teamVars } from './bits';
  */
 
 /**
- * One card of the game page. It takes focus, so the arrow keys and a D-pad walk the page and scroll
- * it (docs/CONTROLLER.md); there is nothing in most of them to press.
+ * One module of the game page: its nameplate, and the card under it (ez-041). It takes focus, so the
+ * arrow keys and a D-pad walk the page and scroll it (docs/CONTROLLER.md); there is nothing in most
+ * of them to press.
  */
 export function PageSection({
   title,
   meta,
   kicker,
+  tone,
   className = '',
   children,
 }: {
@@ -40,19 +43,21 @@ export function PageSection({
   meta?: string | null;
   /** The same place in amber. */
   kicker?: string | null;
+  /** Amber for the box score. Without one it is slate. */
+  tone?: CardTone;
   className?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
-    <section className={`mu-sec ${className}`.trim()} tabIndex={0} aria-labelledby={id}>
+    <section className={`mu-sec ${className}`.trim()} data-card-tone={tone} tabIndex={0} aria-labelledby={id}>
       <div className="mu-top">
         <h3 className="mu-h" id={id}>
           {title}
         </h3>
         {kicker ? <p className="mu-kicker">{kicker}</p> : meta ? <p>{meta}</p> : null}
       </div>
-      {children}
+      <div className="mu-body">{children}</div>
     </section>
   );
 }

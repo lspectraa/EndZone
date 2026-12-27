@@ -132,7 +132,7 @@ export function SettingsList({
   );
   return (
     <>
-      <section aria-labelledby="m-set-src">
+      <section data-card-tone="primary" aria-labelledby="m-set-src">
         <SectionHead id="m-set-src" title="Sources" />
         <button type="button" className="m-srccard" data-page="sources" onClick={() => onOpen('sources')}>
           <span className="ad" aria-hidden="true">

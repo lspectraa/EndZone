@@ -7,6 +7,7 @@ import { MatchCard } from '../components/live/MatchupSections';
 import { StoryCard } from '../components/live/PageNumbers';
 import { matchName, sportIdOf, starred, teamVars } from '../components/live/bits';
 import { ADD_AT_START } from '../lib/addAtStart';
+import { sceneOf } from '../lib/backdrop';
 import { directorScoreFor } from '../lib/directorScore';
 import type { FavoriteTeam } from '../lib/favorites';
 import { cardParts } from '../lib/fightCard';
@@ -15,6 +16,7 @@ import { hasNumbers, MATCHUP_TEXT, phaseOf, phoneCardsOf } from '../lib/matchup'
 import type { StartOption } from '../lib/useAddAtStart';
 import { useGameDetail } from '../lib/useGameDetail';
 import type { GameDetail, GameView, NewsCard, TileView, UiSnapshot } from '../types';
+import { PageBackdrop } from './chrome';
 import { GameNumbersTabs } from './GameNumbersTabs';
 import { isCommercial, statusLine } from './lib/view';
 import { Icon, Sheet } from './parts';
@@ -42,6 +44,8 @@ export function PhoneGameSheet({
   action = null,
   atStart = null,
   atStartNote = null,
+  dynamicBackground = false,
+  still = false,
   onClose,
 }: {
   game: GameView;
@@ -59,6 +63,10 @@ export function PhoneGameSheet({
   atStart?: StartOption | null;
   /** Why the game was not added when it started. */
   atStartNote?: string | null;
+  /** The Dynamic background setting: the game's own scene behind the cards, as on Live (ez-041). */
+  dynamicBackground?: boolean;
+  /** The phone's battery saver is on: that scene keeps still. */
+  still?: boolean;
   onClose: () => void;
 }) {
   const sportId = sportIdOf(game);
@@ -94,6 +102,7 @@ export function PhoneGameSheet({
       onClose={onClose}
       className="m-gsheet"
     >
+      {dynamicBackground ? <PageBackdrop scene={sceneOf(game)} still={still} /> : null}
       <MatchHead game={game} detail={detail} now={snap.now} phone />
       <div className="m-gsheet-cols">
         <div className="m-card">

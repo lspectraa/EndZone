@@ -279,6 +279,7 @@ export function Home({
           id="sec-multiview"
           headingId="home-mv-t"
           title="On the multiview"
+          tone="primary"
           collapsed={isCollapsed('multiview')}
           onToggle={() => toggleSection('multiview')}
         >
@@ -291,6 +292,7 @@ export function Home({
         id="sec-channels"
         headingId="home-ch-t"
         title="Channels"
+        tone="primary"
         note={
           channels.length === 0
             ? undefined
@@ -328,7 +330,9 @@ export function Home({
       hero && newsOnLive ? (
         <section key="headlines" className="live-sec" aria-labelledby="home-hl-t">
           <div className="live-sec-h">
-            <h2 id="home-hl-t">Headlines</h2>
+            <div className="live-sec-t">
+              <h2 id="home-hl-t">Headlines</h2>
+            </div>
             <button type="button" className="hl-all" onClick={() => onAllNews?.()}>
               All news <span aria-hidden="true">›</span>
             </button>
@@ -353,6 +357,7 @@ export function Home({
         id="sec-teams"
         headingId="home-fav-t"
         title="Your teams"
+        tone="primary"
         note="starred"
         collapsed={isCollapsed('teams')}
         onToggle={() => toggleSection('teams')}
@@ -493,7 +498,7 @@ export function Home({
       {hero ? (
         <div className="st-top" {...sceneAttrs(sceneOf(hero.game))}>
           <div className="feat-wrap rise d1">
-            <div className="hero-card">
+            <div className="hero-card" data-card-tone="primary">
               <Hero
                 pick={hero}
                 pending={pendingId === hero.game.id}
@@ -596,6 +601,7 @@ export function Home({
           onToggleTeam={onToggleTeam}
           now={now}
           bar={pageBar}
+          dynamicBackground={dynamicBackground}
           onClose={() => setSheet(null)}
           onPlay={play1}
           onGoWatch={onWatch}

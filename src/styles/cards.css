@@ -1,0 +1,576 @@
+/*
+ * ez-041 Hybrid CB · how the cards look over the dynamic background (ez-026), on the desktop and the
+ * phone. Section headers, sub-labels and the words at the right are opaque slanted nameplates; what
+ * they stand over is a frosted slab. Nothing is read straight off the background.
+ *
+ * Every value is a token in theme/cards.css, where the battery-saver and reduced-transparency
+ * fallback is too. The long prefix is for its weight: it outranks the rules these replace whichever
+ * sheet loads last (the phone's come after this one). The lists are in `:where()`, so every rule here
+ * weighs the same as the prefix and a state further down (failing, hover) can say otherwise.
+ *
+ * The page itself stays transparent, so the background shows between the cards. Chrome (top bar,
+ * rails, docked bars, tabs) stays opaque and is not in here.
+ */
+
+/* ---------- nameplates: a section's name, its slash at the left ---------- */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(
+    .m-shead h2,
+    .m-gsec-h :is(h2, h3),
+    .m-kick:not(.in),
+    .m-feedhead h2,
+    .m-feedwhere h2,
+    .hl-phone .hl-k,
+    .hl-grid .hl-k,
+    .live-sec-t,
+    .live-sec-note,
+    .glist h3,
+    .rail h2 > b,
+    .mu-top .mu-h,
+    .news-day,
+    .feeds-h2 h2,
+    .src-listhead h4,
+    .src-manage .src-h,
+    .src-find .src-h
+  ) {
+  box-sizing: border-box;
+  display: block;
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 5px 18px 5px 10px;
+  background: var(--ez-plate-bg);
+  border: solid var(--ez-plate-line);
+  border-width: 1px 0;
+  border-left: 3px solid var(--ez-slash);
+  clip-path: var(--ez-plate-clip);
+  color: var(--ez-plate-ink);
+  font: 700 11.5px/1.35 var(--f-num);
+  font-style: normal;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+/* The quiet words on the same plate: "starred", "4 games". */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(
+    .m-shead h2 small,
+    .m-gsec-h h3 small,
+    .live-sec-t small,
+    .live-sec-note,
+    .glist h3 > span,
+    .news-day-n,
+    .src-listhead h4 span,
+    .src-manage .src-h span,
+    .src-find .src-h span
+  ) {
+  color: var(--mut);
+  font: 500 12px/1.3 var(--f-ui);
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+
+html:root[data-theme][data-cards='hybrid-cb'] .m-shead h2 small {
+  margin-left: 3px;
+}
+
+/* ---------- action plates: links and counts at the right, slanted at their left ---------- */
+/* Words only. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(.m-shead-n, .m-gsec-a > small, .m-feedhead small, .rail h2 > span, .mu-top p, .feeds-h2 small) {
+  box-sizing: border-box;
+  flex: none;
+  margin: 0 0 0 auto;
+  padding: 5px 10px 5px 15px;
+  background: var(--ez-plate-bg);
+  border: solid var(--ez-card-border);
+  border-width: 1px 1px 1px 0;
+  clip-path: var(--ez-plate-clip-action);
+  color: var(--ink-2);
+  font: 600 11.5px/1.35 var(--f-ui);
+  letter-spacing: 0.01em;
+  text-align: left;
+  text-transform: none;
+}
+/* Buttons: the plate is behind the words, so it clips neither the touch area nor the focus ring. */
+html:root[data-theme][data-cards='hybrid-cb'] :where(.m-shead-a, .m-gsec-a .m-linkb, .hl-all) {
+  position: relative;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0 10px 0 15px;
+  background: none;
+  color: var(--ink);
+  font: 600 12px/1.3 var(--f-ui);
+  letter-spacing: 0.01em;
+  text-transform: none;
+  isolation: isolate;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.m-shead-a, .m-gsec-a .m-linkb, .hl-all)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--ez-plate-bg);
+  border: solid var(--ez-card-border);
+  border-width: 1px 1px 1px 0;
+  clip-path: var(--ez-plate-clip-action);
+}
+/* Still a 44px target around a 28px plate. */
+html:root[data-theme][data-cards='hybrid-cb'] .hl-all::after {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.m-shead-a, .m-gsec-a .m-linkb)::after {
+  inset: -10px -4px;
+}
+
+/* ---------- frosted slabs ---------- */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(
+    .m-empty,
+    .m-empty-card,
+    .m-lnote,
+    .m-status,
+    .m-hero.billboard,
+    .m-tv,
+    .m-grow,
+    .m-clipcard,
+    .m-queue li button,
+    .m-srccard,
+    .m-setlist,
+    .m-setbody .m-card,
+    .m-news-attn button,
+    .m-news-stale,
+    .m-news-empty,
+    .m-news-foot,
+    .m-nlead,
+    .m-ncard,
+    .m-feedband,
+    .m-feedwhere .m-switch,
+    .m-feeds > .m-sub,
+    .feed-row,
+    .hl .hl-row,
+    .offsz,
+    .live-sec .card-note:not(.live-sec-note),
+    .live-sec .empty-note,
+    .live-sec .grow,
+    .fl-home > .title,
+    .hero-card,
+    .gc.marquee,
+    .rail .rail-streams ol,
+    .rail .dl-list,
+    .rail .rules,
+    .rail .rl-b,
+    .set-screen .box,
+    .set-screen .src-banner,
+    .set-screen .src-row,
+    .set-screen .src-results li,
+    .set-screen .src-bar,
+    .set-screen .src-foot,
+    .m-setbody :is(.ph-head, .src-add, .src-loading, .set-err),
+    .gp-hero,
+    .mu-head.mob,
+    .mu-body,
+    .mu-story,
+    .m-gsheet-cols > .m-card,
+    .m-gsheet-page > .mu-none,
+    .gp-desk .mu-none,
+    .news-page-h,
+    .nf,
+    .news-stale,
+    .news-empty,
+    .nc,
+    .nf-aside,
+    .feeds-h,
+    .feeds-band,
+    .feeds-where,
+    .feeds-note
+  ) {
+  box-sizing: border-box;
+  background: var(--ez-card-bg);
+  -webkit-backdrop-filter: var(--ez-card-blur);
+  backdrop-filter: var(--ez-card-blur);
+  border: 1px solid var(--ez-card-border);
+  border-top: 2px solid var(--ez-key);
+  border-radius: 4px;
+  box-shadow: var(--ez-card-shadow);
+  clip-path: none;
+}
+
+/* An entrance that holds its last frame (opacity, clip-path) hides the background from the blur of
+   every slab in it, for good. That frame is the page at rest, so it lets go. */
+html:root[data-theme][data-cards='hybrid-cb'] :where(.feat-wrap.rise, .set-panel.in) {
+  animation-fill-mode: backwards;
+}
+
+/* ---------- what a tone is, where the markup does not say ---------- */
+/* Something is wrong here: red over amber or slate. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(
+    .m-status.error,
+    .m-news-stale,
+    .m-news-attn button,
+    .m-feedband,
+    .feed-row.feed-failing,
+    .feeds-band,
+    .src-banner,
+    .src-row.bad
+  ) {
+  --ez-key: var(--tally);
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(.m-status:not(.error), .news-stale, .feeds-note, .nf-aside, .fl-home > .title, .news-page-h) {
+  --ez-key: var(--ez-card-key-primary);
+}
+
+/* ---------- grouped slabs: hairlines between the rows, wells for what is set apart ---------- */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(.m-setlist li + li, .rail .rtile + .rtile, .rail .dl + .dl, .nf-aside li, .nf-aside-n) {
+  border-top: 1px solid var(--ez-card-border-inner);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.rail .rtile, .rail .dl) {
+  border-bottom: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(
+    .mu-body :is(.mu-form li + li, .mu-hurt li + li, .mu-facts > div + div, .mu-leaders li + li),
+    .mu-body :is(.mu-box tbody > tr > *, .fc-bout + .fc-bout, .mu-stats li + li, .mu-plays li + li)
+  ) {
+  border-top: 1px solid var(--ez-card-border-inner);
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(.set-screen .box .list li, .mu-body .dscore li, .rail .rtile-actions .btn) {
+  background: var(--ez-card-well);
+  border-color: var(--ez-card-border-inner);
+}
+
+/* ---------- the phone ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .m-shead {
+  align-items: center;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.m-gsec-h, .m-feedhead) {
+  align-items: center;
+}
+/* The kicker's arrow and dashes were its decoration; the slash is the plate's. */
+html:root[data-theme][data-cards='hybrid-cb'] .m-kick:not(.in) {
+  margin: 12px var(--m-pad) 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-kick:not(.in)::before,
+html:root[data-theme][data-cards='hybrid-cb'] .m-kick:not(.in)::after {
+  content: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-empty {
+  margin-block: 8px;
+  padding: 12px 14px;
+  color: var(--ink-2);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.m-status, .m-feedband) {
+  border-left: 4px solid var(--ez-key);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-queue li button {
+  border-left: 3px solid var(--qc, var(--ez-card-border));
+}
+/* The art's top corners follow the card's. The card can't clip: its focus ring is outside it. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.m-tv, .m-clipcard, .gc.marquee)
+  :is(.thumb-art, .clip-art) {
+  border-radius: 2px 2px 0 0;
+  clip-path: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-news-list {
+  gap: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-news-attn {
+  margin: 10px var(--m-pad) 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-news-attn button {
+  padding: 0 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-news-foot {
+  padding: 10px 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-feedhead small {
+  margin-right: auto;
+  margin-left: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-feedwhere h2 {
+  margin-bottom: 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-feedwhere .m-switch {
+  padding: 8px 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-feedwhere .m-switch + .m-switch {
+  margin-top: 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-feeds > .m-sub {
+  margin-block: 12px;
+  padding: 10px 12px;
+  color: var(--ink-2);
+}
+/* The ghost buttons in a header are over the background too. */
+html:root[data-theme][data-cards='hybrid-cb'] :is(.m-shead, .m-gsec-h) .m-btn.ghost::before {
+  background: var(--ez-plate-bg);
+}
+/* The one card whose own rule on the phone weighs more than the prefix. */
+html:root[data-theme][data-cards='hybrid-cb'] .m-app .set-screen .box {
+  background: var(--ez-card-bg);
+  border-color: var(--ez-card-border);
+  border-top-color: var(--ez-key);
+}
+/* Settings › Sources is the desktop's section, on the phone's page. */
+html:root[data-theme][data-cards='hybrid-cb']
+  .m-setbody
+  :is(.ph-head, .src-add, .src-foot, .src-loading, .set-err) {
+  margin-block: 0;
+  padding: 10px 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-setbody .src-foot p {
+  margin: 0;
+}
+
+/* ---------- Live on the desktop ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home > .title {
+  width: fit-content;
+  margin-bottom: 14px;
+  padding: 12px 18px 12px 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-h {
+  align-items: center;
+  margin-bottom: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-t {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-t h2 {
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-note {
+  margin-bottom: 10px;
+}
+/* A control that was only an outline has a floor now. Pressed and hovered ones have their own. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(
+    .fbar .lchip.off,
+    :is(.fbar, .gtool) button:not([aria-pressed='true'], :hover),
+    .live-sec-x:not(:hover),
+    .ch-tools button:not(.fbtn, :hover)
+  ) {
+  background: var(--ez-plate-bg);
+  border-color: var(--ez-card-border);
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(.gtool button, .live-sec-x, .ch-tools button:not(.fbtn)):hover:not([aria-pressed='true']) {
+  background: var(--surf-3);
+  border-color: var(--ink);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec :is(.card-note, .empty-note):not(.live-sec-note) {
+  padding: 11px 14px;
+  color: var(--ink-2);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec .grow {
+  margin-bottom: 6px;
+  padding: 6px 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glist h3 {
+  margin: 14px 0 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glist .day-h h3 {
+  margin: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl .hl-list {
+  gap: 8px;
+}
+/* The cards have an edge now, and it lines up with the nameplate's. */
+html:root[data-theme][data-cards='hybrid-cb'] .home-row {
+  margin-inline: -14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec > .hl + .fbtn {
+  margin-top: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glist h3 .lg-slab {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glist h3 .lg-slab::before {
+  content: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glist h3 > span {
+  margin-left: 4px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-card > .feat.billboard {
+  background: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-card > .stx {
+  border-top-color: var(--ez-card-border-inner);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .gc.marquee {
+  background: var(--ez-card-bg);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .gc.marquee.is-picked {
+  border-color: var(--amber);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .gc.marquee .mq-info {
+  padding: 8px 10px 6px;
+}
+/* A channel's studio light is over the slab, where it was over a monitor in an opaque bezel. */
+html:root[data-theme][data-cards='hybrid-cb'] .ch-card {
+  --chn-glass: var(--ez-card-bg);
+  --chn-edge: var(--ez-card-border);
+  --ch-bezel: var(--ez-card-shadow), inset 0 -14px 24px var(--chn-shade);
+  -webkit-backdrop-filter: var(--ez-card-blur);
+  backdrop-filter: var(--ez-card-blur);
+  border-top: 2px solid var(--ez-key);
+  border-radius: 4px;
+}
+
+/* ---------- the side panel ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .rail h2 > b::before,
+html:root[data-theme][data-cards='hybrid-cb'] .rail h2 > b::after {
+  content: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail {
+  padding-inline: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail :is(.rtile, .dl) {
+  padding: 8px 10px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail :is(.rules, .rl-b) {
+  padding: 9px 10px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rules {
+  color: var(--ink-2);
+}
+
+/* ---------- the game page: a nameplate over each module's slab ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .mu-sec:not(.mu-story) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mu-top {
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 0;
+  border: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mu-top .mu-kicker {
+  color: var(--ez-plate-ink);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mu-body {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.gp-desk, .m-gsheet-page) > .mu-none,
+html:root[data-theme][data-cards='hybrid-cb'] .gp-split .mu-none {
+  padding: 10px 14px;
+  color: var(--gp-ink-2);
+}
+/* A slab's shadow is painted after what has no place of its own in the stack. */
+html:root[data-theme][data-cards='hybrid-cb'] .m-gtabs {
+  position: relative;
+}
+/* The teams' colours light the slab from its two ends. */
+html:root[data-theme][data-cards='hybrid-cb'] .mu-head {
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--a) 34%, transparent) 0,
+    transparent 38% 62%,
+    color-mix(in srgb, var(--h) 34%, transparent) 100%
+  );
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mu-head.mob {
+  background-color: var(--ez-card-bg);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .gp-act {
+  background: var(--ez-card-well);
+  border-top-color: var(--ez-card-border-inner);
+}
+
+/* ---------- News and Manage feeds on the desktop ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .news-page {
+  background: transparent;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .news-page-h {
+  padding: 14px 18px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .nf {
+  margin-top: 12px;
+  padding: 12px 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .news-day {
+  margin: 22px 0 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .news-day::after {
+  content: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .news-day-n {
+  margin-left: 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.news-stale, .news-empty) {
+  padding: 10px 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .nc .nthumb {
+  border-radius: 2px 0 0 2px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feeds-h {
+  padding: 14px 18px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feeds-h2 {
+  align-items: center;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feeds-h2 small {
+  margin: 0 auto 0 0;
+}
+
+/* ---------- Settings ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .src-listhead h4 {
+  margin-right: auto;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.src-listhead h4, .src-h)::before {
+  content: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .src-foot {
+  padding: 10px 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .src-foot p {
+  margin: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.src-row.bad, .m-news-stale, .feed-row.feed-failing) {
+  border-color: var(--tally);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.src-row.over, .src-results li.pinned) {
+  border-color: var(--amber);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html:root[data-theme][data-cards='hybrid-cb']
+    :is(
+      .m-srccard:hover,
+      .m-tv:has(.m-tv-open:hover),
+      .m-hero.billboard:has(.bb-match:hover),
+      .m-ncard:hover,
+      .m-nlead:hover,
+      .hl .hl-row:hover,
+      .nc:hover
+    ) {
+    border-color: var(--amber);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .m-queue li button:hover:not(:disabled) {
+    background: var(--surf-3);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] :is(.m-shead-a, .hl-all, .m-gsec-a .m-linkb):hover {
+    color: var(--amber);
+  }
+}

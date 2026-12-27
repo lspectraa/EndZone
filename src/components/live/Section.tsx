@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
+import type { CardTone } from '../../lib/cards';
 
 /** A collapsible Live section. The body uses `hidden`, which the screenshot audit allows. */
 export function Section({
   id,
   headingId,
   title,
+  tone,
   note,
   actions,
   collapsed,
@@ -14,6 +16,8 @@ export function Section({
   id: string;
   headingId: string;
   title: string;
+  /** Amber for a pinned section. Without one it is slate. */
+  tone?: CardTone;
   note?: ReactNode;
   actions?: ReactNode;
   collapsed: boolean;
@@ -22,10 +26,12 @@ export function Section({
 }) {
   const bodyId = `${id}-body`;
   return (
-    <section id={id} className="live-sec" aria-labelledby={headingId}>
+    <section id={id} className="live-sec" data-card-tone={tone} aria-labelledby={headingId}>
       <div className="live-sec-h">
-        <h2 id={headingId}>{title}</h2>
-        {note ? <small>{note}</small> : null}
+        <div className="live-sec-t">
+          <h2 id={headingId}>{title}</h2>
+          {note ? <small>{note}</small> : null}
+        </div>
         {actions}
         <button
           type="button"

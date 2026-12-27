@@ -4,6 +4,7 @@ All notable changes to EndZone. Dates are UTC.
 
 ## [Unreleased] — Stream fallback, phone Live buttons, and live-edge resume (2026-12-26)
 
+- **Content sits on proper cards over the dynamic background,** on desktop and phone. Section names and the links beside them are solid slanted nameplates: amber for Your teams, Sources, Box score, Channels and On the grid, slate for the rest. Games, headlines, clips, settings and the game page's sections are frosted cards, with the background in the gaps. On the phone the blur is on by default. The cards turn 92% solid with no blur in Battery Saver, or when the system asks for reduced transparency. A game's page now shows that game's own background, unless Dynamic background is off (ez-041).
 - **Commercial-break tiles dim further** on desktop and phone Multiview, so live games stand out. The lower-third, scorebug and tile controls stay at full contrast. A pinned game keeps its full picture through a commercial (ez-051).
 - **Recommended today lists at most 8 games,** on desktop and on the phone, and NFL games lead every other league. Each league group keeps the ranking order, including a favorite team's place. Watching a list in the multiview opens and replaces games in that same NFL-first order (ez-052).
 - **A stream frozen for more than 5 seconds switches to another live game.** The frozen slot is replaced in place, including when that tile is the featured or audio game. A failed replacement is cooled down, and a stream opened for the switch is closed if it does not land (ez-045).

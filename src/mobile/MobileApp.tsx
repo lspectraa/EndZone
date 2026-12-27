@@ -16,6 +16,7 @@ import { useNoGamesCause } from '../lib/useNoGamesCause';
 import { Dialog } from '../components/Dialog';
 import { SettingsSection } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
+import { useCardsBatterySaver } from '../lib/cards';
 import { useConnectQuiet } from '../lib/connectQuiet';
 import { busyText } from '../lib/addAtStart';
 import { tooEarly } from '../lib/beforeStart';
@@ -190,6 +191,8 @@ interface MobilePreview {
   /** `settings=1`, or the old `tab=settings`, opens Settings over Live. */
   settings: boolean;
   pip: boolean;
+  /** `saver=1`: as if the phone's battery saver were on. */
+  saver: boolean;
   sheet: 'controls' | 'slab' | 'swap' | 'picture' | null;
   page: SettingsPage | null;
   layout: string | null;
@@ -216,6 +219,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
     tab: TABS.includes(mapped) ? mapped : 'home',
     settings: get('settings') === '1' || tab === 'settings',
     pip: get('pip') === '1',
+    saver: get('saver') === '1',
     sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' || sheet === 'picture' ? sheet : null,
     page: settingsPage(get('page')),
     layout: get('layout'),
@@ -582,7 +586,9 @@ export function MobileApp({
       else if (r.action === 'release') void media.command({ type: 'release_focus' });
     },
     forcePip: preview.pip,
+    forceSaver: preview.saver,
   });
+  useCardsBatterySaver(native.powerSave);
   const pip = native.pip;
 
   // ---- view and chrome ----

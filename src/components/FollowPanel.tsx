@@ -51,36 +51,38 @@ export function FollowPanel({
       <h2>
         <b>{FOLLOW_TEXT.title}</b> <span>{followed ? FOLLOW_TEXT.kicker : FOLLOW_TEXT.none}</span>
       </h2>
-      {followed && (
-        <>
-          <b className="rl-n">{followed.label}</b>
-          <p className="rl-s">{followed.status}</p>
-        </>
-      )}
-      <div className="rl-a">
-        <button
-          type="button"
-          className="fbtn sm"
-          aria-expanded={open}
-          aria-controls="listmenu"
-          aria-haspopup="dialog"
-          aria-keyshortcuts={KEY.list}
-          onClick={() => onMenu(!open)}
-        >
-          {followed ? FOLLOW_TEXT.switch : FOLLOW_TEXT.choose}
-        </button>
+      <div className="rl-b">
         {followed && (
+          <>
+            <b className="rl-n">{followed.label}</b>
+            <p className="rl-s">{followed.status}</p>
+          </>
+        )}
+        <div className="rl-a">
           <button
             type="button"
             className="fbtn sm"
-            aria-label={`${FOLLOW_TEXT.stop} following ${followed.label}`}
-            onClick={follow.stop}
+            aria-expanded={open}
+            aria-controls="listmenu"
+            aria-haspopup="dialog"
+            aria-keyshortcuts={KEY.list}
+            onClick={() => onMenu(!open)}
           >
-            {FOLLOW_TEXT.stop}
+            {followed ? FOLLOW_TEXT.switch : FOLLOW_TEXT.choose}
           </button>
-        )}
+          {followed && (
+            <button
+              type="button"
+              className="fbtn sm"
+              aria-label={`${FOLLOW_TEXT.stop} following ${followed.label}`}
+              onClick={follow.stop}
+            >
+              {FOLLOW_TEXT.stop}
+            </button>
+          )}
+        </div>
+        {open && <ListMenu choices={follow.choices()} followed={followed?.scope ?? null} onPick={onPick} />}
       </div>
-      {open && <ListMenu choices={follow.choices()} followed={followed?.scope ?? null} onPick={onPick} />}
     </section>
   );
 }

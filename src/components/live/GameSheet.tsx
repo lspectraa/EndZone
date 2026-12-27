@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../../bridge/types';
 import type { GameDetail, GameView, LinearChannel, NewsCard, TileScore } from '../../types';
 import { ADD_AT_START } from '../../lib/addAtStart';
+import { sceneOf } from '../../lib/backdrop';
 import { BACK } from '../../lib/backStack';
 import { beforeStart, startsText } from '../../lib/beforeStart';
 import { directorScoreFor } from '../../lib/directorScore';
@@ -20,6 +21,7 @@ import {
 } from '../../lib/matchup';
 import type { StartOption } from '../../lib/useAddAtStart';
 import { useGameDetail } from '../../lib/useGameDetail';
+import { Backdrop } from '../Backdrop';
 import { Dialog } from '../Dialog';
 import { CloseIcon, PlayIcon, StarIcon } from '../icons';
 import { matchName, teamVars } from './bits';
@@ -59,6 +61,7 @@ function numbersOf(game: GameView, detail: GameDetail | null): { left: ReactNode
         key="box"
         title={lined && stats.length > 0 ? TEXT.boxAndStats : lined ? TEXT.boxScore : TEXT.teamStats}
         kicker={TEXT.numbers}
+        tone="primary"
       >
         {lined ? <LineScore detail={detail} /> : null}
         {stats.length > 0 ? <StatBars rows={stats} /> : null}
@@ -92,6 +95,7 @@ export function GameSheet({
   favorites = [],
   onToggleTeam,
   now = Date.now(),
+  dynamicBackground = false,
   bar,
 }: {
   game: GameView;
@@ -118,9 +122,12 @@ export function GameSheet({
   favorites?: readonly FavoriteTeam[];
   onToggleTeam?: (team: FavoriteTeam) => void;
   now?: number;
+  /** The Dynamic background setting: the game's own scene behind the cards, as on Live (ez-041). */
+  dynamicBackground?: boolean;
   /** The app's top bar. Without one the page has a plain bar with its own controls. */
   bar?: PageBar;
 }) {
+  const desk = useRef<HTMLDivElement>(null);
   const detail = useGameDetail(bridge, game.id, detailRev) ?? held;
   const phase = phaseOf(game);
   const early = beforeStart(game, now);
@@ -161,6 +168,7 @@ export function GameSheet({
       backLayer={BACK.gameSheet}
       initialFocus={focusFirst}
     >
+      {dynamicBackground ? <Backdrop page={desk} top={sceneOf(game)} locked /> : null}
       {bar ? (
         bar({ controls, onHome: onClose })
       ) : (
@@ -168,12 +176,12 @@ export function GameSheet({
           <div className="ctrls">{controls}</div>
         </header>
       )}
-      <div className="gp-scroll">
+      <div ref={desk} className="gp-scroll">
         <div className="gp-desk" style={teamVars(game)}>
           <h2 id="game-sheet-t" className="sr-only">
             {matchName(game)}
           </h2>
-          <div className="gp-hero">
+          <div className="gp-hero" data-card-tone="primary">
             <MatchHead game={game} detail={detail} now={now} />
             <div className="gp-act">
               {watching ? (
