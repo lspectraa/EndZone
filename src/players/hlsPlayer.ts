@@ -1,6 +1,6 @@
 import type Hls from 'hls.js';
 import { liveCatchUpPlan, onAppForeground } from './liveEdge';
-import { attachLoudness, type LoudnessHandle } from './loudness';
+import { attachLoudness, resumeLoudnessContext, type LoudnessHandle } from './loudness';
 import type { CapturedFrame, Player } from './types';
 
 /** Plain-words playback errors. Never include the URL: it can carry access tokens. */
@@ -110,7 +110,10 @@ export class HlsPlayer implements Player {
     this.video.setAttribute('aria-hidden', 'true');
     // Native playback (and hls.js when the media element itself gives up).
     this.video.addEventListener('error', () => this.fail(this.video.error?.code));
-    this.stopForeground = onAppForeground(() => this.catchUpLive());
+    this.stopForeground = onAppForeground(() => {
+      resumeLoudnessContext();
+      this.catchUpLive();
+    });
   }
 
   onError(cb: (message: string) => void): void {
@@ -137,6 +140,8 @@ export class HlsPlayer implements Player {
     const handle = attachLoudness(this.video);
     if (!handle.active) return;
     this.loudness = handle;
+    // The graph applies master volume. Full element volume keeps the analyser unscaled.
+    this.video.volume = 1;
     handle.setMuted(this.muted);
     handle.setVolume(this.volume);
   }
@@ -180,14 +185,19 @@ export class HlsPlayer implements Player {
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.video.muted = muted;
+    if (!muted) resumeLoudnessContext();
     this.loudness?.setMuted(muted);
   }
 
   setVolume(volume: number): void {
     const v = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
     this.volume = v;
+    if (this.loudness?.active) {
+      if (this.video.volume !== 1) this.video.volume = 1;
+      this.loudness.setVolume(v);
+      return;
+    }
     if (this.video.volume !== v) this.video.volume = v;
-    this.loudness?.setVolume(v);
   }
 
   setQuality(q: 'featured' | 'small'): void {
@@ -310,6 +320,7 @@ export class HlsPlayer implements Player {
     this.destroyed = true;
     this.loudness?.destroy();
     this.loudness = null;
+    this.video.volume = this.volume;
     this.stopForeground?.();
     this.stopForeground = null;
     this.video.removeEventListener('loadeddata', this.onMediaReady);

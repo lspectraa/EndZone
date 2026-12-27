@@ -86,4 +86,19 @@ describe('freeze switch (ez-045)', () => {
     });
     expect(ready?.gameId).toBe('g3');
   });
+
+  it('keeps a top-rank fallback below a real Director score', () => {
+    const snap = board();
+    snap.games = snap.games.map((g) => (g.id === 'g3' ? { ...g, topRank: 1 } : g));
+    snap.scores = [score(0, 'g0', 40), score(1, 'g1', 55)];
+    snap.tiles = snap.tiles.filter((t) => t.index !== 3);
+    const pick = pickFreezeReplacement(snap, {
+      frozenTile: 0,
+      displayed: [0, 1],
+      cooldown: new Map(),
+      now: 1_000,
+    });
+    expect(pick?.gameId).toBe('g3');
+    expect(pick?.score).toBeLessThan(40);
+  });
 });

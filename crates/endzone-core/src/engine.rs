@@ -525,6 +525,8 @@ const COMMERCIAL_SCOREBUG_RESET_MS: Millis = 300_000;
 const CLOCK_READ_WINDOW_MS: Millis = 300_000;
 /// Fewer than this many successful clock reads in a full [`CLOCK_READ_WINDOW_MS`] resets the scorebug.
 const CLOCK_READ_MIN_SUCCESS: usize = 5;
+/// No text sample for this long means capture stalled, so the sparse-read reset waits.
+const CLOCK_READ_STALE_MS: Millis = 15_000;
 
 /// Snapshot of a tile while scanning for a stuck commercial (ez-046).
 struct StuckCommercialTile {
@@ -551,6 +553,9 @@ struct ClockReadWindow {
     source_id: Option<String>,
     since: Millis,
     successes: usize,
+    /// Picture samples that included a system text read.
+    samples: usize,
+    last_sample: Millis,
 }
 
 #[derive(Debug, Clone)]
@@ -1892,7 +1897,7 @@ impl Engine {
                 }
             }
         }
-        self.note_clock_read(tile, now, update.clock_secs.is_some());
+        self.note_clock_read(tile, now, update.clock_secs.is_some(), read.is_some());
         true
     }
 
@@ -1920,14 +1925,22 @@ impl Engine {
     /// Record one picture sample. The 5-minute span starts on the first live sample after
     /// stream start, a scorebug reset, or leaving a break. A successful clock read adds to
     /// that span. Fewer than 5 successes once the span is full resets the scorebug.
-    fn note_clock_read(&mut self, tile: u8, now: Millis, clock_ok: bool) {
+    fn note_clock_read(&mut self, tile: u8, now: Millis, clock_ok: bool, text_read: bool) {
         if !self.clock_reads_count(tile) {
             self.clock_reads.remove(&tile);
             return;
         }
+        // No system text engine (Linux, Steam Deck): frames still arrive, but a clock
+        // cannot be read, so a sparse span must not reset the scorebug.
+        if !text_read {
+            self.clock_reads.remove(&tile);
+            return;
+        }
         self.open_clock_window(tile, now);
-        if clock_ok {
-            if let Some(window) = self.clock_reads.get_mut(&tile) {
+        if let Some(window) = self.clock_reads.get_mut(&tile) {
+            window.samples = window.samples.saturating_add(1);
+            window.last_sample = now;
+            if clock_ok {
                 window.successes = window.successes.saturating_add(1);
             }
         }
@@ -1953,6 +1966,8 @@ impl Engine {
                     source_id,
                     since: now,
                     successes: 0,
+                    samples: 0,
+                    last_sample: now,
                 },
             );
         }
@@ -1967,10 +1982,16 @@ impl Engine {
         if now.saturating_sub(window.since) < CLOCK_READ_WINDOW_MS {
             return;
         }
+        // Capture stalled, or no text sample arrived: this is not a watched span.
+        if window.samples == 0 || now.saturating_sub(window.last_sample) > CLOCK_READ_STALE_MS {
+            self.clock_reads.remove(&tile);
+            return;
+        }
         let sparse = window.successes < CLOCK_READ_MIN_SUCCESS;
         if let Some(window) = self.clock_reads.get_mut(&tile) {
             window.since = now;
             window.successes = 0;
+            window.samples = 0;
         }
         if sparse {
             self.reset_scorebug(tile, now);
@@ -4447,14 +4468,50 @@ mod tests {
         observe_words(e, at, &["3RD", "12:04", "CWT", "24", "IWS", "21"]);
     }
 
+    /// Keep text samples coming so a full span is a watched span, not a stalled capture.
+    fn watch_clocks(e: &mut Engine, from: Millis, until: Millis, reads: u64) {
+        let mut n = 0u64;
+        let mut at = from;
+        while at <= until {
+            if n < reads {
+                read_clock(e, at);
+            } else {
+                miss_clock(e, at);
+            }
+            n += 1;
+            at = at.saturating_add(10_000);
+        }
+        if until > from && !(until - from).is_multiple_of(10_000) {
+            miss_clock(e, until);
+        }
+    }
+
+    fn observe_unread(e: &mut Engine, at: Millis) {
+        use crate::breaks::picture::encode_gray;
+        use crate::breaks::scorebug::GrayFrame;
+        let frame = GrayFrame::filled(192, 108, 40);
+        assert!(
+            e.command(
+                at,
+                Command::ObserveFrame {
+                    tile: 0,
+                    width: frame.width as u16,
+                    height: frame.height as u16,
+                    gray: encode_gray(&frame.pixels),
+                    read: None,
+                    ocr: None,
+                },
+            )
+            .ok
+        );
+    }
+
     #[test]
     fn fewer_than_five_successful_clock_reads_in_five_minutes_resets_the_scorebug() {
         let mut e = scored(24, 21);
         e.tick(0);
         hold_box(&mut e, 0);
-        for n in 0..4u64 {
-            read_clock(&mut e, 1_000 + n * 1_000);
-        }
+        watch_clocks(&mut e, 1_000, 1_000 + CLOCK_READ_WINDOW_MS, 4);
         e.tick(1_000 + CLOCK_READ_WINDOW_MS);
         assert!(e.tiles[0].bug_box.is_none());
     }
@@ -4464,9 +4521,7 @@ mod tests {
         let mut e = scored(24, 21);
         e.tick(0);
         hold_box(&mut e, 0);
-        for n in 0..5u64 {
-            read_clock(&mut e, 1_000 + n * 1_000);
-        }
+        watch_clocks(&mut e, 1_000, 1_000 + CLOCK_READ_WINDOW_MS, 5);
         e.tick(1_000 + CLOCK_READ_WINDOW_MS);
         assert!(e.tiles[0].bug_box.is_some());
     }
@@ -4476,16 +4531,21 @@ mod tests {
         let mut e = scored(24, 21);
         e.tick(0);
         hold_box(&mut e, 0);
-        read_clock(&mut e, 1_000);
-        miss_clock(&mut e, 2_000);
+        watch_clocks(&mut e, 1_000, 1_000 + CLOCK_READ_WINDOW_MS - 1, 1);
         e.tick(1_000 + CLOCK_READ_WINDOW_MS - 1);
         assert!(e.tiles[0].bug_box.is_some(), "the span is not full yet");
 
         // A reset starts the span over, so the next five minutes must pass again.
+        miss_clock(&mut e, 1_000 + CLOCK_READ_WINDOW_MS);
         e.tick(1_000 + CLOCK_READ_WINDOW_MS);
         assert!(e.tiles[0].bug_box.is_none());
         hold_box(&mut e, 0);
-        miss_clock(&mut e, 1_000 + CLOCK_READ_WINDOW_MS + 1);
+        watch_clocks(
+            &mut e,
+            1_000 + CLOCK_READ_WINDOW_MS + 1,
+            1_000 + CLOCK_READ_WINDOW_MS + CLOCK_READ_WINDOW_MS - 1,
+            0,
+        );
         e.tick(1_000 + CLOCK_READ_WINDOW_MS + CLOCK_READ_WINDOW_MS - 1);
         assert!(
             e.tiles[0].bug_box.is_some(),
@@ -4498,7 +4558,7 @@ mod tests {
         let mut e = scored(24, 21);
         e.tick(0);
         hold_box(&mut e, 0);
-        miss_clock(&mut e, 1_000);
+        watch_clocks(&mut e, 1_000, 1_000 + CLOCK_READ_WINDOW_MS, 0);
         e.tick(1_000 + CLOCK_READ_WINDOW_MS);
         assert!(e.tiles[0].bug_box.is_none());
         hold_box(&mut e, 0);
@@ -4519,6 +4579,7 @@ mod tests {
         g.status = GameStatus::Halftime;
         e.ingest_scoreboard(2_000, vec![g]);
         e.tick(2_000);
+        watch_clocks(&mut e, 3_000, 1_000 + CLOCK_READ_WINDOW_MS, 0);
         e.tick(1_000 + CLOCK_READ_WINDOW_MS);
         assert!(
             e.tiles[0].bug_box.is_some(),
@@ -4530,7 +4591,12 @@ mod tests {
         e.ingest_scoreboard(1_000 + CLOCK_READ_WINDOW_MS + 1_000, vec![live]);
         e.tick(1_000 + CLOCK_READ_WINDOW_MS + 1_000);
         hold_box(&mut e, 0);
-        miss_clock(&mut e, 1_000 + CLOCK_READ_WINDOW_MS + 2_000);
+        watch_clocks(
+            &mut e,
+            1_000 + CLOCK_READ_WINDOW_MS + 2_000,
+            1_000 + CLOCK_READ_WINDOW_MS + 2_000 + CLOCK_READ_WINDOW_MS - 1,
+            0,
+        );
         e.tick(1_000 + CLOCK_READ_WINDOW_MS + 2_000 + CLOCK_READ_WINDOW_MS - 1);
         assert!(
             e.tiles[0].bug_box.is_some(),
@@ -4540,7 +4606,7 @@ mod tests {
         let break_at = 1_000 + CLOCK_READ_WINDOW_MS + 2_000 + CLOCK_READ_WINDOW_MS;
         e.detector.mark_picture_off(0, break_at, None);
         e.tick(break_at);
-        miss_clock(&mut e, break_at + 1_000);
+        watch_clocks(&mut e, break_at + 1_000, break_at + CLOCK_READ_WINDOW_MS, 0);
         e.tick(break_at + CLOCK_READ_WINDOW_MS);
         assert!(
             e.tiles[0].bug_box.is_some(),
@@ -4571,14 +4637,50 @@ mod tests {
         e.tiles[0].game_id = Some("b".into());
         e.set_tiles(e.tiles.clone(), BTreeMap::new());
         hold_box(&mut e, 0);
-        miss_clock(&mut e, 2_000);
+        watch_clocks(&mut e, 2_000, 1_000 + CLOCK_READ_WINDOW_MS, 0);
         e.tick(1_000 + CLOCK_READ_WINDOW_MS);
         assert!(
             e.tiles[0].bug_box.is_some(),
             "the old span does not carry across the switch"
         );
+        watch_clocks(
+            &mut e,
+            1_000 + CLOCK_READ_WINDOW_MS,
+            2_000 + CLOCK_READ_WINDOW_MS,
+            0,
+        );
         e.tick(2_000 + CLOCK_READ_WINDOW_MS);
         assert!(e.tiles[0].bug_box.is_none());
+    }
+
+    #[test]
+    fn unread_frames_do_not_reset_the_scorebug() {
+        let mut e = scored(24, 21);
+        e.tick(0);
+        hold_box(&mut e, 0);
+        let mut at = 1_000;
+        while at <= 1_000 + CLOCK_READ_WINDOW_MS {
+            observe_unread(&mut e, at);
+            at += 10_000;
+        }
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "no text engine means the clock-read span does not run"
+        );
+    }
+
+    #[test]
+    fn a_stalled_capture_does_not_reset_the_scorebug() {
+        let mut e = scored(24, 21);
+        e.tick(0);
+        hold_box(&mut e, 0);
+        miss_clock(&mut e, 1_000);
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "a span with no later samples is a stalled capture"
+        );
     }
 
     #[test]

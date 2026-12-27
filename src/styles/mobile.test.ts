@@ -495,7 +495,10 @@ describe('phone stylesheet: Multiview (ez-033)', () => {
 
   it('its games play on an opaque stage, so the dynamic background never shows behind a stream', () => {
     expect(rule(phone, '.m-stage').background).toContain('var(--bg)');
-    expect(rule(phone, '.m-stage')['justify-content']).toBe('safe center');
+    expect(rule(phone, '.m-stage')['justify-content']).toBe('flex-start');
+    expect(rule(phone, '.m-wall')['margin-block']).toBe('auto');
+    expect(rule(phone, '.m-wall')['flex-shrink']).toBe('0');
+    expect(rule(phone, '.m-stage > *')['flex-shrink']).toBe('0');
   });
 
   it('the four quick controls are 50 px high, 44 sideways, on an opaque bar', () => {

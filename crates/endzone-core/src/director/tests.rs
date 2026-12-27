@@ -1699,6 +1699,31 @@ fn a_decisive_moment_preempts_a_routine_hold_and_a_routine_one_waits() {
 }
 
 #[test]
+fn a_pick_six_still_cuts_after_an_interception_label() {
+    let mut s = moment_slate();
+    let cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    let mut taken = second_quarter("b", 7, 7);
+    taken.situation.possession = Some(Side::Away);
+    taken.last_play_text = Some("CWT pass intercepted by IWS".into());
+    update(&mut s, 10_000, taken);
+    assert_eq!(
+        d.tick(20_000, &s, &cands).featured,
+        Some(0),
+        "a mid-game interception does not cut"
+    );
+    let mut scored = second_quarter("b", 13, 7);
+    scored.last_play_text = Some("IWS interception return touchdown".into());
+    update(&mut s, 30_000, scored);
+    assert_eq!(
+        d.tick(40_000, &s, &cands).featured,
+        Some(1),
+        "the touchdown that follows still cuts"
+    );
+}
+
+#[test]
 fn a_featured_break_is_left_for_a_big_moment() {
     let mut s = moment_slate();
     let mut cands = moment_cands(0);

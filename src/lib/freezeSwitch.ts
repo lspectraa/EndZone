@@ -38,6 +38,9 @@ function tileLive(tile: TileView | undefined): boolean {
   return liveBreak(tile.brk.state) && !tile.brk.halftime;
 }
 
+/** Director scores sit on this scale. A top-rank fallback stays on it too. */
+export const FREEZE_RANK_SCALE = 100;
+
 function rating(game: GameView, scores: readonly TileScore[], tile: number | null): number {
   if (tile != null) {
     const row = scores.find((s) => s.tile === tile);
@@ -45,9 +48,12 @@ function rating(game: GameView, scores: readonly TileScore[], tile: number | nul
   }
   const byGame = scores.find((s) => s.gameId === game.id && !s.excluded);
   if (byGame) return byGame.score;
-  // Older snapshots and games with no tile yet: a better top-game place ranks higher.
-  if (game.topRank != null) return 1_000 - game.topRank;
-  return 0;
+  const rated = scores.filter((s) => !s.excluded).map((s) => s.score);
+  const fallback =
+    game.topRank != null ? Math.max(0, FREEZE_RANK_SCALE - game.topRank) : 0;
+  // A real Director score always beats an unrated game.
+  if (rated.length > 0) return Math.min(fallback, Math.min(...rated) - 1);
+  return fallback;
 }
 
 /**

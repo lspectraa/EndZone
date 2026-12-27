@@ -410,6 +410,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         loading: video.readyState < 2,
         failed: playError != null,
         retrying: switching,
+        hidden: document.hidden,
       });
       watch = step.watch;
       if (step.frozen) onFrozen.current?.(t.index);

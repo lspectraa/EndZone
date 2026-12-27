@@ -168,14 +168,72 @@ fn yards_after(text: &str, marker: &str) -> Option<u16> {
 fn play_yards(text: &str) -> Option<u16> {
     yards_after(text, "for ")
         .or_else(|| yards_after(text, " of "))
-        .or_else(|| {
-            text.split_whitespace().find_map(|w| {
-                w.trim_end_matches(|c: char| !c.is_ascii_digit())
-                    .parse()
-                    .ok()
-                    .filter(|_| w.contains("yd"))
-            })
-        })
+        .or_else(|| gain_yards(text))
+}
+
+/// Yards gained, not a field-position marker such as "to the 42yd line".
+fn gain_yards(text: &str) -> Option<u16> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    for (i, word) in words.iter().enumerate() {
+        if !word.contains("yd") {
+            continue;
+        }
+        let next = words.get(i + 1).copied().unwrap_or("");
+        if next.starts_with("line") {
+            continue;
+        }
+        let prev = i
+            .checked_sub(1)
+            .and_then(|p| words.get(p))
+            .copied()
+            .unwrap_or("");
+        let before = i
+            .checked_sub(2)
+            .and_then(|p| words.get(p))
+            .copied()
+            .unwrap_or("");
+        if prev == "the" && matches!(before, "to" | "at" | "on") {
+            continue;
+        }
+        let digits: String = word.chars().filter(|c| c.is_ascii_digit()).collect();
+        if let Ok(yards) = digits.parse() {
+            return Some(yards);
+        }
+    }
+    None
+}
+
+/// A scored touchdown, not a tackle that only prevented one.
+fn scoring_touchdown_text(t: &str) -> bool {
+    if !t.contains("touchdown") {
+        return false;
+    }
+    const PREVENTED: &[&str] = &[
+        "prevent a touchdown",
+        "prevent the touchdown",
+        "touchdown saving",
+        "touchdown-saving",
+        "saved a touchdown",
+        "saves a touchdown",
+        "stops a touchdown",
+        "stopped a touchdown",
+    ];
+    !PREVENTED.iter().any(|phrase| t.contains(phrase))
+}
+
+/// A scored safety, not the defensive back who made the play.
+fn scoring_safety_text(t: &str) -> bool {
+    if !t.contains("safety") {
+        return false;
+    }
+    if t.contains("by safety") || t.contains("safety blitz") {
+        return false;
+    }
+    t.contains("for a safety")
+        || t.contains("for safety")
+        || t.ends_with(" safety")
+        || t.ends_with("safety")
+        || t.contains("safety.")
 }
 
 /// Classify a non-scoring high-impact play from its feed text (and the play row when there
@@ -185,9 +243,7 @@ pub fn exciting_kind(sport: Sport, text: &str, play: Option<&Play>) -> Option<Mo
         return None;
     }
     let t = text.to_ascii_lowercase();
-    if t.contains("touchdown")
-        || (sport.is_football() && t.contains("safety") && !t.contains("sack"))
-    {
+    if scoring_touchdown_text(&t) || (sport.is_football() && scoring_safety_text(&t)) {
         return None;
     }
     match sport {
@@ -919,6 +975,32 @@ mod tests {
         let m = one(&s, "f").unwrap();
         assert_eq!((m.kind, m.tier), (MomentKind::Interception, 2));
         assert!(!m.preempts(), "a mid-game interception does not cut away");
+    }
+
+    #[test]
+    fn position_names_and_field_markers_are_not_scores_or_gains() {
+        assert_eq!(
+            exciting_kind(
+                Sport::CollegeFootball,
+                "CWT pass intercepted by safety John Smith",
+                None
+            ),
+            Some(MomentKind::Interception)
+        );
+        assert_eq!(
+            exciting_kind(
+                Sport::CollegeFootball,
+                "IWS tackled to prevent a touchdown",
+                None
+            ),
+            None
+        );
+        assert_eq!(play_yards("cwt pass complete to the 42yd line"), None);
+        assert_eq!(play_yards("cwt pass complete for 45 yards"), Some(45));
+        assert!(scoring_safety_text("cwt safety"));
+        assert!(!scoring_safety_text(
+            "pass intercepted by safety john smith"
+        ));
     }
 
     #[test]

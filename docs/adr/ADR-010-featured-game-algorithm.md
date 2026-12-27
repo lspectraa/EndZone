@@ -190,6 +190,6 @@ intermission and delay stay off) are unchanged.
 
 ## Update (2026-12-27): a pinned game keeps Auto on 1 + n
 
-Requested by Spectra (ez-050). While the pinned game is live, Auto uses 1 + n (Focus when only one game is on) on the desktop and on the phone's Auto layouts, and the pinned game stays in the featured slot. While that game is on a commercial, halftime, intermission or delay, Auto uses the usual score rule. When the game is live again, Auto returns to 1 + n. A layout the user picked by hand is unchanged. Pinning, unpinning, or the pinned game entering or leaving a break applies on that tick.
+Requested by Spectra (ez-050). While the pinned game is live, Auto uses 1 + n (Focus when only one game is on) on the desktop and on the phone's Auto layouts, and the pinned game stays in the featured slot. While that game is on a commercial, halftime, intermission, delay or final, Auto uses the usual score rule. Halftime still counts when commercial detection is off. When the game is live again, Auto returns to 1 + n. A layout the user picked by hand is unchanged. Pinning, unpinning, or the pinned game entering or leaving a break applies on that tick.
 
 Code anchors: `crates/endzone-core/src/director/auto_layout.rs` (`AutoLayout::tick`), `src/lib/slots.ts` (`autoBoard`), `src/mobile/lib/tileSlots.ts` (`resolveLayout`).

@@ -1308,20 +1308,26 @@ export function MobileApp({
       if (frozen?.gameId) freezeCool.current.set(frozen.gameId, Date.now());
       void (async () => {
         try {
-          if (pick.tile != null) {
-            await send({ type: 'swap_slot', outgoing: tile, incoming: pick.tile });
-          } else {
+          let incoming = pick.tile;
+          if (incoming == null) {
             const opened = await opener.open(pick.gameId);
-            await send({ type: 'swap_slot', outgoing: tile, incoming: opened.tile });
+            incoming = opened.tile;
           }
+          const swapped = await send({ type: 'swap_slot', outgoing: tile, incoming });
+          if (!swapped) {
+            freezeCool.current.set(pick.gameId, Date.now());
+            return;
+          }
+          // The frozen stream is off the wall. Drop it so it cannot swap back after the cooldown.
+          await bridge.assignSource(tile, null);
         } catch {
-          // No replacement stream: leave the frozen tile playing.
+          freezeCool.current.set(pick.gameId, Date.now());
         } finally {
           freezeBusy.current = false;
         }
       })();
     },
-    [opener, send],
+    [bridge, opener, send],
   );
   // ---- the error lane, and what is only read out ----
   // A promotion is on the tile itself: its stamp, and for a few seconds its Keep button.

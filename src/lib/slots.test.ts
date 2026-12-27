@@ -166,6 +166,36 @@ describe('named layouts', () => {
     expect(
       autoBoard([{ ...on(0), pinned: true }, on(1), on(2), on(3)], 0, [], 'grid').layout,
     ).toBe('main3');
+    expect(
+      autoBoard(
+        [
+          {
+            index: 0,
+            source: {},
+            pinned: true,
+            breaksOff: true,
+            brk: { state: 'break', halftime: true },
+          },
+          ...live,
+        ],
+        1,
+        [],
+        'grid',
+      ).layout,
+    ).toBe('quad');
+    expect(
+      autoBoard(
+        [
+          { index: 0, source: {}, pinned: true, brk: { state: 'final', halftime: false } },
+          on(1),
+          on(2),
+          on(3),
+        ],
+        1,
+        [],
+        'grid',
+      ).layout,
+    ).toBe('quad');
   });
 
   it('sizes Auto from games on, hides intermissions, and focuses a single game', () => {

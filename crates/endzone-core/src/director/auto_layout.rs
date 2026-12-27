@@ -34,7 +34,8 @@
 //!
 //! **Pin (ez-050).** While the pinned game is live, Auto stays on 1 + n so that game keeps the
 //! main tile. A pinned game on a commercial, halftime, intermission, or delay does not force
-//! 1 + n: Auto uses the usual score rule until that game is back. One game on is still Focus.
+//! 1 + n: Auto uses the usual score rule until that game is back. A pinned final does not
+//! hold 1 + n. One game on is still Focus.
 //! A layout the user picked by hand is unchanged.
 //!
 //! **Settle.** A new style, and a game leaving the grid (a commercial, while the featured game
@@ -140,20 +141,31 @@ struct Shown {
     pin_holds: bool,
 }
 
-/// A pin forces 1 + n only while that game is not on a commercial or a period break (ez-050).
+/// A pin forces 1 + n only while that game is live (ez-050).
 fn pin_holds_main_plus(snap: &UiSnapshot) -> bool {
     let Some(pin) = snap.pinned else {
         return false;
     };
     snap.tiles.iter().any(|tile| {
-        tile.index == pin
-            && !matches!(
-                tile.layout_state(),
-                BreakState::Break
-                    | BreakState::Halftime
+        if tile.index != pin {
+            return false;
+        }
+        // Halftime stays a break even when commercial detection is off (ez-050).
+        if tile.brk.halftime
+            || matches!(
+                tile.brk.state,
+                BreakState::Halftime
                     | BreakState::Intermission
                     | BreakState::Delay
+                    | BreakState::Final
             )
+        {
+            return false;
+        }
+        matches!(
+            tile.layout_state(),
+            BreakState::Live | BreakState::LikelyBreak
+        )
     })
 }
 
@@ -816,6 +828,7 @@ mod tests {
             BreakState::Halftime,
             BreakState::Intermission,
             BreakState::Delay,
+            BreakState::Final,
         ] {
             let mut board = snap(
                 0,
@@ -852,6 +865,26 @@ mod tests {
             AutoLayout::default().tick(&back, &c).style,
             AutoStyle::MainPlus,
             "the pin holds 1 + n again once the game is live"
+        );
+
+        let mut half = snap(
+            0,
+            &[
+                (0, BreakState::Break, Some(51.0)),
+                (1, BreakState::Live, Some(50.0)),
+                (2, BreakState::Live, Some(52.0)),
+                (3, BreakState::Live, Some(53.0)),
+            ],
+        );
+        half.pinned = Some(0);
+        half.featured = Some(1);
+        half.tiles[0].pinned = true;
+        half.tiles[0].breaks_off = true;
+        half.tiles[0].brk.halftime = true;
+        assert_eq!(
+            AutoLayout::default().tick(&half, &c).style,
+            AutoStyle::Grid,
+            "halftime wins over commercial detection being off"
         );
     }
 }

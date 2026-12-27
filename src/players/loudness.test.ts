@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  attachLoudness,
   canRouteMediaElement,
   LOUDNESS_GAIN_MAX,
   LOUDNESS_GAIN_MIN,
   LOUDNESS_TARGET_RMS,
   nextLoudnessGain,
+  resetLoudnessContext,
+  resumeLoudnessContext,
 } from './loudness';
 
 describe('loudness routing (ez-043)', () => {
@@ -36,5 +39,90 @@ describe('loudness routing (ez-043)', () => {
     g = 1;
     for (let i = 0; i < 40; i++) g = nextLoudnessGain(0.9, g);
     expect(g).toBeGreaterThanOrEqual(LOUDNESS_GAIN_MIN);
+  });
+});
+
+class FakeParam {
+  value = 0;
+  setTargetAtTime = vi.fn();
+}
+
+class FakeNode {
+  connect = vi.fn();
+  disconnect = vi.fn();
+  fftSize = 1024;
+  threshold = new FakeParam();
+  knee = new FakeParam();
+  ratio = new FakeParam();
+  attack = new FakeParam();
+  release = new FakeParam();
+  gain = new FakeParam();
+  getFloatTimeDomainData = vi.fn();
+}
+
+class FakeAudioContext {
+  state: AudioContextState = 'suspended';
+  currentTime = 0;
+  destination = {};
+  resume = vi.fn(async () => {
+    this.state = 'running';
+  });
+  createMediaElementSource = vi.fn(() => new FakeNode());
+  createAnalyser = vi.fn(() => new FakeNode());
+  createDynamicsCompressor = vi.fn(() => new FakeNode());
+  createGain = vi.fn(() => new FakeNode());
+}
+
+describe('attachLoudness (ez-043)', () => {
+  const original = globalThis.AudioContext;
+
+  afterEach(() => {
+    resetLoudnessContext();
+    globalThis.AudioContext = original;
+    vi.unstubAllGlobals();
+  });
+
+  const media = (src: string) =>
+    ({ currentSrc: src, src, muted: false, volume: 0.4 }) as HTMLMediaElement;
+
+  it('falls back when the source is cross-origin or the tap throws', () => {
+    expect(attachLoudness(media('https://stream.example.org/live.m3u8')).active).toBe(false);
+
+    vi.stubGlobal(
+      'AudioContext',
+      class extends FakeAudioContext {
+        createMediaElementSource = vi.fn(() => {
+          throw new Error('already connected');
+        });
+      },
+    );
+    const handle = attachLoudness(media('blob:https://endzone.local/1'));
+    expect(handle.active).toBe(false);
+    handle.setMuted(true);
+    handle.setVolume(0.2);
+    handle.destroy();
+  });
+
+  it('applies mute and volume on the graph, resumes on unmute, and tears down', () => {
+    const ctx = new FakeAudioContext();
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          return ctx;
+        }
+      },
+    );
+    const handle = attachLoudness(media('blob:https://endzone.local/1'));
+    expect(handle.active).toBe(true);
+    expect(ctx.createMediaElementSource).toHaveBeenCalledOnce();
+    expect(ctx.createDynamicsCompressor).toHaveBeenCalledTimes(2);
+    handle.setVolume(0.25);
+    handle.setMuted(true);
+    handle.setMuted(false);
+    expect(ctx.resume).toHaveBeenCalled();
+    resumeLoudnessContext();
+    handle.destroy();
+    expect(ctx.createGain.mock.results[0]?.value.disconnect).toHaveBeenCalled();
   });
 });

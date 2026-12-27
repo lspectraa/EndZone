@@ -878,18 +878,29 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       if (frozen?.gameId) freezeCool.current.set(frozen.gameId, Date.now());
       try {
         if (pick.tile != null) {
-          removeTile(tile);
-          void send({ type: 'feature', tile: pick.tile });
+          const incoming = snap.tiles.find((t) => t.index === pick.tile);
+          const nextId = incoming?.source?.id;
+          if (!nextId) {
+            freezeCool.current.set(pick.gameId, Date.now());
+            return;
+          }
+          // Put the replacement on the frozen slot. Leave the featured or pinned game alone.
+          await bridge.assignSource(pick.tile, null);
+          await bridge.assignSource(tile, nextId);
+          await send({ type: 'map_tile', tile, game_id: pick.gameId });
           toast('Switched away from a frozen stream');
         } else {
           const opened = await openGame(pick.gameId, tile, true);
           if (opened != null) toast('Switched away from a frozen stream');
+          else freezeCool.current.set(pick.gameId, Date.now());
         }
+      } catch {
+        freezeCool.current.set(pick.gameId, Date.now());
       } finally {
         freezeBusy.current = false;
       }
     },
-    [openGame, removeTile, send, toast],
+    [bridge, openGame, send, toast],
   );
   const openSwap = useCallback((tile: number, anchor: DOMRect | null, liveOnly: boolean) => {
     setMenu(null);

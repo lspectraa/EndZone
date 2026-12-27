@@ -244,6 +244,7 @@ pub struct MomentHold {
 struct MomentState {
     seen_at: Millis,
     side: Side,
+    kind: moments::MomentKind,
     done: bool,
 }
 
@@ -1751,13 +1752,23 @@ impl Director {
         }
     }
 
-    /// Mark a moment (and its twin log entries) handled.
+    /// Mark a moment (and its twin log entries of the same kind) handled.
     fn finish_moment(&mut self, m: &BigMoment) {
         for ((g, at), st) in self.moments.iter_mut() {
-            if g == &m.game_id && st.side == m.side && at.abs_diff(m.at) <= moments::SAME_MOMENT_MS
+            if g == &m.game_id
+                && st.side == m.side
+                && st.kind == m.kind
+                && at.abs_diff(m.at) <= moments::SAME_MOMENT_MS
             {
                 st.done = true;
             }
+        }
+    }
+
+    /// Mark only this non-preempting play handled. A later touchdown on the same side stays live.
+    fn skip_moment(&mut self, m: &BigMoment) {
+        if let Some(st) = self.moments.get_mut(&(m.game_id.clone(), m.at)) {
+            st.done = true;
         }
     }
 
@@ -1856,12 +1867,14 @@ impl Director {
                         .find(|((g, at), st)| {
                             g == &m.game_id
                                 && st.side == m.side
+                                && st.kind == m.kind
                                 && at.abs_diff(m.at) <= moments::SAME_MOMENT_MS
                         })
                         .map(|(_, st)| *st);
                     let st = twin.unwrap_or(MomentState {
                         seen_at: now,
                         side: m.side,
+                        kind: m.kind,
                         done: false,
                     });
                     self.moments.insert(key.clone(), st);
@@ -1907,7 +1920,7 @@ impl Director {
                 // A mid-game interception or other non-decisive exciting play stays a label
                 // and a hold. It does not pull the feature off another game (ez-048).
                 if now >= d.cut_at {
-                    self.finish_moment(&d.m);
+                    self.skip_moment(&d.m);
                 }
             } else if now >= d.air_at.saturating_add(bm.late_window_ms) {
                 self.finish_moment(&d.m);

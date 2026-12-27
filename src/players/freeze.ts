@@ -1,6 +1,7 @@
 /**
  * Detect a decoded live stream that has stopped advancing (ez-045).
- * Startup, an intentional pause, and a stream that is already failing or retrying are left alone.
+ * Startup, an intentional pause, a stream that is already failing or retrying, a hidden
+ * page, and a long timer jump after sleep are left alone.
  */
 
 /** `currentTime` must stay put longer than this before the stream counts as frozen. */
@@ -9,6 +10,8 @@ export const FREEZE_AFTER_MS = 5_000;
 export const FREEZE_STARTUP_GRACE_MS = 5_000;
 /** How often the tile samples the media clock. */
 export const FREEZE_POLL_MS = 500;
+/** A gap this long between polls is a background or sleep jump, not a freeze. */
+export const FREEZE_STALL_GAP_MS = 2_000;
 /** A clock move smaller than this is jitter, not playback. */
 const ADVANCE_S = 0.05;
 
@@ -20,18 +23,22 @@ export interface FreezeSample {
   loading: boolean;
   failed: boolean;
   retrying: boolean;
+  /** The page is hidden or the app is in the background. */
+  hidden?: boolean;
 }
 
 export interface FreezeWatch {
   startedAt: number | null;
   lastTime: number | null;
   lastAdvanceAt: number | null;
+  lastPollAt: number | null;
 }
 
 export const emptyFreezeWatch = (): FreezeWatch => ({
   startedAt: null,
   lastTime: null,
   lastAdvanceAt: null,
+  lastPollAt: null,
 });
 
 /**
@@ -39,13 +46,36 @@ export const emptyFreezeWatch = (): FreezeWatch => ({
  * of a playing, ready stream whose `currentTime` has not advanced.
  */
 export function freezeTick(watch: FreezeWatch, sample: FreezeSample): { watch: FreezeWatch; frozen: boolean } {
-  if (sample.failed || sample.retrying || sample.loading || sample.paused || sample.readyState < 2) {
+  if (
+    sample.hidden ||
+    sample.failed ||
+    sample.retrying ||
+    sample.loading ||
+    sample.paused ||
+    sample.readyState < 2
+  ) {
     return { watch: emptyFreezeWatch(), frozen: false };
+  }
+  if (watch.lastPollAt != null && sample.now - watch.lastPollAt > FREEZE_STALL_GAP_MS) {
+    return {
+      watch: {
+        startedAt: sample.now,
+        lastTime: sample.currentTime,
+        lastAdvanceAt: sample.now,
+        lastPollAt: sample.now,
+      },
+      frozen: false,
+    };
   }
   const startedAt = watch.startedAt ?? sample.now;
   if (sample.now - startedAt < FREEZE_STARTUP_GRACE_MS) {
     return {
-      watch: { startedAt, lastTime: sample.currentTime, lastAdvanceAt: sample.now },
+      watch: {
+        startedAt,
+        lastTime: sample.currentTime,
+        lastAdvanceAt: sample.now,
+        lastPollAt: sample.now,
+      },
       frozen: false,
     };
   }
@@ -54,7 +84,12 @@ export function freezeTick(watch: FreezeWatch, sample: FreezeSample): { watch: F
   const lastAdvanceAt = advanced ? sample.now : (watch.lastAdvanceAt ?? sample.now);
   const frozen = sample.now - lastAdvanceAt > FREEZE_AFTER_MS;
   return {
-    watch: { startedAt, lastTime: sample.currentTime, lastAdvanceAt: frozen ? sample.now : lastAdvanceAt },
+    watch: {
+      startedAt,
+      lastTime: sample.currentTime,
+      lastAdvanceAt: frozen ? sample.now : lastAdvanceAt,
+      lastPollAt: sample.now,
+    },
     frozen,
   };
 }

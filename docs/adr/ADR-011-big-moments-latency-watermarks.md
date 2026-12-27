@@ -51,7 +51,7 @@ stub (it scaled every decoded tile without a scorebug by the same 0.75).
   tying and walk-off flags. The same score logged twice within 45 s (the board, then the play)
   is one moment. Play-by-play and last-play text also raise non-scoring exciting plays
   (ez-048): interception, fumble, blocked kick, turnover on downs, 4th-down stop, big sack,
-  explosive play, triple play, red card. A pick-six stays a touchdown.
+  explosive play, triple play, red card. A pick-six stays a touchdown. Skipping a mid-game interception does not mark a later touchdown on the same side as already handled.
 - **Tiers.** Football: a lead change in overtime or the final 2:00 is tier 1; another lead
   change or touchdown tier 2; a field goal or safety tier 3 (`football_field_goals`). A
   takeaway or blocked kick in that same late window is also tier 1; other takeaways tier 2;

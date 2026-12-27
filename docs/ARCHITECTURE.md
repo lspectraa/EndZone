@@ -176,7 +176,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   the tile menu also runs after more than five minutes of commercial that is not a period break,
   and when a live picture has been watched for a full five minutes with fewer than five
   successful clock reads (ez-046). Both timers clear on reset, a game or source switch, or a
-  break.
+  break. The clock-read reset does not run when the picture has no text read, or when samples
+  stop arriving.
 - **Baseball** (scoreboard-only; ADR-005/006/007). A user-typed "baseball" row on the
   ESPN-style adapter tags those boards `Sport::Baseball`. The board then carries
   `Game.baseball`: half (top/middle/bottom/end), outs, count, runners, pitcher id, hits/errors

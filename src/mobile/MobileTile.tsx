@@ -193,6 +193,7 @@ export function MobileTile(p: Props) {
         loading: video.readyState < 2,
         failed: error != null,
         retrying: switching,
+        hidden: document.hidden,
       });
       watch = step.watch;
       if (step.frozen) cb.current.onStreamFrozen?.(t.index);

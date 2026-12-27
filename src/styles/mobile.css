@@ -85,8 +85,7 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  /* Centre the wall when it is shorter than the stage; `safe` keeps a tall wall scrollable from the top. */
-  justify-content: safe center;
+  justify-content: flex-start;
   /* Opaque, with the same floodlight wash as the desktop stage (ez-044). */
   background:
     linear-gradient(115deg, transparent 0 58%, var(--amber-soft) 58% 66%, transparent 66%),
@@ -1051,6 +1050,12 @@ button.m-mvbar-o::after {
   grid-template-columns: 1fr;
   gap: 2px;
   align-items: start;
+  /* Centre the wall itself. The stage stays top-aligned so a tall stack can scroll (ez-044). */
+  margin-block: auto;
+  flex-shrink: 0;
+}
+.m-stage > * {
+  flex-shrink: 0;
 }
 /* 1+3: the program, then the small games in one row, as many as there are (ez-033). Six columns, so
    one, two or three of them fill it. */

@@ -168,23 +168,27 @@ export interface AutoTile {
  * stream with commercial detection off, or a linear channel, is never in a commercial (core
  * `TileView::layout_state`); the engine already sends it live.
  */
-/** A pin forces 1 + n only while that game is not on a commercial or a period break (ez-050). */
+/** A pin forces 1 + n only while that game is live (ez-050). */
 export function pinHoldsMainPlus(tiles: readonly AutoTile[]): boolean {
   const pin = tiles.find((t) => t.pinned && t.source != null);
   if (!pin) return false;
+  // Halftime stays a break even when commercial detection is off.
+  if (
+    pin.brk.halftime ||
+    pin.brk.state === 'halftime' ||
+    pin.brk.state === 'intermission' ||
+    pin.brk.state === 'delay' ||
+    pin.brk.state === 'final'
+  ) {
+    return false;
+  }
   if (
     (pin.breaksOff === true || pin.linear === true) &&
     (pin.brk.state === 'break' || pin.brk.state === 'likely_break')
   ) {
     return true;
   }
-  return (
-    pin.brk.state !== 'break' &&
-    pin.brk.state !== 'halftime' &&
-    pin.brk.state !== 'intermission' &&
-    pin.brk.state !== 'delay' &&
-    !pin.brk.halftime
-  );
+  return pin.brk.state !== 'break';
 }
 
 export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty' {
