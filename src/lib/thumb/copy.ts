@@ -50,10 +50,41 @@ function regulation(sport: Sport | undefined): number {
   }
 }
 
+/** What a game that went past regulation is called. */
+export const OVERTIME = 'OT';
+
 /** "Final / OT" once the game went past regulation. Otherwise nothing. */
 export function finalExtra(game: GameView): string {
   if (game.status !== 'final' || game.period <= regulation(game.sport)) return '';
-  return 'Final / OT';
+  return `Final / ${OVERTIME}`;
+}
+
+/** The pill of a starred team (ez-053): on the desktop and the billboards, and on the phone's card. */
+export const FAVORITE_TAG = {
+  one: { full: 'Your team', short: 'Fav' },
+  both: { full: '2 favorites', short: '2 favs' },
+} as const;
+
+/** A status that fits beside a 16-character tag on the phone's card. `null`: its own word does. */
+export function statusShort(status: GameView['status']): string | null {
+  switch (status) {
+    case 'halftime':
+      return 'Half';
+    case 'intermission':
+      return 'Int';
+    case 'delayed':
+      return 'Delay';
+    case 'postponed':
+      return 'PPD';
+    case 'in_progress':
+    case 'final':
+    case 'scheduled':
+      return null;
+    default: {
+      const never: never = status;
+      return never;
+    }
+  }
 }
 
 /**

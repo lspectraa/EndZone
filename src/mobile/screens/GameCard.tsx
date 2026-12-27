@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { MarqueeArt } from '../../components/live/MarqueeArt';
+import { MarqueeArt, MarqueeMeta } from '../../components/live/MarqueeArt';
 import { matchName, sportIdOf, starred, statusWord } from '../../components/live/bits';
 import { TeamLogo } from '../../components/TeamLogo';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { sidesNow, winnerSide } from '../../lib/fightCard';
 import { kickoffLabel, matchup } from '../../lib/format';
+import { isTagged, paintGame } from '../../lib/thumb/paint';
 import { PHONE_ART } from '../../lib/thumb/sizes';
 import type { StartOption } from '../../lib/useAddAtStart';
 import type { GameView, UiSnapshot } from '../../types';
@@ -124,9 +125,14 @@ function Name({ team }: { team: GameView['home'] }) {
 
 /** Half-width card: the artwork, both names, one button and `…`. */
 export function PhoneGameCard({ g, c, look }: { g: GameView; c: LiveCtx; look: number }) {
+  const paint = paintGame(g, PHONE_ART, { look, favorites: c.favorites });
   return (
-    <li className={`m-tv${c.selected.has(g.id) ? ' picked' : ''}`} data-look={look} data-status={g.status}>
-      <MarqueeArt phone game={g} look={look} width={PHONE_ART.w} height={PHONE_ART.h} now={c.snap.now} />
+    <li
+      className={`m-tv${c.selected.has(g.id) ? ' picked' : ''}${paint.fav !== 'none' ? ' is-fav' : ''}`}
+      data-look={look}
+      data-status={g.status}
+    >
+      <MarqueeArt phone game={g} paint={paint} now={c.snap.now} />
       <OpenGame g={g} c={c}>
         {g.fightCard ? (
           matchName(g)
@@ -136,6 +142,7 @@ export function PhoneGameCard({ g, c, look }: { g: GameView; c: LiveCtx; look: n
           </>
         )}
       </OpenGame>
+      {isTagged(paint) ? <MarqueeMeta phone game={g} paint={paint} /> : null}
       <div className="m-tv-f">
         <WatchButton g={g} c={c} />
         <MoreButton g={g} c={c} />

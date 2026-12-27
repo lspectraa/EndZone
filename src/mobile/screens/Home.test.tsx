@@ -86,6 +86,31 @@ describe('phone Home: the featured game', () => {
   });
 });
 
+describe('phone Home: a title game or a starred team in the featured card (ez-053)', () => {
+  beforeEach(() => localStorage.clear());
+  const star = (id: string) => ({ id, sport: 'college_football', name: id, abbr: id });
+
+  it('has neither mark on a regular game', () => {
+    const hero = show(snapshot({ games: [at('g1', 'AAA', {})], tiles: [] }));
+    expect(hero.querySelector('.m-hero-marks, .gt-champ, .gt-fav, .lg.is-fav')).toBeNull();
+    expect(hero).not.toHaveClass('is-fav');
+  });
+
+  it('has the pill and the gold tag over the names, and a ring on the starred mark', () => {
+    const games = [at('g1', 'AAA', { champLabel: 'NATIONAL TITLE' })];
+    const settings = { ...DEFAULT_SETTINGS, favoriteTeams: [star('AAA')] };
+    const hero = show(snapshot({ games, tiles: [] }), null, [], settings);
+    const marks = [...hero.querySelectorAll('.m-hero-marks > *')].map((e) => e.textContent);
+    expect(marks).toEqual(['Your team', 'NATIONAL TITLE']);
+    expect(hero).toHaveClass('is-fav');
+    expect([...hero.querySelectorAll('.m-hero-mid .lg')].map((e) => e.classList.contains('is-fav'))).toEqual([
+      true,
+      false,
+    ]);
+    expect(hero.querySelector('[data-foil="ribbon"]')).not.toBeNull();
+  });
+});
+
 describe('phone Home: the top event before it starts (ez-023)', () => {
   beforeEach(() => localStorage.clear());
   const soon = at('soon', 'DDD', {

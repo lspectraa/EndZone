@@ -1,6 +1,7 @@
 /**
  * Six looks (ez-011). Each look fixes the seam, the angle, the motif, where that motif sits
- * and the texture. Consecutive looks differ in all of those. The base look is FNV-1a of the
+ * and the texture. Consecutive looks differ in all of those. A sport with seven motifs (ez-053) has one
+ * for each look and a seventh that the first look shares (`motifIndex`). The base look is FNV-1a of the
  * game id. A row walks left to right and bumps a card when it would repeat the card on its left.
  */
 
@@ -13,7 +14,7 @@ export interface Look {
   seam: number;
   /** Degrees. Negative leans the away half wider at the top. */
   angle: number;
-  /** Index into that sport's four motifs. */
+  /** Place in that sport's motifs, wrapped to how many it has. Read it through `motifIndex`. */
   motif: number;
   place: Placement;
   texture: TextureName | null;
@@ -28,8 +29,8 @@ export const LOOKS: readonly Look[] = [
   { seam: 0.5, angle: -20, motif: 1, place: 'low', texture: 'speedlines', flip: false, equip: false },
   { seam: 0.6, angle: 14, motif: 2, place: 'high', texture: 'halftone', flip: true, equip: false },
   { seam: 0.46, angle: -6, motif: 3, place: 'big', texture: 'rays', flip: false, equip: true },
-  { seam: 0.54, angle: 20, motif: 1, place: 'corner', texture: 'flare', flip: true, equip: false },
-  { seam: 0.58, angle: -16, motif: 2, place: 'wide', texture: 'chevron', flip: false, equip: true },
+  { seam: 0.54, angle: 20, motif: 4, place: 'corner', texture: 'flare', flip: true, equip: false },
+  { seam: 0.58, angle: -16, motif: 5, place: 'wide', texture: 'chevron', flip: false, equip: true },
 ];
 
 /** How strong a texture sits over the fields. */
@@ -95,6 +96,16 @@ export function listLooks(ids: readonly string[], cols = 1): number[] {
     out.push(look);
   });
   return out;
+}
+
+/**
+ * Which of a sport's `count` motifs a card draws. The look decides, so two neighbours never draw the same
+ * one of seven. There are six looks: the seventh motif goes to every other game on the first look.
+ */
+export function motifIndex(look: Look, id: string, count: number): number {
+  // The base look is the hash modulo 6, so its low bits say nothing new here.
+  const seventh = look.motif === 0 && count > LOOKS.length && ((fnv1a(id) >>> 16) & 1) === 1;
+  return seventh ? LOOKS.length : look.motif % count;
 }
 
 /** News motif, 0–2, from the item id. */

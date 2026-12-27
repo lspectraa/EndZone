@@ -34,6 +34,7 @@ import type {
   UiSnapshot,
 } from '../types';
 import { CARD_MOMENTS, demoCards, demoCardScores, type CardMoment } from './demoCard';
+import { DEMO_FEATURED_TITLE, demoChampGames } from './demoChamps';
 import { fictionalDetail } from './demoDetail';
 import { DemoSources, detectDemo } from './demoSources';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
@@ -142,8 +143,8 @@ export function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
   };
   if (o.directorOn && o.pinned != null && off(o.pinned)) {
     featured =
-      s.tiles.find((t) => t.index !== o.pinned && !gameOff(t.brk.state) && !o.hidden.has(t.index))
-        ?.index ?? o.pinned;
+      s.tiles.find((t) => t.index !== o.pinned && !gameOff(t.brk.state) && !o.hidden.has(t.index))?.index ??
+      o.pinned;
   } else if (o.directorOn && o.pinned == null && o.chosen == null && off(featured)) {
     featured = s.tiles.find((t) => !gameOff(t.brk.state) && !o.hidden.has(t.index))?.index ?? featured;
   }
@@ -242,6 +243,8 @@ export interface PreviewParams {
   nogames: boolean;
   /** `slate=multi`: append fictional games in other sports. */
   slate: boolean;
+  /** `champs=demo`: a made-up title game in each sport, the featured game included (ez-053). */
+  champs: boolean;
   /** `mma=round`: a made-up UFC card in that moment (`CARD_MOMENTS`) and a later PFL card (ez-038). */
   mma: CardMoment | null;
   /** `upnext=1`: nothing has started yet, so the top event is a game coming up (ez-023). */
@@ -311,6 +314,7 @@ export function previewParams(search: string): PreviewParams {
     finalCountdown: q.get('final') === 'countdown',
     nogames: q.get('nogames') === '1',
     slate: q.get('slate') === 'multi',
+    champs: q.get('champs') === 'demo',
     mma: CARD_MOMENTS.find((m) => m === q.get('mma')) ?? null,
     upnext: q.get('upnext') === '1',
     channels: q.get('channels') === 'demo',
@@ -472,6 +476,13 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
     );
   }
   if (p.slate) games = [...games, ...multiSlateGames(s.now)];
+  if (p.champs) {
+    const program = tiles.find((t) => t.featured)?.gameId;
+    games = [
+      ...games.map((g) => (g.id === program ? { ...g, champLabel: DEMO_FEATURED_TITLE } : g)),
+      ...demoChampGames(),
+    ];
+  }
   if (p.mma) {
     const [card, later] = demoCards(p.mma, s.now, p.logos);
     games = [...games, card, later];

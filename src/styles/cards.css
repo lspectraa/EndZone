@@ -199,6 +199,125 @@ html:root[data-theme][data-cards='hybrid-cb']
   clip-path: none;
 }
 
+/* ---------- a game with one of the user's teams, and a championship game (ez-053) ---------- */
+/* The same weight as the slab, and after it. The focus ring still outranks it. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(.gc.marquee.is-fav, .m-tv.is-fav, .m-hero.billboard.is-fav, .hero-card:has(.billboard.is-fav)) {
+  border: 2px solid var(--ez-fav);
+  box-shadow: var(--ez-fav-shadow);
+}
+/* Its rim is amber already, so a second one says it is picked. */
+html:root[data-theme][data-cards='hybrid-cb'] :where(.gc.marquee.is-fav.is-picked, .m-tv.is-fav.picked) {
+  outline: 2px solid var(--ez-fav);
+  outline-offset: 2px;
+}
+/* The tag has the corner of a picked card's "PICKED", so that is at the foot of the card. */
+html:root[data-theme][data-cards='hybrid-cb'] :where(.gc.marquee.is-picked:has(.mq-meta))::after {
+  top: auto;
+  bottom: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.mk.is-fav) {
+  box-shadow:
+    inset 0 0 0 1.5px var(--ez-fav),
+    var(--ez-fav-mark);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.mk.is-dashed.is-fav) {
+  border-color: var(--ez-fav);
+  box-shadow: var(--ez-fav-mark);
+}
+/* The phone's hero sets its marks beside the score, with no disc to ring. */
+html:root[data-theme][data-cards='hybrid-cb'] :where(.m-hero-mid .lg.is-fav) {
+  border-radius: 50%;
+  outline: 1.5px solid var(--ez-fav);
+  outline-offset: 3px;
+  box-shadow: var(--ez-fav-mark);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.gt-champ, .gt-fav) {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  box-sizing: border-box;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.gt-champ) {
+  padding: 2px 9px 2px 10px;
+  background: var(--ez-champ-bg);
+  clip-path: var(--ez-champ-clip);
+  color: var(--ez-champ-ink);
+  font: 900 11px/1.2 var(--f-disp);
+  letter-spacing: 0.08em;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.gt-fav) {
+  padding: 2px 9px 2px 6px;
+  background: var(--ez-plate-bg);
+  border: 1px solid var(--ez-fav-pill-line);
+  border-left: 3px solid var(--ez-fav);
+  color: var(--ez-fav);
+  font: 800 10.5px/1.2 var(--f-disp);
+  letter-spacing: 0.07em;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.gt-champ, .gt-fav) svg {
+  flex: none;
+  width: 0.92em;
+  height: 0.92em;
+  fill: currentcolor;
+}
+/* On the art the status is at the left and the tag at the right. */
+html:root[data-theme][data-cards='hybrid-cb'] :where(.mq-top) > :is(.gt-champ, .gt-fav) {
+  margin-left: auto;
+}
+/* Under it: the league, the pill when the gold tag has the corner, and the clock. */
+html:root[data-theme][data-cards='hybrid-cb'] :where(.mq-meta) {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.mq-sub > .mq-meta) {
+  margin-bottom: 3px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.gc.marquee:hover, .gc.marquee:focus-within) .mq-meta {
+  visibility: hidden;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.feat.billboard .bb-where) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :where(.bb-art) > .gt-champ {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  font-size: 13px;
+}
+/* The phone's half-width card. */
+html:root[data-theme][data-cards='hybrid-cb'] .m-tv :is(.gt-champ, .gt-fav) {
+  gap: 3px;
+  padding: 2px 6px 2px 8px;
+  font-size: var(--gt-size, 9.5px);
+  letter-spacing: var(--gt-track, 0.07em);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-tv .gt-fav {
+  padding: 1px 6px 1px 4px;
+  font-size: 9px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-tv .mq-meta {
+  padding: 0 8px 6px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-tv .mq-meta .mq-lg {
+  padding: 2px 5px;
+  font-size: 9px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-hero-marks {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+
 /* An entrance that holds its last frame (opacity, clip-path) hides the background from the blur of
    every slab in it, for good. That frame is the page at rest, so it lets go. */
 html:root[data-theme][data-cards='hybrid-cb'] :where(.feat-wrap.rise, .set-panel.in) {

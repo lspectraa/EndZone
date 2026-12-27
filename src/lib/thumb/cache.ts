@@ -19,6 +19,8 @@ export interface ThumbKeyInput {
   height: number;
   /** FNV of the colours and logo URLs, so an ESPN change misses the memo. */
   colorLogo: string;
+  /** What else the art shows (ez-053): the championship, the starred sides, a billboard's seam. */
+  extra?: string;
 }
 
 export function thumbCacheKey(input: ThumbKeyInput): string {
@@ -33,6 +35,7 @@ export function thumbCacheKey(input: ThumbKeyInput): string {
     String(input.look),
     `${input.width}x${input.height}`,
     input.colorLogo,
+    ...(input.extra ? [input.extra] : []),
   ].join(':');
 }
 

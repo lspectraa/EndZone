@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import type { GameView } from '../../types';
 import { beforeStart, BEFORE_START, startsShort, startsText } from '../../lib/beforeStart';
 import { boardFor, showsOnBoard } from '../../lib/boards';
-import { favoriteKey, type FavoriteTeam } from '../../lib/favorites';
+import { starred, type FavoriteTeam } from '../../lib/favorites';
 import { starTeams } from '../../lib/fightCard';
 import { gameName as matchName } from '../../lib/format';
 import { padSkip } from '../../lib/input/focusNav';
@@ -19,7 +19,7 @@ export interface OpenTile {
   inBreak?: boolean;
 }
 
-export { matchName };
+export { matchName, starred };
 
 export function pausedLabel(status: GameView['status']): string | null {
   if (status === 'halftime') return 'Halftime · back when play resumes';
@@ -175,10 +175,6 @@ export function WatchButton({
       {pending ? 'Finding a stream' : (label ?? 'Watch')}
     </button>
   );
-}
-
-export function starred(favorites: readonly FavoriteTeam[], sportId: string, id: string): boolean {
-  return favorites.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(sportId, id));
 }
 
 export function gameForTeam(team: FavoriteTeam, games: readonly GameView[]): GameView | undefined {

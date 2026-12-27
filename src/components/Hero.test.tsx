@@ -93,3 +93,41 @@ describe('Hero logos', () => {
     }
   });
 });
+
+describe('the billboard of a championship or a starred team (ez-053)', () => {
+  const show = (over: Parameters<typeof game>[1], favorites: string[] = []) =>
+    render(
+      <Hero
+        pick={{ game: game('g1', over), tile: null, program: false }}
+        pending={false}
+        favorites={favorites.map((id) => ({ id, sport: 'college_football', name: id, abbr: id }))}
+        onPlay={vi.fn()}
+        onWatch={vi.fn()}
+      />,
+    ).container;
+
+  it('has neither on a regular game', () => {
+    const c = show({});
+    expect(c.querySelector('.gt-champ, .gt-fav, .is-fav, [data-foil]')).toBeNull();
+  });
+
+  it('has the gold tag on the art, and a 32-wide ribbon left of the middle', () => {
+    const c = show({ champLabel: 'NATIONAL TITLE' });
+    expect(c.querySelector('.bb-art > .gt-champ')).toHaveTextContent('NATIONAL TITLE');
+    const [left, right, low] = c
+      .querySelector('[data-foil="ribbon"]')!
+      .getAttribute('points')!
+      .split(' ')
+      .map(parseFloat) as [number, number, number];
+    expect(right - left).toBeCloseTo(32);
+    // Its middle, halfway down: 0.41 of the 749 box.
+    expect((left + low) / 2 / 749).toBeCloseTo(0.41, 2);
+  });
+
+  it('has the pill in the kicker, the rim, and the ring on the team’s mark', () => {
+    const c = show({ champLabel: 'NATIONAL TITLE' }, ['iws']);
+    expect(c.querySelector('.bb-where > .gt-fav')).toHaveTextContent('Your team');
+    expect(screen.getByRole('article')).toHaveClass('is-fav');
+    expect(c.querySelector('.mk.is-fav')).toHaveAttribute('data-team', 'IWS');
+  });
+});

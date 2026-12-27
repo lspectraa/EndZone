@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { game, pflCard, ufcCard } from '../test/fixtures';
 import type { RosterTeam } from '../types';
-import { teamsForFavorites, teamsFromGames, visibleFavoriteTeams, type FavoriteTeam } from './favorites';
+import { boutNow } from './fightCard';
+import {
+  favoriteSides,
+  teamsForFavorites,
+  teamsFromGames,
+  visibleFavoriteTeams,
+  type FavoriteTeam,
+} from './favorites';
 
 const redMesa: RosterTeam = {
   id: 'rmc',
@@ -10,6 +17,31 @@ const redMesa: RosterTeam = {
   sport: 'college_football',
   color: '#8d3b2f',
 };
+
+describe('the starred sides of a game (ez-053)', () => {
+  const star = (id: string, sport = 'college_football'): FavoriteTeam => ({ id, sport, name: id, abbr: id });
+
+  it('are away, home, both or none, by the team’s id and sport', () => {
+    const g = game('g1');
+    expect(favoriteSides(g, [])).toBe('none');
+    expect(favoriteSides(g, [star('cwt')])).toBe('away');
+    expect(favoriteSides(g, [star('iws'), star('elsewhere')])).toBe('home');
+    expect(favoriteSides(g, [star('iws'), star('cwt')])).toBe('both');
+    // Ids repeat from one sport to the next: another sport's team is another team.
+    expect(favoriteSides(g, [star('cwt', 'pro_football')])).toBe('none');
+  });
+
+  it('are only the two fighters the picture shows, and never one who is not announced', () => {
+    const g = ufcCard('round');
+    const [red, blue] = boutNow(g)!.fighters;
+    const other = g.fightCard!.bouts.flatMap((b) => b.fighters).find((f) => f.id && f !== red && f !== blue)!;
+    expect(favoriteSides(g, [star(red.id, 'mma')])).toBe('away');
+    expect(favoriteSides(g, [star(blue.id, 'mma'), star(red.id, 'mma')])).toBe('both');
+    expect(favoriteSides(g, [star(other.id, 'mma')])).toBe('none');
+    const tbd = game('g2', { away: { id: '', abbr: 'TBD', name: 'TBD', color: '#555555', rank: null } });
+    expect(favoriteSides(tbd, [star('')])).toBe('none');
+  });
+});
 
 describe('favorites roster', () => {
   it('keeps a team that has no game on the slate', () => {

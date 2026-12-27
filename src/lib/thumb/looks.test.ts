@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseLook, fnv1a, listLooks, rowLooks } from './looks';
+import { baseLook, fnv1a, listLooks, lookAt, LOOKS, motifIndex, rowLooks } from './looks';
 
 function idFor(look: number): string {
   for (let n = 0; n < 20_000; n++) {
@@ -57,6 +57,25 @@ describe('thumbnail looks', () => {
     for (let i = 0; i < looks.length; i++) {
       if (i % 3 > 0) expect(looks[i]).not.toBe(looks[i - 1]);
       if (i >= 3) expect(looks[i]).not.toBe(looks[i - 3]);
+    }
+  });
+
+  it('reaches all seven motifs, and two different looks never draw the same one (ez-053)', () => {
+    const drawn = LOOKS.map((look) => {
+      const ids = Array.from({ length: 60 }, (_, i) => `game-${i}`);
+      return new Set(ids.map((id) => motifIndex(look, id, 7)));
+    });
+    expect(new Set(drawn.flatMap((d) => [...d])).size).toBe(7);
+    for (const [i, one] of drawn.entries())
+      for (const other of drawn.slice(i + 1)) for (const motif of one) expect(other.has(motif)).toBe(false);
+    // The same game keeps its motif.
+    expect(motifIndex(lookAt(0), 'alpha', 7)).toBe(motifIndex(lookAt(0), 'alpha', 7));
+  });
+
+  it('wraps a smaller kit (MMA has three, softball four) and never leaves the list', () => {
+    for (const count of [3, 4]) {
+      const used = LOOKS.map((look) => motifIndex(look, 'any', count));
+      expect(new Set(used)).toEqual(new Set(Array.from({ length: count }, (_, i) => i)));
     }
   });
 

@@ -19,6 +19,16 @@
   --ez-card-key-secondary: #7c93b2;
   --ez-card-shadow: 0 8px 24px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.15);
   --ez-card-blur: blur(14px) saturate(125%);
+
+  /* ez-053 (locked): a starred team's card, mark and pill, and a championship game's gold tag. The
+     gold and amber inside the art are in lib/thumb/foil.ts. */
+  --ez-fav: #ffb547;
+  --ez-fav-shadow: 0 0 18px rgba(255, 181, 71, 0.28), 0 10px 24px rgba(0, 0, 0, 0.52);
+  --ez-fav-mark: 0 0 14px rgba(255, 181, 71, 0.45), 0 4px 14px rgba(0, 0, 0, 0.55);
+  --ez-fav-pill-line: rgba(255, 181, 71, 0.55);
+  --ez-champ-bg: linear-gradient(135deg, #f7df99 0%, #c99136 55%, #f5d37d 100%);
+  --ez-champ-ink: #12100b;
+  --ez-champ-clip: polygon(6px 0, 100% 0, 100% 100%, 0 100%);
 }
 
 /* The fallback: 92% solid and no blur. The plates, the rim and the keyline stay as they are. */

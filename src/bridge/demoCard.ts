@@ -214,6 +214,14 @@ function atMoment(game: GameView, moment: CardMoment): GameView {
   }
 }
 
+/** The core's tag for the bout that is drawn (`championship.rs`): the main event before the card is on. */
+function withTitleTag(game: GameView): GameView {
+  const card = game.fightCard!;
+  const at = game.status === 'scheduled' ? undefined : card.at;
+  const bout = card.bouts[at ?? card.bouts.length - 1];
+  return bout?.title ? { ...game, champLabel: 'TITLE BOUT' } : game;
+}
+
 /** The UFC card at `moment`, and the PFL card. `flags` gives every fighter a made-up flag. */
 export function demoCards(moment: CardMoment, now: number, flags: boolean): [GameView, GameView] {
   const start = moment === 'soon' ? now + 1.5 * HOUR : now - 4 * HOUR;
@@ -222,7 +230,7 @@ export function demoCards(moment: CardMoment, now: number, flags: boolean): [Gam
   bouts[bouts.length - 1]!.title = true;
   const later = now + 5 * HOUR;
   return [
-    atMoment(cardGame('ufc', 'UFC 900: Alder vs. Marchetti', start, bouts), moment),
+    withTitleTag(atMoment(cardGame('ufc', 'UFC 900: Alder vs. Marchetti', start, bouts), moment)),
     cardGame('pfl', 'PFL Port Alder: Vance vs. Adeyemi', later, boutsOf(PFL, later, flags)),
   ];
 }
