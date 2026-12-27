@@ -137,10 +137,7 @@ fn outs_made(g: &Game) -> f64 {
 }
 
 fn stage(g: &Game, rules: &SportRules) -> Stage {
-    let season = g
-        .season_type
-        .or_else(|| g.pregame.as_ref().and_then(|p| p.season_type));
-    match season {
+    match g.season() {
         Some(SeasonType::Preseason) => Stage::Preseason,
         Some(SeasonType::Postseason) if is_title_round(g, rules) => Stage::Championship,
         Some(SeasonType::Postseason) => Stage::Postseason,

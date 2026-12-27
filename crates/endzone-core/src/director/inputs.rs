@@ -187,10 +187,7 @@ impl Stage {
 /// "high implication" (seeding, rivalry) are in no feed, so other sports' postseason games are
 /// plain playoff games and `high_implication` is always false.
 pub fn stakes(g: &Game) -> (Stage, bool) {
-    let season = g
-        .season_type
-        .or_else(|| g.pregame.as_ref().and_then(|p| p.season_type));
-    let stage = match season {
+    let stage = match g.season() {
         Some(SeasonType::Postseason) if g.sport == Sport::ProFootball => Stage::Elimination,
         Some(SeasonType::Postseason) => Stage::Playoff,
         _ => Stage::Regular,

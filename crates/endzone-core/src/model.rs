@@ -761,8 +761,8 @@ pub struct Game {
     /// Preseason, regular season or postseason, when the scoreboard says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season_type: Option<SeasonType>,
-    /// The headline the board puts on the event ("World Series - Game 2"). The ranking reads the
-    /// title round from it. None on most games.
+    /// The headline the board puts on the event ("World Series - Game 2"). The ranking and the
+    /// thumbnail's championship tag read the title round from it. None on most games.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// Stoppage time and cards. Only soccer games carry this.
@@ -786,6 +786,12 @@ pub struct Game {
 }
 
 impl Game {
+    /// Preseason, regular season or postseason: the board's word, else the pregame row's.
+    pub fn season(&self) -> Option<SeasonType> {
+        self.season_type
+            .or_else(|| self.pregame.as_ref().and_then(|p| p.season_type))
+    }
+
     /// The scheduled start is still ahead and play has not begun, so no stream may be opened for
     /// this game yet (ez-035). A game the feed already has in play is never held back. No start
     /// time (the demo, or a feed that lists the game as TBD): there is nothing to compare, so

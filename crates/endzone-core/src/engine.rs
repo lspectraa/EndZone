@@ -8,6 +8,7 @@ use crate::breaks::watermark::{MarkRead, Tag, Watermark, WatermarkSignal, Waterm
 use crate::breaks::{
     BreakConfig, BreakDetector, HighlightCue, Hint, LabelledExample, TileBreakView,
 };
+use crate::championship;
 use crate::data::slate::{Slate, SlateEvent};
 use crate::data::PlaysUpdate;
 use crate::director::auto_layout::{AutoLayout, AutoStyle};
@@ -123,6 +124,10 @@ pub struct GameView {
     /// The league's short name from the feed, for Home's league chips. Absent when it sent none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub league: Option<String>,
+    /// The championship tag on the game's thumbnail: "FINALS - GM 7", "TITLE BOUT". Not a spoiler: it
+    /// is the round, not how it went. Absent for an ordinary game ([`championship::label`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub champ_label: Option<String>,
     /// Place in the top-game order, 1 first. Absent for a game with no place: postponed, over
     /// for an hour, or not a candidate. ADR-017: a place, not a score, because the UI only needs
     /// the order. See docs/adrs/017-top-game-ranking.md.
@@ -2220,6 +2225,13 @@ impl Engine {
             .map(|live| {
                 let shown = self.shown(live, now);
                 let (g, score_pending) = (shown.game, shown.score_pending);
+                let fight_card = g.card().map(|card| {
+                    if score_pending {
+                        card.unplayed()
+                    } else {
+                        card.clone()
+                    }
+                });
                 GameView {
                     id: g.id.clone(),
                     home: g.home.clone(),
@@ -2260,13 +2272,8 @@ impl Engine {
                     } else {
                         g.diamond().cloned()
                     },
-                    fight_card: g.card().map(|card| {
-                        if score_pending {
-                            card.unplayed()
-                        } else {
-                            card.clone()
-                        }
-                    }),
+                    champ_label: championship::label(g, shown.status, fight_card.as_ref()),
+                    fight_card,
                     starts_at: g.starts_at,
                     score_pending,
                     return_confirmed: tile_of_game
@@ -6082,6 +6089,43 @@ mod tests {
     }
 
     #[test]
+    fn a_championship_tag_reaches_the_view_and_an_ordinary_game_has_none() {
+        use crate::model::{SeasonType, Sport};
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let noted = |id: &str, note: &str| Game {
+            sport: Sport::Basketball,
+            season_type: Some(SeasonType::Postseason),
+            note: Some(note.into()),
+            ..tied(id, 4, 104, 0.5)
+        };
+        board(
+            &mut e,
+            0,
+            vec![
+                noted("title", "NBA Finals - Game 7"),
+                noted("early", "East 1st Round - Game 2"),
+                tied("plain", 2, 300, 0.5),
+            ],
+        );
+        let s = e.tick(0);
+        let tag = |id: &str| {
+            let g = s.games.iter().find(|g| g.id == id).unwrap();
+            g.champ_label.as_deref()
+        };
+        assert_eq!(tag("title"), Some("FINALS - GM 7"));
+        assert_eq!((tag("early"), tag("plain")), (None, None));
+        // The page reads `champLabel`, and an ordinary game does not carry the key at all.
+        let json = serde_json::to_value(&s).unwrap();
+        let games = json["games"].as_array().unwrap();
+        let of = |id: &str| games.iter().find(|g| g["id"] == id).unwrap();
+        assert_eq!(of("title")["champLabel"], "FINALS - GM 7");
+        assert!(of("plain").get("champLabel").is_none());
+        // An older snapshot has no tag and still loads.
+        let old: GameView = serde_json::from_value(of("plain").clone()).unwrap();
+        assert_eq!(old.champ_label, None);
+    }
+
+    #[test]
     fn off_board_is_absent_until_true_and_older_snapshots_load() {
         let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
         board(&mut e, 0, vec![tied("a", 4, 120, 0.5)]);
@@ -6435,6 +6479,25 @@ mod tests {
         assert!(json.contains("\"phase\":\"in_round\",\"round\":2,\"clockSecs\":194"));
         let football = serde_json::to_string(&engine().tick(0).games[0]).unwrap();
         assert!(!football.contains("fightCard"));
+    }
+
+    #[test]
+    fn a_cards_title_tag_is_for_the_bout_the_screen_is_at() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut late = tile(0, "card");
+        late.delay_ms = 30_000;
+        e.set_tiles(vec![late], BTreeMap::new());
+        let mut feed = card_at(2, BoutPhase::InRound, 2, 194);
+        feed.fight_card.as_mut().unwrap().bouts[5].title = true;
+        e.ingest_scoreboard(1_000, vec![feed]);
+        // Behind the feed the card is still drawn as its main event, which is for the belt.
+        let early = e.tick(1_000).games.remove(0);
+        assert!(early.score_pending);
+        assert_eq!(early.champ_label.as_deref(), Some("TITLE BOUT"));
+        // Then it is an undercard bout's two fighters.
+        let shown = e.tick(31_000).games.remove(0);
+        assert_eq!(shown.fight_card.as_ref().unwrap().at, Some(2));
+        assert_eq!(shown.champ_label, None);
     }
 
     /// The same reads line a football stream up. A fight broadcast also puts up the time of a
