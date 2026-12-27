@@ -417,6 +417,12 @@ impl ImageCache {
     pub(crate) fn queued_len(&self) -> usize {
         self.lock().queue.len()
     }
+
+    /// Nothing is waiting or downloading (the timing harness starts from here).
+    #[cfg(test)]
+    pub(crate) fn idle(&self) -> bool {
+        self.lock().queued.is_empty()
+    }
 }
 
 fn now_ms() -> u64 {

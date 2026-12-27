@@ -3229,6 +3229,9 @@ fn feed_reason(host: &str, state: &FeedState) -> Option<String> {
 }
 
 #[cfg(test)]
+mod perf_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use endzone_core::model::{

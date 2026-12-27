@@ -155,6 +155,11 @@ impl LogoCache {
     fn queued_len(&self) -> usize {
         self.inner.queued_len()
     }
+
+    #[cfg(test)]
+    pub(crate) fn idle(&self) -> bool {
+        self.inner.idle()
+    }
 }
 
 /// The real downloader, capped at the logo file size.
