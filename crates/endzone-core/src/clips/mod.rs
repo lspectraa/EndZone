@@ -11,7 +11,7 @@ mod presets;
 
 pub use address::{channel_in_page, page_request, read_address, source_id, ClipAddress};
 pub use book::{ClipBook, ClipJob, CLIPS_EVERY_MS, MAX_PER_SOURCE};
-pub use feed::{feed_request, parse_feed, ClipFeed};
+pub use feed::{feed_request, link_games, parse_feed, ClipFeed};
 pub use presets::{preset, ClipPreset, CLIP_PRESETS};
 
 use crate::health::FetchFailure;

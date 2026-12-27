@@ -22,6 +22,8 @@ export const CLIP_TEXT = {
   /** The big word on a clip's art, where a story has its category. */
   word: 'CLIP',
   empty: 'No clips yet. Your clip channels are read every 15 minutes; Settings shows how each one is doing.',
+  filters: 'Clip filters',
+  filterEmpty: 'No clips match this filter.',
   settings: 'Open News & clips',
   outside: 'Open in browser',
   foot: 'Plays in the official YouTube player. Live sound is off while a clip is open.',

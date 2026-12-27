@@ -108,6 +108,46 @@ describe('ClipCards', () => {
     expect(container.querySelector('img[src^="http"]')).toBeNull();
   });
 
+  it('filters to My teams and On the wall from the linked game', async () => {
+    const fav = [{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' }];
+    const other = game('g2', {
+      away: { id: 'eru', abbr: 'ERU', name: 'Ember Ridge', color: '#e05a7a', rank: null },
+      home: { id: 'lks', abbr: 'LKS', name: 'Lakeshire', color: '#5aa0e0', rank: null },
+    });
+    const { user } = cards({
+      clips: [clip('a', { gameId: 'g1', title: 'Coldwater Tech highlights' }), clip('b', { gameId: 'g2' })],
+      games: [game('g1'), other],
+      favorites: fav,
+      wallIds: ['g2'],
+    });
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'My teams' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('listitem')).toHaveTextContent('Coldwater Tech highlights');
+    await user.click(screen.getByRole('button', { name: 'On the wall' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('listitem')).toHaveTextContent('Clip b');
+    await user.click(screen.getByRole('button', { name: 'My teams' }));
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('says when a clip filter matches nothing', async () => {
+    const { user } = cards({
+      clips: [clip('a', { gameId: 'g2' })],
+      games: [
+        game('g2', {
+          away: { id: 'eru', abbr: 'ERU', name: 'Ember Ridge', color: '#e05a7a', rank: null },
+          home: { id: 'lks', abbr: 'LKS', name: 'Lakeshire', color: '#5aa0e0', rank: null },
+        }),
+      ],
+      favorites: [{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' }],
+    });
+    await user.click(screen.getByRole('button', { name: 'My teams' }));
+    expect(screen.getByText('No clips for your teams.')).toBeInTheDocument();
+    expect(screen.queryByRole('listitem')).toBeNull();
+  });
+
   it('says there are no clips yet and leads to the channels, or shows nothing', async () => {
     const { onSettings, user, unmount } = cards({ strip: 'empty', clips: [] });
     expect(screen.getByText(/No clips yet/)).toBeInTheDocument();

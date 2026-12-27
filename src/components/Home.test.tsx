@@ -1160,4 +1160,75 @@ describe('Home', () => {
       expect(screen.getByRole('region', { name: 'All games' })).toBeInTheDocument();
     });
   });
+
+  it('searches live, upcoming, and final games, keeps Watch, and clears with Escape', async () => {
+    const user = userEvent.setup();
+    const onPlay = vi.fn();
+    render(
+      <Home
+        games={[
+          game('live'),
+          game('soon', {
+            status: 'scheduled',
+            startsAt: Date.now() + 3_600_000,
+            away: { id: 'eru', abbr: 'ERU', name: 'Ember Ridge', color: '#e05a7a', rank: null },
+            home: { id: 'lks', abbr: 'LKS', name: 'Lakeshire', color: '#5aa0e0', rank: null },
+            note: 'Rose Bowl',
+          }),
+          game('done', { status: 'final', clockLabel: 'FINAL' }),
+        ]}
+        onPlay={onPlay}
+        onWatch={noop}
+      />,
+    );
+    const box = screen.getByRole('searchbox', { name: 'Search games' });
+    await user.keyboard('/');
+    expect(box).toHaveFocus();
+    await user.type(box, 'bowl');
+    expect(screen.getByRole('region', { name: 'All games' })).toHaveTextContent('Ember Ridge');
+    expect(screen.getByRole('region', { name: 'All games' })).not.toHaveTextContent('Coldwater Tech');
+    await user.clear(box);
+    await user.type(box, 'Coldwater');
+    await user.click(screen.getAllByRole('button', { name: /Watch/ })[0]!);
+    expect(onPlay).toHaveBeenCalled();
+    box.focus();
+    await user.keyboard('{Escape}');
+    expect(box).toHaveValue('');
+    expect(box).not.toHaveFocus();
+    await user.type(box, 'zzzz');
+    expect(screen.getByRole('status')).toHaveTextContent('No games match that search.');
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('region', { name: 'All games' })).toHaveTextContent('Coldwater Tech');
+  });
+
+  it('narrows Your teams to the games that match the search', async () => {
+    const user = userEvent.setup();
+    render(
+      <Home
+        games={[
+          game('g1'),
+          game('g2', {
+            away: { id: 'eru', abbr: 'ERU', name: 'Ember Ridge', color: '#e05a7a', rank: null },
+            home: { id: 'lks', abbr: 'LKS', name: 'Lakeshire', color: '#5aa0e0', rank: null },
+          }),
+        ]}
+        favorites={[
+          { id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' },
+          { id: 'lks', name: 'Lakeshire', abbr: 'LKS', sport: 'college_football' },
+        ]}
+        onPlay={noop}
+        onWatch={noop}
+      />,
+    );
+    const yours = screen.getByRole('region', { name: 'Your teams' });
+    expect(within(yours).getByText(/Coldwater Tech/)).toBeInTheDocument();
+    expect(within(yours).getByText(/Lakeshire/)).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Search games' }), 'Coldwater');
+    expect(within(screen.getByRole('region', { name: 'Your teams' })).getByText(/Coldwater Tech/)).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Your teams' })).queryByText(/Lakeshire/)).toBeNull();
+    await user.clear(screen.getByRole('searchbox', { name: 'Search games' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search games' }), 'zzzz');
+    expect(screen.queryByRole('region', { name: 'Your teams' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Your teams' })).toBeNull();
+  });
 });

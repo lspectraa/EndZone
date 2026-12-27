@@ -2,8 +2,8 @@
 //! doctype limits). Each entry's id is `yt:video:<video id>`; YouTube sends the newest 15.
 
 use crate::http::{encode_query, CallKind, Header, HttpRequest};
-use crate::media::{feed_picture, video_picture, Clip};
-use crate::model::Millis;
+use crate::media::{feed_picture, link_clip_games, video_picture, Clip};
+use crate::model::{Game, Millis};
 use crate::news::parse::{parse_with_refs, ImgHint};
 use crate::news::{date, sanitize::to_plain, RawItem};
 use crate::sources::addon::video_id_ok;
@@ -52,6 +52,7 @@ fn clip(item: &RawItem, at: Millis) -> Option<Clip> {
         id: vid.to_string(),
         title: to_plain(&item.title, TITLE_CHARS),
         duration_secs: 0,
+        // Linked once today's board is known (`link_games`).
         game_id: None,
         channel: to_plain(&item.author, NAME_CHARS),
         url: Some(format!("https://www.youtube.com/watch?v={vid}")),
@@ -77,4 +78,9 @@ pub fn parse_feed(body: &[u8], at: Millis) -> Option<ClipFeed> {
             .filter_map(|i| clip(i, at))
             .collect(),
     })
+}
+
+/// Match clip titles to today's games (ez-060). The feed itself has no board.
+pub fn link_games(clips: &mut [Clip], games: &[Game], now: Millis) {
+    link_clip_games(clips, games, now);
 }

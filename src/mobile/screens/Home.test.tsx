@@ -302,3 +302,34 @@ describe('phone Home: dynamic background (ez-026)', () => {
     expect(document.querySelector('.bgd')).toBeNull();
   });
 });
+
+describe('phone Home: game search', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('filters the board and says when nothing matches', async () => {
+    const user = userEvent.setup();
+    show(
+      snapshot({
+        games: [
+          at('g1', 'AAA', { topRank: 1 }),
+          at('g2', 'BBB', {
+            topRank: 2,
+            away: { id: 'bbb', abbr: 'BBB', name: 'BBB away', color: '#123456', rank: null },
+          }),
+        ],
+        tiles: [],
+      }),
+    );
+    const box = screen.getByRole('searchbox', { name: 'Search games' });
+    await user.type(box, 'AAA');
+    expect(screen.getByRole('article', { name: /^Featured: / })).toHaveAccessibleName(/AAA/);
+    await user.clear(box);
+    await user.type(box, 'BBB');
+    expect(screen.getByRole('article', { name: /^Featured: / })).toHaveAccessibleName(/BBB/);
+    expect(screen.queryByRole('article', { name: /^Featured: / })).not.toHaveAccessibleName(/AAA/);
+    await user.clear(box);
+    await user.type(box, 'zzzz');
+    expect(screen.getByText('No games match that search.')).toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: /^Featured: / })).toBeNull();
+  });
+});
