@@ -11,16 +11,20 @@
 
 #[path = "support/saturday.rs"]
 mod saturday;
+#[path = "support/titles.rs"]
+mod titles;
 
 use endzone_core::data::espn::EspnAdapter;
 use endzone_core::data::DataAdapter;
 use endzone_core::engine::{Engine, EngineConfig, EngineMode, TileSource};
-use endzone_core::model::{Board, CatalogTeam, DetectionMode, Millis, SourceKind, Sport, Tile};
+use endzone_core::model::{
+    Board, CatalogTeam, DetectionMode, Game, GameStatus, Millis, SourceKind, Sport, Tile,
+};
 use endzone_core::news::relevance::{Matcher, TeamDirectory};
 use endzone_core::news::{self, ItemFeed};
-use endzone_core::sources::lineup;
+use endzone_core::sources::{lineup, matching};
 use saturday::{digest, held, Cost, DIGEST_START};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[global_allocator]
 static ALLOC: saturday::Counting = saturday::Counting;
@@ -276,5 +280,83 @@ fn perf_playlist() {
     println!(
         "    {:.1} KB, digest {sum:016x}",
         text.len() as f64 / 1024.0
+    );
+}
+
+/// Which game a stream title names: 3,000 awkward titles against 48 games.
+#[test]
+#[ignore = "timing harness; run in release with --ignored --nocapture"]
+fn perf_matching() {
+    let board = titles::games();
+    let games = board.as_slice();
+    let sources = titles::sources(3_000, games);
+    let some = &sources[..300];
+    let (mut rank, mut best, mut fits, mut stale, mut dupes, mut linear) =
+        <(Cost, Cost, Cost, Cost, Cost, Cost)>::default();
+    println!("\n{} games, {} titles", games.len(), sources.len());
+
+    let ranks = rank.run(|| {
+        let of = |s| games.iter().map(move |g| matching::match_rank(s, g, games));
+        sources.iter().flat_map(of).collect::<Vec<_>>()
+    });
+    let named = ranks.iter().filter(|r| r.points > 0).count();
+    rank.line("match_rank, every pair");
+    println!(
+        "    {named} pairs match, digest {:016x}",
+        digest(DIGEST_START, &format!("{ranks:?}"))
+    );
+    let picks: Vec<_> = best.run(|| {
+        let on = |g: &&Game| g.status == GameStatus::InProgress || g.card().is_some();
+        let one = |s| matching::best_matched(s, games.iter().filter(on), games);
+        sources
+            .iter()
+            .map(|s| one(s).map(|g| g.id.as_str()))
+            .collect()
+    });
+    best.line("best_matched, every title");
+    println!(
+        "    digest {:016x}",
+        digest(DIGEST_START, &format!("{picks:?}"))
+    );
+    let fit: Vec<bool> = fits.run(|| {
+        let of = |s| games.iter().map(move |g| matching::fits_game(s, g, games));
+        some.iter().flat_map(of).collect()
+    });
+    fits.line("fits_game, 300 titles");
+    println!(
+        "    digest {:016x}",
+        digest(DIGEST_START, &format!("{fit:?}"))
+    );
+    let keep = BTreeSet::from(["src-3".to_string(), "src-77".to_string()]);
+    let old = stale.run(|| matching::stale_addon_ids(&sources, &games, &keep));
+    stale.line("stale_addon_ids");
+    println!(
+        "    digest {:016x}",
+        digest(DIGEST_START, &format!("{old:?}"))
+    );
+    let twice = dupes.run(|| matching::duplicate_source_ids(&sources, &keep));
+    dupes.line("duplicate_source_ids");
+    println!(
+        "    digest {:016x}",
+        digest(DIGEST_START, &format!("{twice:?}"))
+    );
+    let channel: Vec<_> = linear.run(|| {
+        let one = |s: &endzone_core::model::Source| {
+            let text = [s.match_text.as_str()];
+            let found = matching::listing_game(&s.label, &s.match_text, games);
+            (
+                matching::is_linear_source(&s.label, &text, games),
+                found.map(|g| g.id.as_str()),
+                matching::text_matches_game(&s.label, &games[some.len() % games.len()]),
+                matching::names_other_game(&s.label, &s.match_text, "g03", games),
+                matching::stream_fits_game(&s.label, &s.match_text, "ESPN", "g01", games),
+            )
+        };
+        some.iter().map(one).collect()
+    });
+    linear.line("one-off questions, 300 titles");
+    println!(
+        "    digest {:016x}",
+        digest(DIGEST_START, &format!("{channel:?}"))
     );
 }
