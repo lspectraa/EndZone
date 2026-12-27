@@ -187,9 +187,7 @@ export function Home({
   const [query, setQuery] = useState('');
   const searching = query.trim().length > 0;
   // Search narrows the hero too: a featured stream that does not match stays off the card (ez-062).
-  const hero = topEvent(
-    searching ? { ...snap, games: searchGames(snap.games, query), tiles: [] } : snap,
-  );
+  const hero = topEvent(searching ? { ...snap, games: searchGames(snap.games, query), tiles: [] } : snap);
   const ds = suppressNotice ? null : snap.dataStatus;
   // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
   const [view, setView] = useState(() => loadLiveView('cards', PHONE_VIEW_DEFAULTS));
