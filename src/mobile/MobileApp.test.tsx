@@ -2026,7 +2026,18 @@ describe('MobileApp phone audit (ez-025)', () => {
     first.tiles = first.tiles.map((row) => ({ ...row, source: { ...stream, id: `s${row.index}` } }));
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const { bridge } = await setup(first);
+      const { bridge, push } = await setup(first);
+      vi.mocked(bridge.command).mockImplementation(async (cmd) => {
+        if (cmd.type === 'feature') {
+          push({
+            ...first,
+            now: first.now + 1,
+            featured: cmd.tile,
+            audioTile: cmd.tile,
+          });
+        }
+        return { ok: true, message: null };
+      });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(12_000);
       });
@@ -2035,6 +2046,77 @@ describe('MobileApp phone audit (ez-025)', () => {
       );
       expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 4 });
       expect(bridge.assignSource).toHaveBeenCalledWith(0, null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a newly opened stream when the hand-off already promoted it onto the wall', async () => {
+    freezePlayback.tile = 0;
+    const stream = {
+      id: 'live',
+      label: 'Live',
+      typeLabel: 'HLS',
+      detail: '',
+      kind: { kind: 'stream_url' as const, url: 'https://example.test/live.m3u8' },
+    };
+    const first = five(T0, [100, 70, 50, 40, 10]);
+    first.tiles = first.tiles.map((row) => ({ ...row, source: { ...stream, id: `s${row.index}` } }));
+    first.games = [
+      ...first.games,
+      game('g5', {
+        away: { id: 'a5', abbr: 'FFF', name: 'Away 5', color: '#336699', rank: null },
+        home: { id: 'h5', abbr: 'HOM', name: 'Home 5', color: '#996633', rank: null },
+        redZone: false,
+      }),
+    ];
+    first.scores = [
+      ...first.scores,
+      {
+        tile: 5,
+        gameId: 'g5',
+        matchup: 'FFF–HOM',
+        score: 95,
+        reason: 'close_late',
+        reasonText: 'Live',
+        content: 'live_gameplay',
+        anticipation: false,
+        garbage: false,
+        excluded: false,
+        breakState: 'live',
+        breakdown: breakdown(95),
+      },
+    ];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { bridge, push } = await setup(first);
+      vi.mocked(bridge.watchGame).mockResolvedValue(5);
+      vi.mocked(bridge.command).mockImplementation(async (cmd) => {
+        if (cmd.type === 'feature' && cmd.tile === 5) {
+          // The command tick promoted the new stream and took the frozen tile off before React painted.
+          push({
+            ...first,
+            now: first.now + 1,
+            featured: 5,
+            audioTile: 5,
+            tiles: [
+              ...first.tiles.map((row) => ({ ...row, featured: false, audible: false })),
+              tile(5, 'g5', { featured: true, audible: true, source: { ...stream, id: 's5' } }),
+            ],
+            slots: slotsView([100, 70, 50, 40, 10, 95], [5, 1, 2, 3], { guards: { 5: 'listening' } }),
+          });
+        }
+        if (cmd.type === 'swap_slot') return { ok: false, message: 'Already on screen' };
+        return { ok: true, message: null };
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 5 }));
+      expect(commands(bridge).some((cmd) => cmd.type === 'swap_slot')).toBe(false);
+      expect(bridge.assignSource).not.toHaveBeenCalledWith(5, null);
+      expect(document.querySelector('.m-lane')).not.toHaveAttribute('data-on');
+      expect(screen.queryByText('Already on screen')).toBeNull();
     } finally {
       vi.useRealTimers();
     }

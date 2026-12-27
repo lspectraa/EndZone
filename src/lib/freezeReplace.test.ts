@@ -7,10 +7,13 @@ const no = (message = 'no'): CommandResult => ({ ok: false, message });
 
 function io(over: Partial<FreezeReplaceIo> = {}): FreezeReplaceIo & { calls: Command[] } {
   const calls: Command[] = [];
+  let snap = { featured: 0, audioTile: 0, directorOn: true, order: [0, 1, 2, 3] };
   return {
     calls,
     command: vi.fn(async (cmd: Command) => {
       calls.push(cmd);
+      if (cmd.type === 'feature') snap = { ...snap, featured: cmd.tile, audioTile: cmd.tile };
+      if (cmd.type === 'set_audio_tile') snap = { ...snap, audioTile: cmd.tile };
       return ok();
     }),
     assignSource: vi.fn(async () => undefined),
@@ -28,7 +31,7 @@ function io(over: Partial<FreezeReplaceIo> = {}): FreezeReplaceIo & { calls: Com
         },
       ],
     })),
-    getSnap: () => ({ featured: 0, audioTile: 0, directorOn: true, order: [0, 1, 2, 3] }),
+    getSnap: () => snap,
     ...over,
   };
 }
@@ -54,8 +57,16 @@ describe('replaceFrozenOnMobile', () => {
   });
 
   it('moves audio and the program when the director is off', async () => {
+    let snap = { featured: 0, audioTile: 0, directorOn: false, order: [0, 1, 2, 3] };
+    const calls: Command[] = [];
     const bridge = io({
-      getSnap: () => ({ featured: 0, audioTile: 0, directorOn: false, order: [0, 1, 2, 3] }),
+      command: vi.fn(async (cmd: Command) => {
+        calls.push(cmd);
+        if (cmd.type === 'set_audio_tile') snap = { ...snap, audioTile: cmd.tile };
+        if (cmd.type === 'feature') snap = { ...snap, featured: cmd.tile };
+        return ok();
+      }),
+      getSnap: () => snap,
     });
     const done = await replaceFrozenOnMobile(bridge, {
       frozenTile: 0,
@@ -66,10 +77,38 @@ describe('replaceFrozenOnMobile', () => {
       order: [0, 1, 2, 3],
     });
     expect(done).toBe(true);
-    expect(bridge.calls.slice(0, 2)).toEqual([
+    expect(calls.slice(0, 2)).toEqual([
       { type: 'set_audio_tile', tile: 4 },
       { type: 'feature', tile: 4 },
     ]);
+  });
+
+  it('keeps a newly opened stream when the hand-off already put it on the wall', async () => {
+    let snap = { featured: 0, audioTile: 0, directorOn: true, order: [0, 1, 2, 3] };
+    const calls: Command[] = [];
+    const bridge = io({
+      command: vi.fn(async (cmd: Command) => {
+        calls.push(cmd);
+        if (cmd.type === 'feature') {
+          snap = { featured: 5, audioTile: 5, directorOn: true, order: [5, 1, 2, 3] };
+        }
+        if (cmd.type === 'swap_slot') return no('Already on screen');
+        return ok();
+      }),
+      getSnap: () => snap,
+    });
+    const done = await replaceFrozenOnMobile(bridge, {
+      frozenTile: 0,
+      pick: { gameId: 'g5', tile: null, score: 90 },
+      featured: 0,
+      audioTile: 0,
+      directorOn: true,
+      order: [0, 1, 2, 3],
+    });
+    expect(done).toBe(true);
+    expect(calls).toEqual([{ type: 'feature', tile: 5 }]);
+    expect(bridge.assignSource).toHaveBeenCalledWith(0, null);
+    expect(bridge.assignSource).not.toHaveBeenCalledWith(5, null);
   });
 
   it('closes a stream opened for the switch when the swap fails', async () => {
