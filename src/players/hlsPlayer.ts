@@ -1,6 +1,7 @@
 import type Hls from 'hls.js';
 import { liveCatchUpPlan, onAppForeground } from './liveEdge';
 import { attachLoudness, resumeLoudnessContext, type LoudnessHandle } from './loudness';
+import { loadSourceTrim, nativeElementVolume, saveSourceTrim } from './sourceTrim';
 import type { CapturedFrame, Player } from './types';
 
 /** Plain-words playback errors. Never include the URL: it can carry access tokens. */
@@ -98,6 +99,11 @@ export class HlsPlayer implements Player {
   private loudness: LoudnessHandle | null = null;
   private muted = true;
   private volume = 1;
+  /** Remembered per-source trim for native playback. 1 until a trim is loaded. */
+  private trim = 1;
+  /** True after `armLoudness` has decided whether Web Audio can tap this stream. */
+  private loudnessArmed = false;
+  private trimTimer = 0;
 
   constructor(
     private url: string,
@@ -134,16 +140,47 @@ export class HlsPlayer implements Player {
     void this.load();
   }
 
+  /**
+   * True when Web Audio leveling is running. False after arming when the stream is native or
+   * cross-origin. Undefined until the media is ready and leveling has been tried.
+   */
+  get loudnessActive(): boolean | undefined {
+    if (this.loudness?.active) return true;
+    if (!this.loudnessArmed) return undefined;
+    return false;
+  }
+
   /** After the media has a source, try Web Audio leveling. Cross-origin native HLS stays on the element. */
   private armLoudness(): void {
-    if (this.destroyed || this.loudness) return;
+    if (this.destroyed || this.loudness?.active) return;
+    const src = this.video.currentSrc || this.video.src;
+    if (!src) return;
+    this.trim = loadSourceTrim(this.url);
     const handle = attachLoudness(this.video);
-    if (!handle.active) return;
+    if (!handle.active) {
+      // Native / cross-origin: apply the remembered trim on the element. No Web Audio graph.
+      this.loudnessArmed = true;
+      this.applyElementVolume();
+      return;
+    }
+    this.loudnessArmed = true;
     this.loudness = handle;
     // The graph applies master volume. Full element volume keeps the analyser unscaled.
     this.video.volume = 1;
     handle.setMuted(this.muted);
     handle.setVolume(this.volume);
+    if (!this.trimTimer) {
+      this.trimTimer = window.setInterval(() => {
+        if (this.destroyed || !this.loudness?.active) return;
+        saveSourceTrim(this.url, this.loudness.gain);
+      }, 2_000);
+    }
+  }
+
+  /** Native path: master volume times the remembered trim. Never stacked on the Web Audio graph. */
+  private applyElementVolume(): void {
+    const next = nativeElementVolume(this.volume, this.trim);
+    if (this.video.volume !== next) this.video.volume = next;
   }
 
   private onMediaReady = (): void => {
@@ -197,7 +234,7 @@ export class HlsPlayer implements Player {
       this.loudness.setVolume(v);
       return;
     }
-    if (this.video.volume !== v) this.video.volume = v;
+    this.applyElementVolume();
   }
 
   setQuality(q: 'featured' | 'small'): void {
@@ -318,6 +355,11 @@ export class HlsPlayer implements Player {
 
   destroy(): void {
     this.destroyed = true;
+    if (this.trimTimer) {
+      window.clearInterval(this.trimTimer);
+      this.trimTimer = 0;
+    }
+    if (this.loudness?.active) saveSourceTrim(this.url, this.loudness.gain);
     this.loudness?.destroy();
     this.loudness = null;
     this.video.volume = this.volume;

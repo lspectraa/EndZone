@@ -65,7 +65,7 @@ import type { PadAction } from './lib/input/gamepad';
 import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
 import { usePlaybackLife } from './lib/usePlaybackLife';
-import { fallbackFailedStream, STREAM_FALLBACK_TEXT } from './lib/streamFallback';
+import { fallbackFailedStream, pruneFailedSlate, STREAM_FALLBACK_TEXT } from './lib/streamFallback';
 import { replaceFrozenOnDesktop } from './lib/freezeReplace';
 import { pickFreezeReplacement } from './lib/freezeSwitch';
 import { usePrefersReducedMotion } from './lib/useReducedMotion';
@@ -1287,6 +1287,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   };
 
   const games = snap?.games ?? [];
+  // Failures remembered for a game last only while that game is on the slate (ez-061).
+  useEffect(() => {
+    if (!snap) return;
+    pruneFailedSlate(snap.games);
+  }, [snap]);
   const featuredTile = snap?.tiles.find((t) => t.index === snap.featured);
   // The button legend: a controller in use.
   const hintsOn = input.active === 'pad';

@@ -5,6 +5,8 @@ import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
 import type { TileView } from '../types';
 import { STREAM_FALLBACK_CAP } from '../lib/streamFallback';
+import { rememberFailedSource, resetFailedSources } from '../lib/failedSources';
+import { LOUDNESS_MENU_NOTE } from './Tile';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
 // A fake player that lets the test fire a playback error.
@@ -39,6 +41,7 @@ vi.mock('../players', async (orig) => {
         setMuted: () => undefined,
         setVolume: () => undefined,
         setQuality: () => undefined,
+        loudnessActive: backend === 'hls' ? false : undefined,
         onError: (cb) => (rec.onErr = cb),
         destroy: () => (rec.destroyed = true),
         captureFrame:
@@ -56,6 +59,10 @@ vi.mock('../players', async (orig) => {
 const { Tile } = await import('./Tile');
 
 const noop = () => undefined;
+
+afterEach(() => {
+  resetFailedSources();
+});
 
 describe('Tile stream errors', () => {
   it('shows a plain-words error with Retry and Sources, and Retry recreates the player', async () => {
@@ -1250,5 +1257,79 @@ describe('Tile from a keyboard or controller (ez-002)', () => {
     rerender(<Tile {...props} tile={t} game={game('g1')} suspended epoch={3} />);
     expect(made.length).toBe(before);
     expect(made.every((m) => !m.destroyed)).toBe(true);
+  });
+});
+
+describe('Tile failed-source memory, loudness note, and drag (ez-061, ez-057, ez-063)', () => {
+  afterEach(() => {
+    resetFailedSources();
+    cleanup();
+  });
+
+  const stream = (id: string, url: string) =>
+    tile(0, 'g1', {
+      source: {
+        id,
+        label: 'HLS stream URL · stream.example.org',
+        typeLabel: 'HLS stream URL',
+        detail: 'stream.example.org',
+        kind: { kind: 'stream_url', url, headers: [] },
+      },
+    });
+
+  const props = {
+    game: game('g1'),
+    caption: null,
+    dwell: null,
+    captionDelayed: false,
+    useMpvForTuners: false,
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onOpenProvider: noop,
+    onFocusTile: noop,
+  };
+
+  it('skips a source that already failed for this game when the tile opens again', async () => {
+    const url = 'https://stream.example.org/a.m3u8';
+    rememberFailedSource('g1', 'src-1', url);
+    const fallback = vi.fn(() => Promise.resolve());
+    made.length = 0;
+    render(<Tile {...props} tile={stream('src-1', url)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledWith(0);
+  });
+
+  it('says in the tile menu when the stream is not Web-Audio leveled', async () => {
+    render(<Tile {...props} tile={stream('src-1', 'https://stream.example.org/a.m3u8')} />);
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(await screen.findByRole('note')).toHaveTextContent(LOUDNESS_MENU_NOTE);
+  });
+
+  it('trades places on drop and does not treat the drag as a click', () => {
+    const onTrade = vi.fn();
+    const onFeature = vi.fn();
+    const from = stream('src-1', 'https://stream.example.org/a.m3u8');
+    render(
+      <>
+        <Tile {...props} tile={from} onTrade={onTrade} onFeature={onFeature} />
+        <Tile {...props} tile={tile(1, 'g2')} onTrade={onTrade} onFeature={onFeature} />
+      </>,
+    );
+    const a = document.querySelector<HTMLElement>('[data-tile="0"]')!;
+    const b = document.querySelector<HTMLElement>('[data-tile="1"]')!;
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => b;
+    fireEvent.pointerDown(a, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    fireEvent.pointerUp(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    fireEvent.click(a);
+    document.elementFromPoint = original;
+    expect(onTrade).toHaveBeenCalledWith(0, 1);
+    expect(onFeature).not.toHaveBeenCalled();
   });
 });

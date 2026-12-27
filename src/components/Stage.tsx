@@ -182,6 +182,8 @@ export function Stage(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rectKey, visibleKey, p.controlsUp]);
 
+  const [tileDrag, setTileDrag] = useState<{ from: number; over: number | null } | null>(null);
+
   const trade = (a: number, b: number) => {
     if (a === b) return;
     // A 1 + N layout keeps the featured tile in slot 0, so trading into it features the other.
@@ -253,6 +255,11 @@ export function Stage(p: Props) {
     onStreamFrozen: p.onStreamFrozen,
     onMakeMain: p.onMakeMain,
     onSwap: p.onSwap,
+    onTrade: trade,
+    onTileDrag: (from: number | null, over: number | null) =>
+      setTileDrag(from == null ? null : { from, over }),
+    dropTarget: tileDrag != null && tileDrag.over === t.index && tileDrag.from !== t.index,
+    dragging: tileDrag?.from === t.index,
   });
 
   const place = (r: Rect | undefined): CSSProperties =>

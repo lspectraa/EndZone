@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { base64Bytes, fitCanvas, grayBytes, HlsPlayer, levelCapIndex } from './hlsPlayer';
 import { liveCatchUpPlan } from './liveEdge';
+import { saveSourceTrim } from './sourceTrim';
 
 describe('levelCapIndex', () => {
   it('caps at the lowest rendition when none fit under the chosen height', () => {
@@ -204,5 +205,32 @@ describe('captureFrame bands (ez-006 PERF-3)', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('native loudness trim (ez-057)', () => {
+  afterEach(() => {
+    localStorage.removeItem('endzone.sourceTrim');
+  });
+
+  it('applies remembered trim on a cross-origin stream and keeps mute on the element', () => {
+    const url = 'https://stream.example.org/live.m3u8';
+    saveSourceTrim(url, 0.5);
+    const player = new HlsPlayer(url);
+    const video = (player as unknown as { video: HTMLVideoElement }).video;
+    const host = document.createElement('div');
+    document.body.append(host);
+    player.attach(host);
+    player.setVolume(0.8);
+    video.src = url;
+    video.dispatchEvent(new Event('loadeddata'));
+    expect(player.loudnessActive).toBe(false);
+    expect(video.volume).toBeCloseTo(0.4, 5);
+    player.setMuted(true);
+    expect(video.muted).toBe(true);
+    player.setVolume(1);
+    expect(video.volume).toBeCloseTo(0.5, 5);
+    player.destroy();
+    host.remove();
   });
 });

@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fallbackFailedStream, STREAM_FALLBACK_TEXT } from './streamFallback';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  fallbackFailedStream,
+  rankFailedLast,
+  rememberFailedSource,
+  resetFailedSources,
+  STREAM_FALLBACK_TEXT,
+} from './streamFallback';
 
 describe('fallbackFailedStream', () => {
   it('uses a saved mirror when one is left', async () => {
@@ -29,5 +35,14 @@ describe('fallbackFailedStream', () => {
     await expect(fallbackFailedStream({ tryMirror, findAnother }, 3)).rejects.toThrow(
       STREAM_FALLBACK_TEXT.none,
     );
+  });
+});
+
+describe('rankFailedLast (ez-061)', () => {
+  afterEach(() => resetFailedSources());
+
+  it('puts a source that already failed for this game after the others', () => {
+    rememberFailedSource('g1', 'src-a', 'https://stream.example.org/a.m3u8');
+    expect(rankFailedLast('g1', ['src-a', 'src-b'], (id) => id)).toEqual(['src-b', 'src-a']);
   });
 });

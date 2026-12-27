@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   attachLoudness,
   canRouteMediaElement,
+  integratedRms,
+  LOUDNESS_GAIN_BLEND,
   LOUDNESS_GAIN_MAX,
   LOUDNESS_GAIN_MIN,
+  LOUDNESS_LEVEL_SMOOTH_S,
   LOUDNESS_TARGET_RMS,
   nextLoudnessGain,
   resetLoudnessContext,
@@ -39,6 +42,15 @@ describe('loudness routing (ez-043)', () => {
     g = 1;
     for (let i = 0; i < 40; i++) g = nextLoudnessGain(0.9, g);
     expect(g).toBeGreaterThanOrEqual(LOUDNESS_GAIN_MIN);
+  });
+
+  it('moves slowly so a momentary crowd peak does not pump the gain (ez-057)', () => {
+    expect(LOUDNESS_LEVEL_SMOOTH_S).toBeGreaterThan(0.5);
+    expect(LOUDNESS_GAIN_BLEND).toBeLessThan(0.1);
+    const afterOne = nextLoudnessGain(0.4, 1);
+    expect(afterOne).toBeGreaterThan(0.9);
+    expect(afterOne).toBeLessThan(1);
+    expect(integratedRms([0.1, 0.3, 0.2])).toBeCloseTo(0.2, 5);
   });
 });
 

@@ -1,4 +1,23 @@
 import type { Bridge } from '../bridge';
+import {
+  clearFailedForGame,
+  clearFailedForSource,
+  failedForGame,
+  pruneFailedSlate,
+  rankFailedLast,
+  rememberFailedSource,
+  resetFailedSources,
+} from './failedSources';
+
+export {
+  clearFailedForGame,
+  clearFailedForSource,
+  failedForGame,
+  pruneFailedSlate,
+  rankFailedLast,
+  rememberFailedSource,
+  resetFailedSources,
+};
 
 /**
  * How many automatic source switches one stream-open may make after playback fails.

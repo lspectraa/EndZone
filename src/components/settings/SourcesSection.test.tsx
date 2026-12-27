@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import { mockBridge } from '../../test/fixtures';
 import type { SourceEntry, SourcePreview, SourcesState } from '../../types';
 import { checkedAgo } from '../../lib/sourcesText';
+import { failedForGame, rememberFailedSource, resetFailedSources } from '../../lib/failedSources';
 import { SourcesSection } from './SourcesSection';
 
 const NOW = 1_800_000_000_000;
@@ -408,5 +409,16 @@ describe('Settings › Sources', () => {
     expect(checkedAgo(NOW - 10_000, NOW)).toBe('checked just now');
     expect(checkedAgo(NOW - 5 * 60_000, NOW)).toBe('checked 5 min ago');
     expect(checkedAgo(NOW - 3 * 3_600_000, NOW)).toBe('checked 3 hr ago');
+  });
+
+  it('forgets a game failure when that source passes Check (ez-061)', async () => {
+    resetFailedSources();
+    rememberFailedSource('g1', 'src-1', 'https://lists.example.com/live.m3u8');
+    const { bridge, user } = open();
+    vi.mocked(bridge.checkSource).mockResolvedValue(LIST);
+    await user.click(await screen.findByRole('button', { name: 'Check Home lineup now' }));
+    expect(bridge.checkSource).toHaveBeenCalledWith('ent-1');
+    expect(failedForGame('g1', 'src-1', 'https://lists.example.com/live.m3u8')).toBe(false);
+    resetFailedSources();
   });
 });
