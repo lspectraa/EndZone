@@ -24,6 +24,8 @@ interface Options {
   onFocus?: (state: 'gain' | 'loss' | 'loss_transient' | 'duck') => void;
   /** Browser preview: `?pip=1` draws the PiP layout. */
   forcePip?: boolean;
+  /** Browser preview: `?saver=1`, as if the phone's battery saver were on. */
+  forceSaver?: boolean;
 }
 
 export interface NativeView {
@@ -138,7 +140,7 @@ export function useNativeMedia(o: Options): NativeView {
     systemVolume: state ? state.systemVolume : null,
     systemMax: state ? state.systemMax : null,
     notifications: state?.notifications ?? 'unknown',
-    powerSave: state?.powerSave ?? false,
+    powerSave: (state?.powerSave ?? false) || !!o.forceSaver,
     background,
     setSystemVolume: useCallback(
       (level: number) => void media.command({ type: 'set_system_volume', level }).then(take),

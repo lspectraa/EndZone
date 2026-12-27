@@ -201,7 +201,7 @@ it yet: wiring it into the workflow is the owner's call.
 `npm run dev`, then open `http://localhost:1420/?mobile=1` (Chrome device mode, 412 × 915).
 `?mobile=0` goes back to the desktop UI and `?mobile=auto` clears the choice (it is remembered
 in `localStorage` as `endzone.ui`). Preview switches used by the captures:
-`&tab=home|multiview|news|feeds`, `&settings=1`, `&pip=1`, `&layout=auto|single|1p3|grid` (both ways round),
+`&tab=home|multiview|news|feeds`, `&settings=1`, `&pip=1`, `&saver=1` (battery saver on), `&layout=auto|single|1p3|grid` (both ways round),
 `&fill=1|2|3` (that many games are on), `&mma=round` (a fight card), `&chrome=hidden`,
 `&sheet=controls|slab|swap|picture`, `&page=` (with `settings=1`: `sources`, `look`, `fav`, `news`, `data`,
 `bb`, `time`, `director`, `dir`, `phone`, `delay`, `alerts`, `about`), `&insets=s26`, `&freeze=1`,

@@ -407,7 +407,7 @@ function SourceList({
     setOver(null);
   };
   return (
-    <section className="src-listwrap" aria-labelledby="src-yours">
+    <section className="src-listwrap" data-card-tone="primary" aria-labelledby="src-yours">
       <div className="src-listhead">
         <h4 id="src-yours">
           Your sources <span>{entries.length} · top is tried first · drag or use the arrows to reorder</span>

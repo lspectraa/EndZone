@@ -28,6 +28,16 @@
     animation: none;
   }
 }
+/* The game's own scene (ez-026) behind the cards, on the desktop and the phone (ez-041). It fills the
+   page, not the window: the phone's page stops at its tab bar. */
+.game-page .bgd,
+.m-page .m-gsheet .bgd {
+  position: absolute;
+  z-index: -1;
+}
+.m-gsheet .m-sheet-body {
+  isolation: isolate;
+}
 .game-page > .top {
   flex: none;
   height: var(--top-h);

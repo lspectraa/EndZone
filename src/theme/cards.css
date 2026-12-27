@@ -1,0 +1,53 @@
+/*
+ * ez-041 Hybrid CB · nameplates and frosted slabs over the dynamic background (ez-026). Locked
+ * values. `src/lib/cards.ts` puts `data-cards` on <html>, and only there: `.app` and `.m-app` carry
+ * `data-theme` too, and a second match below <html> would set the defaults again, under the
+ * battery-saver fallback. `src/styles/cards.css` draws with these.
+ */
+[data-theme='floodlight'][data-cards='hybrid-cb'] {
+  --ez-plate-bg: #12161f;
+  --ez-plate-slash-primary: #ffb547;
+  --ez-plate-slash-secondary: #7c93b2;
+  --ez-plate-clip: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  --ez-plate-clip-action: polygon(6px 0, 100% 0, 100% 100%, 0 100%);
+
+  --ez-card-bg: rgba(11, 15, 22, 0.74);
+  --ez-card-well: rgba(17, 22, 31, 0.72);
+  --ez-card-border: rgba(255, 255, 255, 0.23);
+  --ez-card-border-inner: rgba(255, 255, 255, 0.12);
+  --ez-card-key-primary: #ffb547;
+  --ez-card-key-secondary: #7c93b2;
+  --ez-card-shadow: 0 8px 24px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  --ez-card-blur: blur(14px) saturate(125%);
+}
+
+/* The fallback: 92% solid and no blur. The plates, the rim and the keyline stay as they are. */
+[data-theme='floodlight'][data-cards='hybrid-cb'][data-battery-saver='true'],
+[data-theme='floodlight'][data-cards='hybrid-cb'].reduced-transparency {
+  --ez-card-bg: rgba(13, 16, 22, 0.92);
+  --ez-card-well: rgba(17, 22, 31, 0.94);
+  --ez-card-blur: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-theme='floodlight'][data-cards='hybrid-cb'] {
+    --ez-card-bg: rgba(13, 16, 22, 0.92);
+    --ez-card-well: rgba(17, 22, 31, 0.94);
+    --ez-card-blur: none;
+  }
+}
+
+/* Which of the two tones a section has. Secondary, unless it says `data-card-tone='primary'`. */
+[data-cards='hybrid-cb'],
+[data-cards='hybrid-cb'] [data-card-tone='secondary'] {
+  --ez-slash: var(--ez-plate-slash-secondary);
+  --ez-plate-ink: var(--ink);
+  --ez-plate-line: var(--ez-card-border);
+  --ez-key: var(--ez-card-key-secondary);
+}
+[data-cards='hybrid-cb'] [data-card-tone='primary'] {
+  --ez-slash: var(--ez-plate-slash-primary);
+  --ez-plate-ink: var(--amber);
+  --ez-plate-line: var(--amber-line);
+  --ez-key: var(--ez-card-key-primary);
+}

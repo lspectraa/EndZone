@@ -87,7 +87,7 @@ export function GameNumbersTabs({ detail }: { detail: GameDetail | null }) {
         {tab === 'box' && (
           <>
             {hasLineScore(detail) ? (
-              <PageSection title={TEXT.boxScore} meta={sportLabel(detail.sport)}>
+              <PageSection title={TEXT.boxScore} meta={sportLabel(detail.sport)} tone="primary">
                 <LineScore detail={detail} />
               </PageSection>
             ) : null}

@@ -280,7 +280,7 @@ export function PhoneChannels({
   const list = useRef<HTMLUListElement>(null);
   useFitNames(list, rows.map((row) => row.channel.name).join('\n'));
   return (
-    <section className="m-lsec" id="m-sec-channels" aria-labelledby="m-ch-h">
+    <section className="m-lsec" id="m-sec-channels" data-card-tone="primary" aria-labelledby="m-ch-h">
       <SectionHead
         id="m-ch-h"
         title="Channels"
@@ -383,7 +383,7 @@ export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: Li
   }
   const looks = rowLooks(cards.map((g) => g.id));
   return (
-    <section className="m-lsec" id="m-sec-teams" aria-labelledby="m-teams-h">
+    <section className="m-lsec" id="m-sec-teams" data-card-tone="primary" aria-labelledby="m-teams-h">
       <SectionHead id="m-teams-h" title="Your teams" note="starred" />
       {c.favorites.length === 0 ? (
         <p className="m-empty">Favorite a team in a game’s … menu to follow it here.</p>
