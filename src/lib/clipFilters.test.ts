@@ -11,19 +11,23 @@ const other = game('g2', {
 });
 
 describe('clip filters', () => {
-  it('uses the linked game, and a title that names a team when the id is missing', () => {
+  it('uses only the linked game id, never a title guess', () => {
     expect(gameOfClip(clip('a', { gameId: 'g1' }), [cwt, other])?.id).toBe('g1');
-    expect(gameOfClip(clip('b', { title: 'Coldwater Tech highlights' }), [cwt, other])?.id).toBe('g1');
-    expect(gameOfClip(clip('c', { title: 'cwt wins it late' }), [cwt])).toBeUndefined();
-    expect(gameOfClip(clip('d', { title: 'CWT wins it late' }), [cwt])?.id).toBe('g1');
+    expect(gameOfClip(clip('b', { title: 'Coldwater Tech highlights' }), [cwt, other])).toBeUndefined();
+    expect(gameOfClip(clip('c', { title: 'CWT wins it late' }), [cwt])).toBeUndefined();
+    expect(gameOfClip(clip('d', { gameId: 'gone', title: 'Coldwater Tech highlights' }), [cwt])).toBeUndefined();
   });
 
   it('My teams keeps clips of starred teams', () => {
     const mine = clip('a', { gameId: 'g1' });
     const theirs = clip('b', { gameId: 'g2' });
+    const unlinked = clip('c', { title: 'Coldwater Tech highlights' });
     expect(clipForFavorites(mine, [cwt, other], fav)).toBe(true);
     expect(clipForFavorites(theirs, [cwt, other], fav)).toBe(false);
-    expect(filterClips([mine, theirs], 'mine', [cwt, other], fav, new Set()).map((c) => c.id)).toEqual(['a']);
+    expect(clipForFavorites(unlinked, [cwt, other], fav)).toBe(false);
+    expect(filterClips([mine, theirs, unlinked], 'mine', [cwt, other], fav, new Set()).map((c) => c.id)).toEqual([
+      'a',
+    ]);
   });
 
   it('On the wall keeps clips of games currently open', () => {

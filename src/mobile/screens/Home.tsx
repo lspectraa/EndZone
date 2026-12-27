@@ -399,6 +399,8 @@ export function Home({
             now={now}
             onPlay={(id) => onPlayClip?.(id)}
             onSettings={() => onClipSettings?.()}
+            favorites={favorites}
+            wallIds={playing.flatMap((t) => (t.gameId ? [t.gameId] : []))}
           />
           {snap.scores.length > 0 && (
             <div className="m-lqueue">

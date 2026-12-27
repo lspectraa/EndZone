@@ -1875,6 +1875,7 @@ export function MobileApp({
               favorites={settings.favoriteTeams}
               clips={snap.clips}
               strip={clipList}
+              wallIds={snap.tiles.flatMap((t) => (t.source && t.gameId ? [t.gameId] : []))}
               filters={newsFilters}
               onFilters={setNewsFilters}
               onOpen={setStoryId}

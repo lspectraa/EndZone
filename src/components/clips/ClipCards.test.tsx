@@ -108,6 +108,14 @@ describe('ClipCards', () => {
     expect(container.querySelector('img[src^="http"]')).toBeNull();
   });
 
+  it('does not guess team art from a title when the clip has no linked game', () => {
+    const { container } = cards({
+      clips: [clip('c', { title: 'Coldwater Tech highlights' })],
+      games: [game('g1')],
+    });
+    expect(container.querySelector('.nthumb')).toHaveAttribute('data-tier', 'generic');
+  });
+
   it('filters to My teams and On the wall from the linked game', async () => {
     const fav = [{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' }];
     const other = game('g2', {

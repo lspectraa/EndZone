@@ -332,4 +332,42 @@ describe('phone Home: game search', () => {
     expect(screen.getByText('No games match that search.')).toBeInTheDocument();
     expect(screen.queryByRole('article', { name: /^Featured: / })).toBeNull();
   });
+
+  it('filters Home clips to On the wall from the linked game', async () => {
+    const user = userEvent.setup();
+    show(
+      snapshot({
+        games: [game('g1'), game('g2')],
+        tiles: [tile(0, 'g2', { featured: true })],
+        clips: [
+          {
+            id: 'c1',
+            title: 'Coldwater Tech highlights',
+            durationSecs: 38,
+            gameId: 'g1',
+            channel: 'Placeholder channel',
+            videoId: null,
+            url: null,
+            at: 0,
+          },
+          {
+            id: 'c2',
+            title: 'ERU 61-yd catch-and-run',
+            durationSecs: 38,
+            gameId: 'g2',
+            channel: 'Placeholder channel',
+            videoId: null,
+            url: null,
+            at: 0,
+          },
+        ],
+      }),
+      null,
+      [0],
+    );
+    expect(screen.getByRole('group', { name: 'Clip filters' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'On the wall' }));
+    expect(screen.getByRole('button', { name: /ERU 61-yd catch-and-run/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Coldwater Tech highlights/ })).toBeNull();
+  });
 });

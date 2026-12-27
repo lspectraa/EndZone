@@ -1388,14 +1388,15 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
   it('the News filters survive Manage feeds and other tabs', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /News/ }));
-    await user.click(await screen.findByRole('button', { name: 'My teams' }));
+    const newsRail = () => within(screen.getByRole('region', { name: 'News pages' }));
+    await user.click(await newsRail().findByRole('button', { name: 'My teams' }));
     await user.click(screen.getByRole('button', { name: 'Filters' }));
     const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
     await user.click(sheet.getByRole('button', { name: 'Yahoo' }));
     await user.click(sheet.getByRole('button', { name: 'NCAA Football' }));
     await user.click(sheet.getByRole('button', { name: 'Done' }));
     const kept = () => {
-      expect(screen.getByRole('button', { name: 'My teams' })).toHaveAttribute('aria-pressed', 'true');
+      expect(newsRail().getByRole('button', { name: 'My teams' })).toHaveAttribute('aria-pressed', 'true');
       expect(screen.getByRole('button', { name: 'Remove filter Yahoo' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Remove filter NCAA Football' })).toBeInTheDocument();
     };
@@ -1420,7 +1421,9 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
     await user.click(await screen.findByRole('button', { name: /^Play clip: ERU 61-yd catch-and-run/ }));
     expect(screen.getByRole('dialog', { name: 'Clip' })).toBeInTheDocument();
     expect(backGesture()).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'My teams' }));
+    await user.click(
+      within(screen.getByRole('region', { name: 'News pages' })).getByRole('button', { name: 'My teams' }),
+    );
     await user.click(await screen.findByRole('button', { name: 'Open Favorites' }));
     expect(await screen.findByRole('heading', { level: 3, name: 'Favorites' })).toBeInTheDocument();
   });

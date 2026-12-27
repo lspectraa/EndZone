@@ -2803,6 +2803,12 @@ button.m-mvbar-o::after {
   color: var(--m-mut);
   font: 500 11px/1.35 var(--f-ui);
 }
+.m-clipfilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 var(--m-pad) 10px;
+}
 
 /* The same game on one line (All games, Rows). */
 .m-growlist {

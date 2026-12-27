@@ -1,6 +1,7 @@
+import { CLIP_TEXT } from './clips';
 import type { FavoriteTeam } from './favorites';
 import { isFavoriteGame } from './liveFilters';
-import type { Clip, GameView, Team } from '../types';
+import type { Clip, GameView } from '../types';
 
 /** Clips section chips (ez-060). */
 export type ClipFilter = 'all' | 'mine' | 'wall';
@@ -16,42 +17,14 @@ export const CLIP_FILTER_EMPTY = {
   wall: 'No clips for games on the wall.',
 } as const;
 
-function words(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/i)
-    .filter(Boolean);
+export function clipFilterEmpty(filter: ClipFilter): string {
+  return filter === 'all' ? CLIP_TEXT.filterEmpty : CLIP_FILTER_EMPTY[filter];
 }
 
-/** A short abbreviation must appear in the same case, as the news matcher requires. */
-function titleHasAbbr(title: string, abbr: string): boolean {
-  if (abbr.length > 3) return title.toLowerCase().includes(abbr.toLowerCase());
-  return title.split(/[^A-Za-z0-9]+/).includes(abbr);
-}
-
-function titleHasName(title: string, name: string): boolean {
-  const phrase = words(name);
-  if (phrase.length === 0) return false;
-  if (phrase.length === 1 && phrase[0]!.length <= 3) return titleHasAbbr(title, name);
-  const hay = words(title);
-  return hay.some((_, i) => phrase.every((w, j) => hay[i + j] === w));
-}
-
-function titleNamesTeam(title: string, team: Pick<Team, 'name' | 'abbr' | 'shortName'>): boolean {
-  if (titleHasName(title, team.name)) return true;
-  if (team.shortName && titleHasName(title, team.shortName)) return true;
-  return titleHasAbbr(title, team.abbr);
-}
-
-/** The game a clip names: its linked id, else a title that names one of today's games. */
+/** The game Rust linked this clip to, when that game is still on today's board. */
 export function gameOfClip(clip: Clip, games: readonly GameView[]): GameView | undefined {
-  if (clip.gameId) {
-    const linked = games.find((g) => g.id === clip.gameId);
-    if (linked) return linked;
-  }
-  return games.find(
-    (g) => titleNamesTeam(clip.title, g.away) || titleNamesTeam(clip.title, g.home),
-  );
+  if (!clip.gameId) return undefined;
+  return games.find((g) => g.id === clip.gameId);
 }
 
 export function clipOnWall(clip: Clip, games: readonly GameView[], wallIds: ReadonlySet<string>): boolean {
@@ -65,8 +38,7 @@ export function clipForFavorites(
   favorites: readonly FavoriteTeam[],
 ): boolean {
   const game = gameOfClip(clip, games);
-  if (game) return isFavoriteGame(game, favorites);
-  return favorites.some((f) => titleNamesTeam(clip.title, f));
+  return game != null && isFavoriteGame(game, favorites);
 }
 
 export function filterClips(

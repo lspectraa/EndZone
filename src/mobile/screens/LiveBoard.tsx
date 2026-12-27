@@ -1,9 +1,16 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ChannelCard } from '../../components/live/ChannelCard';
 import { sportIdOf } from '../../components/live/bits';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
 import { ClipArt } from '../../components/clips/ClipArt';
 import { listAttrs } from '../../lib/backdrop';
+import {
+  CLIP_FILTERS,
+  clipFilterEmpty,
+  filterClips,
+  gameOfClip,
+  type ClipFilter,
+} from '../../lib/clipFilters';
 import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
 import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
@@ -543,11 +550,36 @@ export function ClipCard({
   return (
     <li className="m-clipcard">
       <button type="button" className="m-clip" aria-label={clipName(clip)} onClick={() => onPlay(clip.id)}>
-        <ClipArt clip={clip} game={games.find((g) => g.id === clip.gameId)} width={width} look={look} />
+        <ClipArt clip={clip} game={gameOfClip(clip, games)} width={width} look={look} />
         <span className="clip-title">{clip.title}</span>
         <small className="clip-sub">{clipLine(clip, now)}</small>
       </button>
     </li>
+  );
+}
+
+/** All / My teams / On the wall, shared by the Live row and the News clips list. */
+export function PhoneClipFilters({
+  filter,
+  onFilter,
+}: {
+  filter: ClipFilter;
+  onFilter: (next: ClipFilter) => void;
+}) {
+  return (
+    <div className="m-clipfilters" role="group" aria-label={CLIP_TEXT.filters}>
+      {CLIP_FILTERS.map((row) => (
+        <button
+          key={row.id}
+          type="button"
+          className="m-fchip"
+          aria-pressed={filter === row.id}
+          onClick={() => onFilter(row.id)}
+        >
+          {row.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -560,6 +592,8 @@ export function PhoneClips({
   onPlay,
   onAll,
   onSettings,
+  favorites = [],
+  wallIds = [],
 }: {
   strip: ClipStrip;
   clips: readonly Clip[];
@@ -570,9 +604,15 @@ export function PhoneClips({
   onAll?: () => void;
   /** Settings › News & clips. */
   onSettings: () => void;
+  favorites?: readonly FavoriteTeam[];
+  /** Game ids currently open on the multiview wall. */
+  wallIds?: readonly string[];
 }) {
+  const [filter, setFilter] = useState<ClipFilter>('all');
   if (strip === 'hidden') return null;
-  const looks = rowLooks(clips.map((c) => c.id));
+  const wall = new Set(wallIds);
+  const shown = strip === 'list' ? filterClips(clips, filter, games, favorites, wall) : [];
+  const looks = rowLooks(shown.map((c) => c.id));
   return (
     <section className="m-lsec" id="m-sec-clips" aria-labelledby="m-clips-h">
       <SectionHead
@@ -584,11 +624,18 @@ export function PhoneClips({
         }
       />
       {strip === 'list' ? (
-        <CardRow>
-          {clips.map((clip, i) => (
-            <ClipCard key={clip.id} clip={clip} games={games} now={now} look={looks[i]} onPlay={onPlay} />
-          ))}
-        </CardRow>
+        <>
+          <PhoneClipFilters filter={filter} onFilter={setFilter} />
+          {shown.length === 0 ? (
+            <p className="m-empty">{clipFilterEmpty(filter)}</p>
+          ) : (
+            <CardRow>
+              {shown.map((clip, i) => (
+                <ClipCard key={clip.id} clip={clip} games={games} now={now} look={looks[i]} onPlay={onPlay} />
+              ))}
+            </CardRow>
+          )}
+        </>
       ) : (
         <div className="m-lnote">
           <p>{CLIP_TEXT.empty}</p>

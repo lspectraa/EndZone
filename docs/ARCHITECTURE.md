@@ -357,7 +357,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Clips (ez-022).** Only rows with a valid video id are kept. `clipStrip` (`src/lib/clips.ts`) decides
   what Live shows: cards, a note that nothing came yet, or no section. Each snapshot links a clip to
   today's game from its title (`news::relevance::game_for_title`, ez-060): the same team-name rules as
-  a headline, plus a fight card's event name. Live's Clips chips then keep All, My teams, or games
+  a headline, plus a fight card's event name. The UI trusts that `gameId` and does not rematch
+  titles. Live's Clips chips, on the desktop and the phone, then keep All, My teams, or games
   On the wall. `ClipPlayer` (`src/components/clips/`, a dialog
   on the desktop, `ClipSheet` on the phone) plays one clip in the privacy-enhanced YouTube embed. The
   content policy does not allow YouTube's own player script, so `src/lib/clipPlayer.ts` exchanges the
