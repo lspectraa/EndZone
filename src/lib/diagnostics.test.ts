@@ -60,6 +60,27 @@ describe('diagnostics redaction (ez-064)', () => {
     expect(clean).not.toMatch(/aaa|bbb|ccc|ddd|eee|fff|ggg|hhh|iii|jjj|kkk|xyz/);
     expect(clean).toContain('[redacted]');
   });
+
+  it('covers userinfo paths, encoded keys, quoted secrets, pwd, and local addresses', () => {
+    const cases = [
+      'open user:sekrit@cdn.example.org/live/stream.m3u8',
+      'open user:p/assw0rd@cdn.example.org/live',
+      'failed token%3Dsekrit',
+      'failed token%3dsekrit2',
+      'token="my secret value"',
+      "password='a b c'",
+      'pwd=hunter2',
+      'play 192.168.1.10:8080/live/stream.m3u8',
+      'play localhost:8080/stream',
+    ];
+    for (const dirty of cases) {
+      const clean = redactDiagText(dirty);
+      expect(clean, dirty).not.toMatch(
+        /sekrit|p\/assw0rd|my secret value|a b c|hunter2|192\.168\.1\.10|localhost|stream\.m3u8|cdn\.example\.org\/live/,
+      );
+      expect(clean, dirty).toContain('[redacted]');
+    }
+  });
 });
 
 describe('diagnostics clipboard (ez-064)', () => {

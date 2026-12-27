@@ -152,12 +152,17 @@ export interface DiagReportInput {
 const URI_RE = /\b[a-zA-Z][a-zA-Z0-9+.-]*:\/\/\S+/g;
 const PCT_URI_RE = /\b[a-zA-Z][a-zA-Z0-9+.-]*%3A%2F%2F\S+/gi;
 const SCHEMELESS_RE = /(^|[\s("'=])\/\/[^\s"'<>]+/g;
-const USERINFO_RE = /\b[^\s:/?#@]+:[^\s:/?#@]+@[^\s/]+/g;
+const USERINFO_RE = /\b[^\s:@]+:[^\s@]+@[^\s/]+(?:\/[^\s"'<>]*)?/g;
 const BARE_HOST_PATH_RE = /\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?\/[^\s"'<>]*/gi;
+const LOCAL_ADDR_RE = /\b(?:localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?:\/[^\s"'<>]*)?/gi;
 const AUTH_HEADER_RE = /\b(?:Authorization|Cookie)\s*:\s*.+$/gim;
 const BEARER_RE = /\b(?:Bearer|Basic)\s+\S+/gi;
-const SECRET_ASSIGN_RE =
-  /\b(?:sig|signature|key|api[_-]?key|apikey|pass|password|passwd|token|access[_-]?token|refresh[_-]?token|auth|secret|session|authorization|credential)s?\s*[:=]\s*['"]?[^\s"'&,;]+/gi;
+const SECRET_KEY =
+  'sig|signature|key|api[_-]?key|apikey|pass|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|auth|secret|session|authorization|credential';
+const SECRET_ASSIGN_RE = new RegExp(
+  `\\b(?:${SECRET_KEY})s?\\s*(?:=|:|%3D)\\s*(?:"[^"]*"|'[^']*'|[^\\s"'&,;]+)`,
+  'gi',
+);
 const QUERY_RE = /\?[^\s"'<>]*/g;
 
 /** Strip URLs, query strings, tokens, passwords and keys. Hosts may remain, as in `health.rs`. */
@@ -168,9 +173,10 @@ export function redactDiagText(value: string): string {
     .replace(PCT_URI_RE, '[redacted]')
     .replace(SCHEMELESS_RE, '$1[redacted]')
     .replace(USERINFO_RE, '[redacted]')
+    .replace(LOCAL_ADDR_RE, '[redacted]')
     .replace(BARE_HOST_PATH_RE, '[redacted]')
     .replace(BEARER_RE, (m) => `${m.split(/\s+/)[0]} [redacted]`)
-    .replace(SECRET_ASSIGN_RE, (m) => m.replace(/[:=]\s*['"]?[^\s"'&,;]+$/, ': [redacted]'))
+    .replace(SECRET_ASSIGN_RE, (m) => `${m.split(/(?:=|:|%3D)/i)[0]!.trim()}: [redacted]`)
     .replace(QUERY_RE, '')
     .replace(/\s+/g, ' ')
     .trim();
