@@ -46,18 +46,18 @@ afterEach(() => {
 });
 
 describe('Settings › Updates', () => {
-  it('is absent in a plain browser (nine sections, "of 09")', () => {
+  it('is absent in a plain browser (ten sections, "of 10")', () => {
     open(appUpdate());
     expect(tabNames()).not.toContain('Updates');
-    expect(tabNames()).toHaveLength(9);
-    expect(screen.getByText('of 09')).toBeInTheDocument();
+    expect(tabNames()).toHaveLength(10);
+    expect(screen.getByText('of 10')).toBeInTheDocument();
   });
 
-  it('is present in the installed app as section 10 of 10, with the version', () => {
+  it('is present in the installed app as section 11 of 11, with the version', () => {
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     open(appUpdate({ currentVersion: '0.3.2' }));
     expect(tabNames().at(-1)).toBe('Updates');
-    expect(screen.getByText('of 10')).toBeInTheDocument();
+    expect(screen.getByText('of 11')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Updates/ })).toHaveTextContent('v0.3.2');
   });
 

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } fr
 import { canEmbed } from '../lib/embed';
 import { tileAriaLabel } from '../lib/format';
 import { STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
+import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
+import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { createPlayer, DemoFieldPlayer, type CapturedFrame, type Player } from '../players';
 import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze';
@@ -108,6 +110,8 @@ export function MobileTile(p: Props) {
   }
   const cb = useRef(p);
   cb.current = p;
+  const diagTile = useRef(t);
+  diagTile.current = t;
   const key = sourceKey(t);
   const blocked = unplayable(t);
 
@@ -143,9 +147,21 @@ export function MobileTile(p: Props) {
       if (giveUp) window.clearTimeout(giveUp);
       giveUp = 0;
       if (!sourceId || tried.current.has(sourceId) || switches.current >= STREAM_FALLBACK_CAP) {
+        recordDiagEvent({
+          kind: 'fallback',
+          tile: t.index,
+          source: eventSourceName(t),
+          reason: msg,
+        });
         show(msg);
         return;
       }
+      recordDiagEvent({
+        kind: 'fallback',
+        tile: t.index,
+        source: eventSourceName(t),
+        reason: `${DIAG_TEXT.fallbackTrying}: ${msg}`,
+      });
       tried.current.add(sourceId);
       // Count the switch before the source change can cancel this effect, so the cap
       // still holds across retries of the same stream-open.
@@ -155,8 +171,22 @@ export function MobileTile(p: Props) {
         () => {
           if (cancel) return;
           setSwitching(false);
+          recordDiagEvent({
+            kind: 'fallback',
+            tile: t.index,
+            source: eventSourceName(t),
+            reason: DIAG_TEXT.fallbackFound,
+          });
         },
-        () => show(msg),
+        () => {
+          recordDiagEvent({
+            kind: 'fallback',
+            tile: t.index,
+            source: eventSourceName(t),
+            reason: DIAG_TEXT.fallbackNone,
+          });
+          show(msg);
+        },
       );
     };
     pl.onError?.((msg) => (pl.backend === 'hls' ? fail(msg) : !cancel && setError(msg)));
@@ -182,6 +212,7 @@ export function MobileTile(p: Props) {
     const kind = t.source?.kind.kind;
     if (kind !== 'stream_url' && kind !== 'tuner') return;
     let watch = emptyFreezeWatch();
+    let wasFrozen = false;
     const id = window.setInterval(() => {
       const video = host.current?.querySelector('video');
       if (!video) return;
@@ -196,6 +227,24 @@ export function MobileTile(p: Props) {
         hidden: document.hidden,
       });
       watch = step.watch;
+      const tile = diagTile.current;
+      const play = playbackFromFlags({
+        hasSource: !!tile.source,
+        error,
+        switching,
+        frozen: step.frozen,
+        readyState: video.readyState,
+      });
+      reportTilePlayback(t.index, play.state, play.detail);
+      if (step.frozen && !wasFrozen) {
+        recordDiagEvent({
+          kind: 'freeze',
+          tile: t.index,
+          source: eventSourceName(tile),
+          reason: DIAG_TEXT.freezeReason,
+        });
+      }
+      wasFrozen = step.frozen;
       if (step.frozen) cb.current.onStreamFrozen?.(t.index);
     }, FREEZE_POLL_MS);
     return () => window.clearInterval(id);
@@ -205,6 +254,25 @@ export function MobileTile(p: Props) {
     cb.current.onStreamError(t.index, error != null);
     return () => cb.current.onStreamError(t.index, false);
   }, [error, t.index]);
+
+  useEffect(() => () => clearTilePlayback(t.index), [t.index]);
+  const hasSource = t.source != null;
+  const decoded = t.source?.kind.kind === 'stream_url' || t.source?.kind.kind === 'tuner';
+  useEffect(() => {
+    if (!hasSource || blocked) {
+      reportTilePlayback(t.index, 'idle');
+    } else if (error) {
+      reportTilePlayback(t.index, 'error', error);
+    } else if (switching) {
+      reportTilePlayback(t.index, 'loading');
+    } else if (role === 'hidden') {
+      reportTilePlayback(t.index, 'idle');
+    } else if (!decoded) {
+      reportTilePlayback(t.index, 'playing');
+    } else {
+      reportTilePlayback(t.index, 'loading');
+    }
+  }, [t.index, hasSource, decoded, error, switching, blocked, role]);
 
   // Commercial check and scorebug: sample decoded frames while the app is in front.
   const kind = t.source?.kind.kind;
@@ -357,9 +425,7 @@ export function MobileTile(p: Props) {
           <b>{UNPLAYABLE_TEXT[blocked]}</b>
         </div>
       )}
-      {role !== 'pip' && g && (
-        <Bug t={t} g={g} small={small} score={p.scorebug !== false} />
-      )}
+      {role !== 'pip' && g && <Bug t={t} g={g} small={small} score={p.scorebug !== false} />}
       {role !== 'pip' && !g && t.source && (
         <div className="m-bug">
           <span className="lbl">{t.source.label}</span>
@@ -448,17 +514,7 @@ export function MobileTile(p: Props) {
  * and no down and distance). A sport whose situation is short (outs, power play, the bout) has it under
  * them on the big tile. Without `score` the stream's own score box stays clear.
  */
-function Bug({
-  t,
-  g,
-  small,
-  score,
-}: {
-  t: TileView;
-  g: GameView;
-  small: boolean;
-  score: boolean;
-}) {
+function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean; score: boolean }) {
   const hide = !!g.scorePending || g.status === 'scheduled';
   const st = t.brk.state;
   const clock = st === 'final' ? 'FINAL' : t.screenClock || g.clockLabel;

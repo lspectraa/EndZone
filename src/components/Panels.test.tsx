@@ -120,7 +120,7 @@ describe('SettingsPanel', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' }).querySelector('.set-titlebar')).toBeNull();
   });
 
-  it('is a full-screen dialog with nine sections in a vertical tablist, Sources second', () => {
+  it('is a full-screen dialog with ten sections in a vertical tablist, Sources second', () => {
     open();
     const d = screen.getByRole('dialog', { name: 'Settings' });
     expect(d).toHaveClass('set-screen');
@@ -140,6 +140,7 @@ describe('SettingsPanel', () => {
       expect.stringMatching(/^Stream delay/),
       expect.stringMatching(/^News & clips/),
       expect.stringMatching(/^Timing/),
+      expect.stringMatching(/^Diagnostics/),
     ]);
     expect(tab('Data')).toHaveAttribute('aria-selected', 'true');
     expect(tab('Data')).toHaveFocus();
@@ -154,11 +155,11 @@ describe('SettingsPanel', () => {
     expect(tab('Sources')).toHaveFocus();
     expect(screen.getByRole('tabpanel', { name: 'Sources' })).toBeInTheDocument();
     await user.keyboard('{End}');
-    expect(tab('Timing')).toHaveFocus();
+    expect(tab('Diagnostics')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(tab('Data')).toHaveFocus();
     await user.keyboard('{ArrowUp}');
-    expect(tab('Timing')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Diagnostics')).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{Home}');
     expect(tab('Data')).toHaveAttribute('aria-selected', 'true');
   });

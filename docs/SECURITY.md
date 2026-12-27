@@ -301,6 +301,9 @@ They check invariants, not just "no panic":
   for **both** keys. A header value that can't be sent fails without echoing it.
 - **Logging.** The shell has exactly one `println!`, the smoke-test line, which prints counts
   and the mode. A test fails if another print is added.
+- **Diagnostics (ez-064).** Settings › Diagnostics and its Copy report show source labels and
+  kinds only. `redactDiagText` (`src/lib/diagnostics.ts`) strips URLs, query strings, tokens,
+  passwords and keys, following the same host-only discipline as `health.rs`.
 
 ## Findings (hardening pass 1)
 
