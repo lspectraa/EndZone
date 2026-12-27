@@ -32,8 +32,14 @@
 //! Scores and the margin are compared in tenths (integers), the rail's own precision, so float
 //! noise in two rounded values can't decide it.
 //!
+//! **Pin (ez-050).** While the pinned game is live, Auto stays on 1 + n so that game keeps the
+//! main tile. A pinned game on a commercial, halftime, intermission, or delay does not force
+//! 1 + n: Auto uses the usual score rule until that game is back. One game on is still Focus.
+//! A layout the user picked by hand is unchanged.
+//!
 //! **Settle.** A new style, and a game leaving the grid (a commercial, while the featured game
 //! stays the same), shows only after it has been wanted for [`AutoLayoutConfig::settle_ms`].
+//! Pinning, unpinning, or the pinned game entering or leaving a break applies on that tick.
 //! A game that comes back, including a manual "It's back", joins the grid on that tick so it
 //! does not drop out of the layout or leave a headline filler in its place. A change of the
 //! featured game applies the layout on the same tick, so the picture and the audio move
@@ -128,6 +134,27 @@ struct Shown {
     board: Vec<u8>,
     /// The featured game when this layout was shown. A change moves the layout with the audio.
     featured: Option<u8>,
+    /// The pinned game when this layout was shown. A pin change applies at once (ez-050).
+    pinned: Option<u8>,
+    /// Whether that pin was live and holding Auto on 1 + n.
+    pin_holds: bool,
+}
+
+/// A pin forces 1 + n only while that game is not on a commercial or a period break (ez-050).
+fn pin_holds_main_plus(snap: &UiSnapshot) -> bool {
+    let Some(pin) = snap.pinned else {
+        return false;
+    };
+    snap.tiles.iter().any(|tile| {
+        tile.index == pin
+            && !matches!(
+                tile.layout_state(),
+                BreakState::Break
+                    | BreakState::Halftime
+                    | BreakState::Intermission
+                    | BreakState::Delay
+            )
+    })
 }
 
 /// Per-engine state for the settle time.
@@ -178,12 +205,16 @@ impl AutoLayout {
         on: Vec<u8>,
         board: Vec<u8>,
         featured: Option<u8>,
+        pinned: Option<u8>,
+        pin_holds: bool,
     ) -> AutoLayoutPick {
         self.shown = Some(Shown {
             style,
             on: on.clone(),
             board,
             featured,
+            pinned,
+            pin_holds,
         });
         self.pending = None;
         AutoLayoutPick { style, on }
@@ -194,16 +225,27 @@ impl AutoLayout {
         let board = board_of(snap);
         let want_on = sizing_on(snap);
         let scores: Vec<f32> = in_play(snap).iter().filter_map(|(_, s)| *s).collect();
-        let want_style = style_for(&scores, cfg.hysteresis.margin);
+        // ADR-010 / ez-050: a live pinned game keeps Auto on 1 + n. See docs/adr/ADR-010-featured-game-algorithm.md
+        let pin_holds = pin_holds_main_plus(snap);
+        let want_style = if pin_holds {
+            AutoStyle::MainPlus
+        } else {
+            style_for(&scores, cfg.hysteresis.margin)
+        };
         let settle = AutoLayoutConfig::SETTLE.clamp(cfg.auto_layout.settle_ms);
         let now = snap.now;
         let featured = snap.featured;
+        let pinned = snap.pinned;
         let same_board = self.shown.as_ref().is_some_and(|s| s.board == board);
         let featured_moved = self.shown.as_ref().is_some_and(|s| s.featured != featured);
-        // A stream was added or removed, or the director switched games: the layout applies
-        // on this tick so the picture changes with the audio.
-        if !same_board || featured_moved {
-            return self.show(want_style, want_on, board, featured);
+        let pinned_moved = self
+            .shown
+            .as_ref()
+            .is_some_and(|s| s.pinned != pinned || s.pin_holds != pin_holds);
+        // A stream was added or removed, the director switched games, or a pin changed:
+        // the layout applies on this tick so the picture changes with the audio.
+        if !same_board || featured_moved || pinned_moved {
+            return self.show(want_style, want_on, board, featured, pinned, pin_holds);
         }
         let (style_now, on_now) = {
             let shown = self
@@ -225,6 +267,8 @@ impl AutoLayout {
             let shown = self.shown.as_mut().expect("shown");
             shown.on = showing.clone();
             shown.featured = featured;
+            shown.pinned = pinned;
+            shown.pin_holds = pin_holds;
             self.pending = None;
             return AutoLayoutPick {
                 style: style_now,
@@ -236,12 +280,14 @@ impl AutoLayout {
             _ => now,
         };
         if now.saturating_sub(since) >= settle {
-            return self.show(want_style, want_on, board, featured);
+            return self.show(want_style, want_on, board, featured, pinned, pin_holds);
         }
         self.pending = Some((want_style, want_on, since));
         let shown = self.shown.as_mut().expect("shown");
         shown.on = showing.clone();
         shown.featured = featured;
+        shown.pinned = pinned;
+        shown.pin_holds = pin_holds;
         AutoLayoutPick {
             style: style_now,
             on: showing,
@@ -701,5 +747,111 @@ mod tests {
             ],
         );
         assert_eq!(a.tick(&later, &c).on, vec![0, 1]);
+    }
+
+    fn close_games(now: Millis, n: u8) -> UiSnapshot {
+        let tiles: Vec<(u8, BreakState, Option<f32>)> = (0..n)
+            .map(|i| (i, BreakState::Live, Some(50.0 + f32::from(i))))
+            .collect();
+        snap(now, &tiles)
+    }
+
+    #[test]
+    fn a_pinned_game_keeps_auto_on_main_plus() {
+        let c = cfg(M, 0);
+        for n in [2_u8, 3, 4, 6] {
+            let mut open = close_games(0, n);
+            assert_eq!(
+                AutoLayout::default().tick(&open, &c).style,
+                AutoStyle::Grid,
+                "{n} close games use the equal grid when nothing is pinned"
+            );
+            open.pinned = Some(0);
+            open.featured = Some(0);
+            open.tiles[0].pinned = true;
+            assert_eq!(
+                AutoLayout::default().tick(&open, &c).style,
+                AutoStyle::MainPlus,
+                "{n} games stay on 1 + n while a game is pinned"
+            );
+        }
+        let mut one = close_games(0, 1);
+        one.pinned = Some(0);
+        assert_eq!(
+            AutoLayout::default().tick(&one, &c).style,
+            AutoStyle::MainPlus
+        );
+    }
+
+    #[test]
+    fn pinning_leaves_the_equal_grid_on_that_tick() {
+        let c = cfg(M, 5_000);
+        let mut a = AutoLayout::default();
+        let mut open = close_games(0, 4);
+        assert_eq!(a.tick(&open, &c).style, AutoStyle::Grid);
+        open.now = 1_000;
+        open.pinned = Some(1);
+        open.featured = Some(1);
+        open.tiles[1].pinned = true;
+        assert_eq!(
+            a.tick(&open, &c).style,
+            AutoStyle::MainPlus,
+            "a pin does not wait out the settle"
+        );
+        open.now = 2_000;
+        open.pinned = None;
+        open.tiles[1].pinned = false;
+        assert_eq!(
+            a.tick(&open, &c).style,
+            AutoStyle::Grid,
+            "unpinning returns to the score rule on that tick"
+        );
+    }
+
+    #[test]
+    fn a_pinned_game_on_a_break_uses_the_usual_auto_rule() {
+        let c = cfg(M, 0);
+        for state in [
+            BreakState::Break,
+            BreakState::Halftime,
+            BreakState::Intermission,
+            BreakState::Delay,
+        ] {
+            let mut board = snap(
+                0,
+                &[
+                    (0, state, Some(51.0)),
+                    (1, BreakState::Live, Some(50.0)),
+                    (2, BreakState::Live, Some(52.0)),
+                    (3, BreakState::Live, Some(53.0)),
+                ],
+            );
+            board.pinned = Some(0);
+            board.featured = Some(1);
+            board.tiles[0].pinned = true;
+            assert_eq!(
+                AutoLayout::default().tick(&board, &c).style,
+                AutoStyle::Grid,
+                "a pinned game on {state:?} leaves Auto on the score rule"
+            );
+        }
+
+        let mut back = snap(
+            0,
+            &[
+                (0, BreakState::Live, Some(51.0)),
+                (1, BreakState::Live, Some(50.0)),
+                (2, BreakState::Live, Some(52.0)),
+                (3, BreakState::Live, Some(53.0)),
+            ],
+        );
+        back.pinned = Some(0);
+        back.featured = Some(0);
+        back.tiles[0].pinned = true;
+        assert_eq!(
+            AutoLayout::default().tick(&back, &c).style,
+            AutoStyle::MainPlus,
+            "the pin holds 1 + n again once the game is live"
+        );
     }
 }

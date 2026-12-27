@@ -838,9 +838,9 @@ pub struct SituationRules {
     pub fight: FightRules,
 }
 
-/// The big-moment path (ADR-011, 2026-11-23): a scoring play or lead change the feed
-/// reports cuts to its game before the delayed stream shows it, then holds there. Product policy
-/// on top of the FeatureScore, not part of the SPEC formula.
+/// The big-moment path (ADR-011, 2026-11-23; ez-048): a scoring play, lead change or other
+/// exciting play the feed reports cuts to its game before the delayed stream shows it, then
+/// holds there. Product policy on top of the FeatureScore, not part of the SPEC formula.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BigMomentConfig {
@@ -1072,7 +1072,7 @@ impl Default for SamplingConfig {
 
 /// How long a final stays on its tile before the shell takes it down (ADR-016).
 /// The engine stores the deadline. It does not remove the tile. `src/lib/finals.ts`
-/// `FINAL_AUTO_CLOSE_MS` is the same 300_000.
+/// `FINAL_AUTO_CLOSE_MS` is the same 60_000.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FinalsConfig {
@@ -1080,11 +1080,11 @@ pub struct FinalsConfig {
 }
 
 impl FinalsConfig {
-    /// Bounds for [`FinalsConfig::auto_close_ms`]. Five minutes, between one minute and 30.
+    /// Bounds for [`FinalsConfig::auto_close_ms`]. One minute, between one minute and 30.
     pub const AUTO_CLOSE: MsBounds = MsBounds {
         min: 60_000,
         max: 1_800_000,
-        default: 300_000,
+        default: 60_000,
     };
 }
 
@@ -1353,13 +1353,13 @@ mod tests {
     #[test]
     fn auto_close_bound_is_pinned() {
         // Same number as `FINAL_AUTO_CLOSE_MS` in src/lib/finals.ts.
-        assert_eq!(FinalsConfig::AUTO_CLOSE.default, 300_000);
-        assert_eq!(FinalsConfig::default().auto_close_ms, 300_000);
+        assert_eq!(FinalsConfig::AUTO_CLOSE.default, 60_000);
+        assert_eq!(FinalsConfig::default().auto_close_ms, 60_000);
         const {
             assert!(FinalsConfig::AUTO_CLOSE.min <= FinalsConfig::AUTO_CLOSE.default);
             assert!(FinalsConfig::AUTO_CLOSE.default <= FinalsConfig::AUTO_CLOSE.max);
         }
         let old: DirectorConfig = serde_json::from_str("{}").unwrap();
-        assert_eq!(old.finals.auto_close_ms, 300_000);
+        assert_eq!(old.finals.auto_close_ms, 60_000);
     }
 }

@@ -230,7 +230,7 @@ interface FinalProps {
  * A final: the postgame picture shows through the team split. The words sit on a plate so they
  * stay readable on a bright frame. A team name is left off when it would clip, and the score
  * follows if the number itself would clip, so the logo is what remains.
- * Closes on its own after 5:00 unless the user keeps watching. Close now takes it down.
+ * Closes on its own after 1:00 unless the user keeps watching. Close now takes it down.
  * Swap lives in the tile menu.
  */
 export function FinalCard(p: FinalProps) {

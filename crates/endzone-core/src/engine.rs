@@ -463,7 +463,7 @@ pub enum Command {
     SetAudioTile { tile: u8 },
     /// Silence the current audio tile. Ignored while the director is on.
     ClearAudio,
-    /// Keep watching a final (K). Stops the 5-minute auto-close. The tile stays until the
+    /// Keep watching a final (K). Stops the 1-minute auto-close. The tile stays until the
     /// user closes it, and it is no longer auto-muted while it holds the audio (R11).
     KeepStream { tile: u8 },
     /// Delay −/+ in the sources table. Locks the delay so the picture stops overwriting it.
@@ -519,6 +519,39 @@ const MAX_TOASTS: usize = 6;
 const MAX_NEWS: usize = crate::news::SNAPSHOT_HEADLINES;
 /// Highlight clips on the snapshot.
 pub const MAX_CLIPS: usize = 12;
+/// A commercial longer than this, outside a period break, resets the scorebug (ez-046).
+const COMMERCIAL_SCOREBUG_RESET_MS: Millis = 300_000;
+/// A live picture is watched for this long before a sparse clock read can reset the scorebug (ez-046).
+const CLOCK_READ_WINDOW_MS: Millis = 300_000;
+/// Fewer than this many successful clock reads in a full [`CLOCK_READ_WINDOW_MS`] resets the scorebug.
+const CLOCK_READ_MIN_SUCCESS: usize = 5;
+
+/// Snapshot of a tile while scanning for a stuck commercial (ez-046).
+struct StuckCommercialTile {
+    index: u8,
+    game_id: Option<GameId>,
+    source_id: Option<String>,
+    linear: bool,
+    breaks_off: bool,
+}
+
+/// One tile's continuous commercial stretch, used to auto-reset a stuck scorebug.
+#[derive(Debug, Clone)]
+struct StuckCommercial {
+    game_id: Option<GameId>,
+    source_id: Option<String>,
+    since: Millis,
+    last_reset: Option<Millis>,
+}
+
+/// Successful game-clock reads on one tile during the current live span (ez-046).
+#[derive(Debug, Clone)]
+struct ClockReadWindow {
+    game_id: Option<GameId>,
+    source_id: Option<String>,
+    since: Millis,
+    successes: usize,
+}
 
 #[derive(Debug, Clone)]
 pub struct Engine {
@@ -559,6 +592,10 @@ pub struct Engine {
     league_marks: BTreeMap<Sport, LeagueMark>,
     /// The top-game order, with its cached global scores (ez-019).
     top_games: TopGames,
+    /// Continuous commercial stretches, for the >5 min scorebug reset (ez-046).
+    stuck_commercial: BTreeMap<u8, StuckCommercial>,
+    /// Successful clock reads in the current 5-minute live span, for the second scorebug reset (ez-046).
+    clock_reads: BTreeMap<u8, ClockReadWindow>,
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -806,6 +843,8 @@ impl Engine {
             sample_rates: SampleRates::default(),
             league_marks: BTreeMap::new(),
             top_games: TopGames::new(cfg.ranking, cfg.user),
+            stuck_commercial: BTreeMap::new(),
+            clock_reads: BTreeMap::new(),
         }
     }
 
@@ -932,6 +971,8 @@ impl Engine {
             self.close_hold.remove(&index);
             self.went_final.remove(&index);
             self.final_deadline.remove(&index);
+            self.stuck_commercial.remove(&index);
+            self.clock_reads.remove(&index);
         }
         self.pictures
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
@@ -1493,21 +1534,12 @@ impl Engine {
                 }
             }
             Command::ResetScorebug { tile } => {
-                if self.tiles.iter().any(|t| t.index == tile) {
-                    self.pictures.remove(&tile);
-                    self.marks.remove(&tile);
-                    if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
-                        t.bug_box = None;
-                    }
-                    self.detector.clear_picture_break(tile, now);
-                    self.toast(
-                        now,
-                        ToastKind::Info,
-                        "Scorebug search reset · delay sync restarts".into(),
-                    );
-                } else {
+                if !self.reset_scorebug(tile, now) {
                     res.ok = false;
                     res.message = Some("No such tile".into());
+                } else {
+                    self.stuck_commercial.remove(&tile);
+                    self.clock_reads.remove(&tile);
                 }
             }
             Command::NotABreak { tile } => match self.detector.not_a_break(tile, now) {
@@ -1860,7 +1892,89 @@ impl Engine {
                 }
             }
         }
+        self.note_clock_read(tile, now, update.clock_secs.is_some());
         true
+    }
+
+    /// Whether clock reads on this tile count: live play, a sport with a game clock,
+    /// and not a commercial, intermission, delay or final (ez-046).
+    fn clock_reads_count(&self, tile: u8) -> bool {
+        let Some(t) = self.tiles.iter().find(|t| t.index == tile) else {
+            return false;
+        };
+        if t.linear || t.detection != DetectionMode::DataAndScorebug {
+            return false;
+        }
+        let Some(gid) = t.game_id.as_deref() else {
+            return false;
+        };
+        let Some(g) = self.slate.game(gid) else {
+            return false;
+        };
+        if !g.sport.has_game_clock() || g.status != GameStatus::InProgress {
+            return false;
+        }
+        self.detector.state(tile) == BreakState::Live
+    }
+
+    /// Record one picture sample. The 5-minute span starts on the first live sample after
+    /// stream start, a scorebug reset, or leaving a break. A successful clock read adds to
+    /// that span. Fewer than 5 successes once the span is full resets the scorebug.
+    fn note_clock_read(&mut self, tile: u8, now: Millis, clock_ok: bool) {
+        if !self.clock_reads_count(tile) {
+            self.clock_reads.remove(&tile);
+            return;
+        }
+        self.open_clock_window(tile, now);
+        if clock_ok {
+            if let Some(window) = self.clock_reads.get_mut(&tile) {
+                window.successes = window.successes.saturating_add(1);
+            }
+        }
+        self.close_clock_window_if_due(tile, now);
+    }
+
+    fn open_clock_window(&mut self, tile: u8, now: Millis) {
+        let (game_id, source_id) = self
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .map(|t| (t.game_id.clone(), t.source_id.clone()))
+            .unwrap_or((None, None));
+        let restart = self
+            .clock_reads
+            .get(&tile)
+            .is_none_or(|window| window.game_id != game_id || window.source_id != source_id);
+        if restart {
+            self.clock_reads.insert(
+                tile,
+                ClockReadWindow {
+                    game_id,
+                    source_id,
+                    since: now,
+                    successes: 0,
+                },
+            );
+        }
+    }
+
+    /// Close a full 5-minute span. A sparse span resets the scorebug. Either way the next
+    /// span starts now, so a reset cannot fire again until another full 5 minutes.
+    fn close_clock_window_if_due(&mut self, tile: u8, now: Millis) {
+        let Some(window) = self.clock_reads.get(&tile) else {
+            return;
+        };
+        if now.saturating_sub(window.since) < CLOCK_READ_WINDOW_MS {
+            return;
+        }
+        let sparse = window.successes < CLOCK_READ_MIN_SUCCESS;
+        if let Some(window) = self.clock_reads.get_mut(&tile) {
+            window.since = now;
+            window.successes = 0;
+        }
+        if sparse {
+            self.reset_scorebug(tile, now);
+        }
     }
 
     /// Keep the tile's stream delay on the rolling average of picture readings.
@@ -1876,6 +1990,125 @@ impl Engine {
             if !t.delay_locked {
                 t.delay_ms = avg;
             }
+        }
+    }
+
+    /// Same scorebug reset as the tile menu: forget the learned box and search the picture again.
+    fn reset_scorebug(&mut self, tile: u8, now: Millis) -> bool {
+        if !self.tiles.iter().any(|t| t.index == tile) {
+            return false;
+        }
+        self.pictures.remove(&tile);
+        self.marks.remove(&tile);
+        if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
+            t.bug_box = None;
+        }
+        self.detector.clear_picture_break(tile, now);
+        self.toast(
+            now,
+            ToastKind::Info,
+            "Scorebug search reset · delay sync restarts".into(),
+        );
+        true
+    }
+
+    /// After more than 5 minutes of commercial that is not a period break, run the menu reset.
+    /// The timer clears when the game leaves commercial, enters a break, or changes source.
+    /// A reset re-arms only after another full stretch, so a stuck tile is not reset every tick.
+    fn maybe_reset_stuck_commercials(&mut self, now: Millis, views: &BTreeMap<u8, TileBreakView>) {
+        let rows: Vec<StuckCommercialTile> = self
+            .tiles
+            .iter()
+            .map(|t| StuckCommercialTile {
+                index: t.index,
+                game_id: t.game_id.clone(),
+                source_id: t.source_id.clone(),
+                linear: t.linear,
+                breaks_off: t.breaks_off,
+            })
+            .collect();
+        let mut due = Vec::new();
+        for row in rows {
+            let StuckCommercialTile {
+                index,
+                game_id,
+                source_id,
+                linear,
+                breaks_off,
+            } = row;
+            let view = views.get(&index);
+            let period_break = view.is_some_and(|v| {
+                v.halftime
+                    || matches!(
+                        v.state,
+                        BreakState::Halftime
+                            | BreakState::Intermission
+                            | BreakState::Delay
+                            | BreakState::Final
+                    )
+            }) || game_id.as_deref().is_some_and(|id| {
+                self.slate.game(id).is_some_and(|g| {
+                    matches!(
+                        g.status,
+                        GameStatus::Halftime
+                            | GameStatus::Intermission
+                            | GameStatus::Delayed
+                            | GameStatus::Final
+                    )
+                })
+            });
+            let commercial = !linear
+                && !breaks_off
+                && view.is_some_and(|v| v.state == BreakState::Break && !v.halftime);
+            if !commercial || period_break {
+                self.stuck_commercial.remove(&index);
+                continue;
+            }
+            let restart = self
+                .stuck_commercial
+                .get(&index)
+                .is_none_or(|hold| hold.game_id != game_id || hold.source_id != source_id);
+            if restart {
+                self.stuck_commercial.insert(
+                    index,
+                    StuckCommercial {
+                        game_id: game_id.clone(),
+                        source_id: source_id.clone(),
+                        since: now,
+                        last_reset: None,
+                    },
+                );
+            }
+            if let Some(hold) = self.stuck_commercial.get(&index) {
+                let armed = hold.last_reset.unwrap_or(hold.since);
+                if now.saturating_sub(armed) > COMMERCIAL_SCOREBUG_RESET_MS {
+                    due.push(index);
+                }
+            }
+        }
+        for tile in due {
+            if self.reset_scorebug(tile, now) {
+                self.clock_reads.remove(&tile);
+                if let Some(hold) = self.stuck_commercial.get_mut(&tile) {
+                    hold.last_reset = Some(now);
+                }
+            }
+        }
+    }
+
+    /// Drop the clock-read span off live play, and close it once 5 minutes have passed (ez-046).
+    /// The span itself starts only when the live picture is observed.
+    fn watch_clock_reads(&mut self, now: Millis, views: &BTreeMap<u8, TileBreakView>) {
+        let tiles: Vec<u8> = self.clock_reads.keys().copied().collect();
+        for tile in tiles {
+            let view = views.get(&tile);
+            let off = view.is_some_and(|v| v.halftime || v.state != BreakState::Live)
+                || !self.clock_reads_count(tile);
+            if off {
+                self.clock_reads.remove(&tile);
+                continue;
+            }
+            self.close_clock_window_if_due(tile, now);
         }
     }
 
@@ -1926,6 +2159,8 @@ impl Engine {
             }
             views.insert(index, v);
         }
+        self.maybe_reset_stuck_commercials(now, &views);
+        self.watch_clock_reads(now, &views);
         self.note_finals(now, &views);
         // Director. With no matched games, keep the first stream large and audible
         // so the grid is usable before a scoreboard arrives.
@@ -4124,6 +4359,245 @@ mod tests {
         assert!(!e.command(1_001, Command::ResetScorebug { tile: 9 }).ok);
     }
 
+    fn hold_box(e: &mut Engine, tile: u8) {
+        e.tiles[tile as usize].bug_box = Some(crate::model::BugBox {
+            x: 0.1,
+            y: 0.0,
+            w: 0.3,
+            h: 0.2,
+        });
+    }
+
+    #[test]
+    fn a_commercial_over_five_minutes_resets_the_scorebug() {
+        let mut e = engine();
+        e.tick(0);
+        hold_box(&mut e, 0);
+        e.detector.mark_picture_off(0, 1_000, None);
+        assert_eq!(e.tick(1_000).tiles[0].brk.state, BreakState::Break);
+        e.tick(1_000 + COMMERCIAL_SCOREBUG_RESET_MS);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "exactly 5 minutes is not yet more than 5"
+        );
+        e.tick(1_000 + COMMERCIAL_SCOREBUG_RESET_MS + 1);
+        assert!(e.tiles[0].bug_box.is_none());
+    }
+
+    #[test]
+    fn an_intermission_or_halftime_does_not_auto_reset_the_scorebug() {
+        let mut e = engine();
+        e.tick(0);
+        hold_box(&mut e, 0);
+        let mut g = e.slate.game("a").unwrap().clone();
+        g.status = GameStatus::Halftime;
+        e.ingest_scoreboard(1_000, vec![g, e.slate.game("b").unwrap().clone()]);
+        e.tick(1_000);
+        e.tick(1_000 + COMMERCIAL_SCOREBUG_RESET_MS + 1);
+        assert!(e.tiles[0].bug_box.is_some());
+
+        hold_box(&mut e, 1);
+        let mut other = e.slate.game("b").unwrap().clone();
+        other.status = GameStatus::Intermission;
+        e.ingest_scoreboard(2_000, vec![e.slate.game("a").unwrap().clone(), other]);
+        e.tick(2_000);
+        e.tick(2_000 + COMMERCIAL_SCOREBUG_RESET_MS + 1);
+        assert!(e.tiles[1].bug_box.is_some());
+    }
+
+    #[test]
+    fn leaving_commercial_or_resetting_clears_the_five_minute_timer() {
+        let mut e = engine();
+        e.tick(0);
+        hold_box(&mut e, 0);
+        e.detector.mark_picture_off(0, 1_000, None);
+        e.tick(1_000);
+        e.tick(1_000 + 120_000);
+        // Back to live: the stretch ends, so a later commercial starts a new 5 minutes.
+        e.detector.release_commercial(0, 130_000);
+        e.tick(130_000);
+        hold_box(&mut e, 0);
+        e.detector.mark_picture_off(0, 131_000, None);
+        e.tick(131_000);
+        e.tick(131_000 + COMMERCIAL_SCOREBUG_RESET_MS);
+        assert!(e.tiles[0].bug_box.is_some());
+
+        // Manual reset clears the timer; a still-stuck commercial must wait another full stretch.
+        e.tick(131_000 + COMMERCIAL_SCOREBUG_RESET_MS + 1);
+        assert!(e.tiles[0].bug_box.is_none());
+        hold_box(&mut e, 0);
+        e.detector.mark_picture_off(0, 500_000, None);
+        e.tick(500_000);
+        assert!(e.command(500_000, Command::ResetScorebug { tile: 0 }).ok);
+        hold_box(&mut e, 0);
+        e.detector.mark_picture_off(0, 500_100, None);
+        e.tick(500_100);
+        e.tick(500_100 + 1_000);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "must not loop-reset on the next tick"
+        );
+    }
+
+    fn miss_clock(e: &mut Engine, at: Millis) {
+        observe_words(e, at, &[]);
+    }
+
+    fn read_clock(e: &mut Engine, at: Millis) {
+        observe_words(e, at, &["3RD", "12:04", "CWT", "24", "IWS", "21"]);
+    }
+
+    #[test]
+    fn fewer_than_five_successful_clock_reads_in_five_minutes_resets_the_scorebug() {
+        let mut e = scored(24, 21);
+        e.tick(0);
+        hold_box(&mut e, 0);
+        for n in 0..4u64 {
+            read_clock(&mut e, 1_000 + n * 1_000);
+        }
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS);
+        assert!(e.tiles[0].bug_box.is_none());
+    }
+
+    #[test]
+    fn five_successful_clock_reads_in_five_minutes_do_not_reset() {
+        let mut e = scored(24, 21);
+        e.tick(0);
+        hold_box(&mut e, 0);
+        for n in 0..5u64 {
+            read_clock(&mut e, 1_000 + n * 1_000);
+        }
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS);
+        assert!(e.tiles[0].bug_box.is_some());
+    }
+
+    #[test]
+    fn a_clock_read_span_shorter_than_five_minutes_does_not_reset() {
+        let mut e = scored(24, 21);
+        e.tick(0);
+        hold_box(&mut e, 0);
+        read_clock(&mut e, 1_000);
+        miss_clock(&mut e, 2_000);
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS - 1);
+        assert!(e.tiles[0].bug_box.is_some(), "the span is not full yet");
+
+        // A reset starts the span over, so the next five minutes must pass again.
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS);
+        assert!(e.tiles[0].bug_box.is_none());
+        hold_box(&mut e, 0);
+        miss_clock(&mut e, 1_000 + CLOCK_READ_WINDOW_MS + 1);
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS + CLOCK_READ_WINDOW_MS - 1);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "must not reset again before another full span"
+        );
+    }
+
+    #[test]
+    fn a_clock_read_reset_clears_the_span_and_does_not_loop() {
+        let mut e = scored(24, 21);
+        e.tick(0);
+        hold_box(&mut e, 0);
+        miss_clock(&mut e, 1_000);
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS);
+        assert!(e.tiles[0].bug_box.is_none());
+        hold_box(&mut e, 0);
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS + 1);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "must not loop-reset on the next tick"
+        );
+    }
+
+    #[test]
+    fn intermission_or_a_break_excludes_the_clock_read_span() {
+        let mut e = scored(24, 21);
+        e.tick(0);
+        hold_box(&mut e, 0);
+        miss_clock(&mut e, 1_000);
+        let mut g = e.slate.game("g").unwrap().clone();
+        g.status = GameStatus::Halftime;
+        e.ingest_scoreboard(2_000, vec![g]);
+        e.tick(2_000);
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "halftime does not finish the live span"
+        );
+
+        let mut live = e.slate.game("g").unwrap().clone();
+        live.status = GameStatus::InProgress;
+        e.ingest_scoreboard(1_000 + CLOCK_READ_WINDOW_MS + 1_000, vec![live]);
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS + 1_000);
+        hold_box(&mut e, 0);
+        miss_clock(&mut e, 1_000 + CLOCK_READ_WINDOW_MS + 2_000);
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS + 2_000 + CLOCK_READ_WINDOW_MS - 1);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "leaving the break starts a new full span"
+        );
+
+        let break_at = 1_000 + CLOCK_READ_WINDOW_MS + 2_000 + CLOCK_READ_WINDOW_MS;
+        e.detector.mark_picture_off(0, break_at, None);
+        e.tick(break_at);
+        miss_clock(&mut e, break_at + 1_000);
+        e.tick(break_at + CLOCK_READ_WINDOW_MS);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "a commercial does not count the live clock-read span"
+        );
+    }
+
+    #[test]
+    fn switching_the_game_restarts_the_clock_read_span() {
+        let mut e = scored(24, 21);
+        e.ingest_scoreboard(
+            0,
+            vec![
+                {
+                    let mut g = game("g");
+                    g.period = 4;
+                    g.clock_secs = 5 * 60;
+                    g.away_score = 24;
+                    g.home_score = 21;
+                    g
+                },
+                game("b"),
+            ],
+        );
+        e.tick(0);
+        hold_box(&mut e, 0);
+        miss_clock(&mut e, 1_000);
+        e.tiles[0].game_id = Some("b".into());
+        e.set_tiles(e.tiles.clone(), BTreeMap::new());
+        hold_box(&mut e, 0);
+        miss_clock(&mut e, 2_000);
+        e.tick(1_000 + CLOCK_READ_WINDOW_MS);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "the old span does not carry across the switch"
+        );
+        e.tick(2_000 + CLOCK_READ_WINDOW_MS);
+        assert!(e.tiles[0].bug_box.is_none());
+    }
+
+    #[test]
+    fn switching_the_game_clears_the_commercial_scorebug_timer() {
+        let mut e = engine();
+        e.tick(0);
+        hold_box(&mut e, 0);
+        e.detector.mark_picture_off(0, 1_000, None);
+        e.tick(1_000);
+        e.tick(200_000);
+        e.tiles[0].game_id = Some("b".into());
+        e.set_tiles(e.tiles.clone(), BTreeMap::new());
+        hold_box(&mut e, 0);
+        e.detector.mark_picture_off(0, 201_000, None);
+        e.tick(201_000);
+        e.tick(201_000 + COMMERCIAL_SCOREBUG_RESET_MS);
+        assert!(e.tiles[0].bug_box.is_some());
+    }
+
     #[test]
     fn the_player_score_shows_the_clock_read_off_the_stream() {
         use crate::breaks::picture::{encode_gray, paint_face, Face};
@@ -4602,12 +5076,12 @@ mod tests {
     fn final_closes_after_auto_close_ms() {
         let (mut e, _) = final_on("g", 0);
         let first = e.tick(1_000);
-        assert_eq!(first.tiles[0].closes_at, Some(1_000 + 300_000));
-        assert_eq!(first.tiles[0].close_total_ms, Some(300_000));
-        assert!(e.finals_due(1_000 + 299_999).is_empty());
-        assert_eq!(e.finals_due(1_000 + 300_000), vec![0]);
+        assert_eq!(first.tiles[0].closes_at, Some(1_000 + 60_000));
+        assert_eq!(first.tiles[0].close_total_ms, Some(60_000));
+        assert!(e.finals_due(1_000 + 59_999).is_empty());
+        assert_eq!(e.finals_due(1_000 + 60_000), vec![0]);
         // The engine reports the deadline. Replay and the engine tick do not unassign.
-        let later = e.tick(1_000 + 300_000);
+        let later = e.tick(1_000 + 60_000);
         assert_eq!(later.tiles.len(), 1);
         assert_eq!(e.tiles[0].source_id.as_deref(), Some("src-0"));
     }
@@ -4656,7 +5130,7 @@ mod tests {
         e.set_tiles(tiles, BTreeMap::new());
         e.ingest_scoreboard(0, games);
         e.tick(1_000);
-        assert_eq!(e.finals_due(1_000 + 300_000), vec![0, 1]);
+        assert_eq!(e.finals_due(1_000 + 60_000), vec![0, 1]);
     }
 
     #[test]
@@ -4670,7 +5144,7 @@ mod tests {
         e.ingest_scoreboard(0, vec![g]);
         let before = e.tick(1_000);
         assert!(before.tiles[0].closes_at.is_some());
-        let after = e.tick(1_000 + 300_000);
+        let after = e.tick(1_000 + 60_000);
         assert_eq!(after.tiles.len(), before.tiles.len());
         assert_eq!(after.tiles[0].game_id, before.tiles[0].game_id);
         assert_eq!(e.tiles[0].source_id.as_deref(), Some("src-0"));

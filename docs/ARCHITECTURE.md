@@ -109,7 +109,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     the barrier only after 8 s, and a challenger must also be within the barrier of its
     live-picture score, so a replay never costs two cuts.
   - Big moments (ADR-011, `director/moments.rs`): a touchdown, field goal, safety, goal, home
-    run, run or lead-changing basket in the score log is a moment with a tier. The cut is
+    run, run or lead-changing basket in the score log is a moment with a tier. Football also
+    cuts to interceptions, fumbles, blocked kicks, turnovers on downs, 4th-down stops, big
+    sacks and explosive plays; baseball to a triple play; soccer to a red card (ez-048). The cut is
     scheduled for `air − 10 s`, where `air` is the data time plus the tile's stream delay (its
     own, else Settings → Timing's default stream delay), and preempts the hysteresis; a late
     moment still cuts up to 30 s after it aired. Guards: pin, director off and a recent click
@@ -169,8 +171,12 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   engine at all (Linux, the Steam Deck) says so in the settings view (`systemText: false`), and
   its samples skip the large OCR bands nothing would read. Countdowns use pod
   lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
-  halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
-  back", N "Not a break") are recorded as labelled examples.
+  halftime. They show "Back any moment" instead of going negative.   User overrides (B "It's
+  back", N "Not a break") are recorded as labelled examples. The same Reset scorebug action as
+  the tile menu also runs after more than five minutes of commercial that is not a period break,
+  and when a live picture has been watched for a full five minutes with fewer than five
+  successful clock reads (ez-046). Both timers clear on reset, a game or source switch, or a
+  break.
 - **Baseball** (scoreboard-only; ADR-005/006/007). A user-typed "baseball" row on the
   ESPN-style adapter tags those boards `Sport::Baseball`. The board then carries
   `Game.baseball`: half (top/middle/bottom/end), outs, count, runners, pitcher id, hits/errors
@@ -455,7 +461,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Layout: Auto until the user picks one (persisted); `G` cycles. Auto sizes by the games on
     and takes its shape from the core (`snap.autoStyle`, `director/auto_layout.rs`): an equal
     grid when no game leads the others by more than the switch margin, else 1 + n (ADR-010
-    update 2026-12-05). Tiles past the layout's count stay mounted off-screen, muted and inert.
+    update 2026-12-05). A pinned game that is live keeps Auto on 1 + n; a pinned commercial or intermission uses the usual Auto shape (ez-050). Tiles past the layout's count stay mounted off-screen, muted and inert.
     Positions animate unless reduced motion is on.
   - Slots: in 1 + N layouts the featured tile takes slot 0 and the old main takes its slot, so
     nothing else moves; equal layouts (Quad, Six, Eight) don't reorder.
@@ -615,7 +621,7 @@ change the layout. Row-fit shows only whole rows.
 ## Finals auto-close
 
 When a slate game is final, the engine records a deadline on the injected clock
-(`FinalsConfig::AUTO_CLOSE`, 5 minutes). The Live runtime unassigns a tile whose deadline has
+(`FinalsConfig::AUTO_CLOSE`, 1 minute). The Live runtime unassigns a tile whose deadline has
 passed and persists that. In Demo mode the demo driver drops the tile on its own clock until the
 demo loops; nothing is saved. Keep watching clears the deadline. Close now removes the tile. The UI
 only draws `closesAt`. Deadlines are not saved, and replay never closes a final (ADR-016).

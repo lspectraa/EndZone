@@ -16,6 +16,7 @@ import {
 } from '../lib/picture';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { STREAM_ERRORS } from '../players/hlsPlayer';
+import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze';
 import { STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
@@ -61,7 +62,7 @@ export interface TileActions {
   onToggleCommercials?: (tile: number, on: boolean) => void;
   /** Search again and replace this tile's stream with a different address. */
   onFindAnother?: (tile: number) => void;
-  /** Keep watching a final: stops its 5-minute auto-close; it stays until the user closes it. */
+  /** Keep watching a final: stops its 1-minute auto-close; it stays until the user closes it. */
   onKeep: (tile: number) => void;
   /**
    * The stream failed to load. Try another source for this game.
@@ -69,6 +70,8 @@ export interface TileActions {
    * and the tile then shows the error.
    */
   onPlaybackFailed?: (tile: number) => void | Promise<void>;
+  /** The decoded stream froze for more than 5 seconds (ez-045). */
+  onStreamFrozen?: (tile: number) => void;
   /** Make this tile the main game (it also pins, so the director won't switch straight away). */
   onMakeMain?: (tile: number) => void;
   /** Open the swap picker for this tile (`liveOnly` from a final card). */
@@ -390,6 +393,29 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     }, checkMs);
     return () => window.clearInterval(timer);
   }, [sample, key, t.index, attempt, checkMs, bands, stopped, life]);
+
+  const onFrozen = useRef(p.onStreamFrozen);
+  onFrozen.current = p.onStreamFrozen;
+  useEffect(() => {
+    if (!decoded || stopped || p.offscreen) return;
+    let watch = emptyFreezeWatch();
+    const id = window.setInterval(() => {
+      const video = host.current?.querySelector('video');
+      if (!video) return;
+      const step = freezeTick(watch, {
+        now: Date.now(),
+        currentTime: video.currentTime,
+        paused: video.paused,
+        readyState: video.readyState,
+        loading: video.readyState < 2,
+        failed: playError != null,
+        retrying: switching,
+      });
+      watch = step.watch;
+      if (step.frozen) onFrozen.current?.(t.index);
+    }, FREEZE_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [decoded, stopped, p.offscreen, key, t.index, playError, switching, attempt, life]);
 
   const masterMuted = p.masterMuted ?? false;
   const volume = (p.masterVolume ?? 100) / 100;

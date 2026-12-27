@@ -168,7 +168,7 @@ pub enum DecisionKind {
     LeaveBreak,
     Pin,
     Unpin,
-    /// A big moment (scoring play or lead change) preempted the hysteresis.
+    /// A big moment (scoring play, lead change or other exciting play) preempted the hysteresis.
     BigMoment,
 }
 
@@ -1232,8 +1232,9 @@ impl Director {
         // The challenger the featured game is measured against (the dwell's switch pressure).
         let mut rival: Option<(u8, f32)> = best.as_ref().map(|b| (b.c.tile, b.challenger.total));
 
-        // Big moments first (ADR-011): a scoring play or lead change the feed reports
-        // cuts to its game before the delayed stream shows it, past the hysteresis.
+        // Big moments first (ADR-011, ez-048): a scoring play, lead change or other
+        // exciting play the feed reports cuts to its game before the delayed stream
+        // shows it, past the hysteresis.
         let mut moment_pending = None;
         let mut moment_cut = false;
         if self.featured.is_some() && featured_entry.is_some() {
@@ -1902,6 +1903,12 @@ impl Director {
                 self.extend_hold(tile, until, &d.m, d.air_at);
                 self.finish_moment(&d.m);
                 self.record_moment(&d, tile, MomentOutcome::Held);
+            } else if !d.m.preempts() {
+                // A mid-game interception or other non-decisive exciting play stays a label
+                // and a hold. It does not pull the feature off another game (ez-048).
+                if now >= d.cut_at {
+                    self.finish_moment(&d.m);
+                }
             } else if now >= d.air_at.saturating_add(bm.late_window_ms) {
                 self.finish_moment(&d.m);
                 self.record_moment(&d, tile, MomentOutcome::Missed);

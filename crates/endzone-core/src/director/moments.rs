@@ -1,5 +1,6 @@
-//! Big moments (ADR-011, 2026-11-23): the scoring plays and lead changes the director
-//! cuts to, read from the slate's score log for each sport.
+//! Big moments (ADR-011, 2026-11-23; exciting plays ez-048): the scoring plays, lead
+//! changes and other high-impact plays the director cuts to, read from the slate's score
+//! log, play-by-play and last-play text.
 //!
 //! The FeatureScore ranks *situations* (a drive in the red zone, a close game late). A score is
 //! not a situation, and the dead ball after it switches the scoring game's own triggers off, so
@@ -8,23 +9,24 @@
 //!
 //! | Tier | Football | Hockey | Baseball | Basketball |
 //! |---|---|---|---|---|
-//! | 1 decisive | go-ahead or tying score in OT or the final 2:00 | any overtime goal; go-ahead or tying goal in the late window | walk-off; go-ahead or tying run from the 9th | go-ahead or tying basket in the final 2:00 |
-//! | 2 | any other touchdown; any go-ahead or tying score | any other goal | home run; go-ahead or tying run | go-ahead or tying basket in the late window |
-//! | 3 | field goal, safety | — | a run late in a close game | — |
+//! | 1 decisive | go-ahead or tying score in OT or the final 2:00; a turnover, blocked kick or safety in that window | any overtime goal; go-ahead or tying goal in the late window | walk-off; go-ahead or tying run from the 9th | go-ahead or tying basket in the final 2:00 |
+//! | 2 | any other touchdown; any go-ahead or tying score; interception, fumble, blocked kick, turnover on downs | any other goal | home run; go-ahead or tying run; triple play | go-ahead or tying basket in the late window |
+//! | 3 | field goal, safety; big sack, 4th-down stop, explosive play | — | a run late in a close game | — |
 //!
-//! Anything else (a basket that doesn't change the lead, an early run that doesn't) is not a big
-//! moment. Pure functions of the slate: no clock, no randomness.
+//! Soccer also treats a red card as a tier-2 moment. Anything else (a basket that doesn't
+//! change the lead, an early run that doesn't, a routine sack) is not a big moment. Pure
+//! functions of the slate: no clock, no randomness.
 
 use super::config::DirectorConfig;
 use crate::data::slate::{LastScore, Slate};
-use crate::model::{GameId, Millis, PlayType, Side, Sport};
+use crate::model::{Game, GameId, Millis, Play, PlayType, Side, Sport};
 use serde::{Deserialize, Serialize};
 
 /// Two log entries for the same side this close together are one moment (the scoreboard saw the
 /// score, then play-by-play posted the play with an earlier clock).
 pub const SAME_MOMENT_MS: Millis = 45_000;
 
-/// What kind of score a big moment is.
+/// What kind of play a big moment is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MomentKind {
@@ -35,6 +37,15 @@ pub enum MomentKind {
     HomeRun,
     Run,
     Basket,
+    Interception,
+    Fumble,
+    BlockedKick,
+    TurnoverOnDowns,
+    FourthDownStop,
+    Sack,
+    Explosive,
+    TriplePlay,
+    RedCard,
 }
 
 impl MomentKind {
@@ -47,9 +58,50 @@ impl MomentKind {
             MomentKind::HomeRun => "home run",
             MomentKind::Run => "run",
             MomentKind::Basket => "basket",
+            MomentKind::Interception => "interception",
+            MomentKind::Fumble => "fumble",
+            MomentKind::BlockedKick => "blocked kick",
+            MomentKind::TurnoverOnDowns => "turnover on downs",
+            MomentKind::FourthDownStop => "fourth-down stop",
+            MomentKind::Sack => "sack",
+            MomentKind::Explosive => "explosive play",
+            MomentKind::TriplePlay => "triple play",
+            MomentKind::RedCard => "red card",
         }
     }
+
+    /// A score, as opposed to a non-scoring exciting play (ez-048).
+    pub fn scoring(self) -> bool {
+        matches!(
+            self,
+            MomentKind::Touchdown
+                | MomentKind::FieldGoal
+                | MomentKind::Safety
+                | MomentKind::Goal
+                | MomentKind::HomeRun
+                | MomentKind::Run
+                | MomentKind::Basket
+        )
+    }
+
+    /// A takeaway or blocked kick: the defense made the play.
+    pub fn is_takeaway(self) -> bool {
+        matches!(
+            self,
+            MomentKind::Interception
+                | MomentKind::Fumble
+                | MomentKind::BlockedKick
+                | MomentKind::TurnoverOnDowns
+                | MomentKind::FourthDownStop
+                | MomentKind::Sack
+        )
+    }
 }
+
+/// A pass or rush of this many yards is an explosive play (ez-048).
+pub const EXPLOSIVE_YARDS: u16 = 40;
+/// A sack that loses this many yards is a big sack (ez-048).
+pub const BIG_SACK_YARDS: u16 = 8;
 
 /// One big moment in the data.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,11 +141,181 @@ impl BigMoment {
             None => text,
         }
     }
+
+    /// Scoring plays cut past the hysteresis. A non-scoring exciting play does the same only
+    /// when it is decisive (tier 1, the late window). Other exciting plays still hold the
+    /// featured game and keep their labels (ez-048).
+    pub fn preempts(&self) -> bool {
+        self.kind.scoring() || self.tier == 1
+    }
 }
 
 fn mentions_home_run(text: Option<&str>) -> bool {
     let t = text.unwrap_or("").to_ascii_lowercase();
     t.contains("home run") || t.contains("homer") || t.contains("grand slam")
+}
+
+fn yards_after(text: &str, marker: &str) -> Option<u16> {
+    let rest = text.split(marker).nth(1)?;
+    let digits: String = rest
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse().ok()
+}
+
+fn play_yards(text: &str) -> Option<u16> {
+    yards_after(text, "for ")
+        .or_else(|| yards_after(text, " of "))
+        .or_else(|| {
+            text.split_whitespace().find_map(|w| {
+                w.trim_end_matches(|c: char| !c.is_ascii_digit())
+                    .parse()
+                    .ok()
+                    .filter(|_| w.contains("yd"))
+            })
+        })
+}
+
+/// Classify a non-scoring high-impact play from its feed text (and the play row when there
+/// is one). Scoring plays stay on the score-log path so a pick-six is still a touchdown.
+pub fn exciting_kind(sport: Sport, text: &str, play: Option<&Play>) -> Option<MomentKind> {
+    if play.is_some_and(Play::is_scoring) {
+        return None;
+    }
+    let t = text.to_ascii_lowercase();
+    if t.contains("touchdown")
+        || (sport.is_football() && t.contains("safety") && !t.contains("sack"))
+    {
+        return None;
+    }
+    match sport {
+        Sport::CollegeFootball | Sport::ProFootball => football_exciting(&t, play),
+        Sport::Baseball if t.contains("triple play") => Some(MomentKind::TriplePlay),
+        Sport::Soccer if t.contains("red card") => Some(MomentKind::RedCard),
+        Sport::Hockey
+        | Sport::Baseball
+        | Sport::Soccer
+        | Sport::Basketball
+        | Sport::CollegeBasketball
+        | Sport::Mma => None,
+    }
+}
+
+fn football_exciting(t: &str, play: Option<&Play>) -> Option<MomentKind> {
+    if t.contains("intercept") {
+        return Some(MomentKind::Interception);
+    }
+    if t.contains("fumble") {
+        let takeaway = t.contains("fumble lost")
+            || t.contains("opponent")
+            || play.is_some_and(|p| p.play_type == PlayType::Turnover || p.change_of_possession);
+        // Scoreboard text often stops at "FUMBLES" before the recovery is named.
+        if takeaway || play.is_none() {
+            return Some(MomentKind::Fumble);
+        }
+    }
+    if t.contains("blocked")
+        && (t.contains("punt")
+            || t.contains("kick")
+            || t.contains("field goal")
+            || t.contains("extra point")
+            || t.contains("pat")
+            || t.contains("fg"))
+    {
+        return Some(MomentKind::BlockedKick);
+    }
+    if t.contains("turnover on downs") || t.contains("failed fourth") || t.contains("failed 4th") {
+        return Some(MomentKind::TurnoverOnDowns);
+    }
+    if let Some(p) = play {
+        if p.down == Some(4)
+            && p.change_of_possession
+            && !matches!(
+                p.play_type,
+                PlayType::Punt | PlayType::Kickoff | PlayType::FieldGoalGood | PlayType::Touchdown
+            )
+        {
+            return Some(MomentKind::FourthDownStop);
+        }
+        if p.play_type == PlayType::Sack || t.contains("sack") {
+            let loss = yards_after(t, "loss of").or_else(|| play_yards(t));
+            if loss.is_some_and(|y| y >= BIG_SACK_YARDS) || p.down.is_some_and(|d| d >= 3) {
+                return Some(MomentKind::Sack);
+            }
+        }
+        if matches!(p.play_type, PlayType::Pass | PlayType::Rush)
+            && play_yards(t).is_some_and(|y| y >= EXPLOSIVE_YARDS)
+        {
+            return Some(MomentKind::Explosive);
+        }
+    } else {
+        if t.contains("sack") {
+            let loss = yards_after(t, "loss of").or_else(|| play_yards(t));
+            if loss.is_some_and(|y| y >= BIG_SACK_YARDS) {
+                return Some(MomentKind::Sack);
+            }
+        }
+        if (t.contains("pass") || t.contains("run") || t.contains("rush"))
+            && play_yards(t).is_some_and(|y| y >= EXPLOSIVE_YARDS)
+        {
+            return Some(MomentKind::Explosive);
+        }
+    }
+    None
+}
+
+fn football_final_window(board: &Game, cfg: &DirectorConfig) -> bool {
+    let periods = board.sport.periods();
+    let ot = board.period > periods;
+    let in_final = board.period == periods;
+    ot || (in_final && board.clock_secs <= cfg.rules.football.two_minute_secs)
+}
+
+fn exciting_side(kind: MomentKind, board: &Game, play: Option<&Play>) -> Side {
+    let offense = play
+        .and_then(|p| p.offense)
+        .or(board.situation.possession)
+        .unwrap_or(Side::Away);
+    if kind.is_takeaway() {
+        offense.other()
+    } else {
+        offense
+    }
+}
+
+fn classify_exciting(
+    slate: &Slate,
+    game_id: &str,
+    at: Millis,
+    text: &str,
+    play: Option<&Play>,
+    cfg: &DirectorConfig,
+) -> Option<BigMoment> {
+    let board = slate.game_at_or_after(game_id, at)?;
+    let kind = exciting_kind(board.sport, text, play)?;
+    let late = board.sport.is_football() && football_final_window(board, cfg);
+    let tier = if late && (kind.is_takeaway() || kind == MomentKind::BlockedKick) {
+        1
+    } else if matches!(
+        kind,
+        MomentKind::Sack | MomentKind::Explosive | MomentKind::FourthDownStop
+    ) {
+        3
+    } else {
+        2
+    };
+    Some(BigMoment {
+        game_id: game_id.to_string(),
+        at,
+        side: exciting_side(kind, board, play),
+        kind,
+        go_ahead: false,
+        tying: false,
+        walk_off: false,
+        tier,
+    })
 }
 
 /// Classify one logged score. `None` when it is not a big moment for its sport.
@@ -277,7 +499,25 @@ pub fn detect(
             out.push((s, m));
         }
     }
-    out.into_iter().map(|(_, m)| m).collect()
+    let mut moments: Vec<BigMoment> = out.into_iter().map(|(_, m)| m).collect();
+    // Non-scoring exciting plays (ez-048): play-by-play when the game has it, else the
+    // scoreboard's last-play text. A pick-six stays a touchdown on the score path.
+    if slate.plays(game_id).is_empty() {
+        for (at, text) in slate.last_play_texts_between(game_id, from, to) {
+            if let Some(m) = classify_exciting(slate, game_id, at, &text, None, cfg) {
+                moments.push(m);
+            }
+        }
+    } else {
+        for p in slate.plays_between(game_id, from, to) {
+            let at = p.wallclock.unwrap_or(from);
+            if let Some(m) = classify_exciting(slate, game_id, at, &p.text, Some(&p), cfg) {
+                moments.push(m);
+            }
+        }
+    }
+    moments.sort_by_key(|m| m.at);
+    moments
 }
 
 /// A board for tests and fixtures: the same game with one side's score raised by `points`.
@@ -490,5 +730,238 @@ mod tests {
         c.clock_secs = 240;
         let s = slate_with(&c, 5_000, scored(c.clone(), Side::Away, 2));
         assert_eq!(one(&s, "c").unwrap().tier, 2);
+    }
+
+    fn football_play(
+        text: &str,
+        play_type: PlayType,
+        down: Option<u8>,
+        change_of_possession: bool,
+    ) -> Play {
+        Play {
+            id: "p1".into(),
+            game_id: "f".into(),
+            seq: 1,
+            period: 2,
+            clock_secs: 600,
+            play_type,
+            offense: Some(Side::Away),
+            down,
+            distance: Some(10),
+            yards_to_goal: Some(40),
+            home_score: 7,
+            away_score: 7,
+            text: text.into(),
+            wallclock: Some(10_000),
+            change_of_possession,
+        }
+    }
+
+    fn slate_with_play(g: &Game, play: Play) -> Slate {
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![g.clone()]);
+        s.apply_plays(
+            10_000,
+            &g.id,
+            crate::data::PlaysUpdate {
+                plays: vec![play],
+                ..Default::default()
+            },
+        );
+        s
+    }
+
+    #[test]
+    fn football_exciting_plays_beyond_touchdowns() {
+        let mut g = game("f");
+        g.period = 2;
+        g.home_score = 7;
+        g.away_score = 7;
+        g.situation.possession = Some(Side::Away);
+
+        let cases = [
+            (
+                "CWT pass intercepted by IWS",
+                PlayType::Turnover,
+                Some(2),
+                true,
+                MomentKind::Interception,
+                2,
+                "Interception",
+            ),
+            (
+                "CWT fumble lost, recovered by IWS",
+                PlayType::Turnover,
+                Some(1),
+                true,
+                MomentKind::Fumble,
+                2,
+                "Fumble",
+            ),
+            (
+                "CWT punt blocked by IWS",
+                PlayType::Punt,
+                Some(4),
+                true,
+                MomentKind::BlockedKick,
+                2,
+                "Blocked kick",
+            ),
+            (
+                "CWT turnover on downs",
+                PlayType::Pass,
+                Some(4),
+                true,
+                MomentKind::TurnoverOnDowns,
+                2,
+                "Turnover on downs",
+            ),
+            (
+                "CWT incomplete on 4th down",
+                PlayType::Pass,
+                Some(4),
+                true,
+                MomentKind::FourthDownStop,
+                3,
+                "Fourth-down stop",
+            ),
+            (
+                "CWT QB sacked for a loss of 9 yards",
+                PlayType::Sack,
+                Some(2),
+                false,
+                MomentKind::Sack,
+                3,
+                "Sack",
+            ),
+            (
+                "CWT pass complete for 45 yards",
+                PlayType::Pass,
+                Some(1),
+                false,
+                MomentKind::Explosive,
+                3,
+                "Explosive play",
+            ),
+        ];
+        for (text, kind, down, cop, moment, tier, label) in cases {
+            let s = slate_with_play(&g, football_play(text, kind, down, cop));
+            let m = one(&s, "f").unwrap_or_else(|| panic!("{text}"));
+            let side = if moment == MomentKind::Explosive {
+                Side::Away
+            } else {
+                Side::Home
+            };
+            assert_eq!((m.kind, m.tier, m.side), (moment, tier, side), "{text}");
+            assert_eq!(m.label(), label, "{text}");
+        }
+
+        // A routine 3-yard sack is not a big moment.
+        let s = slate_with_play(
+            &g,
+            football_play(
+                "CWT QB sacked for a loss of 3 yards",
+                PlayType::Sack,
+                Some(1),
+                false,
+            ),
+        );
+        assert!(one(&s, "f").is_none());
+
+        // A pick-six stays a touchdown on the score path.
+        let mut pick = football_play(
+            "CWT interception return touchdown",
+            PlayType::Touchdown,
+            Some(2),
+            true,
+        );
+        pick.away_score = 13;
+        let mut scored_board = g.clone();
+        scored_board.away_score = 13;
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![g.clone()]);
+        s.apply_scoreboard(10_000, vec![scored_board]);
+        s.apply_plays(
+            12_000,
+            "f",
+            crate::data::PlaysUpdate {
+                plays: vec![pick],
+                ..Default::default()
+            },
+        );
+        let m = one(&s, "f").unwrap();
+        assert_eq!(m.kind, MomentKind::Touchdown);
+
+        // A takeaway in the final two minutes is decisive.
+        let mut late = g.clone();
+        late.period = 4;
+        late.clock_secs = 40;
+        let s = slate_with_play(
+            &late,
+            football_play(
+                "CWT pass intercepted by IWS",
+                PlayType::Turnover,
+                Some(2),
+                true,
+            ),
+        );
+        assert_eq!(one(&s, "f").unwrap().tier, 1);
+    }
+
+    #[test]
+    fn scoreboard_last_play_text_covers_exciting_plays_without_pbp() {
+        let mut g = game("f");
+        g.period = 2;
+        g.situation.possession = Some(Side::Away);
+        let mut next = g.clone();
+        next.last_play_text = Some("CWT pass intercepted by IWS".into());
+        let s = slate_with(&g, 10_000, next);
+        let m = one(&s, "f").unwrap();
+        assert_eq!((m.kind, m.tier), (MomentKind::Interception, 2));
+        assert!(!m.preempts(), "a mid-game interception does not cut away");
+    }
+
+    #[test]
+    fn a_late_takeaway_preempts_and_a_score_still_does() {
+        let mut g = game("f");
+        g.period = 4;
+        g.clock_secs = 90;
+        g.situation.possession = Some(Side::Away);
+        let mut next = g.clone();
+        next.last_play_text = Some("CWT pass intercepted by IWS".into());
+        let s = slate_with(&g, 10_000, next);
+        let m = one(&s, "f").unwrap();
+        assert_eq!(m.tier, 1);
+        assert!(m.preempts());
+
+        let scored = BigMoment {
+            game_id: "f".into(),
+            at: 0,
+            side: Side::Away,
+            kind: MomentKind::Touchdown,
+            go_ahead: false,
+            tying: false,
+            walk_off: false,
+            tier: 2,
+        };
+        assert!(scored.preempts());
+    }
+
+    #[test]
+    fn other_sports_exciting_plays_from_last_play_text() {
+        let mut b = baseball_game("b");
+        b.last_play_text = Some("Triple play, shortstop to second to first".into());
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![baseball_game("b")]);
+        s.apply_scoreboard(5_000, vec![b]);
+        assert_eq!(one(&s, "b").unwrap().kind, MomentKind::TriplePlay);
+
+        let mut soccer = soccer_at("s", 20);
+        let start = soccer.clone();
+        soccer.last_play_text = Some("Red card on the away keeper".into());
+        let mut slate = Slate::new();
+        slate.apply_scoreboard(0, vec![start]);
+        slate.apply_scoreboard(5_000, vec![soccer]);
+        assert_eq!(one(&slate, "s").unwrap().kind, MomentKind::RedCard);
     }
 }

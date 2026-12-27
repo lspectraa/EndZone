@@ -22,6 +22,7 @@ import { tooEarly } from '../lib/beforeStart';
 import { matchup } from '../lib/format';
 import { loadSettings } from '../lib/loadSettings';
 import { gameOpener } from '../lib/gameOpener';
+import { pickFreezeReplacement } from '../lib/freezeSwitch';
 import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
 import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
@@ -54,6 +55,7 @@ import {
   isRequired,
   layoutChoice,
   layoutTiles,
+  pinnedGameHoldsLayout,
   resolveLayout,
   type LayoutChoice,
   type Orientation,
@@ -475,6 +477,7 @@ export function MobileApp({
     landscape,
     shownCount,
     snap?.autoStyle,
+    pinnedGameHoldsLayout(snap),
   );
   const setLayout = useCallback(
     (held: Orientation, next: LayoutChoice) => {
@@ -1286,6 +1289,40 @@ export function MobileApp({
       ),
     [bridge, fail, say],
   );
+  const freezeCool = useRef(new Map<string, number>());
+  const freezeBusy = useRef(false);
+  const onStreamFrozen = useCallback(
+    (tile: number) => {
+      if (freezeBusy.current) return;
+      const s = snapRef.current;
+      if (!s) return;
+      const frozen = s.tiles.find((t) => t.index === tile);
+      const pick = pickFreezeReplacement(s, {
+        frozenTile: tile,
+        displayed: s.slots?.order ?? [],
+        cooldown: freezeCool.current,
+        now: Date.now(),
+      });
+      if (!pick) return;
+      freezeBusy.current = true;
+      if (frozen?.gameId) freezeCool.current.set(frozen.gameId, Date.now());
+      void (async () => {
+        try {
+          if (pick.tile != null) {
+            await send({ type: 'swap_slot', outgoing: tile, incoming: pick.tile });
+          } else {
+            const opened = await opener.open(pick.gameId);
+            await send({ type: 'swap_slot', outgoing: tile, incoming: opened.tile });
+          }
+        } catch {
+          // No replacement stream: leave the frozen tile playing.
+        } finally {
+          freezeBusy.current = false;
+        }
+      })();
+    },
+    [opener, send],
+  );
   // ---- the error lane, and what is only read out ----
   // A promotion is on the tile itself: its stamp, and for a few seconds its Keep button.
   const promo = promoId != null && last && last.id === promoId && snap ? promotionText(last, snap) : null;
@@ -1498,7 +1535,7 @@ export function MobileApp({
       items.push({
         id: 'keep',
         label: 'Keep watching',
-        sub: 'Stops the 5-minute close',
+        sub: 'Stops the 1-minute close',
         icon: 'eye',
         run: () => void keepWatching(t.index),
       });
@@ -1703,6 +1740,7 @@ export function MobileApp({
             onSources: openSources,
             onFrame,
             onPlaybackFailed,
+            onStreamFrozen,
             onStreamError,
           }}
         />

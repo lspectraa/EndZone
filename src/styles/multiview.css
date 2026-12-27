@@ -14,7 +14,13 @@
   min-height: 0;
   padding: 0;
   overflow: hidden;
-  background: var(--stage-bg);
+  /* ez-044: floodlight wash behind a centred grid, so leftover stage is not a dead gap. */
+  background:
+    linear-gradient(115deg, transparent 0 58%, var(--amber-soft) 58% 66%, transparent 66%),
+    radial-gradient(720px 380px at 12% -8%, var(--amber-soft), transparent 62%),
+    radial-gradient(640px 340px at 88% 108%, rgba(170, 210, 255, 0.06), transparent 58%),
+    var(--grain),
+    var(--stage-bg);
 }
 /* The control bar draws over the tiles. On-tile buttons lift clear of it; the picture does not. */
 .stage-area {

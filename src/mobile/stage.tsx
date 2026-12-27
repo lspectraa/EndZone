@@ -99,6 +99,7 @@ export function Wall({
           onSources={common.onSources}
           onFrame={common.onFrame}
           onPlaybackFailed={common.onPlaybackFailed}
+          onStreamFrozen={common.onStreamFrozen}
           onStreamError={common.onStreamError}
         />
       ))}

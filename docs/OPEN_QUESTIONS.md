@@ -318,7 +318,7 @@ and the words are in `FOLLOW_TEXT` there.
 | Which games go first? | The top-game order (ez-019) |
 | What if every tile is in use when a game starts? | It takes the tile of the lowest-ranked game the list opened, if it ranks above it. Otherwise it waits for a free tile. A change of rank alone never closes a game |
 | Which tiles are never taken? | Ones the user opened, pinned or kept, the main game, the one being heard, and finals |
-| What about ended games? | The usual five-minute countdown, or Keep watching. The next game on the list gets the tile after it closes |
+| What about ended games? | The usual one-minute countdown, or Keep watching. The next game on the list gets the tile after it closes |
 | The user closes a list game | It stays closed until another list is picked. The next game on the list may use the tile |
 | The user pins or keeps a list game | The tile is theirs from then on |
 | Which way does a tile close? | Its stream leaves the tile and stays in Sources |

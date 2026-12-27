@@ -366,6 +366,42 @@ impl Slate {
             .unwrap_or_default()
     }
 
+    /// Plays whose wallclock is in `from..=to`, oldest first. Untimed plays are left out.
+    pub fn plays_between(&self, id: &str, from: Millis, to: Millis) -> Vec<Play> {
+        self.plays(id)
+            .iter()
+            .filter(|p| p.wallclock.is_some_and(|at| at >= from && at <= to))
+            .cloned()
+            .collect()
+    }
+
+    /// Last-play text changes on the saved boards with `from <= at <= to`, oldest first.
+    /// Used when a game has no play-by-play feed (ez-048).
+    pub fn last_play_texts_between(
+        &self,
+        id: &str,
+        from: Millis,
+        to: Millis,
+    ) -> Vec<(Millis, String)> {
+        let Some(history) = self.history.get(id) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut prev: Option<&str> = None;
+        for sample in history {
+            let text = sample.game.last_play_text.as_deref();
+            if text != prev {
+                if let Some(t) = text.filter(|t| !t.is_empty()) {
+                    if sample.at >= from && sample.at <= to {
+                        out.push((sample.at, t.to_string()));
+                    }
+                }
+                prev = text;
+            }
+        }
+        out
+    }
+
     /// The first saved board at or after `at` (the board that shows a score made at `at`), else
     /// the latest.
     pub fn game_at_or_after(&self, id: &str, at: Millis) -> Option<&Game> {

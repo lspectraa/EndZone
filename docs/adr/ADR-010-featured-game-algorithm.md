@@ -187,3 +187,9 @@ intermission and delay stay off) are unchanged.
   yields its rectangle. A change of the featured game applies the layout on the same tick, so
   the picture and the audio move together. Adding or removing a stream applies at once.
 - The phone has no Auto (1 + 3 / 2 × 2 is the user's pick), so this does not apply there.
+
+## Update (2026-12-27): a pinned game keeps Auto on 1 + n
+
+Requested by Spectra (ez-050). While the pinned game is live, Auto uses 1 + n (Focus when only one game is on) on the desktop and on the phone's Auto layouts, and the pinned game stays in the featured slot. While that game is on a commercial, halftime, intermission or delay, Auto uses the usual score rule. When the game is live again, Auto returns to 1 + n. A layout the user picked by hand is unchanged. Pinning, unpinning, or the pinned game entering or leaving a break applies on that tick.
+
+Code anchors: `crates/endzone-core/src/director/auto_layout.rs` (`AutoLayout::tick`), `src/lib/slots.ts` (`autoBoard`), `src/mobile/lib/tileSlots.ts` (`resolveLayout`).

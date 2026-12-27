@@ -269,7 +269,7 @@ describe('useFollowList: as games start', () => {
     await t.start(ON_NOW);
     await t.push();
     expect(t.on()).toEqual(['a', 'b']);
-    // The five-minute countdown (ADR-016) runs: the tile is still in use.
+    // The one-minute countdown (ADR-016) runs: the tile is still in use.
     const games = [live('a', 1), live('b', 2, { status: 'final' }), live('c', 3)];
     await t.push({ games });
     expect(t.on()).toEqual(['a', 'b']);

@@ -1,6 +1,6 @@
 import type { AutoStyle, Command, Promotion, SlotGuard, SlotsView, TileView } from '../../types';
 import { freeTiles } from '../../lib/addAtStart';
-import { autoPresence, MAX_DESKTOP_TILES } from '../../lib/slots';
+import { autoPresence, MAX_DESKTOP_TILES, pinHoldsMainPlus } from '../../lib/slots';
 
 /**
  * The phone's screens, seen from the UI. The decisions (which four tiles play, protection, break
@@ -120,14 +120,23 @@ export function layoutChoice(raw: string | null | undefined, held?: Orientation)
 
 /**
  * Auto upright prefers a vertical stack. Auto sideways follows the desktop: Focus for one game,
- * otherwise 1+3 when one game leads and 2×2 when they are close. A chosen mode draws that
- * arrangement; one game still fills the screen.
+ * otherwise 1+3 when one game leads and 2×2 when they are close. A pinned game that is still
+ * live keeps Auto on 1+3 (ez-050). A chosen mode draws that arrangement; one game still fills
+ * the screen.
  */
+/** True when the pinned game is live, so Auto stays on 1 + n (ez-050). */
+export function pinnedGameHoldsLayout(
+  snap: { tiles: readonly TileView[] } | null | undefined,
+): boolean {
+  return pinHoldsMainPlus(snap?.tiles ?? []);
+}
+
 export function resolveLayout(
   choice: LayoutChoice,
   landscape: boolean,
   shown: number,
   style: AutoStyle = 'main_plus',
+  pinned = false,
 ): Layout {
   if (shown <= 1 && choice !== 'grid' && choice !== 'quad' && choice !== 'stack') return 'single';
   switch (choice) {
@@ -147,7 +156,8 @@ export function resolveLayout(
       return 'grid';
     case 'auto':
       if (!landscape) return 'stack';
-      return style === 'grid' ? 'grid' : 'one_plus_three';
+      // ADR-010 / ez-050: a live pinned game keeps Auto on 1 + n. See docs/adr/ADR-010-featured-game-algorithm.md
+      return pinned || style !== 'grid' ? 'one_plus_three' : 'grid';
     default: {
       const never: never = choice;
       return never;

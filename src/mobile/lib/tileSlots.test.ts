@@ -12,6 +12,7 @@ import {
   MAX_MOBILE_TILES,
   nextChoice,
   PORTRAIT_CHOICES,
+  pinnedGameHoldsLayout,
   resolveLayout,
   type LayoutChoice,
   setSlots,
@@ -43,6 +44,26 @@ describe('tileSlots adapter', () => {
     expect(resolveLayout('auto', true, 4)).toBe('one_plus_three');
     expect(resolveLayout('auto', true, 4, 'grid')).toBe('grid');
     expect(resolveLayout('auto', true, 2)).toBe('one_plus_three');
+    expect(resolveLayout('auto', true, 2, 'grid', true)).toBe('one_plus_three');
+    expect(resolveLayout('auto', true, 3, 'grid', true)).toBe('one_plus_three');
+    expect(resolveLayout('auto', true, 4, 'grid', true)).toBe('one_plus_three');
+    expect(resolveLayout('auto', true, 4, 'grid', false)).toBe('grid');
+    expect(resolveLayout('quad', true, 4, 'grid', true)).toBe('grid');
+    const livePin = tile(0, 'g0', { pinned: true });
+    const adPin = tile(0, 'g0', {
+      pinned: true,
+      brk: { ...liveBrk, state: 'break', muted: true },
+    });
+    const halfPin = tile(0, 'g0', {
+      pinned: true,
+      brk: { ...liveBrk, state: 'intermission', halftime: false },
+    });
+    expect(pinnedGameHoldsLayout({ tiles: [livePin, tile(1, 'g1')] })).toBe(true);
+    expect(pinnedGameHoldsLayout({ tiles: [adPin, tile(1, 'g1')] })).toBe(false);
+    expect(pinnedGameHoldsLayout({ tiles: [halfPin, tile(1, 'g1')] })).toBe(false);
+    expect(resolveLayout('auto', true, 4, 'grid', pinnedGameHoldsLayout({ tiles: [adPin] }))).toBe(
+      'grid',
+    );
     expect(resolveLayout('stack', false, 4)).toBe('stack');
     expect(resolveLayout('grid', false, 4)).toBe('grid');
     expect(resolveLayout('focus', true, 4)).toBe('single');

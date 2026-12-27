@@ -52,7 +52,7 @@ stream delay; the user sets it per tile.
 ## Update (2026-11-18): finals stay until the user decides
 
 **Superseded in part on 2026-12-10 by ADR-016:** finals close themselves again, now after
-5:00 with a visible countdown, Keep watching (stops the countdown) and Close now. The rest of
+1:00 with a visible countdown, Keep watching (stops the countdown) and Close now. The rest of
 this update stands: the director never features a final, and R11 (a kept final is audible
 when it holds the audio tile) is unchanged. The text below is the record of 2026-11-18.
 
@@ -149,7 +149,7 @@ Commercial detection is explicit per sport.
   the clock rule and the highlight path ignored, halftime, delay and final still apply (a
   linear channel stays on air), and Auto and the phone's screens treat the tile as on.
 
-A final is still a break state. It leaves the grid on its own after 5:00 unless the user keeps
+A final is still a break state. It leaves the grid on its own after 1:00 unless the user keeps
 watching (ADR-016). The detector does not start that countdown; the engine does, from the
 injected clock.
 

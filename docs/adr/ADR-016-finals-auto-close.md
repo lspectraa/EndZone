@@ -1,4 +1,4 @@
-# ADR-016: Finals auto-close after 5:00
+# ADR-016: Finals auto-close after 1:00
 
 **Status:** Accepted · 2026-12-10 · defaults (a) and (b) open.
 
@@ -10,7 +10,7 @@ on desktop, Android, demo, and tests.
 
 ## Decision
 
-1. `FinalsConfig::AUTO_CLOSE` is 300_000 ms (one minute to 30). There is no settings control in
+1. `FinalsConfig::AUTO_CLOSE` is 60_000 ms (one minute to 30). There is no settings control in
    this change. `src/lib/finals.ts` pins the same number.
 2. The engine records `now + auto_close_ms` the first time an unkept tile is Final. Keep
    watching clears it. The game leaving Final clears it. A break-view flicker while the game is
@@ -46,4 +46,4 @@ Rust `final_closes_after_auto_close_ms`, `keep_stream_clears_the_deadline`,
 `auto_close_bound_is_pinned`, `a_demo_final_closes_when_its_countdown_ends`; runtime
 `expired_final_is_unassigned_and_persisted`, `kept_final_never_expires`,
 `a_kept_final_is_still_there_after_a_restart`; vitest `FinalCard`, `multiviewState`, `Stage`
-(no games on) and `finals` (the pinned 300 000 ms).
+(no games on) and `finals` (the pinned 60 000 ms).

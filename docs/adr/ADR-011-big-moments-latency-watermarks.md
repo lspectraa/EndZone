@@ -49,9 +49,13 @@ stub (it scaled every decoded tile without a scorebug by the same 0.75).
   carries the points and the score after each change. `moments::detect` turns each change into
   a `BigMoment` (touchdown, field goal, safety, goal, home run, run, basket) with go-ahead,
   tying and walk-off flags. The same score logged twice within 45 s (the board, then the play)
-  is one moment.
+  is one moment. Play-by-play and last-play text also raise non-scoring exciting plays
+  (ez-048): interception, fumble, blocked kick, turnover on downs, 4th-down stop, big sack,
+  explosive play, triple play, red card. A pick-six stays a touchdown.
 - **Tiers.** Football: a lead change in overtime or the final 2:00 is tier 1; another lead
-  change or touchdown tier 2; a field goal or safety tier 3 (`football_field_goals`). Hockey:
+  change or touchdown tier 2; a field goal or safety tier 3 (`football_field_goals`). A
+  takeaway or blocked kick in that same late window is also tier 1; other takeaways tier 2;
+  a big sack, 4th-down stop or explosive play tier 3. Hockey:
   any overtime goal and a late lead change tier 1, other goals tier 2. Baseball: a walk-off or a
   lead change from the 9th tier 1, a home run or a lead change tier 2, a late run in a close game
   tier 3; early runs that don't touch the lead are not big moments. Basketball: only lead
@@ -60,7 +64,7 @@ stub (it scaled every decoded tile without a scorebug by the same 0.75).
   `air = at + delay`. The cut is scheduled for `air − pre_roll` (10 s, never before the director
   saw the moment), so the viewer sees the play, not just the celebration. A moment the director
   learns of after `air` still cuts, up to `air + late_window` (30 s), and is logged as late.
-- **Preempt with guards.** A due moment cuts past the hysteresis. A pin, director off or a click
+- **Preempt with guards.** A due scoring moment cuts past the hysteresis. A non-scoring exciting play cuts only when it is decisive (tier 1); otherwise it holds the featured game and keeps its label (ez-048). A pin, director off or a click
   in the last hold turn it into a suggestion toast. The target must be cut-eligible (never a
   BREAK or LIKELY tile). A score still reaching the featured stream holds the cut (+6 s grace).
   A hold lets only a strictly stronger tier through. A featured game in its own decisive spot

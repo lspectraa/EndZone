@@ -5017,9 +5017,9 @@ mod tests {
             engine.ingest_scoreboard(NOW + 2_000, vec![g.clone()]);
         }
         r.tick(NOW + 40_000);
-        r.tick(NOW + 120_000);
+        // Keep while the one-minute close is still open (ez-049).
         let kept = r.command(
-            NOW + 120_000,
+            NOW + 40_000,
             endzone_core::engine::Command::KeepStream { tile: 0 },
         );
         assert!(kept.ok, "keep failed: {kept:?}");
@@ -5100,7 +5100,7 @@ mod tests {
     #[test]
     fn expired_final_is_unassigned_and_persisted() {
         let (mut r, d, _) = watch_then_final("expire");
-        let snap = r.tick(NOW + 40_000 + 300_000);
+        let snap = r.tick(NOW + 40_000 + 60_000);
         assert!(
             snap.tiles.iter().all(|t| t.game_id.as_deref() != Some("g")),
             "the final was still on the grid"
@@ -5127,7 +5127,7 @@ mod tests {
             endzone_core::engine::Command::KeepStream { tile: 0 },
         );
         assert!(kept.ok, "{kept:?}");
-        let snap = r.tick(NOW + 40_000 + 300_000);
+        let snap = r.tick(NOW + 40_000 + 60_000);
         let tile = snap.tiles.iter().find(|t| t.index == 0).unwrap();
         assert!(tile.kept);
         assert!(tile.closes_at.is_none());
@@ -5884,7 +5884,7 @@ mod tests {
         r.refresh_tiles();
         card_board(&mut r, NOW + 2_000, OVER, OVER);
         assert!(card_is_up(&mut r, NOW + 40_000));
-        let snap = r.tick(NOW + 40_000 + 300_000);
+        let snap = r.tick(NOW + 40_000 + 60_000);
         let toasts: Vec<&str> = snap.toasts.iter().map(|t| t.text.as_str()).collect();
         assert!(
             toasts.contains(&"Final closed · Alder vs. Birch"),

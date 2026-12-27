@@ -1001,7 +1001,7 @@ export class BrowserBridge implements Bridge {
         return [];
       }
       // closesAt is on the snapshot clock, which is what the card counts down. The
-      // close itself waits on the wall clock, so a frozen preview still shows 5:00.
+      // close itself waits on the wall clock, so a frozen preview still shows 1:00.
       const left = Math.max(0, FINAL_AUTO_CLOSE_MS - elapsed);
       return [
         {

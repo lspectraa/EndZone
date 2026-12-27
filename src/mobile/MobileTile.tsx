@@ -4,6 +4,7 @@ import { tileAriaLabel } from '../lib/format';
 import { STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
 import { createPlayer, DemoFieldPlayer, type CapturedFrame, type Player } from '../players';
 import { STREAM_ERRORS } from '../players/hlsPlayer';
+import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze';
 import type { GameView, TileView } from '../types';
 import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
@@ -38,6 +39,8 @@ export interface TileHandlers {
   onFrame: (tile: number, frame: CapturedFrame) => Promise<unknown>;
   /** The stream failed: try another source. Rejects when none is left. */
   onPlaybackFailed: (tile: number) => Promise<void>;
+  /** The decoded stream froze for more than 5 seconds (ez-045). */
+  onStreamFrozen?: (tile: number) => void;
   /** The error card is up (true) or the stream is playing again (false). */
   onStreamError: (tile: number, failed: boolean) => void;
 }
@@ -173,6 +176,29 @@ export function MobileTile(p: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, t.index, attempt, blocked]);
+
+  useEffect(() => {
+    if (blocked || role === 'hidden') return;
+    const kind = t.source?.kind.kind;
+    if (kind !== 'stream_url' && kind !== 'tuner') return;
+    let watch = emptyFreezeWatch();
+    const id = window.setInterval(() => {
+      const video = host.current?.querySelector('video');
+      if (!video) return;
+      const step = freezeTick(watch, {
+        now: Date.now(),
+        currentTime: video.currentTime,
+        paused: video.paused,
+        readyState: video.readyState,
+        loading: video.readyState < 2,
+        failed: error != null,
+        retrying: switching,
+      });
+      watch = step.watch;
+      if (step.frozen) cb.current.onStreamFrozen?.(t.index);
+    }, FREEZE_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [blocked, role, key, t.index, error, switching, attempt, t.source?.kind.kind]);
 
   useEffect(() => {
     cb.current.onStreamError(t.index, error != null);

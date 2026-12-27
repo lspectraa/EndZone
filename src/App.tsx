@@ -66,6 +66,7 @@ import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
 import { usePlaybackLife } from './lib/usePlaybackLife';
 import { fallbackFailedStream, STREAM_FALLBACK_TEXT } from './lib/streamFallback';
+import { pickFreezeReplacement } from './lib/freezeSwitch';
 import { usePrefersReducedMotion } from './lib/useReducedMotion';
 import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapshot } from './types';
 import { publishNewsArt } from './lib/newsArtStore';
@@ -183,6 +184,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [popOut, setPopOut] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const visibleRef = useRef<number[]>([]);
+  const freezeCool = useRef(new Map<string, number>());
+  const freezeBusy = useRef(false);
   // ---- Steam Deck (ez-002): Game Mode detection from the shell. No separate mode to turn on ----
   const [display, setDisplay] = useState<DisplayMode | null>(null);
   useEffect(() => {
@@ -858,6 +861,36 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     },
     [opener, removeTile, toast],
   );
+  const switchFrozen = useCallback(
+    async (tile: number) => {
+      if (freezeBusy.current) return;
+      const snap = snapRef.current;
+      if (!snap) return;
+      const frozen = snap.tiles.find((t) => t.index === tile);
+      const pick = pickFreezeReplacement(snap, {
+        frozenTile: tile,
+        displayed: visibleRef.current,
+        cooldown: freezeCool.current,
+        now: Date.now(),
+      });
+      if (!pick) return;
+      freezeBusy.current = true;
+      if (frozen?.gameId) freezeCool.current.set(frozen.gameId, Date.now());
+      try {
+        if (pick.tile != null) {
+          removeTile(tile);
+          void send({ type: 'feature', tile: pick.tile });
+          toast('Switched away from a frozen stream');
+        } else {
+          const opened = await openGame(pick.gameId, tile, true);
+          if (opened != null) toast('Switched away from a frozen stream');
+        }
+      } finally {
+        freezeBusy.current = false;
+      }
+    },
+    [openGame, removeTile, send, toast],
+  );
   const openSwap = useCallback((tile: number, anchor: DOMRect | null, liveOnly: boolean) => {
     setMenu(null);
     setSwap((cur) => (cur?.tile === tile && cur.liveOnly === liveOnly ? null : { tile, anchor, liveOnly }));
@@ -1482,6 +1515,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }}
           onRemove={removeWithToast}
           onKeep={(tile) => void keepWatching(tile)}
+          onStreamFrozen={(tile) => void switchFrozen(tile)}
           onPlaybackFailed={(tile) =>
             fallbackFailedStream(bridge, tile).then(
               () => {

@@ -63,7 +63,7 @@ pub enum Reason {
     // Not a situation trigger.
     /// The next bout of a card has not started its first round.
     Walkouts,
-    /// A scoring play or lead change the feed reported (the big-moment path, `moments.rs`).
+    /// A scoring play, lead change or other exciting play the feed reported (the big-moment path, `moments.rs`).
     BigMoment,
     /// A win-probability swing just happened (RecentSwingBonus) with no trigger active.
     WpSwing,
