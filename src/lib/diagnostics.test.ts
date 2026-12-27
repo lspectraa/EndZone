@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { game, snapshot, tile } from '../test/fixtures';
 import {
   DIAG_EVENT_CAP,
   DIAG_TEXT,
+  copyDiagText,
   delayOrigin,
   formatDiagnosticsReport,
   redactDiagText,
@@ -35,6 +36,59 @@ describe('diagnostics redaction (ez-064)', () => {
     expect(src.label).not.toContain('sekrit');
     expect(JSON.stringify(src)).not.toContain('cdn.example.org');
     expect(src.kind).toBe('stream');
+  });
+
+  it('strips any URI scheme, percent-encoded URLs, credentials, bare host paths, and auth headers', () => {
+    const dirty = [
+      'udp://239.0.0.1:5000/live',
+      'rtsp://cam.example.org/stream',
+      'rtmp://edge.example.org/app/key',
+      'https%3A%2F%2Fcdn.example.org%2Flive%2Findex.m3u8',
+      'user:sekrit@cdn.example.org',
+      'cdn.example.com/live/stream.m3u8',
+      'Authorization: Basic abcdef',
+      'Cookie: session=xyz',
+      'sig=aaa signature=bbb key=ccc api_key=ddd apikey=eee pass=fff password=ggg token=hhh auth=iii secret=jjj session=kkk',
+    ].join(' ');
+    const clean = redactDiagText(dirty);
+    expect(clean).not.toMatch(/udp:|rtsp:|rtmp:|https?%3A/i);
+    expect(clean).not.toContain('239.0.0.1');
+    expect(clean).not.toContain('sekrit');
+    expect(clean).not.toContain('cdn.example.com/live');
+    expect(clean).not.toContain('stream.m3u8');
+    expect(clean).not.toContain('abcdef');
+    expect(clean).not.toMatch(/aaa|bbb|ccc|ddd|eee|fff|ggg|hhh|iii|jjj|kkk|xyz/);
+    expect(clean).toContain('[redacted]');
+  });
+});
+
+describe('diagnostics clipboard (ez-064)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('uses navigator.clipboard.writeText when it works', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await expect(copyDiagText('report')).resolves.toBe(true);
+    expect(writeText).toHaveBeenCalledWith('report');
+  });
+
+  it('falls back to a textarea copy when the clipboard API is missing or rejects', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn(async () => {
+          throw new Error('denied');
+        }),
+      },
+    });
+    const exec = vi.fn(() => true);
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: exec });
+    await expect(copyDiagText('fallback report')).resolves.toBe(true);
+    expect(exec).toHaveBeenCalledWith('copy');
+    expect(document.querySelector('textarea')).toBeNull();
   });
 });
 

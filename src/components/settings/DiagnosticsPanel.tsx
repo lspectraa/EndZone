@@ -1,9 +1,11 @@
 import { useState, useSyncExternalStore } from 'react';
 import {
   DIAG_TEXT,
+  copyDiagText,
   diagSession,
   diagTileRow,
   formatDiagnosticsReport,
+  redactDiagText,
   streamStateLabel,
   tileWord,
 } from '../../lib/diagnostics';
@@ -47,12 +49,7 @@ export function DiagnosticsPanel({
       playback: store.playback,
       events: store.events,
     });
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied('ok');
-    } catch {
-      setCopied('fail');
-    }
+    setCopied((await copyDiagText(text)) ? 'ok' : 'fail');
     window.setTimeout(() => setCopied('idle'), 2_000);
   };
 
@@ -76,8 +73,8 @@ export function DiagnosticsPanel({
               {session.audioTile == null ? DIAG_TEXT.none : tileWord(session.audioTile)}
             </li>
             <li>
-              <b>{DIAG_TEXT.data}</b> {session.dataTitle}
-              {session.dataMessage ? ` · ${session.dataMessage}` : ''}
+              <b>{DIAG_TEXT.data}</b> {redactDiagText(session.dataTitle)}
+              {session.dataMessage ? ` · ${redactDiagText(session.dataMessage)}` : ''}
             </li>
           </ul>
           <div className="inrow">
@@ -97,15 +94,16 @@ export function DiagnosticsPanel({
               {rows.map((row) => (
                 <li key={row.index}>
                   <h5>
-                    {tileWord(row.index)} · {row.name}
+                    {tileWord(row.index)} · {redactDiagText(row.name)}
                   </h5>
                   <ul className="diag-facts">
                     <li>
                       <b>{DIAG_TEXT.stream}</b> {streamStateLabel(row.stream)}
-                      {row.streamDetail ? ` · ${row.streamDetail}` : ''}
+                      {row.streamDetail ? ` · ${redactDiagText(row.streamDetail)}` : ''}
                     </li>
                     <li>
-                      <b>{DIAG_TEXT.source}</b> {row.sourceLabel} · {row.sourceKind}
+                      <b>{DIAG_TEXT.source}</b> {redactDiagText(row.sourceLabel)} ·{' '}
+                      {redactDiagText(row.sourceKind)}
                     </li>
                     <li>
                       <b>{DIAG_TEXT.delay}</b> {row.delayLabel} · {row.delayOriginLabel} · {DIAG_TEXT.picture}{' '}
@@ -114,14 +112,14 @@ export function DiagnosticsPanel({
                     </li>
                     <li>
                       <b>{DIAG_TEXT.break}</b> {row.breakState} · {DIAG_TEXT.confidence}{' '}
-                      {row.breakConfidence.toFixed(2)} · {DIAG_TEXT.cause} {row.breakCause}
+                      {row.breakConfidence.toFixed(2)} · {DIAG_TEXT.cause} {redactDiagText(row.breakCause)}
                       {row.halftime ? ` · ${DIAG_TEXT.halftime}` : ''}
                       {row.commercial ? ` · ${DIAG_TEXT.commercial}` : ''}
                       {row.breaksOff ? ` · ${DIAG_TEXT.detectionOff}` : ''}
                     </li>
                     {row.breakEvidence ? (
                       <li>
-                        <b>{DIAG_TEXT.evidence}</b> {row.breakEvidence}
+                        <b>{DIAG_TEXT.evidence}</b> {redactDiagText(row.breakEvidence)}
                       </li>
                     ) : null}
                   </ul>
@@ -139,7 +137,7 @@ export function DiagnosticsPanel({
                 <li key={`${ev.at}-${ev.tile}-${i}`}>
                   <time dateTime={new Date(ev.at).toISOString()}>{new Date(ev.at).toLocaleTimeString()}</time>
                   {' · '}
-                  {ev.kind} · {tileWord(ev.tile)} · {ev.source} · {ev.reason}
+                  {ev.kind} · {tileWord(ev.tile)} · {redactDiagText(ev.source)} · {redactDiagText(ev.reason)}
                 </li>
               ))}
             </ol>

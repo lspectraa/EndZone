@@ -110,6 +110,8 @@ export function MobileTile(p: Props) {
   }
   const cb = useRef(p);
   cb.current = p;
+  const diagTile = useRef(t);
+  diagTile.current = t;
   const key = sourceKey(t);
   const blocked = unplayable(t);
 
@@ -225,8 +227,9 @@ export function MobileTile(p: Props) {
         hidden: document.hidden,
       });
       watch = step.watch;
+      const tile = diagTile.current;
       const play = playbackFromFlags({
-        hasSource: !!t.source,
+        hasSource: !!tile.source,
         error,
         switching,
         frozen: step.frozen,
@@ -237,7 +240,7 @@ export function MobileTile(p: Props) {
         recordDiagEvent({
           kind: 'freeze',
           tile: t.index,
-          source: eventSourceName(t),
+          source: eventSourceName(tile),
           reason: DIAG_TEXT.freezeReason,
         });
       }
@@ -245,7 +248,7 @@ export function MobileTile(p: Props) {
       if (step.frozen) cb.current.onStreamFrozen?.(t.index);
     }, FREEZE_POLL_MS);
     return () => window.clearInterval(id);
-  }, [blocked, role, key, t.index, error, switching, attempt, t]);
+  }, [blocked, role, key, t.index, error, switching, attempt, t.source?.kind.kind]);
 
   useEffect(() => {
     cb.current.onStreamError(t.index, error != null);
@@ -253,18 +256,23 @@ export function MobileTile(p: Props) {
   }, [error, t.index]);
 
   useEffect(() => () => clearTilePlayback(t.index), [t.index]);
+  const hasSource = t.source != null;
+  const decoded = t.source?.kind.kind === 'stream_url' || t.source?.kind.kind === 'tuner';
   useEffect(() => {
-    const decoded = t.source?.kind.kind === 'stream_url' || t.source?.kind.kind === 'tuner';
-    if (!t.source || blocked) {
+    if (!hasSource || blocked) {
       reportTilePlayback(t.index, 'idle');
     } else if (error) {
       reportTilePlayback(t.index, 'error', error);
     } else if (switching) {
       reportTilePlayback(t.index, 'loading');
+    } else if (role === 'hidden') {
+      reportTilePlayback(t.index, 'idle');
     } else if (!decoded) {
       reportTilePlayback(t.index, 'playing');
+    } else {
+      reportTilePlayback(t.index, 'loading');
     }
-  }, [t.index, t.source, error, switching, blocked]);
+  }, [t.index, hasSource, decoded, error, switching, blocked, role]);
 
   // Commercial check and scorebug: sample decoded frames while the app is in front.
   const kind = t.source?.kind.kind;

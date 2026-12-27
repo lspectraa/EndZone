@@ -62,4 +62,56 @@ describe('DiagnosticsPanel (ez-064)', () => {
     expect(report).not.toContain('sekrit');
     expect(await screen.findByRole('status')).toHaveTextContent(DIAG_TEXT.copied);
   });
+
+  it('falls back to execCommand copy when the clipboard API rejects', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn(async () => {
+          throw new Error('denied');
+        }),
+      },
+    });
+    const exec = vi.fn(() => true);
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: exec });
+    render(
+      <DiagnosticsPanel
+        n="10"
+        total={10}
+        snap={snapshot({
+          games: [game('g1')],
+          tiles: [tile(0, 'g1')],
+        })}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: DIAG_TEXT.copy }));
+    expect(exec).toHaveBeenCalledWith('copy');
+    expect(await screen.findByRole('status')).toHaveTextContent(DIAG_TEXT.copied);
+  });
+
+  it('redacts a URL that arrives as the tile name', () => {
+    render(
+      <DiagnosticsPanel
+        n="10"
+        total={10}
+        snap={snapshot({
+          games: [],
+          tiles: [
+            tile(0, 'missing', {
+              source: {
+                label: 'https://cdn.example.org/live.m3u8?token=sekrit',
+                typeLabel: 'HLS stream URL',
+                detail: '',
+                kind: { kind: 'stream_url', url: 'https://cdn.example.org/live.m3u8?token=sekrit' },
+              },
+            }),
+          ],
+        })}
+      />,
+    );
+    expect(screen.queryByText(/cdn.example.org/)).toBeNull();
+    expect(screen.queryByText(/sekrit/)).toBeNull();
+    expect(screen.queryByText(/https?:/i)).toBeNull();
+  });
 });

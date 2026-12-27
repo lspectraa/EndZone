@@ -258,6 +258,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   }
   const onFrame = useRef(p.onFrame);
   onFrame.current = p.onFrame;
+  const diagTile = useRef(t);
+  diagTile.current = t;
   const [menu, setMenu] = useState<{ x: number; y: number; keyboard?: boolean } | null>(null);
   const cropId = pictureKey(t.source?.id, t.index);
   const [crop, setCrop] = useState<PictureMode>(() => loadPicture(cropId));
@@ -390,17 +392,23 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   }, [key, t.index, p.useMpvForTuners, attempt, stopped, life]);
 
   useEffect(() => () => clearTilePlayback(t.index), [t.index]);
+  const hasSource = t.source != null;
   useEffect(() => {
-    if (!t.source) {
+    if (!hasSource) {
       reportTilePlayback(t.index, 'idle');
     } else if (playError) {
       reportTilePlayback(t.index, 'error', playError);
     } else if (switching) {
       reportTilePlayback(t.index, 'loading');
+    } else if (stopped || p.offscreen) {
+      reportTilePlayback(t.index, 'idle');
     } else if (!decoded) {
-      reportTilePlayback(t.index, stopped ? 'idle' : 'playing');
+      reportTilePlayback(t.index, 'playing');
+    } else {
+      // Retry/recover: drop a stale error until the freeze poll reports playing or frozen.
+      reportTilePlayback(t.index, 'loading');
     }
-  }, [t.index, t.source, playError, switching, decoded, stopped]);
+  }, [t.index, hasSource, playError, switching, decoded, stopped, p.offscreen]);
 
   const st = t.brk.state;
   // Sample the whole time a decoded stream is up. A commercial has to be visible before any
@@ -455,8 +463,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         hidden: document.hidden,
       });
       watch = step.watch;
+      const tile = diagTile.current;
       const play = playbackFromFlags({
-        hasSource: !!t.source,
+        hasSource: !!tile.source,
         error: playError,
         switching,
         frozen: step.frozen,
@@ -467,7 +476,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         recordDiagEvent({
           kind: 'freeze',
           tile: t.index,
-          source: eventSourceName(t),
+          source: eventSourceName(tile),
           reason: DIAG_TEXT.freezeReason,
         });
       }
@@ -475,7 +484,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       if (step.frozen) onFrozen.current?.(t.index);
     }, FREEZE_POLL_MS);
     return () => window.clearInterval(id);
-  }, [decoded, stopped, p.offscreen, key, t.index, playError, switching, attempt, life, t]);
+  }, [decoded, stopped, p.offscreen, key, t.index, playError, switching, attempt, life]);
 
   const masterMuted = p.masterMuted ?? false;
   const volume = (p.masterVolume ?? 100) / 100;
