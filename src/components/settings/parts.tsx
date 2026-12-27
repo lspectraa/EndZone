@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Heading, KickerLine } from '../Heading';
 
-export type SectionId = 'data' | 'src' | 'fav' | 'dir' | 'bb' | 'brk' | 'delay' | 'news' | 'time' | 'upd';
+export type SectionId =
+  'data' | 'src' | 'fav' | 'dir' | 'bb' | 'brk' | 'delay' | 'news' | 'time' | 'diag' | 'upd';
 
 /** Section art for the head plate (decoration; colours come from settings.css classes). */
 const SECTION_ICON: Record<SectionId, ReactNode> = {
@@ -65,6 +66,13 @@ const SECTION_ICON: Record<SectionId, ReactNode> = {
       <path d="M8 8h18v4H8zM8 16h10v4H8z" />
     </svg>
   ),
+  diag: (
+    <svg viewBox="0 0 60 60" className="stroke">
+      <rect x="10" y="8" width="40" height="44" />
+      <path d="M18 20h24M18 30h24M18 40h16" />
+      <circle className="dot" cx="42" cy="40" r="4" />
+    </svg>
+  ),
   upd: (
     <svg viewBox="0 0 60 60">
       <path d="M8 50h44v4H8z" />
@@ -73,7 +81,7 @@ const SECTION_ICON: Record<SectionId, ReactNode> = {
   ),
 };
 
-/** "of 09": how many sections there are (Updates only shows in the installed app or simulate mode). */
+/** "of 10": how many sections there are (Updates only shows in the installed app or simulate mode). */
 const sectionTotal = (total: number) => `of ${String(total).padStart(2, '0')}`;
 
 /** Section head: outlined big numeral, amber art plate, kicker and an Endline h3. */

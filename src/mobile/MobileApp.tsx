@@ -1670,6 +1670,7 @@ export function MobileApp({
       settings={settings}
       games={snap.games}
       tiles={snap.tiles}
+      snapshot={snap}
       touch
       onChange={(s) => {
         settingsRef.current = s;

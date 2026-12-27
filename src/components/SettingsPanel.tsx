@@ -9,6 +9,7 @@ import type {
   Settings,
   Team,
   TileView,
+  UiSnapshot,
 } from '../types';
 import { boardFor } from '../lib/boards';
 import { starTeams } from '../lib/fightCard';
@@ -42,8 +43,10 @@ import {
   type TimingSpec,
 } from '../lib/settingsControls';
 import { BigSwitch, Knob, Meter, PictureCards } from './settings/controls';
-import { Box, SectionHead, type SectionId } from './settings/parts';
+import { tilesSummary } from '../lib/diagnostics';
 import { sourcesSummary } from '../lib/sourcesText';
+import { Box, SectionHead, type SectionId } from './settings/parts';
+import { DiagnosticsPanel } from './settings/DiagnosticsPanel';
 import { SourcesSection } from './settings/SourcesSection';
 import { ClipSources } from './settings/ClipSources';
 import { CLIP_SOURCES_TEXT } from '../lib/clipSources';
@@ -61,6 +64,8 @@ interface SectionProps {
   settings: Settings;
   games?: GameView[];
   tiles?: TileView[];
+  /** Live snapshot for the read-only Diagnostics panel (ez-064). */
+  snapshot?: UiSnapshot | null;
   /** On a phone: buttons for the delay dial, which only answers keys. */
   touch?: boolean;
   onChange: (s: Settings) => void;
@@ -103,7 +108,8 @@ const SECTIONS: [SectionId, string, string][] = [
   ['delay', '07', 'Stream delay'],
   ['news', '08', 'News & clips'],
   ['time', '09', 'Timing'],
-  ['upd', '10', 'Updates'],
+  ['diag', '10', 'Diagnostics'],
+  ['upd', '11', 'Updates'],
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
@@ -478,6 +484,7 @@ function useSections({
   settings: s,
   games = [],
   tiles = [],
+  snapshot = null,
   touch = false,
   onChange,
   onManageFeeds,
@@ -568,6 +575,7 @@ function useSections({
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
     news: `${s.newsFeeds.filter((f) => f.enabled).length} on`,
     time: `Scores every ${formatSeconds(timingMs(SCOREBOARD_POLL_METER, s.scoreboardPollMs))}`,
+    diag: tilesSummary((snapshot?.tiles ?? tiles).filter((t) => t.source).length),
     upd: `v${appUpdate?.currentVersion ?? ''}`,
   };
 
@@ -970,8 +978,8 @@ function useSections({
           <Box title="Big-moment hold" aside="stay after a score airs · 0–120 s">
             <TimingMeter spec={BIG_MOMENT_HOLD_METER} stored={s.bigMomentHoldMs} onSave={save} />
             <p className="hint">
-              After a touchdown, interception, fumble, goal or home run reaches the stream, the director stays this long before it
-              cuts away again. A stronger moment elsewhere still cuts in.
+              After a touchdown, interception, fumble, goal or home run reaches the stream, the director stays
+              this long before it cuts away again. A stronger moment elsewhere still cuts in.
             </p>
           </Box>
           <Box title="Scoreboard poll" aside="one call covers every game · 5–120 s">
@@ -1000,6 +1008,9 @@ function useSections({
           </Box>
         </div>
       </>
+    ),
+    diag: () => (
+      <DiagnosticsPanel snap={snapshot} tiles={tiles} games={games} n={numberOf('diag')} total={total} />
     ),
     upd: () => {
       if (!appUpdate) return null;

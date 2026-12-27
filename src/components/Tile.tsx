@@ -33,6 +33,8 @@ import {
   tileIndexAt,
   tileSkipClickActive,
 } from '../lib/tileDrag';
+import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
+import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
 import { BACK, useBackLayer } from '../lib/backStack';
@@ -283,6 +285,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   }
   const onFrame = useRef(p.onFrame);
   onFrame.current = p.onFrame;
+  const diagTile = useRef(t);
+  diagTile.current = t;
   const [menu, setMenu] = useState<{ x: number; y: number; keyboard?: boolean } | null>(null);
   const cropId = pictureKey(t.source?.id, t.index);
   const [crop, setCrop] = useState<PictureMode>(() => loadPicture(cropId));
@@ -353,9 +357,21 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         !tried.current.has(sourceId) &&
         switches.current < STREAM_FALLBACK_CAP;
       if (!tryNext) {
+        recordDiagEvent({
+          kind: 'fallback',
+          tile: t.index,
+          source: eventSourceName(t),
+          reason: msg,
+        });
         show(msg);
         return;
       }
+      recordDiagEvent({
+        kind: 'fallback',
+        tile: t.index,
+        source: eventSourceName(t),
+        reason: `${DIAG_TEXT.fallbackTrying}: ${msg}`,
+      });
       tried.current.add(sourceId);
       rememberFail();
       const pending = p.onPlaybackFailed?.(t.index);
@@ -371,8 +387,22 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         () => {
           if (cancel) return;
           setSwitching(false);
+          recordDiagEvent({
+            kind: 'fallback',
+            tile: t.index,
+            source: eventSourceName(t),
+            reason: DIAG_TEXT.fallbackFound,
+          });
         },
-        () => show(msg),
+        () => {
+          recordDiagEvent({
+            kind: 'fallback',
+            tile: t.index,
+            source: eventSourceName(t),
+            reason: DIAG_TEXT.fallbackNone,
+          });
+          show(msg);
+        },
       );
     };
     let skipped = false;
@@ -451,6 +481,25 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, t.index, p.useMpvForTuners, attempt, stopped, life]);
 
+  useEffect(() => () => clearTilePlayback(t.index), [t.index]);
+  const hasSource = t.source != null;
+  useEffect(() => {
+    if (!hasSource) {
+      reportTilePlayback(t.index, 'idle');
+    } else if (playError) {
+      reportTilePlayback(t.index, 'error', playError);
+    } else if (switching) {
+      reportTilePlayback(t.index, 'loading');
+    } else if (stopped || p.offscreen) {
+      reportTilePlayback(t.index, 'idle');
+    } else if (!decoded) {
+      reportTilePlayback(t.index, 'playing');
+    } else {
+      // Retry/recover: drop a stale error until the freeze poll reports playing or frozen.
+      reportTilePlayback(t.index, 'loading');
+    }
+  }, [t.index, hasSource, playError, switching, decoded, stopped, p.offscreen]);
+
   const st = t.brk.state;
   // Sample the whole time a decoded stream is up. A commercial has to be visible before any
   // data feed has called a stoppage, and with no feed at all. A linear channel is never read
@@ -489,6 +538,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   useEffect(() => {
     if (!decoded || stopped || p.offscreen) return;
     let watch = emptyFreezeWatch();
+    let wasFrozen = false;
     const id = window.setInterval(() => {
       const video = host.current?.querySelector('video');
       if (!video) return;
@@ -503,6 +553,24 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         hidden: document.hidden,
       });
       watch = step.watch;
+      const tile = diagTile.current;
+      const play = playbackFromFlags({
+        hasSource: !!tile.source,
+        error: playError,
+        switching,
+        frozen: step.frozen,
+        readyState: video.readyState,
+      });
+      reportTilePlayback(t.index, play.state, play.detail);
+      if (step.frozen && !wasFrozen) {
+        recordDiagEvent({
+          kind: 'freeze',
+          tile: t.index,
+          source: eventSourceName(tile),
+          reason: DIAG_TEXT.freezeReason,
+        });
+      }
+      wasFrozen = step.frozen;
       if (step.frozen) onFrozen.current?.(t.index);
     }, FREEZE_POLL_MS);
     return () => window.clearInterval(id);

@@ -1681,6 +1681,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           settings={settings}
           games={games}
           tiles={snap?.tiles ?? []}
+          snapshot={snap}
           reducedMotion={rm}
           initialTab={settingsTab}
           onChange={(s) => {

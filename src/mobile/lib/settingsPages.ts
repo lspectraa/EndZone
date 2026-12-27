@@ -17,7 +17,8 @@ export type SettingsPage =
   | 'phone'
   | 'delay'
   | 'alerts'
-  | 'about';
+  | 'about'
+  | 'diag';
 
 export interface SettingsGroup {
   n: string;
@@ -34,7 +35,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   { n: '03', title: 'Multiview', hint: 'Layout, director', pages: ['director'] },
   { n: '04', title: 'Playback', hint: 'Phone, stream delay', pages: ['phone', 'delay'] },
   { n: '05', title: 'Notifications', hint: 'Playback', pages: ['alerts'] },
-  { n: '06', title: 'About', hint: 'Version', pages: ['about'] },
+  { n: '06', title: 'About', hint: 'Version, diagnostics', pages: ['about', 'diag'] },
 ];
 
 /** A page's name on its chip, or in the head when it is not in a group. */
@@ -52,6 +53,7 @@ export const PAGE_NAME: Record<SettingsPage, string> = {
   delay: 'Stream delay',
   alerts: 'Notifications',
   about: 'About',
+  diag: 'Diagnostics',
 };
 
 /** The pages that are one of the desktop's sections. The others are the phone's own. */
@@ -64,6 +66,7 @@ export const PAGE_SECTION: Partial<Record<SettingsPage, SectionId>> = {
   time: 'time',
   dir: 'dir',
   delay: 'delay',
+  diag: 'diag',
 };
 
 /** A link inside a shared section leads to the phone's page for it. */
