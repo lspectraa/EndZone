@@ -22,9 +22,12 @@ import {
   STREAM_FALLBACK_TEXT,
   clearFailedPlayback,
   failedForGame,
+  fallbackWasTried,
+  noteFallbackTried,
   noteGameSource,
   notedSourcesForGame,
   rememberFailedSource,
+  resetFallbackTried,
 } from '../lib/streamFallback';
 import {
   TILE_SKIP_CLICK_MS,
@@ -282,6 +285,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     openGame.current = t.gameId;
     tried.current = new Set();
     switches.current = 0;
+    resetFallbackTried(t.index);
   }
   const onFrame = useRef(p.onFrame);
   onFrame.current = p.onFrame;
@@ -355,6 +359,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         (pl.backend === 'hls' || pl.backend === 'unsupported') &&
         !!sourceId &&
         !tried.current.has(sourceId) &&
+        !fallbackWasTried(t.index, sourceId) &&
         switches.current < STREAM_FALLBACK_CAP;
       if (!tryNext) {
         recordDiagEvent({
@@ -373,6 +378,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         reason: `${DIAG_TEXT.fallbackTrying}: ${msg}`,
       });
       tried.current.add(sourceId);
+      noteFallbackTried(t.index, sourceId);
       rememberFail();
       const pending = p.onPlaybackFailed?.(t.index);
       if (pending == null) {
@@ -440,10 +446,14 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     // Reopening a game later in the slate: try other sources first. Do not bump the TTL.
     // Failed sources stay in the candidate list and play last if nothing else is left.
     const noted = gameId ? notedSourcesForGame(gameId) : [];
+    const alreadyTried =
+      !!sourceId && (tried.current.has(sourceId) || fallbackWasTried(t.index, sourceId));
     const skipKnownFail =
       !retrying.current &&
       !!gameId &&
       !!sourceId &&
+      !alreadyTried &&
+      switches.current < STREAM_FALLBACK_CAP &&
       failedForGame(gameId, sourceId, address) &&
       noted.some((s) => s.id === sourceId || s.url === address) &&
       (pl.backend === 'hls' || pl.backend === 'unsupported') &&
@@ -451,6 +461,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     retrying.current = false;
     if (skipKnownFail) {
       skipped = true;
+      tried.current.add(sourceId);
+      noteFallbackTried(t.index, sourceId);
+      switches.current += 1;
       setSwitching(true);
       void Promise.resolve(p.onPlaybackFailed?.(t.index)).then(
         () => {
@@ -796,6 +809,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
               onClick={() => {
                 tried.current = new Set();
                 switches.current = 0;
+                resetFallbackTried(t.index);
                 retrying.current = true;
                 setAttempt((n) => n + 1);
               }}

@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
 import type { TileView } from '../types';
-import { STREAM_FALLBACK_CAP } from '../lib/streamFallback';
-import { failedAt, failedForGame, rememberFailedSource, resetFailedSources } from '../lib/failedSources';
+import { resetFailedSources, STREAM_FALLBACK_CAP } from '../lib/streamFallback';
+import { failedAt, failedForGame, rememberFailedSource } from '../lib/failedSources';
 import { LOUDNESS_MENU_NOTE } from './Tile';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
@@ -1307,6 +1307,27 @@ describe('Tile failed-source memory, loudness note, and drag (ez-061, ez-057, ez
     await act(async () => undefined);
     expect(fallback).toHaveBeenCalledWith(0);
     expect(failedAt('g1', 'src-1', url)).not.toBeNull();
+  });
+
+  it('does not ping-pong between two failed saved sources', async () => {
+    const a = 'https://stream.example.org/a.m3u8';
+    const b = 'https://stream.example.org/b.m3u8';
+    rememberFailedSource('g1', 'src-1', a);
+    rememberFailedSource('g1', 'src-2', b);
+    const fallback = vi.fn(() => Promise.resolve());
+    made.length = 0;
+    const { rerender } = render(<Tile {...props} tile={stream('src-1', a)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    made.length = 0;
+    rerender(<Tile {...props} tile={stream('src-2', b)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledTimes(2);
+    made.length = 0;
+    rerender(<Tile {...props} tile={stream('src-1', a)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledTimes(2);
+    expect(made.length).toBe(1);
   });
 
   it('does not refresh a known failure TTL when the tile skips that source', async () => {

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fallbackFailedStream,
+  noteFallbackTried,
   orderSourcesForGame,
+  rankedFallbackIds,
   rankFailedLast,
   rememberFailedSource,
   resetFailedSources,
@@ -200,5 +202,86 @@ describe('rankFailedLast (ez-061)', () => {
     await fallbackFailedStream({ tryMirror, findAnother, assignSource, findStreams }, 0, 'g1', 'Away Home');
     expect(assignSource.mock.calls.map((c) => c[1])).toEqual(['src-b', 'src-c']);
     expect(findAnother).not.toHaveBeenCalled();
+  });
+
+  it('does not assign a source from a paused Settings entry', async () => {
+    const tryMirror = vi.fn(async () => {
+      throw new Error(STREAM_FALLBACK_TEXT.none);
+    });
+    const findAnother = vi.fn(async () => 1);
+    const assignSource = vi.fn(async () => ({ sources: [], tiles: [] }));
+    const findStreams = vi.fn(async () => [
+      {
+        sourceId: 'src-paused',
+        entryId: 'ent-paused',
+        entryName: 'Paused',
+        entryKind: 'playlist' as const,
+        entryEnabled: false,
+        label: 'Paused',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+      {
+        sourceId: 'src-live',
+        entryId: 'ent-live',
+        entryName: 'Live',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'Live',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+    ]);
+    expect(await rankedFallbackIds({ tryMirror, findAnother, findStreams }, 0, 'g1', 'Away Home')).toEqual([
+      'src-live',
+    ]);
+    await fallbackFailedStream({ tryMirror, findAnother, assignSource, findStreams }, 0, 'g1', 'Away Home');
+    expect(assignSource).toHaveBeenCalledWith(0, 'src-live');
+    expect(assignSource).not.toHaveBeenCalledWith(0, 'src-paused');
+  });
+
+  it('does not reassign a source this tile already tried in the current open', async () => {
+    rememberFailedSource('g1', 'src-a', 'https://stream.example.org/a.m3u8');
+    rememberFailedSource('g1', 'src-b', 'https://stream.example.org/b.m3u8');
+    noteFallbackTried(0, 'src-a');
+    noteFallbackTried(0, 'src-b');
+    const tryMirror = vi.fn(async () => {
+      throw new Error(STREAM_FALLBACK_TEXT.none);
+    });
+    const findAnother = vi.fn(async () => 1);
+    const assignSource = vi.fn(async () => ({ sources: [], tiles: [] }));
+    const findStreams = vi.fn(async () => [
+      {
+        sourceId: 'src-a',
+        entryId: 'ent-1',
+        entryName: 'A',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'A',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+      {
+        sourceId: 'src-b',
+        entryId: 'ent-2',
+        entryName: 'B',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'B',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+    ]);
+    await fallbackFailedStream({ tryMirror, findAnother, assignSource, findStreams }, 0, 'g1', 'Away Home');
+    expect(assignSource).not.toHaveBeenCalled();
+    expect(findAnother).toHaveBeenCalledWith(0);
   });
 });

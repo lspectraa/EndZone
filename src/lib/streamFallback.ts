@@ -11,7 +11,7 @@ import {
   pruneFailedSlate,
   rankFailedLast,
   rememberFailedSource,
-  resetFailedSources,
+  resetFailedSources as resetFailedSourceMap,
 } from './failedSources';
 
 export {
@@ -25,7 +25,6 @@ export {
   pruneFailedSlate,
   rankFailedLast,
   rememberFailedSource,
-  resetFailedSources,
 };
 
 /** Sources for a game with ones that already failed ranked last, so they are still tried. */
@@ -63,6 +62,38 @@ export const STREAM_FALLBACK_TEXT = {
 type FallbackBridge = Pick<Bridge, 'tryMirror' | 'findAnother'> &
   Partial<Pick<Bridge, 'listSources' | 'assignSource' | 'findStreams'>>;
 
+/** Sources already tried on this tile during the current open attempt. */
+const fallbackTried = new Map<number, Set<string>>();
+
+function triedKey(tile: number): number {
+  return tile;
+}
+
+/** Remember a source this tile already tried for the current open. */
+export function noteFallbackTried(tile: number, sourceId: string): void {
+  if (!sourceId) return;
+  const set = fallbackTried.get(triedKey(tile)) ?? new Set<string>();
+  set.add(sourceId);
+  fallbackTried.set(triedKey(tile), set);
+}
+
+/** True when this tile already tried that source in the current open. */
+export function fallbackWasTried(tile: number, sourceId: string): boolean {
+  return !!sourceId && (fallbackTried.get(triedKey(tile))?.has(sourceId) ?? false);
+}
+
+/** Forget tried sources for one tile, or for every tile in tests. */
+export function resetFallbackTried(tile?: number): void {
+  if (tile == null) fallbackTried.clear();
+  else fallbackTried.delete(triedKey(tile));
+}
+
+/** Tests: empty the session failure map and the per-tile tried set. */
+export function resetFailedSources(): void {
+  resetFailedSourceMap();
+  resetFallbackTried();
+}
+
 function occupiedIds(state: SourcesState, tile: number): Set<string> {
   const ids = new Set<string>();
   for (const row of state.tiles) {
@@ -71,8 +102,8 @@ function occupiedIds(state: SourcesState, tile: number): Set<string> {
   return ids;
 }
 
-/** Game-fitting source ids, unfailed first and failed last. */
-async function rankedFallbackIds(
+/** Game-fitting source ids, unfailed first and failed last. Paused entries are left out. */
+export async function rankedFallbackIds(
   bridge: FallbackBridge,
   tile: number,
   gameId: string,
@@ -92,7 +123,7 @@ async function rankedFallbackIds(
   let found: FoundStream[] = [];
   if (bridge.findStreams && gameQuery) {
     try {
-      found = (await bridge.findStreams(gameQuery)).filter((s) => s.gameId === gameId);
+      found = (await bridge.findStreams(gameQuery)).filter((s) => s.gameId === gameId && s.entryEnabled);
     } catch {
       found = [];
     }
@@ -106,6 +137,7 @@ async function rankedFallbackIds(
   const ids: string[] = [];
   for (const row of ranked) {
     if (!row.sourceId || row.sourceId === current || occupied.has(row.sourceId)) continue;
+    if (fallbackWasTried(tile, row.sourceId)) continue;
     if (!ids.includes(row.sourceId)) ids.push(row.sourceId);
   }
   return ids;
@@ -130,11 +162,13 @@ export async function fallbackFailedStream(
   if (gameId && bridge.assignSource) {
     const ranked = await rankedFallbackIds(bridge, tile, gameId, gameQuery);
     for (const sourceId of ranked) {
+      if (fallbackWasTried(tile, sourceId)) continue;
       try {
         await bridge.assignSource(tile, sourceId);
         return;
       } catch {
         // This candidate is gone or already on another tile.
+        noteFallbackTried(tile, sourceId);
       }
     }
   }
