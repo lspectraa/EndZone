@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../bridge';
 import { NoNativeMedia, parseNativeState, type NativeEvent, type NativeMedia } from '../bridge/mobileNative';
-import { bareText, cardsOn, isSlab, newsPage, plates } from '../test/cards';
+import { bareText, cardsOn, isPanel, isSlab, newsPage, plates } from '../test/cards';
 import { clip } from '../test/clips';
 import { playedDetail } from '../test/details';
 import { mockBridge, snapshot } from '../test/fixtures';
@@ -53,6 +53,11 @@ describe('the cards on the phone (ez-041)', () => {
     for (const row of ['.m-tv', '.m-hero', '.m-clipcard']) {
       expect(isSlab(page().querySelector(row)!), row).toBe(true);
     }
+    const sections = [...page().querySelectorAll('.m-lsec')];
+    expect(sections.length).toBeGreaterThan(3);
+    for (const section of sections) expect(isPanel(section), section.id).toBe(true);
+    for (const card of page().querySelectorAll('.m-lsec .m-tv'))
+      expect(isPanel(card.closest('.m-lsec')!)).toBe(true);
   });
 
   it('News, Manage feeds and Settings have no words on the background either', async () => {
@@ -64,6 +69,7 @@ describe('the cards on the phone (ez-041)', () => {
     const stories = page().querySelectorAll('.m-nlead, .m-ncard');
     expect(stories).toHaveLength(3);
     for (const story of stories) expect(isSlab(story)).toBe(true);
+    for (const day of page().querySelectorAll('.m-daysec')) expect(isPanel(day)).toBe(true);
     await press('Feeds');
     expect(plates(page())).toEqual({ 'Your feeds': 'secondary', 'Where stories show': 'secondary' });
     expect(bareText(page(), CHROME)).toEqual([]);
@@ -72,6 +78,8 @@ describe('the cards on the phone (ez-041)', () => {
     expect(bareText(page(), CHROME)).toEqual([]);
     expect(isSlab(page().querySelector('.m-srccard')!)).toBe(true);
     expect(isSlab(page().querySelector('.m-setlist')!)).toBe(true);
+    for (const section of page().querySelectorAll('.m-setbody > section'))
+      expect(isPanel(section)).toBe(true);
   });
 
   it('the page itself is never a slab, so the background shows between the cards', async () => {
@@ -80,6 +88,7 @@ describe('the cards on the phone (ez-041)', () => {
       await tab(name);
       for (let el: Element | null = page(); el; el = el.parentElement) {
         expect(isSlab(el), el.className).toBe(false);
+        expect(isPanel(el), el.className).toBe(false);
       }
     }
   });
@@ -103,6 +112,7 @@ describe('the cards on the phone (ez-041)', () => {
     expect(plates(sheet)).toMatchObject({ 'Box score': 'primary' });
     expect(Object.values(plates(sheet)).filter((tone) => tone === 'primary')).toHaveLength(1);
     expect(sheet.querySelectorAll('.mu-sec .mu-body').length).toBeGreaterThan(0);
+    expect(isPanel(sheet.querySelector('.m-gsheet-page')!)).toBe(true);
     for (const body of sheet.querySelectorAll('.mu-body')) expect(isSlab(body)).toBe(true);
     expect(sheet.querySelectorAll('.bgd')).toHaveLength(1);
     // Without the dynamic background it is not there either.
@@ -133,9 +143,15 @@ describe('the cards in battery saver', () => {
     const { view } = await open(media);
     expect(root).not.toHaveAttribute('data-battery-saver');
     expect([slab(), blur()]).toEqual(['rgba(11, 15, 22, 0.74)', 'blur(14px) saturate(125%)']);
+    expect(getComputedStyle(root).getPropertyValue('--ez-panel-bg').trim()).toBe('rgba(9, 12, 18, 0.87)');
+    expect(getComputedStyle(root).getPropertyValue('--ez-panel-blur').trim()).toBe(
+      'blur(18px) saturate(130%)',
+    );
     act(() => emit({ type: 'power_save', on: true }));
     expect(root).toHaveAttribute('data-battery-saver', 'true');
     expect([slab(), blur()]).toEqual(['rgba(13, 16, 22, 0.92)', 'none']);
+    expect(getComputedStyle(root).getPropertyValue('--ez-panel-bg').trim()).toBe('rgba(13, 16, 22, 0.94)');
+    expect(getComputedStyle(root).getPropertyValue('--ez-panel-blur').trim()).toBe('none');
     // On <html> alone: a second place would set the blurred values again below it.
     expect(document.querySelectorAll('[data-battery-saver], [data-cards]')).toHaveLength(1);
     act(() => emit({ type: 'power_save', on: false }));
@@ -152,6 +168,9 @@ describe('the cards in battery saver', () => {
       const card = page().querySelector('.m-tv')!;
       expect(getComputedStyle(card).getPropertyValue('--ez-card-bg').trim()).toBe('rgba(13, 16, 22, 0.92)');
       expect(getComputedStyle(card).getPropertyValue('--ez-card-blur').trim()).toBe('none');
+      const panel = page().querySelector('.m-lsec')!;
+      expect(getComputedStyle(panel).getPropertyValue('--ez-panel-bg').trim()).toBe('rgba(13, 16, 22, 0.94)');
+      expect(getComputedStyle(panel).getPropertyValue('--ez-panel-blur').trim()).toBe('none');
     } finally {
       delete root.dataset.batterySaver;
     }

@@ -1,7 +1,8 @@
 /*
  * ez-041 Hybrid CB · how the cards look over the dynamic background (ez-026), on the desktop and the
  * phone. Section headers, sub-labels and the words at the right are opaque slanted nameplates; what
- * they stand over is a frosted slab. Nothing is read straight off the background.
+ * they stand over is a frosted slab. Each section's content sits on a frosted, mostly opaque panel,
+ * so a rail, a grid or a list is never read straight off the background.
  *
  * Every value is a token in theme/cards.css, where the battery-saver and reduced-transparency
  * fallback is too. The long prefix is for its weight: it outranks the rules these replace whichever
@@ -155,6 +156,7 @@ html:root[data-theme][data-cards='hybrid-cb']
     .offsz,
     .live-sec .card-note:not(.live-sec-note),
     .live-sec .empty-note,
+    .fl-home > .empty-note,
     .live-sec .grow,
     .fl-home > .title,
     .hero-card,
@@ -197,6 +199,66 @@ html:root[data-theme][data-cards='hybrid-cb']
   border-radius: 4px;
   box-shadow: var(--ez-card-shadow);
   clip-path: none;
+}
+
+/* ---------- section panels: the floor a section's content sits on ---------- */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(
+    .live-sec,
+    .hl-grid,
+    .news-daysec,
+    .m-daysec,
+    .feeds-page .feed-list,
+    .m-lsec,
+    .m-games > .m-gsec,
+    .hl-phone,
+    .m-queue,
+    .m-setbody > section,
+    .m-feeds .m-feedlist,
+    .m-feedwhere,
+    .rail-list,
+    .rail-streams,
+    .rail > section,
+    .mu-sec:not(.mu-story),
+    .set-panel,
+    .m-gsheet-page
+  ) {
+  box-sizing: border-box;
+  background: var(--ez-panel-bg);
+  -webkit-backdrop-filter: var(--ez-panel-blur);
+  backdrop-filter: var(--ez-panel-blur);
+  border: 1px solid var(--ez-panel-border);
+  border-radius: 6px;
+  box-shadow: var(--ez-panel-shadow);
+  clip-path: none;
+}
+/* Cards on a panel step up from it, so the rim, the hover and the amber favorite still read. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(
+    .live-sec .gc.marquee,
+    .live-sec .ch-card,
+    .live-sec .hl-row,
+    .hl-grid .hl-row,
+    .news-daysec .nc,
+    .m-daysec .m-ncard,
+    .m-daysec .m-nlead,
+    .m-lsec .m-tv,
+    .m-lsec .m-clipcard,
+    .m-lsec .ch-card,
+    .m-gsec .m-tv,
+    .m-gsec .m-grow,
+    .hl-phone .hl-row,
+    .m-queue li button,
+    .rail-list .rl-b,
+    .rail-streams ol,
+    .rail .dl-list,
+    .mu-sec .mu-body,
+    .set-panel .box,
+    .m-gsheet-page .mu-body,
+    .m-setbody .m-srccard,
+    .m-setbody .m-setlist
+  ) {
+  background: var(--ez-card-lift);
 }
 
 /* ---------- a game with one of the user's teams, and a championship game (ez-053) ---------- */
@@ -449,6 +511,90 @@ html:root[data-theme][data-cards='hybrid-cb'] .m-setbody .src-foot p {
   margin: 0;
 }
 
+/* ---------- section panels: padding, and the rails that used to bleed to the page ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec {
+  margin: 0 0 20px;
+  padding: 14px 16px 16px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec .home-row {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  scroll-padding-inline: 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-grid {
+  margin-bottom: 20px;
+  padding: 14px 16px 16px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .news-daysec {
+  margin: 0 0 16px;
+  padding: 12px 14px 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .news-daysec .news-day {
+  margin: 0 0 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feeds-page .feed-list {
+  margin: 0 0 16px;
+  padding: 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail-list,
+html:root[data-theme][data-cards='hybrid-cb'] .rail-streams,
+html:root[data-theme][data-cards='hybrid-cb'] .rail > section {
+  margin: 0 0 12px;
+  padding: 10px 10px 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mu-sec:not(.mu-story) {
+  padding: 10px 12px 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .set-panel {
+  padding: 16px 18px 20px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-gsheet-page {
+  padding: 10px 12px 12px;
+}
+
+/* The phone: the panel is inset from the page, and the rows inside it no longer keep the page gutter. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.m-lsec, .m-games > .m-gsec, .hl-phone, .m-queue, .m-daysec, .m-setbody > section, .m-feedwhere) {
+  margin: 12px var(--m-pad) 0;
+  padding: 12px 12px 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-feeds .m-feedlist {
+  margin: 0 var(--m-pad) 12px;
+  padding: 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.m-lsec, .m-queue, .m-daysec, .m-setbody > section, .m-feedwhere)
+  .m-shead {
+  margin: 0 0 10px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-lsec .m-gsec-h,
+html:root[data-theme][data-cards='hybrid-cb'] .m-games > .m-gsec .m-gsec-h {
+  margin-inline: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.m-lsec, .m-gsec, .m-daysec, .m-queue)
+  :is(
+    .m-gcards.m-row,
+    .m-cardgrid,
+    .m-chlist,
+    .m-clipgrid,
+    .m-growlist,
+    .m-news-list,
+    .m-clipfilters,
+    .m-chips,
+    .m-lnote,
+    .m-empty,
+    ul
+  ) {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-phone .hl-h,
+html:root[data-theme][data-cards='hybrid-cb'] .hl-phone .hl-list {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
 /* ---------- Live on the desktop ---------- */
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home > .title {
   width: fit-content;
@@ -540,7 +686,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .gc.marquee .mq-info {
 }
 /* A channel's studio light is over the slab, where it was over a monitor in an opaque bezel. */
 html:root[data-theme][data-cards='hybrid-cb'] .ch-card {
-  --chn-glass: var(--ez-card-bg);
+  --chn-glass: var(--ez-card-lift);
   --chn-edge: var(--ez-card-border);
   --ch-bezel: var(--ez-card-shadow), inset 0 -14px 24px var(--chn-shade);
   -webkit-backdrop-filter: var(--ez-card-blur);
@@ -571,9 +717,6 @@ html:root[data-theme][data-cards='hybrid-cb'] .rail .rules {
 html:root[data-theme][data-cards='hybrid-cb'] .mu-sec:not(.mu-story) {
   display: flex;
   flex-direction: column;
-  padding: 0;
-  background: none;
-  border: 0;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .mu-top {
   align-items: center;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTION_RULES, cardRules, cardsCss, PLATE_RULE, SLAB_RULES } from '../test/cards';
+import { ACTION_RULES, cardRules, cardsCss, PANEL_RULES, PLATE_RULE, SLAB_RULES } from '../test/cards';
 
 // What the cards are drawn with (ez-041). The values themselves are in theme/cards.test.ts.
 const PREFIX = "html:root[data-theme][data-cards='hybrid-cb']";
@@ -25,6 +25,25 @@ describe('the cards’ stylesheet', () => {
     for (const rule of SLAB_RULES) {
       expect(rule.css['-webkit-backdrop-filter'], rule.selector).toBe('var(--ez-card-blur)');
     }
+  });
+
+  it('draws a section panel as a frosted, mostly opaque floor with a rim and a shadow', () => {
+    expect(PANEL_RULES[0]?.css).toMatchObject({
+      background: 'var(--ez-panel-bg)',
+      border: '1px solid var(--ez-panel-border)',
+      'box-shadow': 'var(--ez-panel-shadow)',
+    });
+    for (const rule of PANEL_RULES) {
+      expect(rule.css['-webkit-backdrop-filter'], rule.selector).toBe('var(--ez-panel-blur)');
+    }
+    for (const section of ['.live-sec', '.m-lsec', '.news-daysec', '.m-daysec', '.hl-phone', '.set-panel'])
+      expect(PANEL_RULES[0]!.selector).toContain(section);
+  });
+
+  it('lifts a card on a panel so its rim still reads against the floor', () => {
+    const lift = cardRules.find((r) => r.css.background === 'var(--ez-card-lift)');
+    expect(lift).toBeDefined();
+    for (const card of ['.gc.marquee', '.m-tv', '.ch-card', '.nc']) expect(lift!.selector).toContain(card);
   });
 
   it('has no colour or blur of its own, so the fallback reaches all of it', () => {

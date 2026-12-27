@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { DEFAULT_SETTINGS } from '../bridge';
-import { bareText, cardsOn, isPlate, isSlab, newsPage, plates, toneOf } from '../test/cards';
+import { bareText, cardsOn, isPanel, isPlate, isSlab, newsPage, plates, toneOf } from '../test/cards';
 import { playedDetail } from '../test/details';
 import { mockBridge, snapshot } from '../test/fixtures';
 import { stubObserver } from '../test/observer';
@@ -46,7 +46,19 @@ describe('the cards on the desktop (ez-041)', () => {
     expect(bareText(main)).toEqual([]);
     expect(isSlab(main.querySelector('.hero-card')!)).toBe(true);
     for (const card of main.querySelectorAll('.gc.marquee, .hl-row')) expect(isSlab(card)).toBe(true);
-    for (let el: Element | null = main; el; el = el.parentElement) expect(isSlab(el)).toBe(false);
+    const sections = [...main.querySelectorAll('.live-sec')];
+    expect(sections.length).toBeGreaterThan(3);
+    for (const section of sections) {
+      expect(isPanel(section), section.id).toBe(true);
+      for (const rail of section.querySelectorAll('.home-row, .ch-grid, .hl-list, .glist'))
+        expect(rail.closest('.live-sec')).toBe(section);
+    }
+    for (const card of main.querySelectorAll('.gc.marquee'))
+      expect(isPanel(card.closest('.live-sec')!)).toBe(true);
+    for (let el: Element | null = main; el; el = el.parentElement) {
+      expect(isSlab(el)).toBe(false);
+      expect(isPanel(el)).toBe(false);
+    }
   });
 
   it('the side panel: On the grid is amber and the Director slate, each a group on one slab', async () => {
@@ -57,6 +69,8 @@ describe('the cards on the desktop (ez-041)', () => {
     expect(toneOf(plate('On the grid'))).toBe('primary');
     expect(isPlate(plate('Director'))).toBe(true);
     expect(toneOf(plate('Director'))).toBe('secondary');
+    expect(isPanel(rail.querySelector('.rail-streams')!)).toBe(true);
+    expect(isPanel(rail.querySelector('[aria-labelledby="dir-h"]')!)).toBe(true);
     expect(isSlab(rail.querySelector('.rail-streams ol')!)).toBe(true);
     expect(isSlab(rail.querySelector('.dl-list')!)).toBe(true);
     // The rows are divided, not cards of their own.
@@ -70,6 +84,9 @@ describe('the cards on the desktop (ez-041)', () => {
     const stories = document.querySelectorAll('.nc');
     expect(stories).toHaveLength(3);
     for (const story of stories) expect(isSlab(story)).toBe(true);
+    const days = document.querySelectorAll('.news-daysec');
+    expect(days.length).toBeGreaterThan(0);
+    for (const day of days) expect(isPanel(day)).toBe(true);
     expect(bareText(document.querySelector('.news-page')!)).toEqual([]);
   });
 
@@ -86,6 +103,8 @@ describe('the cards on the desktop (ez-041)', () => {
       expect.stringMatching(/^Box score/),
     ]);
     expect(tones.length).toBeGreaterThan(2);
+    for (const section of sheet.querySelectorAll('.mu-sec:not(.mu-story)'))
+      expect(isPanel(section)).toBe(true);
     for (const body of sheet.querySelectorAll('.mu-body')) expect(isSlab(body)).toBe(true);
     expect(bareText(sheet.querySelector('.gp-desk')!)).toEqual([]);
     expect(sheet.querySelectorAll('.bgd')).toHaveLength(1);
