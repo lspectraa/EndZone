@@ -494,7 +494,13 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, t.index, p.useMpvForTuners, attempt, stopped, life]);
 
-  useEffect(() => () => clearTilePlayback(t.index), [t.index]);
+  useEffect(
+    () => () => {
+      clearTilePlayback(t.index);
+      resetFallbackTried(t.index);
+    },
+    [t.index],
+  );
   const hasSource = t.source != null;
   useEffect(() => {
     if (!hasSource) {
