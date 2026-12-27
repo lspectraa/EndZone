@@ -25,8 +25,6 @@ export interface SourceCheckRef {
   host: string;
   /** Channel ids that belong to this entry (`src-1`, `cat:ent-1:…`). */
   channelIds?: readonly string[];
-  /** Hosts of those channels, which often differ from the playlist or add-on host. */
-  channelHosts?: readonly string[];
 }
 
 const failed = new Map<string, FailedSource>();
@@ -37,14 +35,6 @@ const noted = new Map<string, { id: string; url: string }[]>();
 
 function keyOf(gameId: string, sourceId: string, address: string): string {
   return `${gameId}\0${sourceId}\0${address}`;
-}
-
-function hostOf(address: string): string {
-  try {
-    return new URL(address).host;
-  } catch {
-    return '';
-  }
 }
 
 function alive(row: FailedSource, now: number): boolean {
@@ -154,15 +144,16 @@ export function clearFailedPlayback(gameId: string, sourceId: string, address: s
   }
 }
 
+function catalogIdForEntry(sourceId: string, entryId: string): boolean {
+  return !!entryId && sourceId.startsWith(`cat:${entryId}:`);
+}
+
 /**
  * A source passed a manual Check: forget its failures for every game.
- * Matches the entry id, bound channel ids, the entry address, or a channel/entry host.
+ * Matches the entry id, bound channel ids, catalog `cat:` ids for that entry, or the exact address.
  */
 export function clearFailedForSource(entry: SourceCheckRef): void {
   const ids = new Set(entry.channelIds ?? []);
-  const hosts = new Set(
-    [entry.host, ...(entry.channelHosts ?? [])].filter((h) => h.length > 0),
-  );
   if (entry.id) {
     for (const [sourceId, owner] of sourceEntry) {
       if (owner === entry.id) ids.add(sourceId);
@@ -173,16 +164,13 @@ export function clearFailedForSource(entry: SourceCheckRef): void {
       failed.delete(k);
       continue;
     }
-    if (row.sourceId && ids.has(row.sourceId)) {
+    if (row.sourceId && (ids.has(row.sourceId) || catalogIdForEntry(row.sourceId, entry.id))) {
       failed.delete(k);
       continue;
     }
     if (entry.address && row.address === entry.address) {
       failed.delete(k);
-      continue;
     }
-    const host = hostOf(row.address);
-    if (host && hosts.has(host)) failed.delete(k);
   }
 }
 

@@ -24,7 +24,6 @@ import {
   failedForGame,
   noteGameSource,
   notedSourcesForGame,
-  orderSourcesForGame,
   rememberFailedSource,
 } from '../lib/streamFallback';
 import {
@@ -409,16 +408,14 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       }
     };
     // Reopening a game later in the slate: try other sources first. Do not bump the TTL.
-    // Failed sources stay in the ranked list and play last if nothing else is left.
-    const ranked = gameId
-      ? orderSourcesForGame(gameId, notedSourcesForGame(gameId), (s) => s.id, (s) => s.url)
-      : [];
+    // Failed sources stay in the candidate list and play last if nothing else is left.
+    const noted = gameId ? notedSourcesForGame(gameId) : [];
     const skipKnownFail =
       !retrying.current &&
       !!gameId &&
       !!sourceId &&
       failedForGame(gameId, sourceId, address) &&
-      ranked.some((s) => s.id === sourceId || s.url === address) &&
+      noted.some((s) => s.id === sourceId || s.url === address) &&
       (pl.backend === 'hls' || pl.backend === 'unsupported') &&
       !!p.onPlaybackFailed;
     retrying.current = false;

@@ -466,6 +466,9 @@ impl Runtime {
         if let Some(v) = version {
             list.set_version(id, v);
         }
+        if verdict.ok {
+            self.clear_failed_mirrors_for_entry(id);
+        }
         self.after_sources_change(now)
     }
 

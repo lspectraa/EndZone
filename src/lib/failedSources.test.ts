@@ -48,7 +48,6 @@ describe('failed sources for a game (ez-061)', () => {
       address: 'https://lists.example.com/a.m3u',
       host: 'lists.example.com',
       channelIds: ['src-9'],
-      channelHosts: ['cdn.example.org'],
     });
     expect(failedForGame('g1', 'src-9', 'https://cdn.example.org/live.m3u8')).toBe(false);
 
@@ -70,5 +69,26 @@ describe('failed sources for a game (ez-061)', () => {
     rememberFailedSource('g1', 'src-4', 'https://cdn.other.org/a.m3u8');
     clearFailedForSource({ id: 'ent-1', address: 'https://lists.example.com/a.m3u', host: 'lists.example.com' });
     expect(failedForGame('g1', 'src-4', '')).toBe(false);
+  });
+
+  it('does not clear an unrelated stream that only shares a CDN host', () => {
+    rememberFailedSource('g1', 'src-1', 'https://cdn.example.org/a.m3u8');
+    rememberFailedSource('g1', 'src-2', 'https://cdn.example.org/b.m3u8');
+    clearFailedForSource({
+      id: 'ent-1',
+      address: 'https://lists.example.com/a.m3u',
+      host: 'cdn.example.org',
+      channelIds: ['src-1'],
+    });
+    expect(failedForGame('g1', 'src-1', '')).toBe(false);
+    expect(failedForGame('g1', 'src-2', 'https://cdn.example.org/b.m3u8')).toBe(true);
+  });
+
+  it('clears a catalog channel failure by cat: entry id', () => {
+    rememberFailedSource('g1', 'cat:ent-2:tv:abc', 'https://cdn.example.org/cat.m3u8');
+    rememberFailedSource('g1', 'cat:ent-9:tv:zzz', 'https://cdn.example.org/other.m3u8');
+    clearFailedForSource({ id: 'ent-2', address: 'https://addon.example.org/manifest.json', host: 'addon.example.org' });
+    expect(failedForGame('g1', 'cat:ent-2:tv:abc', '')).toBe(false);
+    expect(failedForGame('g1', 'cat:ent-9:tv:zzz', '')).toBe(true);
   });
 });

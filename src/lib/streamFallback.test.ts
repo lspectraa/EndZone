@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fallbackFailedStream,
   orderSourcesForGame,
-  rankedSavedSources,
   rankFailedLast,
   rememberFailedSource,
   resetFailedSources,
@@ -52,33 +51,154 @@ describe('rankFailedLast (ez-061)', () => {
   it('keeps failed saved sources in the candidate list, last, when every source has failed', () => {
     rememberFailedSource('g1', 'src-a', 'https://stream.example.org/a.m3u8');
     rememberFailedSource('g1', 'src-b', 'https://stream.example.org/b.m3u8');
-    const ranked = rankedSavedSources('g1', [
-      { id: 'src-a', kind: { kind: 'stream_url', url: 'https://stream.example.org/a.m3u8' } },
-      { id: 'src-b', kind: { kind: 'stream_url', url: 'https://stream.example.org/b.m3u8' } },
-    ]);
+    const ranked = orderSourcesForGame(
+      'g1',
+      [
+        { id: 'src-a', url: 'https://stream.example.org/a.m3u8' },
+        { id: 'src-b', url: 'https://stream.example.org/b.m3u8' },
+      ],
+      (s) => s.id,
+      (s) => s.url,
+    );
     expect(ranked.map((s) => s.id)).toEqual(['src-a', 'src-b']);
   });
 
-  it('still searches catalogs when every saved source has failed for the game', async () => {
+  it('assigns the first unfailed ranked candidate after mirrors are gone', async () => {
     rememberFailedSource('g1', 'src-a', 'https://stream.example.org/a.m3u8');
     const tryMirror = vi.fn(async () => {
       throw new Error(STREAM_FALLBACK_TEXT.none);
     });
     const findAnother = vi.fn(async () => 1);
+    const assignSource = vi.fn(async () => ({ sources: [], tiles: [] }));
+    const findStreams = vi.fn(async () => [
+      {
+        sourceId: 'src-a',
+        entryId: 'ent-1',
+        entryName: 'A',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'A',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+      {
+        sourceId: 'src-b',
+        entryId: 'ent-2',
+        entryName: 'B',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'B',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+    ]);
     const listSources = vi.fn(async () => ({
-      sources: [
-        {
-          id: 'src-a',
-          label: 'A',
-          kind: { kind: 'stream_url' as const, url: 'https://stream.example.org/a.m3u8' },
-          broadcastHint: null,
-          origin: 'user',
-        },
-      ],
-      tiles: [],
+      sources: [],
+      tiles: [{ index: 0, sourceId: 'src-now', gameId: 'g1', matchedBy: null, delayMs: 0, detection: 'data_and_scorebug' as const }],
     }));
-    await fallbackFailedStream({ tryMirror, findAnother, listSources }, 0, 'g1');
-    expect(listSources).toHaveBeenCalled();
-    expect(findAnother).toHaveBeenCalledWith(0);
+    await fallbackFailedStream(
+      { tryMirror, findAnother, assignSource, findStreams, listSources },
+      0,
+      'g1',
+      'Away Home',
+    );
+    expect(assignSource).toHaveBeenCalledWith(0, 'src-b');
+    expect(findAnother).not.toHaveBeenCalled();
+  });
+
+  it('still tries failed candidates last when every fitting source has failed', async () => {
+    rememberFailedSource('g1', 'src-a', 'https://stream.example.org/a.m3u8');
+    rememberFailedSource('g1', 'src-b', 'https://stream.example.org/b.m3u8');
+    const tryMirror = vi.fn(async () => {
+      throw new Error(STREAM_FALLBACK_TEXT.none);
+    });
+    const findAnother = vi.fn(async () => 1);
+    const assignSource = vi.fn(async () => ({ sources: [], tiles: [] }));
+    const findStreams = vi.fn(async () => [
+      {
+        sourceId: 'src-a',
+        entryId: 'ent-1',
+        entryName: 'A',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'A',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+      {
+        sourceId: 'src-b',
+        entryId: 'ent-2',
+        entryName: 'B',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'B',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+    ]);
+    await fallbackFailedStream({ tryMirror, findAnother, assignSource, findStreams }, 0, 'g1', 'Away Home');
+    expect(assignSource).toHaveBeenCalledWith(0, 'src-a');
+    expect(findAnother).not.toHaveBeenCalled();
+  });
+
+  it('walks the next ranked candidate when the first assign fails', async () => {
+    rememberFailedSource('g1', 'src-a', 'https://stream.example.org/a.m3u8');
+    const tryMirror = vi.fn(async () => {
+      throw new Error(STREAM_FALLBACK_TEXT.none);
+    });
+    const findAnother = vi.fn(async () => 1);
+    const assignSource = vi.fn(async (_tile: number, sourceId: string | null) => {
+      if (sourceId === 'src-b') throw new Error('gone');
+      return { sources: [], tiles: [] };
+    });
+    const findStreams = vi.fn(async () => [
+      {
+        sourceId: 'src-a',
+        entryId: 'ent-1',
+        entryName: 'A',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'A',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+      {
+        sourceId: 'src-b',
+        entryId: 'ent-2',
+        entryName: 'B',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'B',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+      {
+        sourceId: 'src-c',
+        entryId: 'ent-3',
+        entryName: 'C',
+        entryKind: 'playlist' as const,
+        entryEnabled: true,
+        label: 'C',
+        gameId: 'g1',
+        game: 'Away at Home',
+        reason: 'broadcast',
+        pinned: false,
+      },
+    ]);
+    await fallbackFailedStream({ tryMirror, findAnother, assignSource, findStreams }, 0, 'g1', 'Away Home');
+    expect(assignSource.mock.calls.map((c) => c[1])).toEqual(['src-b', 'src-c']);
+    expect(findAnother).not.toHaveBeenCalled();
   });
 });

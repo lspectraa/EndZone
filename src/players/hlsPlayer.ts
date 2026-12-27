@@ -1,6 +1,11 @@
 import type Hls from 'hls.js';
 import { liveCatchUpPlan, onAppForeground } from './liveEdge';
-import { attachLoudness, resumeLoudnessContext, type LoudnessHandle } from './loudness';
+import {
+  attachLoudness,
+  loudnessContextRunning,
+  resumeLoudnessContext,
+  type LoudnessHandle,
+} from './loudness';
 import { loadSourceTrim, nativeElementVolume, saveSourceTrim } from './sourceTrim';
 import type { CapturedFrame, Player } from './types';
 
@@ -156,11 +161,32 @@ export class HlsPlayer implements Player {
     const src = this.video.currentSrc || this.video.src;
     if (!src) return;
     this.trim = loadSourceTrim(this.url);
+    if (this.loudness && !this.loudness.active) {
+      void resumeLoudnessContext().then(() => {
+        if (this.destroyed) return;
+        if (this.loudness?.active) {
+          this.video.volume = 1;
+          this.loudness.setMuted(this.muted);
+          this.loudness.setVolume(this.volume);
+          return;
+        }
+        this.applyElementVolume();
+      });
+      return;
+    }
     const handle = attachLoudness(this.video);
     if (!handle.active) {
-      // Native / cross-origin: apply the remembered trim on the element. No Web Audio graph.
+      // Native / cross-origin, or the context is still suspended: keep audio on the element.
       this.loudnessArmed = true;
       this.applyElementVolume();
+      if (!loudnessContextRunning()) {
+        void resumeLoudnessContext().then(() => {
+          if (this.destroyed || this.loudness?.active) return;
+          if (!loudnessContextRunning()) return;
+          this.loudnessArmed = false;
+          this.armLoudness();
+        });
+      }
       return;
     }
     this.loudnessArmed = true;
@@ -222,8 +248,13 @@ export class HlsPlayer implements Player {
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.video.muted = muted;
-    if (!muted) resumeLoudnessContext();
+    if (!muted) {
+      void resumeLoudnessContext().then(() => {
+        if (!this.destroyed) this.armLoudness();
+      });
+    }
     this.loudness?.setMuted(muted);
+    if (!this.loudness?.active) this.applyElementVolume();
   }
 
   setVolume(volume: number): void {
@@ -233,6 +264,9 @@ export class HlsPlayer implements Player {
       if (this.video.volume !== 1) this.video.volume = 1;
       this.loudness.setVolume(v);
       return;
+    }
+    if (this.loudness && !this.loudness.active) {
+      void resumeLoudnessContext();
     }
     this.applyElementVolume();
   }

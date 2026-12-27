@@ -1,4 +1,5 @@
 import type { Bridge } from '../bridge';
+import type { FoundStream, SourcesState } from '../types';
 import {
   bindSourceEntries,
   clearFailedForGame,
@@ -37,16 +38,14 @@ export function orderSourcesForGame<T>(
   return rankFailedLast(gameId, items, idOf, addressOf);
 }
 
-function sourceAddress(kind: { kind: string; url?: string }): string {
-  return kind.kind === 'stream_url' || kind.kind === 'tuner' ? (kind.url ?? '') : '';
-}
-
-/** Saved sources for a game, failed ones last. A fully failed slate still keeps every source. */
-export function rankedSavedSources<T extends { id: string; kind: { kind: string; url?: string } }>(
-  gameId: string,
-  sources: readonly T[],
-): T[] {
-  return orderSourcesForGame(gameId, sources, (s) => s.id, (s) => sourceAddress(s.kind));
+/** Query Find streams with both sides of the game. */
+export function gameFindQuery(game: {
+  away: { name: string; shortName?: string };
+  home: { name: string; shortName?: string };
+}): string {
+  const away = game.away.shortName || game.away.name;
+  const home = game.home.shortName || game.home.name;
+  return `${away} ${home}`.trim();
 }
 
 /**
@@ -61,33 +60,82 @@ export const STREAM_FALLBACK_TEXT = {
   none: 'No other stream for this game',
 } as const;
 
+type FallbackBridge = Pick<Bridge, 'tryMirror' | 'findAnother'> &
+  Partial<Pick<Bridge, 'listSources' | 'assignSource' | 'findStreams'>>;
+
+function occupiedIds(state: SourcesState, tile: number): Set<string> {
+  const ids = new Set<string>();
+  for (const row of state.tiles) {
+    if (row.index !== tile && row.sourceId) ids.add(row.sourceId);
+  }
+  return ids;
+}
+
+/** Game-fitting source ids, unfailed first and failed last. */
+async function rankedFallbackIds(
+  bridge: FallbackBridge,
+  tile: number,
+  gameId: string,
+  gameQuery?: string,
+): Promise<string[]> {
+  let current: string | null = null;
+  let occupied = new Set<string>();
+  if (bridge.listSources) {
+    try {
+      const state = await bridge.listSources();
+      current = state.tiles.find((t) => t.index === tile)?.sourceId ?? null;
+      occupied = occupiedIds(state, tile);
+    } catch {
+      // Ranking still runs on Find streams when the source list is unavailable.
+    }
+  }
+  let found: FoundStream[] = [];
+  if (bridge.findStreams && gameQuery) {
+    try {
+      found = (await bridge.findStreams(gameQuery)).filter((s) => s.gameId === gameId);
+    } catch {
+      found = [];
+    }
+  }
+  const ranked = orderSourcesForGame(
+    gameId,
+    found,
+    (s) => s.sourceId,
+    () => '',
+  );
+  const ids: string[] = [];
+  for (const row of ranked) {
+    if (!row.sourceId || row.sourceId === current || occupied.has(row.sourceId)) continue;
+    if (!ids.includes(row.sourceId)) ids.push(row.sourceId);
+  }
+  return ids;
+}
+
 /**
- * After a stream fails to open: try a saved mirror of the same game, then search the catalogs
- * the way the tile menu's "Find another stream" does.
+ * After a stream fails to open: try a saved mirror of the same game, then walk the ranked
+ * candidates (unfailed first, failed last), then search the catalogs.
  */
 export async function fallbackFailedStream(
-  bridge: Pick<Bridge, 'tryMirror' | 'findAnother'> & Partial<Pick<Bridge, 'listSources'>>,
+  bridge: FallbackBridge,
   tile: number,
   gameId?: string,
+  gameQuery?: string,
 ): Promise<void> {
   try {
     await bridge.tryMirror(tile);
     return;
   } catch {
-    // Saved mirrors for this game are gone; look in the catalogs.
+    // Saved mirrors for this game are gone; walk ranked candidates.
   }
-  // Rank failed sources last when we can see the catalog, so a fully failed slate still tries them.
-  if (gameId && bridge.listSources) {
-    try {
-      const state = await bridge.listSources();
-      const ranked = rankedSavedSources(gameId, state.sources);
-      // Failed sources stay in `ranked` at the end, so a fully failed slate still searches.
-      if (ranked.length === 0) {
-        await bridge.findAnother(tile);
+  if (gameId && bridge.assignSource) {
+    const ranked = await rankedFallbackIds(bridge, tile, gameId, gameQuery);
+    for (const sourceId of ranked) {
+      try {
+        await bridge.assignSource(tile, sourceId);
         return;
+      } catch {
+        // This candidate is gone or already on another tile.
       }
-    } catch {
-      // Ranking is advisory; the catalog search still runs.
     }
   }
   await bridge.findAnother(tile);

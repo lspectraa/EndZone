@@ -30,6 +30,7 @@ export const LOUDNESS_RMS_WINDOW = 8;
 const RMS_FLOOR = 0.004;
 
 export interface LoudnessHandle {
+  /** True only while the graph is tapped and the audio context is running. */
   readonly active: boolean;
   /** Current leveling gain. 1 when the graph is idle. */
   readonly gain: number;
@@ -69,11 +70,19 @@ export function resetLoudnessContext(): void {
   shared = null;
 }
 
+/** True when the shared context exists and is running. */
+export function loudnessContextRunning(): boolean {
+  return shared?.state === 'running';
+}
+
 /** Resume the shared context after a gesture, an unmute, or a return to the foreground. */
-export function resumeLoudnessContext(): void {
+export function resumeLoudnessContext(): Promise<void> {
   const ctx = shared;
-  if (!ctx || ctx.state !== 'suspended') return;
-  void ctx.resume().catch(() => undefined);
+  if (!ctx || ctx.state !== 'suspended') return Promise.resolve();
+  return ctx.resume().then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 function bindResume(): void {
@@ -144,6 +153,12 @@ export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
   if (!canRouteMediaElement(video)) return idle;
   const ctx = audioContext();
   if (!ctx) return idle;
+  // A suspended context would swallow the element's audio. Leave playback on the element
+  // until resume succeeds, then a later arm can tap it.
+  if (ctx.state !== 'running') {
+    void resumeLoudnessContext();
+    return idle;
+  }
   let source: MediaElementAudioSourceNode;
   try {
     source = ctx.createMediaElementSource(video);
@@ -195,7 +210,9 @@ export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
   }, LOUDNESS_LEVEL_MS);
 
   return {
-    active: true,
+    get active() {
+      return ctx.state === 'running';
+    },
     get gain() {
       return gain;
     },
@@ -204,7 +221,7 @@ export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
     },
     setMuted(next) {
       muted = next;
-      if (!next) resumeLoudnessContext();
+      if (!next) void resumeLoudnessContext();
       apply();
     },
     setVolume(next) {

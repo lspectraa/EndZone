@@ -425,4 +425,19 @@ describe('Settings › Sources', () => {
     expect(failedForGame('g1', 'src-1', 'https://cdn.example.org/live.m3u8')).toBe(false);
     resetFailedSources();
   });
+
+  it('does not forget an unrelated stream that only shares a CDN host (ez-061)', async () => {
+    resetFailedSources();
+    rememberFailedSource('g1', 'src-1', 'https://cdn.example.org/live.m3u8');
+    rememberFailedSource('g1', 'src-2', 'https://cdn.example.org/other.m3u8');
+    const { bridge, user } = open();
+    vi.mocked(bridge.checkSource).mockResolvedValue(LIST);
+    vi.mocked(bridge.listChannels).mockResolvedValue([
+      { id: 'src-1', name: 'Example Sports 1', group: '', hidden: false, groupOff: false, host: 'cdn.example.org' },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Check Home lineup now' }));
+    expect(failedForGame('g1', 'src-1', 'https://cdn.example.org/live.m3u8')).toBe(false);
+    expect(failedForGame('g1', 'src-2', 'https://cdn.example.org/other.m3u8')).toBe(true);
+    resetFailedSources();
+  });
 });

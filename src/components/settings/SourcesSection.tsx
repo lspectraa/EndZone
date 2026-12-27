@@ -215,21 +215,18 @@ export function SourcesSection({ bridge, total, games = [], onOpenDelay, onSumma
         for (const e of s.entries ?? []) {
           if (!list.includes(e.id) || e.status !== 'working') continue;
           let channelIds: string[] = [];
-          let channelHosts: string[] = [];
           try {
             const channels = await bridge.listChannels(e.id);
             channelIds = channels.map((c) => c.id);
-            channelHosts = channels.map((c) => c.host).filter((h) => h.length > 0);
             bindSourceEntries(e.id, channelIds);
           } catch {
-            // Channel list is extra matching; the entry id and host still clear what they can.
+            // Channel list is extra matching; the entry id and exact address still clear what they can.
           }
           clearFailedForSource({
             id: e.id,
             address: e.address,
             host: e.host,
             channelIds,
-            channelHosts,
           });
         }
       }

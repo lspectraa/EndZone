@@ -75,7 +75,7 @@ class FakeNode {
 }
 
 class FakeAudioContext {
-  state: AudioContextState = 'suspended';
+  state: AudioContextState = 'running';
   currentTime = 0;
   destination = {};
   resume = vi.fn(async () => {
@@ -136,9 +136,10 @@ describe('attachLoudness (ez-043)', () => {
     expect(ctx.createDynamicsCompressor).toHaveBeenCalledTimes(2);
     handle.setVolume(0.25);
     handle.setMuted(true);
+    ctx.state = 'suspended';
     handle.setMuted(false);
     expect(ctx.resume).toHaveBeenCalled();
-    resumeLoudnessContext();
+    void resumeLoudnessContext();
     handle.destroy();
     expect(ctx.createGain.mock.results[0]?.value.disconnect).toHaveBeenCalled();
   });
@@ -173,5 +174,26 @@ describe('attachLoudness (ez-043)', () => {
     expect(handle.gain).not.toBe(1);
     handle.destroy();
     vi.useRealTimers();
+  });
+
+  it('does not tap or report active while the audio context stays suspended', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.state = 'suspended';
+    ctx.resume = vi.fn(async () => {
+      throw new Error('blocked');
+    });
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          return ctx;
+        }
+      },
+    );
+    const handle = attachLoudness(media('blob:https://endzone.local/1'));
+    expect(handle.active).toBe(false);
+    expect(ctx.createMediaElementSource).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(handle.active).toBe(false);
   });
 });
