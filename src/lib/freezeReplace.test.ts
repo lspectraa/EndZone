@@ -1,6 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Command, CommandResult } from '../types';
-import { replaceFrozenOnDesktop, replaceFrozenOnMobile, type FreezeReplaceIo } from './freezeReplace';
+import {
+  FREEZE_HANDOFF_WAIT_MS,
+  replaceFrozenOnDesktop,
+  replaceFrozenOnMobile,
+  type FreezeReplaceIo,
+} from './freezeReplace';
 
 const ok = (): CommandResult => ({ ok: true, message: null });
 const no = (message = 'no'): CommandResult => ({ ok: false, message });
@@ -37,6 +42,10 @@ function io(over: Partial<FreezeReplaceIo> = {}): FreezeReplaceIo & { calls: Com
 }
 
 describe('replaceFrozenOnMobile', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('hands the featured and audio tile to the replacement before swapping', async () => {
     const bridge = io();
     const done = await replaceFrozenOnMobile(bridge, {
@@ -109,6 +118,88 @@ describe('replaceFrozenOnMobile', () => {
     expect(calls).toEqual([{ type: 'feature', tile: 5 }]);
     expect(bridge.assignSource).toHaveBeenCalledWith(0, null);
     expect(bridge.assignSource).not.toHaveBeenCalledWith(5, null);
+  });
+
+  it('waits for a post-handoff snapshot that arrives after the feature command', async () => {
+    let snap = { featured: 0, audioTile: 0, directorOn: true, order: [0, 1, 2, 3] };
+    const calls: Command[] = [];
+    const bridge = io({
+      command: vi.fn(async (cmd: Command) => {
+        calls.push(cmd);
+        if (cmd.type === 'feature') {
+          setTimeout(() => {
+            snap = { featured: 5, audioTile: 5, directorOn: true, order: [5, 1, 2, 3] };
+          }, 80);
+        }
+        if (cmd.type === 'swap_slot') return no('Already on screen');
+        return ok();
+      }),
+      getSnap: () => snap,
+    });
+    const done = await replaceFrozenOnMobile(bridge, {
+      frozenTile: 0,
+      pick: { gameId: 'g5', tile: null, score: 90 },
+      featured: 0,
+      audioTile: 0,
+      directorOn: true,
+      order: [0, 1, 2, 3],
+    });
+    expect(done).toBe(true);
+    expect(calls).toEqual([{ type: 'feature', tile: 5 }]);
+    expect(bridge.assignSource).toHaveBeenCalledWith(0, null);
+    expect(bridge.assignSource).not.toHaveBeenCalledWith(5, null);
+  });
+
+  it('does not swap when the hand-off wait times out, and closes the opened stream', async () => {
+    vi.useFakeTimers();
+    const calls: Command[] = [];
+    const bridge = io({
+      command: vi.fn(async (cmd: Command) => {
+        calls.push(cmd);
+        return ok();
+      }),
+      getSnap: () => ({ featured: 0, audioTile: 0, directorOn: true, order: [0, 1, 2, 3] }),
+    });
+    const pending = replaceFrozenOnMobile(bridge, {
+      frozenTile: 0,
+      pick: { gameId: 'g5', tile: null, score: 90 },
+      featured: 0,
+      audioTile: 0,
+      directorOn: true,
+      order: [0, 1, 2, 3],
+    });
+    await vi.advanceTimersByTimeAsync(FREEZE_HANDOFF_WAIT_MS + 100);
+    const done = await pending;
+    expect(done).toBe(false);
+    expect(calls).toEqual([{ type: 'feature', tile: 5 }]);
+    expect(calls.some((cmd) => cmd.type === 'swap_slot')).toBe(false);
+    expect(bridge.assignSource).toHaveBeenCalledWith(5, null);
+    expect(bridge.assignSource).not.toHaveBeenCalledWith(0, null);
+  });
+
+  it('does not treat an off-screen featured replacement as landed', async () => {
+    let snap = { featured: 0, audioTile: 0, directorOn: true, order: [0, 1, 2, 3] };
+    const bridge = io({
+      command: vi.fn(async (cmd: Command) => {
+        if (cmd.type === 'feature') snap = { ...snap, featured: cmd.tile, audioTile: cmd.tile };
+        if (cmd.type === 'swap_slot' || cmd.type === 'trade_slots') return no('held');
+        return ok();
+      }),
+      getSnap: () => snap,
+    });
+    const done = await replaceFrozenOnMobile(bridge, {
+      frozenTile: 0,
+      pick: { gameId: 'g5', tile: null, score: 90 },
+      featured: 0,
+      audioTile: 0,
+      directorOn: true,
+      order: [0, 1, 2, 3],
+    });
+    expect(done).toBe(false);
+    expect(snap.featured).toBe(5);
+    expect(snap.order).not.toContain(5);
+    expect(bridge.assignSource).toHaveBeenCalledWith(5, null);
+    expect(bridge.assignSource).not.toHaveBeenCalledWith(0, null);
   });
 
   it('closes a stream opened for the switch when the swap fails', async () => {

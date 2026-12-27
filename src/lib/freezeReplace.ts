@@ -36,16 +36,19 @@ async function closeTile(io: FreezeReplaceIo, tile: number | null): Promise<void
   }
 }
 
-/** Keep a stream that the hand-off already put on the wall or made the program. */
-function openedStillHeld(io: FreezeReplaceIo, tile: number | null): boolean {
+/** A replacement has landed only when it is actually on the wall. */
+function onWall(io: FreezeReplaceIo, tile: number | null): boolean {
   if (tile == null) return false;
-  const snap = io.getSnap?.() ?? null;
-  if (!snap) return false;
-  return snap.order.includes(tile) || snap.featured === tile || snap.audioTile === tile;
+  return (io.getSnap?.()?.order ?? []).includes(tile);
+}
+
+function landedWithoutFrozen(io: FreezeReplaceIo, frozenTile: number, incoming: number): boolean {
+  const order = io.getSnap?.()?.order ?? [];
+  return order.includes(incoming) && !order.includes(frozenTile);
 }
 
 async function closeOpenedIfIdle(io: FreezeReplaceIo, tile: number | null): Promise<void> {
-  if (openedStillHeld(io, tile)) return;
+  if (onWall(io, tile)) return;
   await closeTile(io, tile);
 }
 
@@ -140,9 +143,16 @@ export async function replaceFrozenOnMobile(
     }
     // `slots::step` can promote the replacement before React sees the snapshot. Wait until the
     // frozen tile is free, then decide from that fresh wall order.
-    if (neededHandoff) await waitUntilFree(io, args.frozenTile);
+    if (neededHandoff && !(await waitUntilFree(io, args.frozenTile))) {
+      if (landedWithoutFrozen(io, args.frozenTile, incoming)) {
+        await io.assignSource(args.frozenTile, null);
+        return true;
+      }
+      await closeOpenedIfIdle(io, opened);
+      return false;
+    }
     if (!(await moveOntoWall(io, args.frozenTile, incoming))) {
-      if (openedStillHeld(io, incoming)) {
+      if (landedWithoutFrozen(io, args.frozenTile, incoming)) {
         await io.assignSource(args.frozenTile, null);
         return true;
       }
