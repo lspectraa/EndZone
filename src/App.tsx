@@ -66,6 +66,7 @@ import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
 import { usePlaybackLife } from './lib/usePlaybackLife';
 import { fallbackFailedStream, STREAM_FALLBACK_TEXT } from './lib/streamFallback';
+import { replaceFrozenOnDesktop } from './lib/freezeReplace';
 import { pickFreezeReplacement } from './lib/freezeSwitch';
 import { usePrefersReducedMotion } from './lib/useReducedMotion';
 import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapshot } from './types';
@@ -877,30 +878,34 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       freezeBusy.current = true;
       if (frozen?.gameId) freezeCool.current.set(frozen.gameId, Date.now());
       try {
-        if (pick.tile != null) {
-          const incoming = snap.tiles.find((t) => t.index === pick.tile);
-          const nextId = incoming?.source?.id;
-          if (!nextId) {
-            freezeCool.current.set(pick.gameId, Date.now());
-            return;
-          }
-          // Put the replacement on the frozen slot. Leave the featured or pinned game alone.
-          await bridge.assignSource(pick.tile, null);
-          await bridge.assignSource(tile, nextId);
-          await send({ type: 'map_tile', tile, game_id: pick.gameId });
-          toast('Switched away from a frozen stream');
-        } else {
-          const opened = await openGame(pick.gameId, tile, true);
-          if (opened != null) toast('Switched away from a frozen stream');
-          else freezeCool.current.set(pick.gameId, Date.now());
-        }
+        const incoming = pick.tile != null ? snap.tiles.find((t) => t.index === pick.tile) : undefined;
+        const ok = await replaceFrozenOnDesktop(
+          {
+            command: async (cmd) => {
+              const result = await bridge.command(cmd);
+              if (!result.ok && result.message) toast(result.message);
+              return result;
+            },
+            assignSource: (at, sourceId) => bridge.assignSource(at, sourceId),
+            open: (gameId) => opener.open(gameId),
+            listSources: () => bridge.listSources(),
+          },
+          {
+            frozenTile: tile,
+            frozenSourceId: frozen?.source?.id ?? null,
+            pick,
+            incomingSourceId: incoming?.source?.id ?? null,
+          },
+        );
+        if (ok) toast('Switched away from a frozen stream');
+        else freezeCool.current.set(pick.gameId, Date.now());
       } catch {
         freezeCool.current.set(pick.gameId, Date.now());
       } finally {
         freezeBusy.current = false;
       }
     },
-    [bridge, openGame, send, toast],
+    [bridge, opener, toast],
   );
   const openSwap = useCallback((tile: number, anchor: DOMRect | null, liveOnly: boolean) => {
     setMenu(null);

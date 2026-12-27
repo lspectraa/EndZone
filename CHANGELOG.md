@@ -4,6 +4,7 @@ All notable changes to EndZone. Dates are UTC.
 
 ## [Unreleased] — Stream fallback, phone Live buttons, and live-edge resume (2026-12-26)
 
+- **A stream frozen for more than 5 seconds switches to another live game.** The frozen slot is replaced in place, including when that tile is the featured or audio game. A failed replacement is cooled down, and a stream opened for the switch is closed if it does not land (ez-045).
 - **A final closes after 1:00** unless you keep watching. The countdown, Keep watching copy and tests use that one-minute default (ez-049).
 - **Auto layout stays on 1 + n while the pinned game is live,** on the desktop and the phone. If that game is on a commercial, halftime, intermission, delay or final, Auto uses its usual shape, then returns to 1 + n when the game is back. Halftime still counts as a break when commercial detection is off. A layout you picked by hand stays as you set it (ez-050).
 - **A stuck scorebug resets after more than five minutes of commercial,** unless the game is on an intermission, halftime, delay or other period break. The same Reset scorebug action also runs when a live picture has been watched for a full five minutes with fewer than five successful clock reads. The commercial timer and the clock-read span clear on reset, a game or source switch, or a break. The clock-read reset waits when no text engine is reading the picture, or when frame capture stalls (ez-046).
