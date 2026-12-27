@@ -243,7 +243,8 @@ the caps are constants in `src/lib/liveConfig.ts`.
 | Question | Shipped default |
 |---|---|
 | When does each part of the day start? | Morning 06:00, afternoon 12:00, evening 17:00, late night 21:00 to 06:00, local time |
-| How many games in each list? | 6 on desktop, 4 on the phone |
+| How many games in each list? | 8 on desktop and on the phone (ez-052) |
+| Do NFL games lead other leagues? | Yes. Inside each Recommended today list, NFL games come first; each league group keeps the core's order (ez-052) |
 | Where does the section go? | After Your teams, before All games |
 | Show games that just ended? | No. The lists are what to watch now and later; finals are in All games |
 | Repeat the game at the top of Live under On now? | Yes, so the list is the full order |
@@ -314,9 +315,9 @@ and the words are in `FOLLOW_TEXT` there.
 | What does the page do then? | It goes to the multiview at once, even if nothing on the list has started |
 | Do the page's chips count? | Sport and conference do: what the row shows is what is followed, and the name says so ("On now · NHL"). The multiview's own picker always covers every sport |
 | Which games are on the list? | On now: the row as shown, so it moves with the ranking. A later part of the day: its row, plus its games that have started, because the page moves those to On now |
-| How many tiles does it fill? | As many as the row has games: 6 on desktop, 4 on the phone, and never past the picked layout. A game that starts while the list is followed may use any other free tile |
-| Which games go first? | The top-game order (ez-019) |
-| What if every tile is in use when a game starts? | It takes the tile of the lowest-ranked game the list opened, if it ranks above it. Otherwise it waits for a free tile. A change of rank alone never closes a game |
+| How many tiles does it fill? | As many as the row has games: 8 on desktop and on the phone, and never past the picked layout. A game that starts while the list is followed may use any other free tile |
+| Which games go first? | NFL games, then the top-game order (ez-019, ez-052) |
+| What if every tile is in use when a game starts? | It takes the tile of the lowest-ranked game the list opened, if it ranks above it (NFL first, then the top-game order). Otherwise it waits for a free tile. A change of rank alone never closes a game |
 | Which tiles are never taken? | Ones the user opened, pinned or kept, the main game, the one being heard, and finals |
 | What about ended games? | The usual one-minute countdown, or Keep watching. The next game on the list gets the tile after it closes |
 | The user closes a list game | It stays closed until another list is picked. The next game on the list may use the tile |

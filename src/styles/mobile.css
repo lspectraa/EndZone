@@ -1261,6 +1261,13 @@ button.m-mvbar-o::after {
 .m-tile.is-final:not(.r-main) .m-surface {
   filter: saturate(0.6) brightness(0.6);
 }
+/* A pinned game stays at full picture through a commercial. Other commercials dim the
+   picture so live games stand out. The lower-third, scorebug and tile controls sit
+   above the picture and keep their own contrast (ez-051). */
+.m-tile.is-break:not(.is-pinned) .m-surface,
+.m-tile.is-break:not(.is-pinned) .m-embed {
+  filter: brightness(0.52) saturate(0.7);
+}
 .m-tile.is-error .m-surface {
   filter: grayscale(1) brightness(0.2);
 }

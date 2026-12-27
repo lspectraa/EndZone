@@ -115,6 +115,11 @@ export function isFootball(sport: GameView['sport']): boolean {
   return sport == null || sport === 'college_football' || sport === 'pro_football';
 }
 
+/** NFL. A snapshot with no sport is college football, so it is not NFL. */
+export function isNfl(sport: GameView['sport']): boolean {
+  return sport === 'pro_football';
+}
+
 /** A football kickoff more than seven days from now stays off the home board. */
 function footballWithinWeek(game: GameView, now: number): boolean {
   if (!isFootball(game.sport) || game.startsAt == null) return true;

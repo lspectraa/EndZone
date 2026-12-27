@@ -338,8 +338,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   Live, so the shell's pre-start check (ez-035) covers both. `useFitNames` makes long names smaller on
   the phone.
 - **Recommended today (ez-021).** `dayLists` (`src/lib/dayLists.ts`) splits today's board into On now
-  (every live status) and the later parts of the day by local start time. It only groups; the order
-  inside each part is `topRank`. Hours, titles and caps are in `src/lib/liveConfig.ts`. The day ends
+  (every live status) and the later parts of the day by local start time. Inside each part the
+  core's `topRank` order stands, with NFL games ahead of every other league (ez-052). Hours, titles
+  and caps are in `src/lib/liveConfig.ts`. The day ends
   at 06:00 local, as the core's midnight carry-over does. Finals, postponed games and `offBoard`
   games are left out, and an empty part is hidden. With no start time, a game is under Time TBD,
   except football: its board is a week, so the game may be on another day and is not listed.
@@ -423,7 +424,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and phone, and the multiview has its own picker (the control bar's List button and `L`; Controls on
   the phone). The rules are pure functions in `src/lib/followList.ts`: `refreshList` keeps the list's
   games and which tiles are the list's own, and `nextMove` picks the next game to open or the tile to
-  give up. `src/lib/useFollowList.ts` runs them on each snapshot, one search at a time, for `App` and
+  give up, NFL first and then the top-game order (ez-052). `src/lib/useFollowList.ts` runs them on each snapshot, one search at a time, for `App` and
   `MobileApp`. It opens streams with the same `gameOpener` as Watch and frees a tile with
   `assignSource(tile, null)`, so a saved stream is never deleted. It only ever frees a tile it filled.
   Like Add at game start it never features a tile, moves the audio or changes the layout. The followed

@@ -173,7 +173,64 @@ describe('dayLists', () => {
       'college_football',
     ];
     const games = sports.map((sport, i) => soon(sport, at(19), { sport, topRank: i + 1 }));
-    expect(ids(games, NOON, 7)).toEqual([['evening', sports]]);
+    expect(ids(games, NOON, 7)).toEqual([
+      [
+        'evening',
+        [
+          'pro_football',
+          'soccer',
+          'hockey',
+          'baseball',
+          'college_basketball',
+          'basketball',
+          'college_football',
+        ],
+      ],
+    ]);
+  });
+
+  it('puts NFL games ahead of other leagues and keeps each group’s order', () => {
+    const games = [
+      soon('nba', at(19), { sport: 'basketball', topRank: 1 }),
+      soon('nfl-b', at(19), { sport: 'pro_football', topRank: 3 }),
+      soon('cfb', at(19), { sport: 'college_football', topRank: 2 }),
+      soon('nfl-a', at(19), { sport: 'pro_football', topRank: 4 }),
+      soon('nhl', at(19), { sport: 'hockey', topRank: 5 }),
+    ];
+    expect(ids(games)).toEqual([['evening', ['nfl-b', 'nfl-a', 'nba', 'cfb', 'nhl']]]);
+  });
+
+  it('keeps a starred team’s place among games of the same league group', () => {
+    const games = [
+      soon('nba-star', at(19), { sport: 'basketball', topRank: 1 }),
+      soon('nfl-plain', at(19), { sport: 'pro_football', topRank: 4 }),
+      soon('nba-plain', at(19), { sport: 'basketball', topRank: 2 }),
+      soon('nfl-star', at(19), { sport: 'pro_football', topRank: 3 }),
+    ];
+    expect(ids(games)).toEqual([['evening', ['nfl-star', 'nfl-plain', 'nba-star', 'nba-plain']]]);
+  });
+
+  it('trims more than 8 candidates to 8, with NFL filling the list first', () => {
+    const nfl = Array.from({ length: 5 }, (_, i) =>
+      soon(`nfl${i}`, at(19), { sport: 'pro_football', topRank: 10 + i }),
+    );
+    const other = Array.from({ length: 6 }, (_, i) =>
+      soon(`nba${i}`, at(19), { sport: 'basketball', topRank: i + 1 }),
+    );
+    const [evening] = dayLists([...other, ...nfl], NOON, 8);
+    expect(evening!.games.map((g) => g.id)).toEqual([
+      'nfl0',
+      'nfl1',
+      'nfl2',
+      'nfl3',
+      'nfl4',
+      'nba0',
+      'nba1',
+      'nba2',
+    ]);
+    expect(evening!.games).toHaveLength(8);
+    expect(evening!.total).toBe(11);
+    expect(dayListCount(evening!)).toBe('8 of 11 games');
   });
 
   it('moves a game along as the day goes on, one list at a time', () => {

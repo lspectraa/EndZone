@@ -144,6 +144,16 @@ describe('Recommended today on the desktop Live page', () => {
     ]);
   });
 
+  it('puts NFL games ahead of other leagues', () => {
+    render(
+      page([
+        soon('nba', at(19), { topRank: 1, sport: 'basketball' }),
+        soon('nfl', at(19), { topRank: 2, sport: 'pro_football' }),
+      ]),
+    );
+    expect(shown()).toEqual([['This evening 2 games', ['nfl', 'nba']]]);
+  });
+
   it('a starred team’s game keeps the place the core gave it', () => {
     const favorites = [{ id: 'six-a', name: 'six away', abbr: 'AWY', sport: 'college_football' }];
     const games = (mine: number) => [

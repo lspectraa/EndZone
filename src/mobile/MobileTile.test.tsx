@@ -221,6 +221,16 @@ describe('MobileTile', () => {
     expect(onItsBack).toHaveBeenCalledWith(1);
   });
 
+  it('marks a commercial tile so the picture can dim, and a pinned one stays marked pinned', () => {
+    const brk = { ...liveBrk, state: 'break' as const, muted: true, since: 0 };
+    const { rerender } = render(<MobileTile {...props(tile(0, 'g1', { brk }))} />);
+    const el = document.querySelector('.m-tile')!;
+    expect(el).toHaveClass('is-break');
+    expect(el).not.toHaveClass('is-pinned');
+    rerender(<MobileTile {...props(tile(0, 'g1', { brk }), { pinned: true })} />);
+    expect(document.querySelector('.m-tile')).toHaveClass('is-break', 'is-pinned');
+  });
+
   it('the break band keeps It’s back and has no Listen button', () => {
     const brk = { ...liveBrk, state: 'break' as const, muted: true, since: 0 };
     render(
