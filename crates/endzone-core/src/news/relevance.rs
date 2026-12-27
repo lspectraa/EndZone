@@ -128,6 +128,72 @@ impl TeamDirectory {
     }
 }
 
+/// Which of today's games a clip title is about (ez-060). Same team-name rules as a
+/// headline: a one-word name of three letters or fewer must appear in the same case, a
+/// nickname two teams share is not enough on its own, and MMA fighter surnames are not
+/// used. A fight card can still match its event name ("UFC 336"), never a lone "UFC".
+pub fn game_for_title(title: &str, games: &[Game], now: Millis) -> Option<String> {
+    let mut item = clip_item(title, now);
+    annotate(&mut item, games, &[], now);
+    // Only a confident team may name the game: a common-word abbreviation ("MORE") or a
+    // nickname two teams share is not enough (ez-012, ez-060).
+    games
+        .iter()
+        .find_map(|g| {
+            if !in_window(g, now) {
+                return None;
+            }
+            let hit = item
+                .teams_confident
+                .iter()
+                .any(|id| id == &g.home.id || id == &g.away.id);
+            hit.then(|| g.id.clone())
+        })
+        .or_else(|| card_for_title(title, games, now))
+}
+
+fn clip_item(title: &str, now: Millis) -> NewsItem {
+    NewsItem {
+        id: String::new(),
+        feed_id: String::new(),
+        source: String::new(),
+        builtin: false,
+        headline: title.to_string(),
+        teaser: None,
+        author: None,
+        categories: Vec::new(),
+        via: None,
+        at: now,
+        at_from_feed: false,
+        first_seen: now,
+        url: None,
+        image: None,
+        sport: None,
+        teams: Vec::new(),
+        teams_confident: Vec::new(),
+        game_id: None,
+        also_in: Vec::new(),
+        guid: None,
+        dup_of: None,
+    }
+}
+
+/// A fight card named by its event title. Fighter surnames stay out, as they do for news.
+fn card_for_title(title: &str, games: &[Game], now: Millis) -> Option<String> {
+    let lower = words(title);
+    games.iter().find_map(|g| {
+        if g.sport != crate::model::Sport::Mma || !in_window(g, now) {
+            return None;
+        }
+        let card = g.fight_card.as_ref()?;
+        let names = [card.short_name.as_str(), card.name.as_str()];
+        names.iter().find_map(|name| {
+            let phrase = words(name);
+            (phrase.len() >= 2 && contains_phrase(&lower, &phrase)).then(|| g.id.clone())
+        })
+    })
+}
+
 /// Mark which teams a story is about, which of them are confident, and the game it links to.
 pub fn annotate(item: &mut NewsItem, games: &[Game], favourites: &[Team], now: Millis) {
     Matcher::new(games, favourites, &TeamDirectory::new()).annotate(item, now);
@@ -1357,5 +1423,46 @@ mod tests {
         );
         run(&mut item, &games, &dir);
         assert!(item.teams_confident.is_empty());
+    }
+
+    #[test]
+    fn a_clip_title_links_to_todays_game() {
+        let mut g = game("g1");
+        g.starts_at = Some(0);
+        assert_eq!(
+            game_for_title("Coldwater Tech highlights", &[g.clone()], 1_000).as_deref(),
+            Some("g1")
+        );
+        assert_eq!(
+            game_for_title("CWT wins it late", &[g.clone()], 1_000).as_deref(),
+            Some("g1")
+        );
+        assert!(game_for_title("cwt wins it late", &[g.clone()], 1_000).is_none());
+        assert!(game_for_title("Highlights of the week", &[g], 1_000).is_none());
+    }
+
+    #[test]
+    fn a_clip_does_not_link_on_a_short_ambiguous_token() {
+        let mut morehead = game("more");
+        morehead.home = team("MORE", "Morehead State");
+        morehead.away = team("IWS", "Ironwood State");
+        morehead.starts_at = Some(0);
+        assert!(game_for_title("more highlights from Saturday", &[morehead], 1_000).is_none());
+    }
+
+    #[test]
+    fn a_fight_card_links_by_event_name_not_a_surname() {
+        let mut card =
+            crate::model::test_support::card_game("card", crate::fight::test_support::six_bouts());
+        card.status = GameStatus::InProgress;
+        card.starts_at = Some(0);
+        card.away.name = "Brendan Allen".into();
+        card.away.short_name = "Allen".into();
+        assert_eq!(
+            game_for_title("UFC 900 recap", &[card.clone()], 1_000).as_deref(),
+            Some("card")
+        );
+        assert!(game_for_title("UFC highlights", &[card.clone()], 1_000).is_none());
+        assert!(game_for_title("Allen throws four touchdowns", &[card], 1_000).is_none());
     }
 }

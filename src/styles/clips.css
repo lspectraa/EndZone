@@ -71,6 +71,35 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.clip-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.clip-filters button {
+  font: 800 13px/1.2 var(--f-ui);
+  letter-spacing: 0.03em;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line-2);
+  padding: 6px 12px;
+}
+.clip-filters button[aria-pressed='true'] {
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.clip-filters button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surf-2);
+  border-color: var(--ink);
+}
+.clip-filters button[aria-pressed='true']:hover:not(:disabled) {
+  color: var(--amber-ink);
+  background: var(--amber-2);
+  border-color: var(--amber-2);
+}
 .clip-note {
   display: flex;
   flex-wrap: wrap;

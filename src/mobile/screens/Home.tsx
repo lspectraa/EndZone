@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { LiveSearch } from '../../components/live/LiveSearch';
 import type { Bridge } from '../../bridge';
 import { Backdrop } from '../../components/Backdrop';
 import { statusWord } from '../../components/live/bits';
@@ -22,6 +23,9 @@ import { gameName, matchup, wpPercents } from '../../lib/format';
 import { DAY_LIST_CAP, HERO_KICKERS } from '../../lib/liveConfig';
 import {
   confChips,
+  isFavoriteGame,
+  LIVE_SEARCH,
+  searchGames,
   slate,
   statusCounts,
   statusOf,
@@ -180,7 +184,12 @@ export function Home({
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
   const fg = gameFor(snap, ft);
-  const hero = topEvent(snap);
+  const [query, setQuery] = useState('');
+  const searching = query.trim().length > 0;
+  // Search narrows the hero too: a featured stream that does not match stays off the card (ez-062).
+  const hero = topEvent(
+    searching ? { ...snap, games: searchGames(snap.games, query), tiles: [] } : snap,
+  );
   const ds = suppressNotice ? null : snap.dataStatus;
   // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
   const [view, setView] = useState(() => loadLiveView('cards', PHONE_VIEW_DEFAULTS));
@@ -205,7 +214,8 @@ export function Home({
   const tabs = visibleTabs(snap.games, now);
   const sport = tabs.includes(view.sport) ? view.sport : 'all';
   const active: LiveFilters = { sport, status: view.status, conf: view.conf };
-  const base = slate(snap.games, active, favorites, now);
+  const board = slate(snap.games, active, favorites, now);
+  const base = searchGames(board, query);
   const sportBoard = slate(snap.games, { ...active, conf: 'all', status: 'all' }, favorites, now);
   // The status list is All games' own (its rail). The sport and the conference apply to both views.
   const listed = withStatus(base, active.status);
@@ -215,7 +225,7 @@ export function Home({
     mode: snap.mode,
     sources: settings.clipSources,
   });
-  const narrowed = active.sport !== 'all' || active.conf !== 'all';
+  const narrowed = active.sport !== 'all' || active.conf !== 'all' || searching;
   const rows = channelRows(channels, base, 'all', narrowed, pinned, pinnedOnly);
   const filtered = narrowed || active.status !== 'all';
   const writeView = (next: typeof view) => {
@@ -223,7 +233,10 @@ export function Home({
     saveLiveView(next);
   };
   const onChange = (next: LiveFilters) => writeView({ ...view, ...next });
-  const onClear = () => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' });
+  const onClear = () => {
+    setQuery('');
+    writeView({ ...view, sport: 'all', status: 'all', conf: 'all' });
+  };
   // A pick that went on screen (or stopped being in play) leaves the selection.
   const chosen = snap.games.filter((g) => picked.includes(g.id) && selectable(g, { snap, shown }));
   // No more picks than free screens: a later pick would replace an earlier one (2026-12-12 E3).
@@ -282,6 +295,7 @@ export function Home({
         ) : (
           <SportRail tabs={tabs} filters={active} onChange={onChange} onFilters={() => setFiltering(true)} />
         )}
+        <LiveSearch query={query} onQuery={setQuery} className="m-live-search" />
       </PageChrome>
       {ds && (
         <div className={`m-status ${ds.severity}`} role="status">
@@ -340,16 +354,24 @@ export function Home({
           {base.length === 0 && (
             <div className="m-lnote">
               <p>
-                {narrowed ? 'No games match these filters.' : 'Nothing is on in the data feed right now.'}
+                {searching
+                  ? LIVE_SEARCH.empty
+                  : narrowed
+                    ? 'No games match these filters.'
+                    : 'Nothing is on in the data feed right now.'}
               </p>
               {narrowed && (
                 <button type="button" className="m-btn sm" onClick={onClear}>
-                  Clear filters
+                  {searching && active.sport === 'all' && active.conf === 'all'
+                    ? LIVE_SEARCH.clear
+                    : 'Clear filters'}
                 </button>
               )}
             </div>
           )}
-          <PhoneYourTeams games={snap.games} c={ctx} />
+          {(!searching || searchGames(snap.games, query).some((g) => isFavoriteGame(g, favorites))) && (
+            <PhoneYourTeams games={searchGames(snap.games, query)} c={ctx} />
+          )}
           {settings.newsOnLive && (
             <HeadlineRows
               cards={snap.news}
@@ -378,6 +400,8 @@ export function Home({
             now={now}
             onPlay={(id) => onPlayClip?.(id)}
             onSettings={() => onClipSettings?.()}
+            favorites={favorites}
+            wallIds={playing.flatMap((t) => (t.gameId ? [t.gameId] : []))}
           />
           {snap.scores.length > 0 && (
             <div className="m-lqueue">

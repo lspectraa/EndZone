@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import type { Bridge } from '../../bridge';
 import { FillNewsThumb, NewsThumb } from '../../components/news/NewsThumb';
 import { BACK, useBackLayer } from '../../lib/backStack';
+import { clipFilterEmpty, filterClips, type ClipFilter } from '../../lib/clipFilters';
 import { CLIP_TEXT, type ClipStrip } from '../../lib/clips';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { sportLabel } from '../../lib/format';
@@ -39,7 +40,7 @@ import {
   type PhoneNewsFilters,
 } from '../lib/news';
 import { Sheet } from '../parts';
-import { ClipCard, PhoneClips } from './LiveBoard';
+import { ClipCard, PhoneClipFilters, PhoneClips } from './LiveBoard';
 import { NewsRail } from './NewsRail';
 
 const TABS = Object.keys(SPORT_TAB_LABELS) as SportTab[];
@@ -59,6 +60,7 @@ export function News({
   favorites = [],
   clips = [],
   strip = 'hidden',
+  wallIds = [],
   filters: controlled,
   onFilters,
   onOpen,
@@ -76,6 +78,8 @@ export function News({
   feeds?: NewsFeedPref[];
   favorites?: FavoriteTeam[];
   clips?: readonly Clip[];
+  /** Game ids currently open on the multiview wall. */
+  wallIds?: readonly string[];
   /** What the clips section shows (`clipStrip`). `hidden`: no channel is on, so there is no list. */
   strip?: ClipStrip;
   filters?: PhoneNewsFilters;
@@ -230,6 +234,8 @@ export function News({
           clips={clips}
           games={games}
           now={now}
+          favorites={favorites}
+          wallIds={wallIds}
           onPlay={(id) => onPlayClip?.(id)}
           onSettings={() => onClipSettings?.()}
         />
@@ -289,6 +295,8 @@ export function News({
               clips={clips}
               games={games}
               now={now}
+              favorites={favorites}
+              wallIds={wallIds}
               onPlay={(id) => onPlayClip?.(id)}
               onAll={() => setFilters({ list: 'clips' })}
               onSettings={() => onClipSettings?.()}
@@ -353,6 +361,8 @@ function ClipList({
   clips,
   games,
   now,
+  favorites,
+  wallIds,
   onPlay,
   onSettings,
 }: {
@@ -360,9 +370,12 @@ function ClipList({
   clips: readonly Clip[];
   games: readonly GameView[];
   now: number;
+  favorites: readonly FavoriteTeam[];
+  wallIds: readonly string[];
   onPlay: (id: string) => void;
   onSettings: () => void;
 }) {
+  const [filter, setFilter] = useState<ClipFilter>('all');
   if (strip !== 'list')
     return (
       <PhoneClips
@@ -370,32 +383,40 @@ function ClipList({
         clips={clips}
         games={games}
         now={now}
+        favorites={favorites}
+        wallIds={wallIds}
         onPlay={onPlay}
         onSettings={onSettings}
       />
     );
-  const looks = rowLooks(clips.map((clip) => clip.id));
+  const shown = filterClips(clips, filter, games, favorites, new Set(wallIds));
+  const looks = rowLooks(shown.map((clip) => clip.id));
   return (
     <section className="m-lsec" aria-labelledby="m-cliplist-h">
       <SectionHead
         id="m-cliplist-h"
         title={CLIP_TEXT.title}
         note={CLIP_TEXT.phoneNote}
-        count={`${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}`}
+        count={`${shown.length} ${shown.length === 1 ? 'clip' : 'clips'}`}
       />
-      <ul className="m-clipgrid">
-        {clips.map((clip, i) => (
-          <ClipCard
-            key={clip.id}
-            clip={clip}
-            games={games}
-            now={now}
-            look={looks[i]}
-            width={PHONE_CLIP.grid}
-            onPlay={onPlay}
-          />
-        ))}
-      </ul>
+      <PhoneClipFilters filter={filter} onFilter={setFilter} />
+      {shown.length === 0 ? (
+        <p className="m-empty">{clipFilterEmpty(filter)}</p>
+      ) : (
+        <ul className="m-clipgrid">
+          {shown.map((clip, i) => (
+            <ClipCard
+              key={clip.id}
+              clip={clip}
+              games={games}
+              now={now}
+              look={looks[i]}
+              width={PHONE_CLIP.grid}
+              onPlay={onPlay}
+            />
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

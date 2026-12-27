@@ -21,6 +21,7 @@ export const KEY = {
   keep: 'K',
   sources: 'S',
   news: 'J',
+  search: '/',
   close: 'Escape',
 } as const;
 

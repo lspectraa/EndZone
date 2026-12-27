@@ -65,6 +65,7 @@ const GROUPS: [string, Row[]][] = [
       [['P'], 'Pop out the audio tile', true],
       [['F'], 'Game fullscreen (hides the chrome)', true],
       [['J'], 'News', true],
+      [['/'], 'Search games on Live', true],
       [['?'], 'This sheet', true],
     ],
   ],

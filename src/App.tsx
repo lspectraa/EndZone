@@ -1099,7 +1099,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // G next layout, Esc goes back (backStack: menus, unpin, pages) · M mute all, − / + volume, V hear this tile
   // (only while the director is off; otherwise the audio follows the director) ·
   // H controls, Esc tucks a focused Controls tab (fullscreen exit, when that mode exists,
-  // runs first), / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
+  // runs first), , . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, / search, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (panel || sheet || liveSheet || clip || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey)

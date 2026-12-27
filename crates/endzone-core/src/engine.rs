@@ -128,6 +128,9 @@ pub struct GameView {
     /// is the round, not how it went. Absent for an ordinary game ([`championship::label`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub champ_label: Option<String>,
+    /// The board's event headline ("Rose Bowl"), when it sent one. Live search reads it (ez-062).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// Place in the top-game order, 1 first. Absent for a game with no place: postponed, over
     /// for an hour, or not a candidate. ADR-017: a place, not a score, because the UI only needs
     /// the order. See docs/adrs/017-top-game-ranking.md.
@@ -2298,6 +2301,7 @@ impl Engine {
                             .collect()
                     },
                     league: g.league.clone(),
+                    note: g.note.clone(),
                     top_rank: None,
                     off_board: self.slate.off_board(&g.id),
                 }
@@ -2440,7 +2444,13 @@ impl Engine {
             news: self.news.iter().cloned().collect(),
             news_rev: self.news_rev,
             detail_rev: self.detail_rev,
-            clips: self.clips.iter().cloned().collect(),
+            clips: {
+                // Titles meet today's board here: clip polls run without the slate (ez-060).
+                let mut clips: Vec<Clip> = self.clips.iter().cloned().collect();
+                let board: Vec<Game> = self.slate.games().cloned().collect();
+                crate::media::link_clip_games(&mut clips, &board, now);
+                clips
+            },
             data_status: None,
             slots: None,
             auto_style: AutoStyle::default(),

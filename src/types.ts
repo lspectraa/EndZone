@@ -136,6 +136,8 @@ export interface GameView {
   teamStats?: [string, string, string][];
   /** The league's short name the feed sent with the board (ESPN). Absent when it sent none. */
   league?: string | null;
+  /** The board's event headline ("Rose Bowl"), when it sent one. Live search reads it. */
+  note?: string | null;
   /**
    * The championship tag on the thumbnail, at most 16 characters: "FINALS - GM 7", "TITLE BOUT" (core
    * `championship.rs`). Absent for an ordinary game and on older snapshots.

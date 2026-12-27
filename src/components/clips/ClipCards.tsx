@@ -1,5 +1,13 @@
-import type { KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
+import {
+  CLIP_FILTER_EMPTY,
+  CLIP_FILTERS,
+  filterClips,
+  gameOfClip,
+  type ClipFilter,
+} from '../../lib/clipFilters';
 import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
+import type { FavoriteTeam } from '../../lib/favorites';
 import { rowLooks } from '../../lib/thumb/looks';
 import { DESK_ART } from '../../lib/thumb/sizes';
 import type { Clip, GameView } from '../../types';
@@ -67,6 +75,8 @@ export function ClipCards({
   now,
   onPlay,
   onSettings,
+  favorites = [],
+  wallIds = [],
 }: {
   strip: ClipStrip;
   clips: readonly Clip[];
@@ -75,7 +85,11 @@ export function ClipCards({
   onPlay: (id: string) => void;
   /** Settings › News & clips. */
   onSettings: () => void;
+  favorites?: readonly FavoriteTeam[];
+  /** Game ids currently open on the multiview wall. */
+  wallIds?: readonly string[];
 }) {
+  const [filter, setFilter] = useState<ClipFilter>('all');
   if (strip === 'hidden') return null;
   if (strip !== 'list') {
     return (
@@ -87,20 +101,40 @@ export function ClipCards({
       </div>
     );
   }
-  const looks = rowLooks(clips.map((c) => c.id));
+  const wall = new Set(wallIds);
+  const shown = filterClips(clips, filter, games, favorites, wall);
+  const looks = rowLooks(shown.map((c) => c.id));
   return (
-    <CardRow>
-      {clips.map((c, i) => (
-        <ClipCard
-          key={c.id}
-          clip={c}
-          game={games.find((g) => g.id === c.gameId)}
-          col={i}
-          look={looks[i]}
-          now={now}
-          onPlay={onPlay}
-        />
-      ))}
-    </CardRow>
+    <>
+      <div className="clip-filters" role="group" aria-label={CLIP_TEXT.filters}>
+        {CLIP_FILTERS.map((row) => (
+          <button
+            key={row.id}
+            type="button"
+            aria-pressed={filter === row.id}
+            onClick={() => setFilter(row.id)}
+          >
+            {row.label}
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 ? (
+        <p className="card-note">{filter === 'all' ? CLIP_TEXT.filterEmpty : CLIP_FILTER_EMPTY[filter]}</p>
+      ) : (
+        <CardRow>
+          {shown.map((c, i) => (
+            <ClipCard
+              key={c.id}
+              clip={c}
+              game={gameOfClip(c, games)}
+              col={i}
+              look={looks[i]}
+              now={now}
+              onPlay={onPlay}
+            />
+          ))}
+        </CardRow>
+      )}
+    </>
   );
 }

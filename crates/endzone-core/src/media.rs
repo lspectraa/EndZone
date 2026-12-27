@@ -3,8 +3,9 @@
 //! Headlines live in `news`.
 
 use crate::http::{CallKind, Header, HttpRequest};
-use crate::model::{GameId, Millis};
+use crate::model::{Game, GameId, Millis};
 use crate::news::date;
+use crate::news::relevance::game_for_title;
 use crate::secret::Secret;
 use crate::sources::addon::video_id_ok;
 use crate::sources::url::parse_http_url;
@@ -124,9 +125,26 @@ pub fn uploads_playlist_id(channel_id: &str) -> Option<String> {
         .map(|rest| format!("UU{rest}"))
 }
 
+/// Attach each clip to a game on today's board (ez-060). A clip that already names a game
+/// still on the board keeps that id when the title does not match, so the demo slate's
+/// seeded links stay. See `news::relevance::game_for_title`.
+pub fn link_clip_games(clips: &mut [Clip], games: &[Game], now: Millis) {
+    for clip in clips {
+        if clip
+            .game_id
+            .as_ref()
+            .is_some_and(|id| games.iter().any(|g| g.id == *id))
+        {
+            continue;
+        }
+        clip.game_id = game_for_title(&clip.title, games, now);
+    }
+}
+
 /// Parse a video-platform `playlistItems` response into clips (embed + link-out only).
 /// Rows without a usable video id are dropped, so every clip can be embedded. `at` is the
-/// poll time, used when a row has no usable date.
+/// poll time, used when a row has no usable date. `game_id` stays empty until
+/// [`link_clip_games`] sees today's board.
 pub fn parse_playlist_items(body: &str, at: Millis) -> Result<Vec<Clip>, serde_json::Error> {
     let p: PlaylistItems = serde_json::from_str(body)?;
     Ok(p.items
@@ -178,6 +196,17 @@ mod tests {
         let clips = parse_playlist_items(body, 0).unwrap();
         assert_eq!(clips.len(), 1);
         assert_eq!(clips[0].video_id.as_deref(), Some("abcDEF12345"));
+        assert_eq!(clips[0].game_id, None);
+    }
+
+    #[test]
+    fn playlist_clips_link_to_todays_game() {
+        let body = r#"{"items":[{"snippet":{"title":"Coldwater Tech highlights","channelTitle":"Placeholder channel","resourceId":{"videoId":"abcDEF12345"}}}]}"#;
+        let mut clips = parse_playlist_items(body, 0).unwrap();
+        let mut g = crate::model::test_support::game("g1");
+        g.starts_at = Some(0);
+        link_clip_games(&mut clips, &[g], 1_000);
+        assert_eq!(clips[0].game_id.as_deref(), Some("g1"));
     }
 
     const POLLED_AT: Millis = 1_794_679_200_000;
