@@ -65,7 +65,7 @@ import type { PadAction } from './lib/input/gamepad';
 import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
 import { usePlaybackLife } from './lib/usePlaybackLife';
-import { fallbackFailedStream, STREAM_FALLBACK_TEXT } from './lib/streamFallback';
+import { fallbackFailedStream, gameFindQuery, pruneFailedSlate, STREAM_FALLBACK_TEXT } from './lib/streamFallback';
 import { replaceFrozenOnDesktop } from './lib/freezeReplace';
 import { pickFreezeReplacement } from './lib/freezeSwitch';
 import { usePrefersReducedMotion } from './lib/useReducedMotion';
@@ -1287,6 +1287,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   };
 
   const games = snap?.games ?? [];
+  // Failures remembered for a game last only while that game is on the slate (ez-061).
+  useEffect(() => {
+    if (!snap) return;
+    pruneFailedSlate(snap.games);
+  }, [snap]);
   const featuredTile = snap?.tiles.find((t) => t.index === snap.featured);
   // The button legend: a controller in use.
   const hintsOn = input.active === 'pad';
@@ -1532,8 +1537,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onRemove={removeWithToast}
           onKeep={(tile) => void keepWatching(tile)}
           onStreamFrozen={(tile) => void switchFrozen(tile)}
-          onPlaybackFailed={(tile) =>
-            fallbackFailedStream(bridge, tile).then(
+          onPlaybackFailed={(tile) => {
+            const gameId = snap?.tiles.find((x) => x.index === tile)?.gameId ?? undefined;
+            const game = gameId ? snap?.games.find((g) => g.id === gameId) : undefined;
+            return fallbackFailedStream(bridge, tile, gameId, game ? gameFindQuery(game) : undefined).then(
               () => {
                 toast(STREAM_FALLBACK_TEXT.switching);
               },
@@ -1541,8 +1548,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
                 toast(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
                 return Promise.reject(e instanceof Error ? e : new Error(STREAM_FALLBACK_TEXT.none));
               },
-            )
-          }
+            );
+          }}
         />
       ) : (
         <main id="stage" className="stagew stage" aria-label="Multiview grid" aria-busy="true" tabIndex={-1}>

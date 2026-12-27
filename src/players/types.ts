@@ -12,6 +12,11 @@ export interface Player {
   setMuted(muted: boolean): void;
   /** Master volume, 0–1, for every stream (a client gain on top of mute). */
   setVolume(volume: number): void;
+  /**
+   * True when Web Audio leveling is running. False when this stream plays native/cross-origin
+   * and cannot be tapped. Absent on backends that do not level.
+   */
+  readonly loudnessActive?: boolean | undefined;
   /** Featured tiles may use full quality; small tiles request ≈720p. */
   setQuality(q: 'featured' | 'small'): void;
   /** Quality menu: cap every visible tile at this height (null = Auto, by tile size). */

@@ -17,7 +17,25 @@ import {
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze';
-import { STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
+import {
+  STREAM_FALLBACK_CAP,
+  STREAM_FALLBACK_TEXT,
+  clearFailedPlayback,
+  failedForGame,
+  fallbackWasTried,
+  noteFallbackTried,
+  noteGameSource,
+  notedSourcesForGame,
+  rememberFailedSource,
+  resetFallbackTried,
+} from '../lib/streamFallback';
+import {
+  TILE_SKIP_CLICK_MS,
+  tileDragBlocked,
+  tileDragStarted,
+  tileIndexAt,
+  tileSkipClickActive,
+} from '../lib/tileDrag';
 import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
 import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
@@ -78,6 +96,14 @@ export interface TileActions {
   onMakeMain?: (tile: number) => void;
   /** Open the swap picker for this tile (`liveOnly` from a final card). */
   onSwap?: (tile: number, anchor: DOMRect | null, liveOnly: boolean) => void;
+  /** Desktop: drop this tile onto another to trade places (ez-063). */
+  onTrade?: (from: number, to: number) => void;
+  /** Desktop drag hover, so the drop target can show feedback. */
+  onTileDrag?: (from: number | null, over: number | null) => void;
+  /** True while this tile is the drop target of a drag. */
+  dropTarget?: boolean;
+  /** True while this tile is being dragged. */
+  dragging?: boolean;
 }
 
 interface Props extends TileActions {
@@ -251,10 +277,15 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const tried = useRef(new Set<string>());
   const switches = useRef(0);
   const openGame = useRef(t.gameId);
+  /** Retry plays the current source even if it failed earlier in the slate. */
+  const retrying = useRef(false);
+  const skipClickUntil = useRef(0);
+  const drag = useRef<{ x: number; y: number; pointer: number; active: boolean } | null>(null);
   if (openGame.current !== t.gameId) {
     openGame.current = t.gameId;
     tried.current = new Set();
     switches.current = 0;
+    resetFallbackTried(t.index);
   }
   const onFrame = useRef(p.onFrame);
   onFrame.current = p.onFrame;
@@ -266,6 +297,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const [cropOpen, setCropOpen] = useState(false);
   const cropBtn = useRef<HTMLButtonElement>(null);
   const swapBtn = useRef<HTMLButtonElement>(null);
+  const [loudnessActive, setLoudnessActive] = useState<boolean | undefined>(undefined);
   useEffect(() => {
     setCrop(loadPicture(cropId));
   }, [cropId]);
@@ -287,6 +319,12 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     !(t.source.kind.kind === 'tuner' && p.useMpvForTuners);
   const stopped = decoded && p.suspended === true;
   const life = decoded ? `${p.epoch ?? 0}` : '';
+  useEffect(() => {
+    const read = () => setLoudnessActive(player.current?.loudnessActive);
+    read();
+    const id = window.setInterval(read, 500);
+    return () => window.clearInterval(id);
+  }, [key, attempt, stopped, life]);
   // Player lifecycle follows the source (and "Retry" after a playback error).
   useEffect(() => {
     const el = host.current;
@@ -295,10 +333,15 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     setSwitching(false);
     const pl = createPlayer(t.source.kind, t.index, { useMpvForTuners: p.useMpvForTuners });
     const sourceId = t.source.id;
+    const address = t.source.kind.kind === 'stream_url' || t.source.kind.kind === 'tuner' ? t.source.kind.url : '';
     const kind = t.source.kind.kind;
     let giveUp = 0;
     let cancel = false;
     let shown: string | null = null;
+    const gameId = t.gameId;
+    const rememberFail = () => {
+      if (gameId && (sourceId || address)) rememberFailedSource(gameId, sourceId ?? '', address);
+    };
     const show = (msg: string) => {
       if (cancel || shown) return;
       shown = msg;
@@ -316,6 +359,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         (pl.backend === 'hls' || pl.backend === 'unsupported') &&
         !!sourceId &&
         !tried.current.has(sourceId) &&
+        !fallbackWasTried(t.index, sourceId) &&
         switches.current < STREAM_FALLBACK_CAP;
       if (!tryNext) {
         recordDiagEvent({
@@ -334,6 +378,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         reason: `${DIAG_TEXT.fallbackTrying}: ${msg}`,
       });
       tried.current.add(sourceId);
+      noteFallbackTried(t.index, sourceId);
+      rememberFail();
       const pending = p.onPlaybackFailed?.(t.index);
       if (pending == null) {
         show(msg);
@@ -365,23 +411,80 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         },
       );
     };
+    let skipped = false;
     pl.onError?.((msg) => {
+      if (cancel || skipped) return;
       if (pl.backend === 'hls' || pl.backend === 'unsupported') fail(msg);
-      else if (!cancel) setPlayError(msg);
+      else setPlayError(msg);
     });
-    pl.attach(el);
-    player.current = pl;
-    if (pl.backend === 'hls' && (kind === 'stream_url' || kind === 'tuner')) {
-      // A stream that never delivers a frame is the same as a fatal error.
-      giveUp = window.setTimeout(() => {
-        const video = el.querySelector('video');
-        if (video && video.readyState >= 1) return;
-        fail(STREAM_ERRORS.timeout);
-      }, 20_000);
+    if (gameId) noteGameSource(gameId, sourceId ?? '', address);
+    const startPlayback = () => {
+      if (cancel) return;
+      skipped = false;
+      pl.attach(el);
+      player.current = pl;
+      setLoudnessActive(pl.loudnessActive);
+      const video = el.querySelector('video');
+      const onPlaying = () => {
+        if (cancel || !gameId) return;
+        clearFailedPlayback(gameId, sourceId ?? '', address);
+      };
+      video?.addEventListener('playing', onPlaying);
+      video?.addEventListener('loadeddata', onPlaying);
+      if (pl.backend === 'hls' && (kind === 'stream_url' || kind === 'tuner')) {
+        // A stream that never delivers a frame is the same as a fatal error.
+        giveUp = window.setTimeout(() => {
+          const media = el.querySelector('video');
+          if (media && media.readyState >= 1) return;
+          fail(STREAM_ERRORS.timeout);
+        }, 20_000);
+      }
+      if (pl.backend === 'unsupported' && (kind === 'stream_url' || kind === 'tuner')) {
+        fail(STREAM_ERRORS.network);
+      }
+    };
+    // Reopening a game later in the slate: try other sources first. Do not bump the TTL.
+    // Failed sources stay in the candidate list and play last if nothing else is left.
+    const noted = gameId ? notedSourcesForGame(gameId) : [];
+    const alreadyTried =
+      !!sourceId && (tried.current.has(sourceId) || fallbackWasTried(t.index, sourceId));
+    const skipKnownFail =
+      !retrying.current &&
+      !!gameId &&
+      !!sourceId &&
+      !alreadyTried &&
+      switches.current < STREAM_FALLBACK_CAP &&
+      failedForGame(gameId, sourceId, address) &&
+      noted.some((s) => s.id === sourceId || s.url === address) &&
+      (pl.backend === 'hls' || pl.backend === 'unsupported') &&
+      !!p.onPlaybackFailed;
+    retrying.current = false;
+    if (skipKnownFail) {
+      skipped = true;
+      tried.current.add(sourceId);
+      noteFallbackTried(t.index, sourceId);
+      switches.current += 1;
+      setSwitching(true);
+      void Promise.resolve(p.onPlaybackFailed?.(t.index)).then(
+        () => {
+          if (cancel) return;
+          setSwitching(false);
+        },
+        () => {
+          if (cancel) return;
+          setSwitching(false);
+          // Nothing else left: play this failed source last rather than dead-ending.
+          startPlayback();
+        },
+      );
+      return () => {
+        cancel = true;
+        if (giveUp) window.clearTimeout(giveUp);
+        pl.destroy();
+        player.current = null;
+      };
     }
-    if (pl.backend === 'unsupported' && (kind === 'stream_url' || kind === 'tuner')) {
-      fail(STREAM_ERRORS.network);
-    }
+    startPlayback();
     return () => {
       cancel = true;
       if (giveUp) window.clearTimeout(giveUp);
@@ -391,7 +494,13 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, t.index, p.useMpvForTuners, attempt, stopped, life]);
 
-  useEffect(() => () => clearTilePlayback(t.index), [t.index]);
+  useEffect(
+    () => () => {
+      clearTilePlayback(t.index);
+      resetFallbackTried(t.index);
+    },
+    [t.index],
+  );
   const hasSource = t.source != null;
   useEffect(() => {
     if (!hasSource) {
@@ -532,6 +641,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     size.short && 's-short',
     p.offscreen && 'offscreen',
     playError && 'is-error',
+    p.dropTarget && 'is-drop',
+    p.dragging && 'is-dragging',
   ]
     .filter(Boolean)
     .join(' ');
@@ -566,8 +677,48 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       aria-label={tileAriaLabel(t, g)}
       data-tile={t.index}
       onClick={(e) => {
+        if (tileSkipClickActive(skipClickUntil.current)) {
+          skipClickUntil.current = 0;
+          return;
+        }
         if ((e.target as HTMLElement).closest('button, a, [role="menu"], [role="dialog"]')) return;
         p.onFeature(t.index);
+      }}
+      onPointerDown={(e) => {
+        if (!p.onTrade || p.offscreen || e.button !== 0) return;
+        if (tileDragBlocked(e.target)) return;
+        drag.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId, active: false };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d || d.pointer !== e.pointerId) return;
+        if (!d.active && tileDragStarted(e.clientX - d.x, e.clientY - d.y)) {
+          d.active = true;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // jsdom and some webviews have no pointer capture.
+          }
+          p.onTileDrag?.(t.index, t.index);
+        }
+        if (d.active) p.onTileDrag?.(t.index, tileIndexAt(e.clientX, e.clientY));
+      }}
+      onPointerUp={(e) => {
+        const d = drag.current;
+        drag.current = null;
+        if (!d || d.pointer !== e.pointerId) return;
+        if (!d.active) return;
+        skipClickUntil.current = Date.now() + TILE_SKIP_CLICK_MS;
+        window.setTimeout(() => {
+          skipClickUntil.current = 0;
+        }, TILE_SKIP_CLICK_MS);
+        const over = tileIndexAt(e.clientX, e.clientY);
+        p.onTileDrag?.(null, null);
+        if (over != null && over !== t.index) p.onTrade?.(t.index, over);
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        p.onTileDrag?.(null, null);
       }}
       onDoubleClick={(e) => {
         if ((e.target as HTMLElement).closest('button, a')) return;
@@ -664,6 +815,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
               onClick={() => {
                 tried.current = new Set();
                 switches.current = 0;
+                resetFallbackTried(t.index);
+                retrying.current = true;
                 setAttempt((n) => n + 1);
               }}
             >
@@ -806,6 +959,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             }
             onFindAnother={p.onFindAnother ? () => p.onFindAnother?.(t.index) : undefined}
             onOpenSources={p.onOpenSources}
+            loudnessActive={loudnessActive}
             onSwapLive={
               p.onSwap ? () => p.onSwap?.(t.index, new DOMRect(menu.x, menu.y, 0, 0), true) : undefined
             }
@@ -879,6 +1033,9 @@ function CropMenu({
   );
 }
 
+/** Tile menu copy when Web Audio cannot tap this stream (ez-057). */
+export const LOUDNESS_MENU_NOTE = 'This stream isn’t volume-leveled';
+
 function tileMenuLabel(t: TileView, game: GameView | undefined): string {
   const n = `Tile ${t.index + 1}`;
   if (!game) return n;
@@ -903,6 +1060,7 @@ function TileMenu({
   onFindAnother,
   onOpenSources,
   onSwapLive,
+  loudnessActive,
 }: {
   tile: TileView;
   game: GameView | undefined;
@@ -922,6 +1080,8 @@ function TileMenu({
   onFindAnother?: () => void;
   onOpenSources?: () => void;
   onSwapLive?: () => void;
+  /** False when this tile's stream is native/cross-origin and not Web-Audio leveled. */
+  loudnessActive?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useBackLayer(true, onClose, BACK.overlay);
@@ -966,6 +1126,11 @@ function TileMenu({
       <p className="kick">
         <span className="m">{label}</span>
       </p>
+      {t.source && loudnessActive === false && (
+        <p className="loudness-note" role="note">
+          {LOUDNESS_MENU_NOTE}
+        </p>
+      )}
       <button type="button" role="menuitem" onClick={() => act(onPin)}>
         {t.pinned ? <UnpinIcon /> : <PinOutlineIcon />}
         <span>{t.pinned ? 'Unpin' : 'Pin'}</span>

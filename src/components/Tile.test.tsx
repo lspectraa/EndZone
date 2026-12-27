@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
 import type { TileView } from '../types';
-import { STREAM_FALLBACK_CAP } from '../lib/streamFallback';
+import { fallbackWasTried, resetFailedSources, STREAM_FALLBACK_CAP } from '../lib/streamFallback';
+import { failedAt, failedForGame, rememberFailedSource } from '../lib/failedSources';
+import { LOUDNESS_MENU_NOTE } from './Tile';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
 // A fake player that lets the test fire a playback error.
@@ -35,10 +37,14 @@ vi.mock('../players', async (orig) => {
         backend,
         canReadFrames: backend === 'hls',
         isExternalWindow: backend === 'mpv' || backend === 'provider',
-        attach: () => undefined,
+        attach: (container: HTMLElement) => {
+          const video = document.createElement('video');
+          container.prepend(video);
+        },
         setMuted: () => undefined,
         setVolume: () => undefined,
         setQuality: () => undefined,
+        loudnessActive: backend === 'hls' ? false : undefined,
         onError: (cb) => (rec.onErr = cb),
         destroy: () => (rec.destroyed = true),
         captureFrame:
@@ -56,6 +62,10 @@ vi.mock('../players', async (orig) => {
 const { Tile } = await import('./Tile');
 
 const noop = () => undefined;
+
+afterEach(() => {
+  resetFailedSources();
+});
 
 describe('Tile stream errors', () => {
   it('shows a plain-words error with Retry and Sources, and Retry recreates the player', async () => {
@@ -146,6 +156,7 @@ describe('Tile stream errors', () => {
     expect(swapped).toHaveBeenCalledWith(0);
     expect(screen.queryByText('Stream won’t play')).toBeNull();
     unmount();
+    resetFailedSources();
 
     made.length = 0;
     const none = vi.fn(() => Promise.reject(new Error('No other stream for this game')));
@@ -1250,5 +1261,163 @@ describe('Tile from a keyboard or controller (ez-002)', () => {
     rerender(<Tile {...props} tile={t} game={game('g1')} suspended epoch={3} />);
     expect(made.length).toBe(before);
     expect(made.every((m) => !m.destroyed)).toBe(true);
+  });
+});
+
+describe('Tile failed-source memory, loudness note, and drag (ez-061, ez-057, ez-063)', () => {
+  afterEach(() => {
+    resetFailedSources();
+    cleanup();
+  });
+
+  const stream = (id: string, url: string) =>
+    tile(0, 'g1', {
+      source: {
+        id,
+        label: 'HLS stream URL · stream.example.org',
+        typeLabel: 'HLS stream URL',
+        detail: 'stream.example.org',
+        kind: { kind: 'stream_url', url, headers: [] },
+      },
+    });
+
+  const props = {
+    game: game('g1'),
+    caption: null,
+    dwell: null,
+    captionDelayed: false,
+    useMpvForTuners: false,
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onOpenProvider: noop,
+    onFocusTile: noop,
+  };
+
+  it('skips a source that already failed for this game when the tile opens again', async () => {
+    const url = 'https://stream.example.org/a.m3u8';
+    rememberFailedSource('g1', 'src-1', url);
+    const fallback = vi.fn(() => Promise.resolve());
+    made.length = 0;
+    render(<Tile {...props} tile={stream('src-1', url)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledWith(0);
+    expect(failedAt('g1', 'src-1', url)).not.toBeNull();
+  });
+
+  it('starts with a clean tried-source set after the tile unmounts and remounts', async () => {
+    const url = 'https://stream.example.org/a.m3u8';
+    rememberFailedSource('g1', 'src-1', url);
+    const fallback = vi.fn(() => Promise.resolve());
+    const { unmount } = render(<Tile {...props} tile={stream('src-1', url)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(fallbackWasTried(0, 'src-1')).toBe(true);
+    unmount();
+    expect(fallbackWasTried(0, 'src-1')).toBe(false);
+    render(<Tile {...props} tile={stream('src-1', url)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ping-pong between two failed saved sources', async () => {
+    const a = 'https://stream.example.org/a.m3u8';
+    const b = 'https://stream.example.org/b.m3u8';
+    rememberFailedSource('g1', 'src-1', a);
+    rememberFailedSource('g1', 'src-2', b);
+    const fallback = vi.fn(() => Promise.resolve());
+    made.length = 0;
+    const { rerender } = render(<Tile {...props} tile={stream('src-1', a)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    made.length = 0;
+    rerender(<Tile {...props} tile={stream('src-2', b)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledTimes(2);
+    made.length = 0;
+    rerender(<Tile {...props} tile={stream('src-1', a)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledTimes(2);
+    expect(made.length).toBe(1);
+  });
+
+  it('does not refresh a known failure TTL when the tile skips that source', async () => {
+    const url = 'https://stream.example.org/a.m3u8';
+    const at = Date.now();
+    rememberFailedSource('g1', 'src-1', url, at);
+    const fallback = vi.fn(() => Promise.resolve());
+    render(<Tile {...props} tile={stream('src-1', url)} onPlaybackFailed={fallback} />);
+    await act(async () => undefined);
+    expect(fallback).toHaveBeenCalledWith(0);
+    expect(failedAt('g1', 'src-1', url)).toBe(at);
+  });
+
+  it('says in the tile menu when the stream is not Web-Audio leveled', async () => {
+    render(<Tile {...props} tile={stream('src-1', 'https://stream.example.org/a.m3u8')} />);
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(await screen.findByRole('note')).toHaveTextContent(LOUDNESS_MENU_NOTE);
+  });
+
+  it('trades places on drop and does not treat the drag as a click', () => {
+    const onTrade = vi.fn();
+    const onFeature = vi.fn();
+    const from = stream('src-1', 'https://stream.example.org/a.m3u8');
+    render(
+      <>
+        <Tile {...props} tile={from} onTrade={onTrade} onFeature={onFeature} />
+        <Tile {...props} tile={tile(1, 'g2')} onTrade={onTrade} onFeature={onFeature} />
+      </>,
+    );
+    const a = document.querySelector<HTMLElement>('[data-tile="0"]')!;
+    const b = document.querySelector<HTMLElement>('[data-tile="1"]')!;
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => b;
+    fireEvent.pointerDown(a, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    fireEvent.pointerUp(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    fireEvent.click(a);
+    document.elementFromPoint = original;
+    expect(onTrade).toHaveBeenCalledWith(0, 1);
+    expect(onFeature).not.toHaveBeenCalled();
+  });
+
+  it('does not swallow a later click when the browser omits the click after a drag', () => {
+    vi.useFakeTimers();
+    const onFeature = vi.fn();
+    render(<Tile {...props} tile={stream('src-1', 'https://stream.example.org/a.m3u8')} onTrade={noop} onFeature={onFeature} />);
+    const a = document.querySelector<HTMLElement>('[data-tile="0"]')!;
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => a;
+    fireEvent.pointerDown(a, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    fireEvent.pointerUp(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    document.elementFromPoint = original;
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    fireEvent.click(a);
+    expect(onFeature).toHaveBeenCalledWith(0);
+    vi.useRealTimers();
+  });
+
+  it('clears a remembered failure when the stream starts playing after Retry', async () => {
+    const url = 'https://stream.example.org/a.m3u8';
+    rememberFailedSource('g1', 'src-1', url);
+    const user = userEvent.setup();
+    made.length = 0;
+    render(<Tile {...props} tile={stream('src-1', url)} />);
+    act(() =>
+      made[0]!.onErr!("Couldn't load the stream. Check the URL, or whether the server is up and reachable."),
+    );
+    expect(failedForGame('g1', 'src-1', url)).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const video = document.querySelector('video');
+    expect(video).not.toBeNull();
+    fireEvent(video!, new Event('playing'));
+    expect(failedForGame('g1', 'src-1', url)).toBe(false);
   });
 });

@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { base64Bytes, fitCanvas, grayBytes, HlsPlayer, levelCapIndex } from './hlsPlayer';
 import { liveCatchUpPlan } from './liveEdge';
+import { resetLoudnessContext } from './loudness';
+import { loadSourceTrim, saveSourceTrim } from './sourceTrim';
 
 describe('levelCapIndex', () => {
   it('caps at the lowest rendition when none fit under the chosen height', () => {
@@ -204,5 +206,134 @@ describe('captureFrame bands (ez-006 PERF-3)', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('native loudness trim (ez-057)', () => {
+  afterEach(() => {
+    localStorage.removeItem('endzone.sourceTrim');
+    resetLoudnessContext();
+    vi.unstubAllGlobals();
+  });
+
+  it('applies remembered trim on a cross-origin stream and keeps mute on the element', () => {
+    const url = 'https://stream.example.org/live.m3u8';
+    saveSourceTrim(url, 0.5);
+    const player = new HlsPlayer(url);
+    const video = (player as unknown as { video: HTMLVideoElement }).video;
+    const host = document.createElement('div');
+    document.body.append(host);
+    player.attach(host);
+    player.setVolume(0.8);
+    video.src = url;
+    video.dispatchEvent(new Event('loadeddata'));
+    expect(player.loudnessActive).toBe(false);
+    expect(video.volume).toBeCloseTo(0.4, 5);
+    player.setMuted(true);
+    expect(video.muted).toBe(true);
+    player.setVolume(1);
+    expect(video.volume).toBeCloseTo(0.5, 5);
+    player.destroy();
+    host.remove();
+  });
+
+  it('does not overwrite a learned trim with the default gain on early destroy', () => {
+    const url = 'blob:https://endzone.local/live';
+    saveSourceTrim(url, 0.5);
+    class FakeParam {
+      value = 0;
+      setTargetAtTime = vi.fn();
+    }
+    class FakeNode {
+      connect = vi.fn();
+      disconnect = vi.fn();
+      fftSize = 1024;
+      threshold = new FakeParam();
+      knee = new FakeParam();
+      ratio = new FakeParam();
+      attack = new FakeParam();
+      release = new FakeParam();
+      gain = new FakeParam();
+      getFloatTimeDomainData = vi.fn();
+    }
+    class FakeAudioContext {
+      state: AudioContextState = 'running';
+      currentTime = 0;
+      destination = {};
+      resume = vi.fn(async () => undefined);
+      createMediaElementSource = vi.fn(() => new FakeNode());
+      createAnalyser = vi.fn(() => new FakeNode());
+      createDynamicsCompressor = vi.fn(() => new FakeNode());
+      createGain = vi.fn(() => new FakeNode());
+    }
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    const player = new HlsPlayer(url);
+    const video = (player as unknown as { video: HTMLVideoElement }).video;
+    const host = document.createElement('div');
+    document.body.append(host);
+    player.attach(host);
+    video.src = url;
+    video.dispatchEvent(new Event('loadeddata'));
+    player.setMuted(true);
+    player.destroy();
+    host.remove();
+    vi.unstubAllGlobals();
+    expect(loadSourceTrim(url)).toBe(0.5);
+  });
+
+  it('keeps element audio when the audio context stays suspended (ez-057)', async () => {
+    const url = 'blob:https://endzone.local/live';
+    class FakeParam {
+      value = 0;
+      setTargetAtTime = vi.fn();
+    }
+    class FakeNode {
+      connect = vi.fn();
+      disconnect = vi.fn();
+      fftSize = 1024;
+      threshold = new FakeParam();
+      knee = new FakeParam();
+      ratio = new FakeParam();
+      attack = new FakeParam();
+      release = new FakeParam();
+      gain = new FakeParam();
+      getFloatTimeDomainData = vi.fn();
+    }
+    const ctx = {
+      state: 'suspended' as AudioContextState,
+      currentTime: 0,
+      destination: {},
+      resume: vi.fn(async () => {
+        throw new Error('blocked');
+      }),
+      createMediaElementSource: vi.fn(() => new FakeNode()),
+      createAnalyser: vi.fn(() => new FakeNode()),
+      createDynamicsCompressor: vi.fn(() => new FakeNode()),
+      createGain: vi.fn(() => new FakeNode()),
+    };
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          return ctx;
+        }
+      },
+    );
+    const player = new HlsPlayer(url);
+    const video = (player as unknown as { video: HTMLVideoElement }).video;
+    const host = document.createElement('div');
+    document.body.append(host);
+    player.attach(host);
+    player.setMuted(false);
+    player.setVolume(0.8);
+    video.src = url;
+    video.dispatchEvent(new Event('loadeddata'));
+    await Promise.resolve();
+    expect(player.loudnessActive).toBe(false);
+    expect(video.muted).toBe(false);
+    expect(video.volume).toBeCloseTo(0.8, 5);
+    expect(ctx.createMediaElementSource).not.toHaveBeenCalled();
+    player.destroy();
+    host.remove();
   });
 });

@@ -555,4 +555,22 @@ describe('Stage', () => {
     expect(screen.queryByText('Director score')).toBeNull();
     expect(document.querySelector('.dscore')).toBeNull();
   });
+
+  it('trades slots when a tile is dragged onto another (ez-063)', () => {
+    const s = eight();
+    const tiles = s.tiles.slice(0, 4);
+    const { rects } = layoutGeometry('quad', 1416, 700, 8);
+    render(<Stage {...base} tiles={tiles} games={s.games} featured={0} layout="quad" />);
+    const a = tileEl(2);
+    const b = tileEl(4);
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => b;
+    fireEvent.pointerDown(a, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    expect(b.classList.contains('is-drop')).toBe(true);
+    fireEvent.pointerUp(a, { clientX: 40, clientY: 12, pointerId: 1 });
+    document.elementFromPoint = original;
+    expectRect(tileEl(4), rects[1]!);
+    expectRect(tileEl(2), rects[3]!);
+  });
 });

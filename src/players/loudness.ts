@@ -7,6 +7,9 @@
  *
  * While the graph is active the element stays at full volume. The analyser hears the decoded
  * stream, and the output gain alone applies the master volume.
+ *
+ * The leveling window is long enough to even out stream-to-stream loudness (ez-057). A short
+ * window pumped between commentary and crowd noise.
  */
 
 /** Target RMS the leveling gain aims for. Quiet streams rise; loud ones ease down. */
@@ -15,14 +18,24 @@ export const LOUDNESS_TARGET_RMS = 0.12;
 export const LOUDNESS_GAIN_MIN = 0.35;
 export const LOUDNESS_GAIN_MAX = 2.4;
 /** Time constant for the leveling gain, so a step does not zipper. */
-export const LOUDNESS_LEVEL_SMOOTH_S = 0.08;
+export const LOUDNESS_LEVEL_SMOOTH_S = 1.2;
+/** How much of the new target is mixed in on each sample. Slow, so crowd peaks do not pump. */
+export const LOUDNESS_GAIN_BLEND = 0.05;
 /** Ceiling of the post-compressor limiter, in dB. */
 export const LOUDNESS_LIMITER_THRESHOLD_DB = -1;
-const LEVEL_MS = 120;
+/** How often the analyser is read. */
+export const LOUDNESS_LEVEL_MS = 400;
+/** RMS samples averaged before the gain moves (~3 s at LOUDNESS_LEVEL_MS). */
+export const LOUDNESS_RMS_WINDOW = 8;
 const RMS_FLOOR = 0.004;
 
 export interface LoudnessHandle {
+  /** True only while the graph is tapped and the audio context is running. */
   readonly active: boolean;
+  /** Current leveling gain. 1 when the graph is idle. */
+  readonly gain: number;
+  /** True after the RMS window has measured real audible samples and moved the gain. */
+  readonly measured: boolean;
   setMuted(muted: boolean): void;
   setVolume(volume: number): void;
   destroy(): void;
@@ -30,6 +43,8 @@ export interface LoudnessHandle {
 
 const idle: LoudnessHandle = {
   active: false,
+  gain: 1,
+  measured: false,
   setMuted() {},
   setVolume() {},
   destroy() {},
@@ -55,11 +70,19 @@ export function resetLoudnessContext(): void {
   shared = null;
 }
 
+/** True when the shared context exists and is running. */
+export function loudnessContextRunning(): boolean {
+  return shared?.state === 'running';
+}
+
 /** Resume the shared context after a gesture, an unmute, or a return to the foreground. */
-export function resumeLoudnessContext(): void {
+export function resumeLoudnessContext(): Promise<void> {
   const ctx = shared;
-  if (!ctx || ctx.state !== 'suspended') return;
-  void ctx.resume().catch(() => undefined);
+  if (!ctx || ctx.state !== 'suspended') return Promise.resolve();
+  return ctx.resume().then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 function bindResume(): void {
@@ -85,11 +108,19 @@ export function canRouteMediaElement(video: HTMLMediaElement, pageOrigin = locat
   }
 }
 
+/** Mean of the RMS window. Empty or silent windows leave the caller on the last reading. */
+export function integratedRms(samples: readonly number[]): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (const v of samples) sum += v;
+  return sum / samples.length;
+}
+
 /** Next leveling gain from a measured RMS, clamped so silence does not explode. */
 export function nextLoudnessGain(rms: number, current: number): number {
   if (!Number.isFinite(rms) || rms < RMS_FLOOR) return current;
   const wanted = LOUDNESS_TARGET_RMS / rms;
-  const blended = current * 0.82 + wanted * 0.18;
+  const blended = current * (1 - LOUDNESS_GAIN_BLEND) + wanted * LOUDNESS_GAIN_BLEND;
   return Math.min(LOUDNESS_GAIN_MAX, Math.max(LOUDNESS_GAIN_MIN, blended));
 }
 
@@ -122,6 +153,12 @@ export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
   if (!canRouteMediaElement(video)) return idle;
   const ctx = audioContext();
   if (!ctx) return idle;
+  // A suspended context would swallow the element's audio. Leave playback on the element
+  // until resume succeeds, then a later arm can tap it.
+  if (ctx.state !== 'running') {
+    void resumeLoudnessContext();
+    return idle;
+  }
   let source: MediaElementAudioSourceNode;
   try {
     source = ctx.createMediaElementSource(video);
@@ -150,7 +187,9 @@ export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
   resumeLoudnessContext();
 
   const samples = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
+  const windowRms: number[] = [];
   let gain = 1;
+  let measured = false;
   let muted = video.muted;
   let volume = 1;
   const apply = () => {
@@ -159,15 +198,30 @@ export function attachLoudness(video: HTMLMediaElement): LoudnessHandle {
   apply();
   const timer = window.setInterval(() => {
     if (muted) return;
-    gain = nextLoudnessGain(rmsOf(analyser, samples), gain);
+    windowRms.push(rmsOf(analyser, samples));
+    if (windowRms.length > LOUDNESS_RMS_WINDOW) windowRms.shift();
+    if (windowRms.length < LOUDNESS_RMS_WINDOW) return;
+    const rms = integratedRms(windowRms);
+    // Silence and a still-filling window leave the default gain of 1; do not treat that as a trim.
+    if (!Number.isFinite(rms) || rms < RMS_FLOOR) return;
+    gain = nextLoudnessGain(rms, gain);
+    measured = true;
     level.gain.setTargetAtTime(gain, ctx.currentTime, LOUDNESS_LEVEL_SMOOTH_S);
-  }, LEVEL_MS);
+  }, LOUDNESS_LEVEL_MS);
 
   return {
-    active: true,
+    get active() {
+      return ctx.state === 'running';
+    },
+    get gain() {
+      return gain;
+    },
+    get measured() {
+      return measured;
+    },
     setMuted(next) {
       muted = next;
-      if (!next) resumeLoudnessContext();
+      if (!next) void resumeLoudnessContext();
       apply();
     },
     setVolume(next) {

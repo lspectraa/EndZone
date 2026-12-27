@@ -577,6 +577,13 @@ sup {
   line-height: 1.35;
   white-space: normal;
 }
+.tile-menu .loudness-note {
+  margin: 0 8px 8px;
+  font: 600 12px/1.35 var(--f-ui);
+  color: var(--ink-2);
+  text-transform: none;
+  letter-spacing: 0;
+}
 .tile-menu .rule {
   height: 1px;
   margin: 6px 8px;

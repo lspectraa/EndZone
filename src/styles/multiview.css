@@ -115,6 +115,15 @@
   border: 3px solid var(--focus);
   box-shadow: inset 0 0 0 3px var(--bg);
 }
+/* Desktop drag-to-trade (ez-063): the source fades; the drop target gets a quiet amber ring. */
+.tile.is-dragging {
+  opacity: 0.72;
+  cursor: grabbing;
+}
+.tile.is-drop::after {
+  border: 2px dashed var(--amber, var(--acc));
+  box-shadow: inset 0 0 0 1px var(--amber-soft, transparent);
+}
 .tile.empty {
   display: grid;
   place-items: center;

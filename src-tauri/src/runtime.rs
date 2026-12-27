@@ -2258,6 +2258,19 @@ impl Runtime {
         self.failed_mirrors.retain(|_, m| !m.is_empty());
     }
 
+    /// A source passed Check: forget its recent mirror failures so it can be tried again.
+    pub fn clear_failed_mirrors_for_entry(&mut self, entry_id: &str) {
+        let mut ids: BTreeSet<String> = BTreeSet::new();
+        if let Some(entry) = self.stored.session.sources.entry(entry_id) {
+            ids.extend(entry.channels.iter().cloned());
+        }
+        let prefix = format!("cat:{entry_id}:");
+        for mirrors in self.failed_mirrors.values_mut() {
+            mirrors.retain(|id, _| !ids.contains(id) && !id.starts_with(&prefix));
+        }
+        self.failed_mirrors.retain(|_, m| !m.is_empty());
+    }
+
     pub fn assign_source(
         &mut self,
         now: Millis,
@@ -5186,6 +5199,41 @@ mod tests {
         // Ten minutes later the failures are forgotten and the top of the list comes back.
         let st = r.try_mirror(NOW + 5 + MIRROR_FAIL_TTL_MS, 0).unwrap();
         assert_eq!(on_tile0(&st), "src-1");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_passing_check_clears_that_entry_s_failed_mirrors_only() {
+        let (mut r, d) = ranked("rank-check-clear");
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-2");
+        let st = r.try_mirror(NOW + 3, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-3");
+        r.clear_failed_mirrors_for_entry("ent-2");
+        let st = r.try_mirror(NOW + 4, 0).unwrap();
+        assert_eq!(
+            on_tile0(&st),
+            "src-2",
+            "src-2 belongs to the checked entry; src-1 stays failed"
+        );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_passing_check_clears_catalog_ids_for_that_entry_only() {
+        let (mut r, d) = ranked("rank-check-cat");
+        r.failed_mirrors
+            .entry("g".into())
+            .or_default()
+            .insert("cat:ent-4:tv:abc".into(), NOW);
+        r.failed_mirrors
+            .get_mut("g")
+            .unwrap()
+            .insert("cat:ent-9:tv:zzz".into(), NOW);
+        r.clear_failed_mirrors_for_entry("ent-4");
+        let left = r.failed_mirrors.get("g").unwrap();
+        assert!(!left.contains_key("cat:ent-4:tv:abc"));
+        assert!(left.contains_key("cat:ent-9:tv:zzz"));
         let _ = std::fs::remove_dir_all(d);
     }
 

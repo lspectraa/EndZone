@@ -2,8 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   attachLoudness,
   canRouteMediaElement,
+  integratedRms,
+  LOUDNESS_GAIN_BLEND,
   LOUDNESS_GAIN_MAX,
   LOUDNESS_GAIN_MIN,
+  LOUDNESS_LEVEL_MS,
+  LOUDNESS_LEVEL_SMOOTH_S,
+  LOUDNESS_RMS_WINDOW,
   LOUDNESS_TARGET_RMS,
   nextLoudnessGain,
   resetLoudnessContext,
@@ -40,6 +45,15 @@ describe('loudness routing (ez-043)', () => {
     for (let i = 0; i < 40; i++) g = nextLoudnessGain(0.9, g);
     expect(g).toBeGreaterThanOrEqual(LOUDNESS_GAIN_MIN);
   });
+
+  it('moves slowly so a momentary crowd peak does not pump the gain (ez-057)', () => {
+    expect(LOUDNESS_LEVEL_SMOOTH_S).toBeGreaterThan(0.5);
+    expect(LOUDNESS_GAIN_BLEND).toBeLessThan(0.1);
+    const afterOne = nextLoudnessGain(0.4, 1);
+    expect(afterOne).toBeGreaterThan(0.9);
+    expect(afterOne).toBeLessThan(1);
+    expect(integratedRms([0.1, 0.3, 0.2])).toBeCloseTo(0.2, 5);
+  });
 });
 
 class FakeParam {
@@ -61,7 +75,7 @@ class FakeNode {
 }
 
 class FakeAudioContext {
-  state: AudioContextState = 'suspended';
+  state: AudioContextState = 'running';
   currentTime = 0;
   destination = {};
   resume = vi.fn(async () => {
@@ -80,6 +94,7 @@ describe('attachLoudness (ez-043)', () => {
     resetLoudnessContext();
     globalThis.AudioContext = original;
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   const media = (src: string) =>
@@ -115,14 +130,70 @@ describe('attachLoudness (ez-043)', () => {
     );
     const handle = attachLoudness(media('blob:https://endzone.local/1'));
     expect(handle.active).toBe(true);
+    expect(handle.measured).toBe(false);
+    expect(handle.gain).toBe(1);
     expect(ctx.createMediaElementSource).toHaveBeenCalledOnce();
     expect(ctx.createDynamicsCompressor).toHaveBeenCalledTimes(2);
     handle.setVolume(0.25);
     handle.setMuted(true);
+    ctx.state = 'suspended';
     handle.setMuted(false);
     expect(ctx.resume).toHaveBeenCalled();
-    resumeLoudnessContext();
+    void resumeLoudnessContext();
     handle.destroy();
     expect(ctx.createGain.mock.results[0]?.value.disconnect).toHaveBeenCalled();
+  });
+
+  it('marks a trim measured only after the RMS window has real audible samples', () => {
+    vi.useFakeTimers();
+    const ctx = new FakeAudioContext();
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          return ctx;
+        }
+      },
+    );
+    const analyser = new FakeNode();
+    analyser.getFloatTimeDomainData = vi.fn((buf: Float32Array) => {
+      buf.fill(0.2);
+    });
+    ctx.createAnalyser = vi.fn(() => analyser);
+    const handle = attachLoudness(media('blob:https://endzone.local/1'));
+    expect(handle.measured).toBe(false);
+    handle.setMuted(true);
+    vi.advanceTimersByTime(LOUDNESS_LEVEL_MS * LOUDNESS_RMS_WINDOW);
+    expect(handle.measured).toBe(false);
+    expect(handle.gain).toBe(1);
+    handle.setMuted(false);
+    vi.advanceTimersByTime(LOUDNESS_LEVEL_MS * (LOUDNESS_RMS_WINDOW - 1));
+    expect(handle.measured).toBe(false);
+    vi.advanceTimersByTime(LOUDNESS_LEVEL_MS);
+    expect(handle.measured).toBe(true);
+    expect(handle.gain).not.toBe(1);
+    handle.destroy();
+    vi.useRealTimers();
+  });
+
+  it('does not tap or report active while the audio context stays suspended', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.state = 'suspended';
+    ctx.resume = vi.fn(async () => {
+      throw new Error('blocked');
+    });
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          return ctx;
+        }
+      },
+    );
+    const handle = attachLoudness(media('blob:https://endzone.local/1'));
+    expect(handle.active).toBe(false);
+    expect(ctx.createMediaElementSource).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(handle.active).toBe(false);
   });
 });

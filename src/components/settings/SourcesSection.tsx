@@ -17,6 +17,7 @@ import type {
 import { ChevronIcon, CloseIcon, EyeIcon, PlugIcon, RefreshIcon } from '../icons';
 import { gameName } from '../../lib/format';
 import { checkedAgo, sourcesSummary } from '../../lib/sourcesText';
+import { bindSourceEntries, clearFailedForSource } from '../../lib/failedSources';
 import { Box, SectionHead } from './parts';
 
 /**
@@ -205,7 +206,33 @@ export function SourcesSection({ bridge, total, games = [], onOpenDelay, onSumma
     const list = ids ?? entries.filter((e) => e.enabled).map((e) => e.id);
     setChecking(new Set(list));
     setLoadingLine(list.length > 1 ? `Checking ${list.length} sources… you can keep using Settings` : null);
-    await run(() => bridge.checkSource(ids ? (list[0] ?? null) : null));
+    setErr(null);
+    try {
+      const s = await bridge.checkSource(ids ? (list[0] ?? null) : null);
+      if (s) {
+        update(s);
+        // A source that passes Check is no longer treated as failed for games on the slate (ez-061).
+        for (const e of s.entries ?? []) {
+          if (!list.includes(e.id) || e.status !== 'working') continue;
+          let channelIds: string[] = [];
+          try {
+            const channels = await bridge.listChannels(e.id);
+            channelIds = channels.map((c) => c.id);
+            bindSourceEntries(e.id, channelIds);
+          } catch {
+            // Channel list is extra matching; the entry id and exact address still clear what they can.
+          }
+          clearFailedForSource({
+            id: e.id,
+            address: e.address,
+            host: e.host,
+            channelIds,
+          });
+        }
+      }
+    } catch (e) {
+      setErr(errText(e));
+    }
     setChecking(new Set());
     setLoadingLine(null);
   };
@@ -1081,7 +1108,13 @@ function ChannelsView({
   const load = useCallback(() => {
     void bridge
       .listChannels(e.id)
-      .then(setRows)
+      .then((rows) => {
+        bindSourceEntries(
+          e.id,
+          rows.map((c) => c.id),
+        );
+        setRows(rows);
+      })
       .catch((x: unknown) => onError(errText(x)));
   }, [bridge, e.id, onError]);
   useEffect(load, [load, e.channelCount, e.hiddenCount, e.lastChecked]);
