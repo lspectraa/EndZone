@@ -124,6 +124,8 @@ export interface ThumbRequest {
   /** A billboard's own seam and ribbon (`ArtBox`). */
   seam?: number;
   foil?: number;
+  /** The seam leans with the page's slash, by the look's own angle (`ArtBox`). */
+  slash?: boolean;
   /** The core's championship tag. Omitted or empty: an ordinary game. */
   champLabel?: string | null;
   fav?: FavoriteSides;
@@ -145,7 +147,11 @@ export function paintThumb(req: ThumbRequest): ThumbPaint {
   const news = req.kind === 'news';
   const lookIndex = req.look ?? (news ? newsMotifIndex(req.id) : baseLook(req.id));
   const ownLook = lookAt(news ? baseLook(req.id) : lookIndex);
-  const look = req.seam == null ? ownLook : { ...ownLook, seam: req.seam };
+  const look: Look = {
+    ...ownLook,
+    seam: req.seam ?? ownLook.seam,
+    angle: req.slash ? Math.abs(ownLook.angle) : ownLook.angle,
+  };
   const label = news ? '' : (req.champLabel?.trim() ?? '');
   const fav = news ? 'none' : (req.fav ?? 'none');
   const awayIn = news ? (req.team ?? null) : req.away;
@@ -166,6 +172,7 @@ export function paintThumb(req: ThumbRequest): ThumbPaint {
       fav !== 'none' && `fav=${fav}`,
       req.seam != null && `seam=${req.seam}`,
       req.foil != null && `foil=${req.foil}`,
+      req.slash && 'slash',
     ]
       .filter(Boolean)
       .join(':'),
@@ -219,6 +226,7 @@ export function paintGame(
     height: art.h,
     seam: art.seam,
     foil: art.foil,
+    slash: art.slash,
     look,
     champLabel: game.champLabel,
     fav: favoriteSides(game, favorites),

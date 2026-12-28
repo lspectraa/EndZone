@@ -2,6 +2,7 @@ import { fireEvent, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SLATE } from '../../lib/thumb/colors';
 import { paintThumb, type ThumbRequest } from '../../lib/thumb/paint';
+import { CARD_MARKS, PHONE_MARKS, type MarkPlace } from '../../lib/thumb/sizes';
 import { GameThumb } from './GameThumb';
 
 const LOGO = `ezlogo://localhost/${'ab'.repeat(16)}`;
@@ -53,33 +54,33 @@ describe('GameThumb', () => {
     expect(Number(logo.style.width.match(/min\(([\d.]+)cqw/)?.[1])).toBeGreaterThan(5);
     expect(mono.style.width).toBe(markExtent(width, height, false));
     expect(mono.style.height).toBe(mono.style.width);
-    // The rink and the colour fields still stretch to the box.
-    expect(container.querySelector('svg.tsvg')).toHaveAttribute('preserveAspectRatio', 'none');
+    // The rink and the colour fields keep their shape, and the box crops them (ez-067).
+    expect(container.querySelector('svg.tsvg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid slice');
   });
 
-  it('stands the marks at the sides, and smaller, on the phone’s half-width card (ez-033)', () => {
-    const at = (corners?: boolean) => {
-      const { container, unmount } = render(
-        <GameThumb paint={paint({ width: 164, height: 96 })} corners={corners} />,
-      );
-      const marks = ['CWT', 'IWS'].map((abbr) => {
-        const { left, top, width } = (container.querySelector(`[data-team="${abbr}"]`) as HTMLElement).style;
-        return { left: parseFloat(left), top, width: Number(width.match(/min\(([\d.]+)cqw/)?.[1]) };
+  it.each([
+    ['a card', CARD_MARKS],
+    ['the phone’s card', PHONE_MARKS],
+  ])('stands the marks of %s in their own places, one size and level (ez-067)', (_, marks) => {
+    const at = (place?: MarkPlace) => {
+      const { container, unmount } = render(<GameThumb paint={paint({ look: 1 })} marks={place} />);
+      const styles = ['CWT', 'IWS'].map((abbr) => {
+        const { left, top, width, height } = container.querySelector<HTMLElement>(
+          `[data-team="${abbr}"]`,
+        )!.style;
+        return { left, top, width, height };
       });
       unmount();
-      return marks;
+      return styles;
     };
-    const [away, home] = at(true);
-    const [mid] = at();
-    // Mirrored about the middle, level, and out of the way of the badges, the scores and the clock.
-    expect(away!.left + home!.left).toBe(100);
-    expect(away!.left).toBeLessThan(mid!.left);
-    expect(away!.top).toBe(home!.top);
-    expect(away!.width).toBeLessThan(mid!.width);
-    // ez-053: 30px on the 164px card, centred at 61% of its height.
-    expect((away!.width / 100) * 164).toBeCloseTo(30, 1);
-    expect(away!.top).toBe('61%');
-    expect(at(true)[0]!.width).toBe(home!.width);
+    const [away, home] = at(marks);
+    const size = `${marks.size}px`;
+    expect(away).toEqual({ left: `${marks.x[0]}%`, top: `${marks.y}%`, width: size, height: size });
+    expect(home).toEqual({ ...away, left: `${marks.x[1]}%` });
+    // Mirrored about the middle, so a score can stand under each.
+    expect(marks.x[0] + marks.x[1]).toBe(100);
+    // With no place given, each is in the middle of its half and grows with the art.
+    expect(at()[0]!.width).toContain('cqw');
   });
 
   describe('for a championship and a starred team (ez-053)', () => {

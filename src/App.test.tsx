@@ -183,31 +183,31 @@ describe('dynamic background (ez-026)', () => {
 
   it('is behind the Live page only', async () => {
     const { user } = await setup();
-    expect(document.querySelector('.bgd')).toBeNull();
+    expect(document.querySelector('.sl-bg')).toBeNull();
     await user.click(within(screens()).getByRole('button', { name: 'Live' }));
     // Before the page, so the page is painted over it.
-    expect(document.querySelector('.bgd')?.compareDocumentPosition(screen.getByRole('main'))).toBe(
+    expect(document.querySelector('.sl-bg')?.compareDocumentPosition(screen.getByRole('main'))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     await user.click(within(screens()).getByRole('button', { name: 'News' }));
-    expect(document.querySelector('.bgd')).toBeNull();
+    expect(document.querySelector('.sl-bg')).toBeNull();
   });
 
   it('goes as soon as Settings turns it off', async () => {
     const { user } = await setup();
     await user.click(within(screens()).getByRole('button', { name: 'Live' }));
-    expect(document.querySelector('.bgd')).not.toBeNull();
+    expect(document.querySelector('.sl-bg')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.click(await screen.findByRole('tab', { name: /Breaks & display/ }));
     await user.click(screen.getByRole('switch', { name: 'Dynamic background' }));
-    await waitFor(() => expect(document.querySelector('.bgd')).toBeNull());
+    await waitFor(() => expect(document.querySelector('.sl-bg')).toBeNull());
   });
 
   it('stays off for someone who turned it off', async () => {
     const { user } = await setup(snapshot(), { ...DEFAULT_SETTINGS, dynamicBackground: false });
     await user.click(within(screens()).getByRole('button', { name: 'Live' }));
     expect(screen.getByRole('main')).toHaveClass('home');
-    expect(document.querySelector('.bgd')).toBeNull();
+    expect(document.querySelector('.sl-bg')).toBeNull();
   });
 });
 
@@ -344,17 +344,6 @@ describe('Floodlight motion', () => {
     Object.defineProperty(window, 'matchMedia', { value: undefined, configurable: true });
   });
 
-  it('rolls the Home title in once, then shows it settled', async () => {
-    mockReducedMotion(false);
-    const { user } = await setup();
-    const nav = screen.getByRole('navigation', { name: 'Screens' });
-    await user.click(within(nav).getByRole('button', { name: 'Live' }));
-    expect(screen.getAllByTestId('eh')[0]).toHaveClass('go');
-    await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
-    await user.click(within(nav).getByRole('button', { name: 'Live' }));
-    expect(screen.getAllByTestId('eh')[0]).not.toHaveClass('go');
-  });
-
   it('switches the whole app to reduced motion: no entrance, no wipe', async () => {
     mockReducedMotion(true);
     const { user } = await setup();
@@ -362,7 +351,7 @@ describe('Floodlight motion', () => {
     expect(document.querySelector('.app')).toHaveAttribute('data-theme', 'floodlight');
     const nav = screen.getByRole('navigation', { name: 'Screens' });
     await user.click(within(nav).getByRole('button', { name: 'Live' }));
-    for (const eh of screen.getAllByTestId('eh')) expect(eh).not.toHaveClass('go');
+    expect(screen.getByRole('main').querySelectorAll('.rise, .go, .pop')).toHaveLength(0);
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.queryByTestId('wipe')).toBeNull();
     // Settings opens at once and settled: no rise, no panelIn, no title roll.

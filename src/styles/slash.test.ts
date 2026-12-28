@@ -1,0 +1,207 @@
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+// The locked look of Live (ez-067). jsdom applies no stylesheets, so its rules are read from the CSS.
+const here = dirname(fileURLToPath(import.meta.url));
+const read = (name: string) => readFileSync(join(here, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const PREFIX = "html:root[data-theme][data-cards='hybrid-cb']";
+const sheets = ['slash.css', 'slashPhone.css'].map((name) => [name, read(name)] as const);
+const theme = read('../theme/slash.css');
+const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** Every `selector { … }` with its declarations. The inside of an at-rule counts, keyframes do not. */
+function rules(css: string): { selector: string; body: string }[] {
+  const plain = css.replace(/@keyframes [\w-]+ \{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+  return [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    selector: tidy(m[1] ?? ''),
+    body: tidy(m[2] ?? ''),
+  }));
+}
+/** The selectors of a list; commas inside brackets do not split it. */
+function split(list: string): string[] {
+  const out = [''];
+  let depth = 0;
+  for (const c of list) {
+    if (c === '(') depth += 1;
+    else if (c === ')') depth -= 1;
+    if (c === ',' && depth === 0) out.push('');
+    else out[out.length - 1] += c;
+  }
+  return out.map(tidy);
+}
+
+/** The locked tokens, then the ones the solid fallback puts in their place. */
+const blocks = [...theme.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+  selector: tidy(m[1] ?? ''),
+  tokens: Object.fromEntries(
+    (m[2] ?? '')
+      .split(';')
+      .filter((d) => d.includes(':'))
+      .map((d) => [d.slice(0, d.indexOf(':')).trim(), tidy(d.slice(d.indexOf(':') + 1))]),
+  ) as Record<string, string>,
+}));
+const [locked, solid, solidSystem] = blocks.map((b) => b.tokens);
+
+type Rgb = [number, number, number];
+/** A token's colour and how much of it there is. */
+function color(value = ''): { rgb: Rgb; a: number } {
+  const hex = /^#([0-9a-f]{6})$/i.exec(value)?.[1];
+  if (hex) return { rgb: [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb, a: 1 };
+  const [r = NaN, g = NaN, b = NaN, a = 1] = (/^rgba?\(([^)]*)\)$/.exec(value)?.[1] ?? '')
+    .split(',')
+    .map(Number);
+  return { rgb: [r, g, b], a };
+}
+/** The colour on screen of one over the other. */
+const over = (top: string | undefined, under: Rgb): Rgb => {
+  const { rgb, a } = color(top);
+  return rgb.map((v, i) => v * a + under[i]! * (1 - a)) as Rgb;
+};
+const luminance = (rgb: Rgb) => {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as Rgb;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: Rgb, b: Rgb) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+describe.each(sheets)('%s', (_name, css) => {
+  it('starts every rule with the prefix that outranks the sheets before it', () => {
+    const all = rules(css).filter((r) => !r.selector.startsWith('@'));
+    expect(all.length).toBeGreaterThan(50);
+    // The background is slash.css's own element: there is nothing to outrank.
+    for (const { selector } of all)
+      for (const one of split(selector.replace(/^.*\{/, '')))
+        expect(one.startsWith(PREFIX) || one.startsWith('.sl-bg'), one).toBe(true);
+  });
+
+  it('takes its colours and its blur from the tokens', () => {
+    for (const { selector, body } of rules(css))
+      for (const decl of body.split(';').map(tidy)) {
+        // A mask's black is how much shows, not a colour.
+        if (!decl || /^(-webkit-)?mask/.test(decl)) continue;
+        expect(decl, selector).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(|\bblur\(/i);
+      }
+  });
+
+  it('draws no texture with a filter', () => {
+    for (const { selector, body } of rules(css))
+      for (const decl of body.split(';').map(tidy))
+        if (/^filter:/.test(decl)) expect(decl, selector).toBe('filter: none');
+  });
+
+  it('animates nothing that moves the layout, and nothing that goes on by itself', () => {
+    const animated = [...css.matchAll(/@keyframes [\w-]+ \{((?:[^{}]|\{[^{}]*\})*)\}/g)].flatMap((m) =>
+      [...(m[1] ?? '').matchAll(/([\w-]+):/g)].map((d) => d[1]),
+    );
+    const moved = [...css.matchAll(/transition(?:-property)?: ([^;]+);/g)].flatMap((m) =>
+      split(m[1] ?? '').map((one) => one.split(' ')[0]),
+    );
+    const free = ['opacity', 'transform', 'clip-path', 'background-position', 'background-size'];
+    for (const name of animated) expect(free).toContain(name);
+    for (const name of moved) expect([...free, 'color', 'none']).toContain(name);
+    expect(css).not.toContain('infinite');
+  });
+
+  it('only fades with reduced motion, from the system or from the app', () => {
+    const from = css.indexOf('@media (prefers-reduced-motion: reduce)');
+    expect(from).toBeGreaterThan(0);
+    const still = css.slice(from);
+    const kinds = [...still.matchAll(/animation: ([^;]+);/g)].map((m) => m[1]);
+    expect(kinds.length).toBeGreaterThanOrEqual(2);
+    for (const kind of kinds) expect(kind).toBe('sl-fade var(--sl-t-still) linear backwards !important');
+    // Whatever the media query stills, the app's own switch does too.
+    const [media = '', app = ''] = still.split(/\n\}\n/);
+    const list = (part: string) =>
+      rules(part.replace('@media (prefers-reduced-motion: reduce) {', '')).flatMap((r) => split(r.selector));
+    expect(list(still.slice(media.length + 3))).toEqual(
+      list(media).map((s) => s.replace(PREFIX, `${PREFIX} .rm`)),
+    );
+    expect(app).toContain('.rm ');
+  });
+});
+
+describe('the locked tokens (ez-067)', () => {
+  it('has the locked shear, cut, glass and motion', () => {
+    expect(locked).toMatchObject({
+      '--sl-shear': '-8deg',
+      '--sl-cut': '10px',
+      '--sl-tray': 'rgba(10, 14, 21, 0.34)',
+      '--sl-tray-blur': 'blur(8px)',
+      '--sl-tray-rim': 'rgba(255, 255, 255, 0.06)',
+      '--sl-card': 'rgba(13, 18, 27, 0.68)',
+      '--sl-card-blur': 'blur(14px) saturate(125%)',
+      '--sl-card-rim': 'rgba(255, 255, 255, 0.11)',
+      '--sl-ease': 'cubic-bezier(0.16, 1, 0.3, 1)',
+      '--sl-t-glide': '180ms',
+      '--sl-t-hover': '140ms',
+      '--sl-t-hero': '260ms',
+      '--sl-t-enter': '220ms',
+      '--sl-t-stagger': '35ms',
+      '--sl-t-still': '120ms',
+    });
+  });
+
+  it('is solid in the fallback: 92% or more, no blur, and every texture still on', () => {
+    expect(solidSystem).toEqual(solid);
+    expect(solid).toMatchObject({
+      '--sl-tray': 'rgba(10, 13, 19, 0.94)',
+      '--sl-card': 'rgba(18, 23, 33, 0.96)',
+      '--sl-chrome': 'rgba(13, 16, 22, 0.92)',
+      '--sl-tray-blur': 'none',
+      '--sl-card-blur': 'none',
+    });
+    for (const name of ['--sl-tray', '--sl-card', '--sl-chrome', '--sl-ticker'])
+      expect(color(solid![name]).a, name).toBeGreaterThanOrEqual(0.92);
+    for (const name of ['--sl-twill', '--sl-grain', '--sl-beams', '--sl-scan', '--sl-dots', '--sl-satin'])
+      expect(solid, name).not.toHaveProperty(name);
+    // The phone's battery saver, the app's own switch, and the system's setting.
+    expect(blocks[1]!.selector).toContain("[data-battery-saver='true']");
+    expect(blocks[1]!.selector).toContain('.reduced-transparency');
+    expect(theme).toContain('@media (prefers-reduced-transparency: reduce)');
+  });
+
+  it('has small pictures for its textures', () => {
+    const urls = [...theme.matchAll(/url\('([^']+)'\)/g)].map((m) => join(here, '../theme', m[1]!));
+    expect(urls).toHaveLength(5);
+    expect(urls.reduce((sum, file) => sum + statSync(file).size, 0)).toBeLessThan(45 * 1024);
+  });
+
+  const page = color(locked!['--sl-obsidian']).rgb;
+  // The most of each channel in beams.webp: no pixel under a tray is lighter.
+  const lit: Rgb = [92, 68, 41];
+  it.each([
+    ['--sl-btn-ink', '--sl-btn'],
+    ['--sl-btn-n', '--sl-btn'],
+    ['--sl-on-ink', '--sl-on'],
+    ['--sl-on-ink', '--sl-on-2'],
+    ['--sl-ink', '--sl-plate'],
+    ['--sl-well-ink', '--sl-obsidian'],
+  ])('AA: %s on %s', (ink, ground) => {
+    const under = over(locked![ground], page);
+    expect(contrast(over(locked![ink], under), under)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['--sl-ink', '--sl-ink-2', '--sl-ink-3', '--sl-link', '--sl-why', '--sl-trail', '--sl-lead'])(
+    'AA: %s on a card, frosted over the beams and solid',
+    (ink) => {
+      const frosted = over(locked!['--sl-card'], over(locked!['--sl-tray'], lit));
+      const plain = over(solid!['--sl-card'], over(solid!['--sl-tray'], page));
+      for (const under of [frosted, plain])
+        expect(contrast(over(locked![ink], under), under)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it.each(['--sl-rank', '--sl-dir-1', '--sl-dir-2', '--sl-dir-3', '--sl-dir-4', '--sl-ink-2'])(
+    'AA: %s in the side panel, which has no box',
+    (ink) => {
+      expect(contrast(color(locked![ink]).rgb, page)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+});

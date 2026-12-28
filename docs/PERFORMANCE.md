@@ -36,7 +36,7 @@ something it shows changed:
 - A page opens with the part in view and draws the rest right after (`useLater`). A row of cards that has
   not been drawn yet is skipped by the browser until it is idle (`useRowRest`).
 - An effect without a list runs when its component draws, which is no longer every second. Watch what it depends
-  on instead (`Backdrop` watches the sections and their sizes, and waits until the page is `whole`).
+  on instead (`FilterBar` has the browser say which section is in view).
 - No `:has()` that waits for any element or restyles every element. `src/styles/restyle.test.ts` fails for one.
 
 **What the page loads.** `src/main.tsx` loads one UI, the desktop's or the phone's. The preview's bridge and

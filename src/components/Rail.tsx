@@ -87,6 +87,9 @@ function scoreLabel(n: number): string {
   return n.toFixed(1);
 }
 
+/** The Director's scores have four colours, best first. Every row after the third has the last one. */
+const SCORE_STEPS = 4;
+
 /** Right rail: the followed list, open tiles, the director list, and headlines that open a summary. */
 export function Rail({
   now,
@@ -138,13 +141,13 @@ export function Rail({
               const title = game ? matchup(game) : (t.source?.label ?? 'Stream');
               const status = statusLabel(t.brk.state, game?.status, t.brk.halftime || false, game?.sport);
               return (
-                <li key={t.index} className={`rtile${paused(status) ? ' is-paused' : ''}`}>
-                  <div className="rtile-top">
-                    <span className="rtile-name">
-                      <span className="rtile-n">{t.index + 1}</span> {rowTitle(game, title)}
-                    </span>
-                    <span className="rtile-status">{status}</span>
-                  </div>
+                <li
+                  key={t.index}
+                  className={`rtile${paused(status) ? ' is-paused' : ''}${t.index === featured ? ' pgm' : ''}`}
+                >
+                  <span className="rtile-n">{t.index + 1}</span>
+                  <span className="rtile-name">{rowTitle(game, title)}</span>
+                  <span className="rtile-status">{status}</span>
                   <span className="rtile-src">{t.source?.label}</span>
                   <div className="rtile-actions">
                     <button
@@ -185,6 +188,7 @@ export function Rail({
             return (
               <li
                 key={r.tile}
+                data-step={Math.min(i + 1, SCORE_STEPS)}
                 className={`dl r-${reasonFamily(r.reason)}${r.tile === featured ? ' on' : ''}${
                   r.excluded ? ' ex' : ''
                 }`}

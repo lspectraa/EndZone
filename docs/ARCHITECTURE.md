@@ -331,9 +331,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `src/styles/hover.css`, and the phone's from the end of `mobile.css`, both only where the pointer
   can hover, so a tap leaves nothing lit. `src/styles/hover.test.tsx` fails for a button that no
   rule covers (ez-034).
-- **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
-  bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
-  channel grid, Your teams, Recommended today, Clips and all games. One filter bar drives
+- **Live.** One filter bar, the hero (names, score and why it leads beside the two teams' art, its numbers in
+  a tray under it), then Your teams, Recommended today, Headlines, On the multiview, Clips, all games and the
+  channels (`LIVE_SECTION_ORDER`). The filter bar drives
   the hero, the channels, Recommended today and the games. The hero is the featured tile's game
   while that tile plays a stream, else the core's top game, else, with nothing on, the best game of
   the next day that has any, with its matchup (ez-023); Recommended today follows the same order
@@ -396,26 +396,30 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: favorite
   sports and extra scoreboards, plus the college board while no sport is picked, as that is what
   the ESPN adapter polls) with no games today show an "off" chip and a collapsed strip.
-- **Dynamic background (ez-026).** The picture behind the desktop's Live page and the phone's board, and behind
-  the phone's News, Manage feeds and Settings (ez-033), in inline SVG and CSS. `src/lib/backdrop.ts`
-  has the rules and no DOM: a game gives a scene (sport, slate state, two edge colours),
-  `featuredGame` picks the game a list stands for by the hero's own rule, and `showScene` keeps it to
-  two layers. The hero and every group in All games say what they are about with `data-bg-*`
-  (`sceneAttrs`, `listAttrs`). On the phone the lists of Recommended today say it too, because All
-  games is a view of its own there. `src/components/Backdrop.tsx` watches
-  them with one IntersectionObserver on the middle fifth of the window: the section with most of it
-  wins, and a near tie keeps the current one. The new layer fades in over the old one, which is
-  hidden once it is covered. With one league picked there is no observer. `BackdropArt.tsx` draws
+- **Live's look (ez-067, Broadcast Slash).** `src/theme/slash.css` has every value of the locked design as a
+  `--sl-*` token, with the solid fallback beside it. `src/styles/slash.css` draws the desktop's Live page and
+  the top bar, ticker and side panel; `src/styles/slashPhone.css` draws the phone's Live, chrome and tabs. Both
+  load after `cards.css` and share its long prefix. A tray or a card does not clip itself, because that would
+  cut its focus ring: its glass is a `::before` with the two corners cut. The textures are small pictures and
+  gradients, never filters. A group of filter chips has one `Glider`, which `useGlide` places with custom
+  properties; the stylesheet moves it with a transform. The sections come in through one CSS animation when
+  they are first drawn, so a new score starts nothing again. The hero's field, win probability and box score
+  are in a tray under it (`HeroNumbers`), closed until it is asked for, or open before the game starts.
+- **Backgrounds.** Live has two floodlight beams and a patch of dots (`Floodlights`, ez-067): one still picture.
+  The game page and the phone's News, Manage feeds and Settings have the dynamic background of ez-026, in
+  inline SVG and CSS. `src/lib/backdrop.ts` has its rules and no DOM: a game gives a scene (sport, slate state,
+  two edge colours), and `showScene` keeps it to two layers. `src/components/Backdrop.tsx` fades a new scene
+  in over the old one, which is hidden once it is covered. `BackdropArt.tsx` draws
   the three planes. The strengths are in `src/styles/backdrop.css`, the colours are the `--bgd-*`
   tokens, and the reduced-motion rules are in `app.css`, which loads after it. The scroll position
   (`--scroll`) is on the sport layers only and stops at the planes, because the browser draws
   anything with a gradient or the grain again when it inherits a new one. `glowColor` changes a
   team's colour in two cases: a dark one is brightened until it shows, and white is toned down so
-  small text keeps 4.5:1. The phone's other pages have no games to follow, so `steadyScene`
-  (`src/mobile/lib/scene.ts`) gives them the picture at the top of the board, or of the sport picked in News,
-  and they keep it (`PageBackdrop`, with a little more scrim for their small text). The phone's battery
+  small text keeps 4.5:1. The phone's pages have no game of their own, so `steadyScene`
+  (`src/mobile/lib/scene.ts`) gives them the picture of Live's top event, or of the sport picked in News
+  (`PageBackdrop`, with a little more scrim for their small text). The phone's battery
   saver (`NativeState.powerSave`) keeps it still, as reduced motion does. `Settings.dynamicBackground`
-  (core `Prefs::dynamic_background`, on by default) turns it off, and then nothing of it is rendered.
+  (core `Prefs::dynamic_background`, on by default) turns both off, and then nothing of them is rendered.
 - **Cards over the background (ez-041, Hybrid CB).** Nothing is read straight off the dynamic background.
   A section's name and the words at its right are opaque slanted nameplates. Each section's content
   (game rails, grids, lists, empty states) sits on a frosted glass panel (`--ez-panel-bg`,

@@ -74,7 +74,8 @@ describe('the top event before it starts (ez-023)', () => {
     const hero = screen.getByRole('article', { name: `Up next: ${NAME}` });
     expect(hero.querySelector('time')).toHaveAttribute('datetime');
     expect(hero).toHaveTextContent('Coldwater Tech 9-3Ironwood State 8-4');
-    expect(hero).toHaveTextContent('Ironwood Field · Ironwood, NA');
+    // Its numbers are open until it starts, with where it is played.
+    expect(document.getElementById('hero-numbers')).toHaveTextContent('Ironwood Field · Ironwood, NA');
     expect(hero).toHaveTextContent('Harbor Network');
     // Nothing that only a game in play has.
     expect(hero.querySelector('.bb-score, .sbar, .fwp')).toBeNull();
@@ -160,12 +161,13 @@ describe('the top event before it starts (ez-023)', () => {
     expect(screen.getByRole('article', { name: /^Up next/ })).toHaveAccessibleName(`Up next: ${NAME}`);
   });
 
-  it('gives way to any game that is on, which looks as it did', async () => {
-    await show([other('later', { topRank: 1 }), game('g', { topRank: 2 })], playedDetail());
+  it('gives way to any game that is on, with its numbers a press away', async () => {
+    const { user } = await show([other('later', { topRank: 1 }), game('g', { topRank: 2 })], playedDetail());
     const hero = screen.getByRole('article', { name: `Top pick: ${NAME}` });
     expect(hero.querySelector('.bb-score')).toHaveTextContent('17–20');
     expect(hero.querySelector('time')).toBeNull();
     expect(hero).not.toHaveTextContent('9-3');
+    await user.click(within(hero).getByRole('button', { name: 'Numbers' }));
     const panel = screen.getByRole('region', { name: 'Stats' });
     expect(panel).toHaveTextContent('The game in numbers');
     expect(panel).not.toHaveTextContent('Recent results');
@@ -192,7 +194,11 @@ describe('the top event before it starts (ez-023)', () => {
 
   it('does not ask for a soccer or baseball game that is on: its panel is the board’s list', async () => {
     const list: [string, string, string][] = [['Shots', '9', '11']];
-    const { gameDetail } = await show([game('g', { sport: 'soccer', teamStats: list })], playedDetail());
+    const { gameDetail, user } = await show(
+      [game('g', { sport: 'soccer', teamStats: list })],
+      playedDetail(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Numbers' }));
     expect(gameDetail).not.toHaveBeenCalled();
     expect(screen.getByRole('region', { name: 'Stats' })).toHaveTextContent('9Shots11');
   });

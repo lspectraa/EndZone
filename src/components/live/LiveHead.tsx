@@ -1,14 +1,15 @@
 import type { EngineMode } from '../../types';
-import { Heading } from '../Heading';
 
-/** Page title and the slate counts. Status chips do not change these numbers. */
+/**
+ * The page's title and its slate counts, for a screen reader (ez-067). To the eye the Live tab names the
+ * page and the status chips have the counts. Status chips do not change these numbers.
+ */
 export function LiveHead({
   live,
   later,
   onMultiview,
   extra,
   mode,
-  animate,
 }: {
   live: number;
   later: number;
@@ -16,33 +17,16 @@ export function LiveHead({
   /** Finals and upcoming, joined onto the same line the old head used. */
   extra: string;
   mode: EngineMode;
-  animate: boolean;
 }) {
-  const slate = mode === 'live' ? 'live slate' : mode === 'replay' ? 'replay' : 'demo slate';
+  const slate = mode === 'live' ? 'Live slate' : mode === 'replay' ? 'Replay' : 'Demo slate';
   const lead = live === 0 ? 'None live' : `${live} live`;
-  const line = `${lead} · ${later} later · ${onMultiview} on your multiview`;
   return (
-    <div className="title rise">
-      <Heading
-        as="h1"
-        lines={['Live']}
-        label="Live"
-        tone="amber"
-        run={60}
-        animate={animate}
-        kicker={{ label: 'Scoreboard', stat: slate }}
-      />
-      <p className="hcount">
-        <b aria-hidden="true">{live}</b>
-        <span>
-          {line}
-          {extra ? (
-            <>
-              <br />
-              {extra}
-            </>
-          ) : null}
-        </span>
+    <div className="sr-only">
+      <h1>Live</h1>
+      <p>
+        {[slate, lead, `${later} later`, `${onMultiview} on your multiview`, extra]
+          .filter(Boolean)
+          .join(' · ')}
       </p>
     </div>
   );

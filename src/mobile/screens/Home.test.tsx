@@ -49,6 +49,9 @@ function show(
   return screen.getByRole('article', { name: /^Featured: / });
 }
 
+/** The hero's numbers are a press away in its header (ez-067). */
+const openNumbers = () => userEvent.click(screen.getByRole('button', { name: /^(Numbers|Matchup): / }));
+
 // `topRank` is the core's top-game order (ez-019). `snapshot()` has the director's caption
 // "Two-minute drill" for its featured tile.
 describe('phone Home: the featured game', () => {
@@ -60,16 +63,19 @@ describe('phone Home: the featured game', () => {
     at('g3', 'CCC', { topRank: 2 }),
   ];
 
-  it('is the featured tile while that tile plays a stream', () => {
+  it('is the featured tile while that tile plays a stream', async () => {
     const hero = show(snapshot({ games, tiles: [tile(0, 'g1', { featured: true })] }));
     expect(hero).toHaveAccessibleName(/AAA/);
+    expect(within(hero).queryByText('Two-minute drill')).toBeNull();
+    await openNumbers();
     expect(within(hero).getByText('Two-minute drill')).toBeInTheDocument();
   });
 
-  it('is the top game when the tiles only show scores, without the caption of another game', () => {
+  it('is the top game when the tiles only show scores, without the caption of another game', async () => {
     const tiles = [tile(0, 'g1', { featured: true, source: null }), tile(1, 'g2', { source: null })];
     const hero = show(snapshot({ games, tiles }));
     expect(hero).toHaveAccessibleName(/BBB/);
+    await openNumbers();
     expect(within(hero).queryByText('Two-minute drill')).toBeNull();
   });
 
@@ -92,21 +98,20 @@ describe('phone Home: a title game or a starred team in the featured card (ez-05
 
   it('has neither mark on a regular game', () => {
     const hero = show(snapshot({ games: [at('g1', 'AAA', {})], tiles: [] }));
-    expect(hero.querySelector('.m-hero-marks, .gt-champ, .gt-fav, .lg.is-fav')).toBeNull();
+    expect(hero.querySelector('.gt-champ, .gt-fav, .mk.is-fav')).toBeNull();
     expect(hero).not.toHaveClass('is-fav');
   });
 
-  it('has the pill and the gold tag over the names, and a ring on the starred mark', () => {
+  it('has the pill and the gold tag beside the status, and a ring on the starred mark', () => {
     const games = [at('g1', 'AAA', { champLabel: 'NATIONAL TITLE' })];
     const settings = { ...DEFAULT_SETTINGS, favoriteTeams: [star('AAA')] };
     const hero = show(snapshot({ games, tiles: [] }), null, [], settings);
-    const marks = [...hero.querySelectorAll('.m-hero-marks > *')].map((e) => e.textContent);
-    expect(marks).toEqual(['Your team', 'NATIONAL TITLE']);
+    const tags = [...hero.querySelectorAll<HTMLElement>('.m-hero-top > *')].slice(2);
+    expect(tags.map((e) => e.className)).toEqual(['gt-fav', 'gt-champ']);
+    expect(tags[0]!.querySelector('.sr-only')).toHaveTextContent('Your team');
+    expect(tags[1]).toHaveTextContent('NATIONAL TITLE');
     expect(hero).toHaveClass('is-fav');
-    expect([...hero.querySelectorAll('.m-hero-mid .lg')].map((e) => e.classList.contains('is-fav'))).toEqual([
-      true,
-      false,
-    ]);
+    expect([...hero.querySelectorAll<HTMLElement>('.mk.is-fav')].map((e) => e.dataset.team)).toEqual(['AAA']);
     expect(hero.querySelector('[data-foil="ribbon"]')).not.toBeNull();
   });
 });
@@ -135,6 +140,17 @@ describe('phone Home: the top event before it starts (ez-023)', () => {
     expect(within(hero).getByRole('heading', { name: 'Recent results' })).toBeInTheDocument();
     expect(hero).toHaveTextContent('O/U 47.5');
     expect(hero).toHaveTextContent('28°F · Light snow');
+    // Its numbers can be closed, and stay so.
+    const button = screen.getByRole('button', { name: 'Matchup: DDD–HOM' });
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById(button.getAttribute('aria-controls')!)).toBe(
+      hero.querySelector('.m-hero-more'),
+    );
+    await openNumbers();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(hero.querySelector('.m-hero-more')).toBeNull();
+    cleanup();
+    expect((await setup(soon)).hero.querySelector('.m-hero-more')).toBeNull();
   });
 
   it('stays as it was for a game that is on, and asks for nothing', async () => {
@@ -268,63 +284,30 @@ describe('phone board: finding the way back (ez-033)', () => {
   });
 });
 
-describe('phone Home: dynamic background (ez-026)', () => {
+describe('phone Home: dynamic background (ez-067)', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.unstubAllGlobals());
   const games = [
     at('g1', 'AAA', { sport: 'college_football', topRank: 1 }),
-    at('g2', 'BBB', { sport: 'basketball', topRank: 2 }),
-    at('g3', 'CCC', { sport: 'hockey', topRank: 3, status: 'final' }),
+    at('g2', 'BBB', { sport: 'hockey', topRank: 2 }),
   ];
-  const lit = () => document.querySelector('.bgd-layer[data-on]');
-  const said = () =>
-    [...document.querySelectorAll<HTMLElement>('[data-bg-sport]')].map(
-      (el) => `${el.getAttribute('aria-label')}: ${el.dataset.bgSport}, ${el.dataset.bgState}`,
-    );
 
-  it('starts on the featured game, and every list below says what it is about', async () => {
+  it('is the floodlights on Live and All games, whatever is picked, and watches nothing', async () => {
     const made = stubObserver();
     show(snapshot({ games, tiles: [] }));
-    expect(lit()).toHaveAttribute('data-sport', 'football');
-    expect(said()).toEqual(['Featured: AAA–HOM: football, live', 'On now: football, live']);
-    expect(made).toHaveLength(1);
-    expect(made[0]?.seen.size).toBe(2);
-  });
-
-  it('follows the groups of All games, which opens by status (ez-033)', async () => {
-    const made = stubObserver();
-    show(snapshot({ games, tiles: [] }));
-    await userEvent.click(screen.getByRole('button', { name: 'All games' }));
-    // Each group stands for its own top game.
-    expect(said()).toEqual(['Live now: football, live', 'Final: hockey, quiet']);
-    // One observer at a time: Live's own is stopped.
-    expect(made.filter((o) => !o.stopped)).toHaveLength(1);
-    expect(made.at(-1)?.seen.size).toBe(2);
-    expect(lit()).toHaveAttribute('data-sport', 'football');
-  });
-
-  it('goes league by league when the games are grouped by league', async () => {
-    show(snapshot({ games, tiles: [] }));
-    await userEvent.click(screen.getByRole('button', { name: 'All games' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    await userEvent.click(screen.getByRole('button', { name: 'League' }));
-    expect(said()).toEqual(['NBA: hoops, live', 'NHL: hockey, quiet', 'NCAA Football: football, live']);
-  });
-
-  it('keeps to one league while it is picked', async () => {
-    const made = stubObserver();
-    show(snapshot({ games, tiles: [] }));
+    const lights = document.querySelector('.sl-bg');
+    expect(lights).toHaveAttribute('aria-hidden', 'true');
     const sports = screen.getByRole('group', { name: 'Sport' });
     await userEvent.click(within(sports).getByRole('button', { name: 'NHL' }));
-    expect(made[0]?.stopped).toBe(true);
-    expect(made).toHaveLength(1);
-    expect(lit()).toHaveAttribute('data-sport', 'hockey');
-    expect(lit()).toHaveAttribute('data-state', 'quiet');
+    await userEvent.click(screen.getByRole('button', { name: 'All games' }));
+    expect(document.querySelector('.sl-bg')).toBe(lights);
+    expect(document.querySelector('.bgd, [data-bg-sport]')).toBeNull();
+    expect(made).toHaveLength(0);
   });
 
   it('is not there at all when it is turned off', () => {
     show(snapshot({ games, tiles: [] }), null, [], { ...DEFAULT_SETTINGS, dynamicBackground: false });
-    expect(document.querySelector('.bgd')).toBeNull();
+    expect(document.querySelector('.sl-bg, .bgd')).toBeNull();
   });
 });
 

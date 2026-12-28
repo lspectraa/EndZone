@@ -1,0 +1,1995 @@
+/*
+ * ez-067 P1 · Broadcast Slash (T1+T3 hybrid) on the desktop: the Live page, and the top bar, ticker and
+ * side panel around it. `slashPhone.css` is the phone's. The locked spec is FINAL-P1/SPEC.md; every value
+ * is a token in theme/slash.css, where the solid fallback is too.
+ *
+ * It comes after cards.css and has the same long prefix, so it outranks the look it replaces and leaves
+ * News, Settings and the game page as they are.
+ *
+ * How a chamfer is drawn. A tray or a card does not clip itself, since that would cut its focus ring.
+ * Its glass is a `::before` behind the content with the two corners cut; the rim is that layer's border,
+ * and two hairline gradients draw it across the cuts. `--sl-rw` is the rim's width.
+ */
+
+/* ---------- the background ---------- */
+.sl-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+  background: var(--sl-beams) 50% 50% / cover no-repeat var(--sl-obsidian);
+}
+.sl-bg i {
+  position: absolute;
+  inset: 0;
+  background: var(--sl-dots-warm) 0 0 / var(--sl-dots-size);
+  -webkit-mask-image: radial-gradient(
+    ellipse 260px 420px at 9% 18%,
+    #000 0%,
+    rgb(0 0 0 / 55%) 35%,
+    transparent 72%
+  );
+  mask-image: radial-gradient(ellipse 260px 420px at 9% 18%, #000 0%, rgb(0 0 0 / 55%) 35%, transparent 72%);
+}
+.sl-bg ~ .rail {
+  position: relative;
+}
+
+/* ---------- glass: a tray, and a card on it ---------- */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(
+    .fl-home > .live-sec,
+    .fl-home > .hl-grid,
+    .hero-more,
+    .fl-home .hero-card,
+    .fl-home .gc.marquee,
+    .fl-home .grow,
+    .m-home .m-lsec,
+    .m-home .hl-phone,
+    .m-home .m-queue,
+    .m-games > .m-gsec,
+    .m-home .m-hero.billboard,
+    .m-home .m-tv,
+    .m-home .m-clipcard,
+    .m-home .m-grow,
+    .m-home .m-queue li button,
+    .hl-card
+  ) {
+  position: relative;
+  box-sizing: border-box;
+  isolation: isolate;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: var(--sl-rw, 1px) solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: none;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(
+    .fl-home > .live-sec,
+    .fl-home > .hl-grid,
+    .hero-more,
+    .fl-home .hero-card,
+    .fl-home .gc.marquee,
+    .fl-home .grow,
+    .m-home .m-lsec,
+    .m-home .hl-phone,
+    .m-home .m-queue,
+    .m-games > .m-gsec,
+    .m-home .m-hero.billboard,
+    .m-home .m-tv,
+    .m-home .m-clipcard,
+    .m-home .m-grow,
+    .m-home .m-queue li button,
+    .hl-card
+  )::before {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: calc(-1 * var(--sl-rw, 1px));
+  z-index: -1;
+  width: auto;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: var(--sl-rw, 1px) solid var(--sl-rim);
+  background:
+    linear-gradient(
+      225deg,
+      transparent calc(var(--sl-cut) * 0.7071),
+      var(--sl-rim) 0 calc(var(--sl-cut) * 0.7071 + var(--sl-rw, 1px)),
+      transparent 0
+    ),
+    linear-gradient(
+      45deg,
+      transparent calc(var(--sl-cut) * 0.7071),
+      var(--sl-rim) 0 calc(var(--sl-cut) * 0.7071 + var(--sl-rw, 1px)),
+      transparent 0
+    ),
+    var(--sl-glass);
+  background-origin: border-box;
+  clip-path: var(--sl-clip);
+  transform: none;
+  transition: none;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(
+    .fl-home > .live-sec,
+    .fl-home > .hl-grid,
+    .hero-more,
+    .m-home .m-lsec,
+    .m-home .hl-phone,
+    .m-home .m-queue,
+    .m-games > .m-gsec
+  ) {
+  --sl-rim: var(--sl-tray-rim);
+  --sl-glass: var(--sl-tray);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home > .live-sec, .fl-home > .hl-grid, .hero-more) {
+  margin: 0 0 12px;
+  /* the rim is 1px of the locked 12px 14px 14px */
+  padding: 11px 13px 13px;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(
+    .fl-home > .live-sec,
+    .fl-home > .hl-grid,
+    .hero-more,
+    .m-home .m-lsec,
+    .m-home .hl-phone,
+    .m-home .m-queue,
+    .m-games > .m-gsec
+  )::before {
+  -webkit-backdrop-filter: var(--sl-tray-blur);
+  backdrop-filter: var(--sl-tray-blur);
+}
+/* The dots at a tray's top left corner. They fade out inside 300 by 90. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.fl-home > .live-sec, .fl-home > .hl-grid, .m-home .m-lsec, .m-home .hl-phone)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: 300px;
+  height: 90px;
+  pointer-events: none;
+  background: var(--sl-dots) 0 0 / var(--sl-dots-size);
+  -webkit-mask-image: radial-gradient(
+    ellipse 100% 100% at 0 0,
+    #000 0%,
+    rgb(0 0 0 / 45%) 40%,
+    transparent 75%
+  );
+  mask-image: radial-gradient(ellipse 100% 100% at 0 0, #000 0%, rgb(0 0 0 / 45%) 40%, transparent 75%);
+}
+/* A card has no blur of its own on a tray: the tray has blurred what is behind it already. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(
+    .fl-home :is(.hero-card, .gc.marquee, .grow),
+    .m-home :is(.m-hero.billboard, .m-tv, .m-clipcard, .m-grow, .m-queue li button),
+    .hl-card
+  ) {
+  --sl-rim: var(--sl-card-rim);
+  --sl-glass: var(--sl-card);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hero-card::before {
+  -webkit-backdrop-filter: var(--sl-card-blur);
+  backdrop-filter: var(--sl-card-blur);
+}
+/* A starred team's card (ez-053): 2px of amber, all the way round. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(
+    .fl-home .gc.marquee.is-fav,
+    .fl-home .hero-card:has(.billboard.is-fav),
+    .m-home .m-hero.billboard.is-fav,
+    .m-home .m-tv.is-fav
+  ) {
+  --sl-rw: 2px;
+  --sl-rim: var(--ez-fav);
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.fl-home .gc.marquee.is-picked, .m-home .m-tv.picked, .m-home .m-grow.picked) {
+  --sl-rw: 2px;
+  --sl-rim: var(--sl-on);
+}
+
+/* ---------- controls ---------- */
+/* Idle: a lifted button in twill. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(
+    .top .ib,
+    .fl-home .fbtn,
+    .fl-home .gtool button,
+    .fl-home .clip-filters button,
+    .fl-home .ch-tools button,
+    .rail .rtile-actions .btn
+  ) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 24px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
+  box-shadow:
+    inset 0 0 0 1px var(--sl-btn-rim),
+    inset 0 1px 0 var(--sl-btn-top);
+  clip-path: none;
+  color: var(--sl-btn-ink);
+  font: 600 11.5px/1 var(--f-ui);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  transform: none;
+  transition:
+    background-color var(--sl-t-hover) var(--sl-ease),
+    box-shadow var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.top .ib, .fl-home .fbtn):not(.pri, [aria-pressed='true'])::before {
+  content: none;
+}
+/* Active: amber leaning -8deg, with a satin sheen and one bright line along its top. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.top .ib:not(.gear)[aria-pressed='true'], .fl-home .fbtn.pri) {
+  position: relative;
+  isolation: isolate;
+  padding: 0 14px;
+  background: none;
+  box-shadow: none;
+  color: var(--sl-on-ink);
+  font: 800 14px/1 var(--f-disp);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.top .ib:not(.gear)[aria-pressed='true'], .fl-home .fbtn.pri)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 0;
+  background: var(--sl-satin) var(--sl-on);
+  box-shadow: var(--sl-spec);
+  transform: skewX(var(--sl-shear));
+  transition:
+    transform var(--sl-t-hover) var(--sl-ease),
+    background-color var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.on {
+  color: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.on::after {
+  width: 5px;
+  height: 5px;
+  background: currentcolor;
+  transform: skewX(var(--sl-shear));
+  animation: none;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  .fl-home
+  :is(.gtool, .clip-filters, .ch-tools)
+  button[aria-pressed='true']:not(.fbtn) {
+  background: var(--sl-satin) var(--sl-on);
+  box-shadow: var(--sl-spec);
+  color: var(--sl-on-ink);
+  font-weight: 700;
+}
+
+/* The ring used to be on the old plate. A button of this look has its own. */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(
+    .top .nav button,
+    .top .ib,
+    .fl-home .fbtn,
+    .fl-home .gtool button,
+    .fl-home .clip-filters button,
+    .fl-home .ch-tools button,
+    .fl-home .hl-all,
+    .rail .rtile-actions .btn
+  ):is(:focus-visible, html.ez-pad :focus) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---------- a group of buttons with one shared glider ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] :is(.nav, .fbar-row) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  isolation: isolate;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glider {
+  position: absolute;
+  left: 0;
+  z-index: 0;
+  display: none;
+  width: var(--gw);
+  pointer-events: none;
+  transform: translateX(var(--gx));
+  transform-origin: 0 50%;
+}
+html:root[data-theme][data-cards='hybrid-cb'] [data-glide] > .glider {
+  display: block;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glider::before,
+html:root[data-theme][data-cards='hybrid-cb'] .glider::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: skewX(var(--sl-shear));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glider::before {
+  background: var(--sl-shard);
+  opacity: 0.92;
+  transform: translate(3px, -2px) skewX(var(--sl-shear));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glider::after {
+  background: var(--sl-satin) var(--sl-on);
+  box-shadow: var(--sl-spec);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glider[data-kick='a'] {
+  animation: sl-glide-a var(--sl-t-glide) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glider[data-kick='b'] {
+  animation: sl-glide-b var(--sl-t-glide) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glider[data-kick='a']::after {
+  animation:
+    sl-kick-a var(--sl-t-glide) var(--sl-ease),
+    sl-satin-a var(--sl-t-hero) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .glider[data-kick='b']::after {
+  animation:
+    sl-kick-b var(--sl-t-glide) var(--sl-ease),
+    sl-satin-b var(--sl-t-hero) var(--sl-ease);
+}
+
+/* ---------- top bar ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] header.top {
+  isolation: isolate;
+  gap: 8px;
+  padding: 0 24px;
+  border-bottom: 0;
+  background: var(--sl-chrome);
+  -webkit-backdrop-filter: var(--sl-card-blur);
+  backdrop-filter: var(--sl-card-blur);
+}
+html:root[data-theme][data-cards='hybrid-cb'] header.top::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--sl-grain) 0 0 / var(--sl-grain-size);
+  box-shadow: var(--sl-rule);
+  image-rendering: pixelated;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .brand {
+  gap: 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .brand-mark {
+  width: 20px;
+  height: 20px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .brand .word {
+  gap: 5px;
+  color: var(--sl-ink);
+  font: italic 800 21px/1 var(--f-head);
+  letter-spacing: -0.01em;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .brand .word-z {
+  position: relative;
+  isolation: isolate;
+  margin: 0;
+  padding: 3px 8px 2px;
+  background: none;
+  color: var(--sl-on-ink);
+  transform: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .brand .word-z::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sl-satin) var(--sl-on);
+  box-shadow: var(--sl-spec);
+  transform: skewX(var(--sl-shear));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .top .mode-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 6px 0 7px;
+  border: 0;
+  background: var(--sl-twill-track) 0 0 / var(--sl-twill-size) var(--sl-demo);
+  box-shadow: inset 0 0 0 1px var(--sl-demo-rim);
+  color: var(--sl-on);
+  font: 600 9.5px/1 var(--f-num);
+  letter-spacing: 0.1em;
+}
+/* In the middle of the bar, whatever stands beside it. */
+html:root[data-theme][data-cards='hybrid-cb'] .top .nav {
+  position: absolute;
+  inset: 0;
+  width: fit-content;
+  height: 30px;
+  margin: auto;
+  gap: 6px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .top .nav button {
+  position: relative;
+  z-index: 1;
+  height: 30px;
+  padding: 0 16px;
+  background: none;
+  color: var(--sl-ink-2);
+  font: 800 15px/1 var(--f-disp);
+  letter-spacing: 0.1em;
+  transition: color var(--sl-t-glide) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .top .nav button:hover {
+  color: var(--sl-ink);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .top .nav button::before,
+html:root[data-theme][data-cards='hybrid-cb'] .top .nav button[aria-current='page']::after {
+  content: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .top .nav button[aria-current='page'] {
+  color: var(--sl-on-ink);
+}
+/* No glider yet: the picked button fills itself. */
+html:root[data-theme][data-cards='hybrid-cb'] .top .nav:not([data-glide]) button[aria-current='page'] {
+  background: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .nav .glider {
+  top: 0;
+  height: 100%;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .ctrls {
+  margin-left: auto;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .app .top .ib {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .app .top .ib:not(.gear)[aria-pressed='true'] {
+  font: 800 14px/1 var(--f-disp);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .top .ib .count {
+  padding: 2px 4px;
+  background: var(--sl-satin) var(--sl-on);
+  box-shadow: var(--sl-spec);
+  color: var(--sl-on-ink);
+  font: 700 10px/1 var(--f-num);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .app .top .gear {
+  width: 28px;
+  padding: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .app .top .gear svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- ticker ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .ticker {
+  border-bottom: 0;
+  background: var(--sl-ticker);
+  box-shadow: inset 0 -1px 0 var(--sl-ticker-line);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .ticker::before,
+html:root[data-theme][data-cards='hybrid-cb'] .app:not(.ticker-off) .live-plate {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--ticker-h);
+  padding: 0 22px 0 24px;
+  background: var(--sl-satin) var(--sl-on);
+  box-shadow: var(--sl-spec);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 3.7px) 100%, 0 100%);
+  color: var(--sl-on-ink);
+  font: 800 13px/1 var(--f-disp);
+  letter-spacing: 0.12em;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .ticker .track {
+  align-items: center;
+  height: 100%;
+  padding-left: 85px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk {
+  gap: 6px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sl-tick);
+  font: 500 10.5px/1 var(--f-num);
+  font-variant-numeric: tabular-nums;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk::after {
+  content: '/' / '';
+  margin: 0 14px 0 8px;
+  color: var(--sl-ticker-sep);
+  font: 500 13px/1 var(--f-ui);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk-s {
+  gap: 5px;
+  color: var(--sl-ink-2);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk-t,
+html:root[data-theme][data-cards='hybrid-cb'] .tk-m,
+html:root[data-theme][data-cards='hybrid-cb'] .tk-q,
+html:root[data-theme][data-cards='hybrid-cb'] :is(.tk-b, .tk-l) {
+  font: inherit;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk-t.is-ahead {
+  color: var(--sl-ink);
+  font-weight: 700;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk-t b {
+  color: inherit;
+  font-weight: inherit;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk-t + .tk-t::before {
+  content: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk-t :is(img, sup) {
+  display: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk-q {
+  color: inherit;
+}
+
+/* ---------- the page ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .app[data-screen='home'] {
+  --rail-w: 310px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home.home {
+  padding: 12px 3px 72px 24px;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--sl-btn) transparent;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .app.rail-off .fl-home.home {
+  padding-right: 13px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home :is(.fbar, .st-top, .live-sec, .hl-grid) {
+  --ink: var(--sl-ink);
+  --ink-2: var(--sl-ink-2);
+  --mut: var(--sl-ink-3);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home > .empty-note {
+  margin: 0 0 12px;
+}
+
+/* ---------- filter bar ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .fbar {
+  top: -12px;
+  display: block;
+  margin: 0 0 12px;
+  padding: 9px 14px 8px;
+  background: var(--sl-chrome);
+  -webkit-backdrop-filter: var(--sl-card-blur);
+  backdrop-filter: var(--sl-card-blur);
+  box-shadow: inset 0 0 0 1px var(--sl-chrome-line);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row {
+  flex-wrap: nowrap;
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: 100%;
+  height: 32px;
+  padding: 3px 4px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  border-radius: 3px;
+  background: var(--sl-twill-track) 0 0 / var(--sl-twill-size) var(--sl-track);
+  box-shadow: inset 0 0 0 1px var(--sl-track-rim);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > :where(button, .lchip.off) {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  background: none;
+  color: var(--sl-btn-ink);
+  font: 600 12px/1 var(--f-ui);
+  letter-spacing: 0;
+  white-space: nowrap;
+  transform: none;
+  transition: color var(--sl-t-glide) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-radius: 2px;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
+  box-shadow:
+    inset 0 0 0 1px var(--sl-btn-rim),
+    inset 0 1px 0 var(--sl-btn-top);
+  transition:
+    opacity var(--sl-t-glide) var(--sl-ease),
+    background-color var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > .lchip.off {
+  color: var(--sl-ink-3);
+  font-weight: 500;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row small {
+  margin: 0;
+  opacity: 1;
+  color: var(--sl-btn-n);
+  font: 500 10.5px/1 var(--f-num);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button[aria-pressed='true'],
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button[aria-pressed='true']:hover:not(:disabled) {
+  background: none;
+  color: var(--sl-on-ink);
+  font-weight: 700;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button[aria-pressed='true'] small {
+  color: var(--sl-on-n);
+  font-weight: 700;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row[data-glide] > button[aria-pressed='true']::before {
+  opacity: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button[aria-pressed='true']::before {
+  background: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row.alt > button[aria-pressed='true']::before {
+  background: var(--sl-on-2);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > .glider {
+  top: 3px;
+  z-index: -1;
+  height: 26px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > .glider::before {
+  opacity: 0.8;
+  transform: translate(2px, -1px) skewX(var(--sl-shear));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row.alt > .glider::before {
+  opacity: 0.9;
+  background: var(--sl-slate);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar-row.alt > .glider::after {
+  background: var(--sl-satin-2) var(--sl-on-2);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 210px;
+  height: 32px;
+  margin: 0 0 0 auto;
+  padding: 0 10px;
+  border-radius: 3px;
+  background: var(--sl-twill-track) 0 0 / var(--sl-twill-size) var(--sl-well);
+  box-shadow:
+    inset 0 0 0 1px var(--sl-well-rim),
+    inset 0 2px 4px var(--sl-well-shade);
+  color: var(--sl-well-ink);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.live-search, .m-live-search) svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  opacity: 0.8;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-search input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sl-ink);
+  font: 400 12px/1 var(--f-ui);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.live-search, .m-live-search) input::placeholder {
+  color: var(--sl-well-ink);
+  opacity: 1;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-search input:focus {
+  outline: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-search:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar nav {
+  display: flex;
+  gap: 20px;
+  height: 16px;
+  margin-top: 8px;
+  padding-left: 2px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar nav button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sl-link);
+  font: 500 12px/1 var(--f-ui);
+  letter-spacing: 0;
+  transform: none;
+  transition: color var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar nav button:hover:not(:disabled) {
+  background: none;
+  color: var(--sl-ink);
+  transform: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar nav button::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -4px;
+  left: 0;
+  height: 1px;
+  background: var(--sl-on);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar nav button[aria-current] {
+  color: var(--sl-ink);
+  font-weight: 600;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar nav button[aria-current]::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  background: var(--sl-on);
+  transform: skewX(var(--sl-shear));
+}
+
+/* ---------- headers: a leaning nameplate on a scanline band ---------- */
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.live-sec-h, .rail h2, .hl-grid .hl-h, .m-home .m-shead, .hl-phone .hl-h) {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 24px;
+  margin: 0 0 10px;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.live-sec-h, .rail h2, .hl-grid .hl-h, .m-home .m-shead, .hl-phone .hl-h)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--sl-scan) var(--sl-band);
+  box-shadow: var(--sl-rule);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.live-sec-h, .hl-grid .hl-h)::before {
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 380px, transparent 760px);
+  mask-image: linear-gradient(90deg, #000 0, #000 380px, transparent 760px);
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.live-sec-t, .rail h2 > b, .hl-grid .hl-k, .m-home .m-shead-t, .hl-phone .hl-k) {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0;
+  width: auto;
+  max-width: none;
+  height: 24px;
+  margin: 0 0 0 2px;
+  padding: 0 12px 0 13px;
+  border: 0;
+  background: none;
+  clip-path: none;
+  color: var(--sl-ink);
+  font: 800 15px/1 var(--f-disp);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(.live-sec-t, .rail h2 > b, .hl-grid .hl-k, .m-home .m-shead-t, .hl-phone .hl-k)::before {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: auto;
+  background: var(--sl-scan) var(--sl-plate);
+  box-shadow:
+    inset 3px 0 0 var(--ez-slash),
+    inset 0 0 0 1px var(--sl-plate-line);
+  clip-path: none;
+  transform: skewX(var(--sl-shear));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-t h2 {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+/* The collapse button lies over the plate. Its mark shows under the pointer, on focus and while closed. */
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-t .live-sec-x {
+  position: absolute;
+  inset: 0;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ez-slash);
+  cursor: pointer;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-x span {
+  position: absolute;
+  top: 50%;
+  left: calc(100% - 9px);
+  opacity: 0;
+  font: 700 9px/1 var(--f-ui);
+  transform: translateY(-50%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-x:is(:focus-visible, [aria-expanded='false']) span {
+  opacity: 1;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-x:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-h:has([aria-expanded='false']) {
+  margin-bottom: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-h > small {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sl-ink-2);
+  font: 400 11.5px/1.3 var(--f-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec-a {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.hl-grid, .hl-phone) .hl-all {
+  height: 24px;
+  min-height: 0;
+  margin-left: auto;
+  padding: 0 10px;
+  border-radius: 2px;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
+  box-shadow: inset 0 0 0 1px var(--sl-btn-rim);
+  color: var(--sl-btn-ink);
+  font: 600 11.5px/1 var(--f-ui);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.hl-grid, .hl-phone) .hl-all::before {
+  content: none;
+}
+/* A part of a section: the day's windows, a league. Words on the band, with no plate of their own. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .glist :is(h3, .day-h h3) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: auto;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  clip-path: none;
+  color: var(--sl-ink);
+  font: 800 13px/1.2 var(--f-disp);
+  letter-spacing: 0.08em;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .glist h3 > span {
+  margin: 0;
+  color: var(--sl-ink-2);
+  font: 400 11.5px/1.3 var(--f-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .day-h:not(.sr-only) {
+  margin: 0 0 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .day-h h3 {
+  margin: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-league + .home-league {
+  margin-top: 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gtool {
+  gap: 10px;
+  margin: 0 0 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gtool [role='group'] {
+  gap: 4px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .glist .gmore {
+  margin: 10px 0 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .live-sec :is(.card-note, .empty-note, .offsz) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--sl-ink-2);
+  font: 400 12px/1.5 var(--f-ui);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .live-sec .live-sec-note {
+  width: auto;
+  max-width: none;
+  margin-bottom: 8px;
+  clip-path: none;
+  letter-spacing: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .live-sec .actions {
+  margin-top: 10px;
+}
+
+/* ---------- hero: a 140px strip ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .st-top {
+  display: block;
+  margin: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-card {
+  height: 140px;
+  container: hero / inline-size;
+  margin: 0 0 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-card > .feat.billboard {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  height: 100%;
+  min-height: 0;
+  overflow: visible;
+  background: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy {
+  position: absolute;
+  inset: 0 50% 0 0;
+  box-sizing: border-box;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: auto 1px auto;
+  gap: 0 26px;
+  justify-content: start;
+  max-width: none;
+  padding: 15px 30px 15px 21px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy::before,
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--sl-scan);
+  box-shadow: var(--sl-rule);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy::before {
+  inset: 0 -20px 0 0;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, transparent 250px, #000 300px, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0, transparent 250px, #000 300px, #000 100%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy::after {
+  inset: 0 0 auto;
+  height: 34px;
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 220px, transparent 300px);
+  mask-image: linear-gradient(90deg, #000 0, #000 220px, transparent 300px);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-where {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 10px;
+  margin: 0;
+  color: var(--sl-on);
+  font: 600 10px/1 var(--f-num);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-where::before {
+  content: '';
+  width: 10px;
+  height: 3px;
+  background: var(--sl-on);
+  transform: skewX(var(--sl-shear));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-id {
+  grid-area: 2 / 1;
+  align-self: center;
+  min-width: 0;
+  margin-top: 6px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-match {
+  gap: 0;
+  align-items: baseline;
+  color: var(--sl-ink);
+  font: italic 800 32px/1 var(--f-head);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-match span {
+  margin: 0 5px;
+  color: var(--sl-on);
+  font: italic 800 20px/1 var(--f-head);
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-names {
+  gap: 12px;
+  margin-top: 7px;
+  color: var(--sl-ink-2);
+  font: 500 12px/1 var(--f-ui);
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-div {
+  grid-area: 2 / 2 / 4;
+  margin-top: 12px;
+  background: var(--sl-divide);
+  transform: skewX(var(--sl-shear));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard :is(.bb-score, .bb-start, .bb-bout) {
+  grid-area: 2 / 3 / 4;
+  align-self: center;
+  display: flex;
+  gap: 0.1em;
+  align-items: baseline;
+  margin: 12px 0 0;
+  color: var(--sl-lead);
+  font: 800 72px/0.8 var(--f-disp);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .score {
+  position: static;
+  color: inherit;
+  font: inherit;
+  text-shadow: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .score.trail {
+  color: var(--sl-trail);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-dash {
+  margin: 0 -0.04em;
+  color: var(--sl-dash);
+  font: 500 1em/1 var(--f-disp);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard :is(.bb-start, .bb-bout) {
+  font-size: 44px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-start small {
+  color: var(--sl-ink-2);
+  font: 600 12px/1 var(--f-ui);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .hd {
+  position: static;
+  grid-area: 3 / 1;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .hd > * {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 20px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  background: var(--sl-tag);
+  box-shadow: inset 0 0 0 1px var(--sl-tag-rim);
+  clip-path: none;
+  color: var(--sl-ink-2);
+  font: 700 10px/1 var(--f-num);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .hd > .tag.amber {
+  background: var(--sl-satin) var(--sl-on);
+  box-shadow: var(--sl-spec);
+  color: var(--sl-on-ink);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-art {
+  position: absolute;
+  inset: 0 0 0 50%;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: polygon(20px 0, calc(100% - var(--sl-in)) 0, 100% var(--sl-in), 100% 100%, 0 100%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% + 9px);
+  z-index: 3;
+  width: 2px;
+  background: var(--sl-seam);
+  transform: skewX(var(--sl-shear));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-situ {
+  position: absolute;
+  bottom: 12px;
+  left: 22px;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-situ span {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  background: var(--sl-badge);
+  color: var(--sl-ink);
+  font: 600 9.5px/1 var(--f-num);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .act {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 3;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more.feat {
+  display: grid;
+  gap: 10px;
+  height: auto;
+  min-height: 0;
+  container-type: normal;
+  overflow: visible;
+}
+/* A narrow window (the app's smallest is 1180px): more room for the words, and the situation goes over
+   the marks, clear of the buttons. */
+@container hero (max-width: 1000px) {
+  html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy {
+    right: 45%;
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-art {
+    left: 55%;
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard::after {
+    left: calc(55% + 9px);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-situ {
+    top: 10px;
+    bottom: auto;
+    left: 32px;
+  }
+}
+
+/* ---------- a row of cards ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-row {
+  gap: 12px;
+  /* The next card starts right where the row ends, 12px past the last whole one. */
+  margin: -8px -12px;
+  padding: 8px 12px;
+  scroll-padding-inline: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee {
+  flex: 0 0 max(236px, calc((100% - 36px) / 4));
+  scroll-margin: 0;
+  width: auto;
+  min-width: 0;
+  transition: transform var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-row:not([data-drawn]) > .gc.marquee {
+  contain-intrinsic-height: auto 153px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:is(:hover, :focus-within) {
+  transform: translateY(-2px);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:hover:not(.is-fav, .is-picked) {
+  --sl-rim: var(--sl-card-rim-hot);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hit {
+  position: relative;
+  min-width: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-frame,
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .clip-art {
+  overflow: hidden;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - var(--sl-in)) 0, 100% var(--sl-in), 100% 100%, 0 100%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .thumb-art {
+  height: calc(100px - var(--sl-rw, 1px));
+  border-radius: 0;
+  clip-path: none;
+  filter: none;
+  transition: transform var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .thumb-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--sl-art-shade);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:hover .thumb-art {
+  transform: scale(1.03);
+}
+/* The rim lights up along the top edge and the cut, amber to white. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hit::after {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--sl-rw, 1px));
+  right: calc(-1 * var(--sl-rw, 1px));
+  left: calc(-1 * var(--sl-rw, 1px));
+  z-index: 4;
+  height: var(--sl-cut);
+  pointer-events: none;
+  background: var(--sl-sweep) 0 0 / 0 100% no-repeat;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--sl-cut)) 0,
+    100% 100%,
+    calc(100% - 2.83px) 100%,
+    calc(100% - var(--sl-cut) - 0.83px) 2px,
+    0 2px
+  );
+  transition: background-size var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:hover .mq-hit::after {
+  background-size: 100% 100%;
+}
+
+/* ---------- on the art: badges, marks and scores (a card here and on the phone) ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .mq-frame .mq-top {
+  top: calc(7px - var(--sl-rw, 1px));
+  right: calc(12px - var(--sl-rw, 1px));
+  left: calc(7px - var(--sl-rw, 1px));
+  gap: 5px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-top > :is(.mq-lg, .mq-pill, .mq-clk, .gt-fav),
+html:root[data-theme][data-cards='hybrid-cb'] .mq-meta > :is(.mq-lg, .gt-fav),
+html:root[data-theme][data-cards='hybrid-cb'] .mq-ov > .mq-time {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 16px;
+  margin: 0;
+  padding: 0 5px;
+  border: 0;
+  background: var(--sl-badge);
+  color: var(--sl-lead);
+  font: 700 9px/1 var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* A long clock gives way: the league and the status say more. */
+html:root[data-theme][data-cards='hybrid-cb'] .mq-top > .mq-clk {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 16px;
+  text-overflow: ellipsis;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-top > .mq-pill.hm-status::before {
+  content: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-top > .mq-pill.hm-status:not(.is-paused, .is-final) {
+  background: var(--sl-live);
+  color: var(--sl-live-ink);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-top > .mq-pill:is(.is-soon, .is-paused) {
+  color: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-top > :is(.mq-clk, .gt-fav, .gt-champ) {
+  margin-left: auto;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.mq-top, .mq-meta) > .gt-fav {
+  gap: 4px;
+  padding: 0 6px;
+  background: var(--sl-pill);
+  box-shadow: inset 0 0 0 1px var(--sl-pill-rim);
+  color: var(--sl-on);
+  font-size: 8.5px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-ov > .mq-time {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-frame .mq-sc {
+  top: auto;
+  right: auto;
+  bottom: 5px;
+  color: var(--sl-lead);
+  font: 800 27px/1 var(--f-disp);
+  text-shadow: var(--sl-art-ink);
+  transform: translateX(-50%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-frame .mq-sc.l {
+  left: 24%;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-frame .mq-sc.r {
+  left: 76%;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .mq-frame .mq-sc:is(.trail, .lose) {
+  color: var(--sl-trail-art);
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .mk {
+  background: var(--sl-crest);
+  border: 0;
+  box-shadow: 0 0 0 1.5px var(--sl-crest-rim);
+  font: 800 10px/1 var(--f-disp);
+  letter-spacing: 0.03em;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .mk b {
+  font-size: inherit;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .billboard .mk {
+  font-size: 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .mk.is-fav {
+  box-shadow: var(--sl-crest-fav);
+}
+
+/* ---------- under the art ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-info {
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  padding: 7px calc(10px - var(--sl-rw, 1px)) calc(7px - var(--sl-rw, 1px)) calc(11px - var(--sl-rw, 1px));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-title {
+  display: block;
+  min-height: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-open {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  color: var(--sl-ink);
+  font: 600 12px/1.2 var(--f-ui);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-open * {
+  display: inline;
+  font: inherit;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-open sup {
+  margin-right: 2px;
+  color: var(--sl-ink-3);
+  font: 500 8px/1 var(--f-num);
+  vertical-align: 3px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-open .at {
+  color: inherit;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-sub {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  margin: 3px 0 0;
+  color: var(--sl-ink-2);
+  font: 500 10.5px/1.2 var(--f-ui);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-sub > .mq-meta {
+  flex: none;
+  margin: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-reason {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sl-why);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.is-fav .mq-reason {
+  color: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-rest {
+  min-width: 0;
+  overflow: hidden;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .mq-stars {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-left: auto;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hm-star {
+  position: relative;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
+  box-shadow: inset 0 0 0 1px var(--sl-btn-rim);
+  color: var(--sl-btn-n);
+  transform: none;
+  transition:
+    background-color var(--sl-t-hover) var(--sl-ease),
+    box-shadow var(--sl-t-hover) var(--sl-ease),
+    color var(--sl-t-hover) var(--sl-ease);
+}
+/* Whose star it is: 2px of the team's colour. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hm-star::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--team);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hm-star svg {
+  width: 13px;
+  height: 13px;
+  margin-top: -1px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hm-star[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--sl-star-rim);
+  color: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hm-star:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+/* The card's own controls take the reason's place under the pointer and on focus. The stars stay. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hover {
+  position: absolute;
+  inset: 0 52px 0 0;
+  align-items: center;
+  gap: 5px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hover .fbtn {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 9px;
+  overflow: hidden;
+  font-size: 11.5px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hover .fbtn.pri {
+  overflow: visible;
+  font-size: 12.5px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel {
+  gap: 5px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  color: var(--sl-ink-2);
+  font: 600 10.5px/1 var(--f-ui);
+  text-transform: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel input {
+  width: 13px;
+  height: 13px;
+  border: 0;
+  background: var(--sl-well);
+  box-shadow: inset 0 0 0 1px var(--sl-btn-rim-hot);
+  transform: skewX(var(--sl-shear));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel input:checked {
+  background: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .kebab {
+  width: 18px;
+  height: 22px;
+  margin: 0;
+}
+/* On the hero's art the check box has a plate like the buttons beside it. */
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .sel {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 2px;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
+  box-shadow: inset 0 0 0 1px var(--sl-btn-rim);
+  color: var(--sl-btn-ink);
+  font-size: 11.5px;
+}
+
+/* ---------- a game on one line (All games › Rows) ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .grow {
+  margin: 0 0 6px;
+  padding: 5px 11px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .grow > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .grow > button {
+  color: var(--sl-ink);
+  font: 600 12px/1.3 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .grow small {
+  color: var(--sl-ink-2);
+  font: 400 11px/1.3 var(--f-ui);
+}
+
+/* ---------- headlines ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home :is(.hl-lane, .hl-grid) .hl-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-card {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 7px 11px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--sl-btn);
+  box-shadow: inset 0 0 0 1px var(--sl-demo-rim);
+  color: var(--sl-ink);
+  font: 800 10.5px/1 var(--f-disp);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-mark b {
+  font: inherit;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-mark img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-copy {
+  display: block;
+  padding: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-title {
+  display: block;
+  overflow: hidden;
+  color: var(--sl-ink);
+  font: 500 12px/1.3 var(--f-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--sl-ink-3);
+  font: 500 9.5px/1 var(--f-num);
+  letter-spacing: 0.05em;
+  text-transform: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-meta time {
+  display: inline-block;
+  color: var(--sl-ink-2);
+  letter-spacing: 0.02em;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-meta time::first-letter {
+  text-transform: uppercase;
+}
+
+/* ---------- channel cards: the same two cuts and rim, over their own studio light ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .ch-card {
+  border: 1px solid var(--sl-card-rim);
+  border-radius: 0;
+  clip-path: var(--sl-clip);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .ch-card .ch-pin.fbtn {
+  width: 26px;
+  padding: 0;
+}
+/* The cut would take the corners off a ring outside the card. */
+html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .ch-card:focus {
+  outline-offset: -4px;
+}
+
+/* ---------- side panel: no box ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] .rail {
+  padding: 16px 14px;
+  border-left: 0;
+  background: none;
+  gap: 22px;
+  scrollbar-width: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .app[data-screen='home'] .rail {
+  padding-right: 24px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .app .rail h2 {
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail h2 > span {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  clip-path: none;
+  color: var(--sl-ink-2);
+  font: 400 11px/1 var(--f-ui);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail :is(.rail-streams ol, .dl-list) {
+  max-height: none;
+  overflow: visible;
+  border-top: 1px solid var(--sl-row-line);
+}
+/* Every number is in the same 16px column, 8px from the words. */
+html:root[data-theme][data-cards='hybrid-cb'] .rail :is(.rtile, .dl) {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 9px 0;
+  border: 0;
+  box-shadow: inset 0 -1px 0 var(--sl-row-line);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail :is(.rtile-n, .dl-rank) {
+  grid-area: 1 / 1;
+  width: 16px;
+  padding: 0;
+  color: var(--sl-rank);
+  font: 600 11px/15.6px var(--f-num);
+  font-variant-numeric: tabular-nums;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail :is(.rtile-name, .dl-n) {
+  overflow: hidden;
+  color: var(--sl-ink);
+  font: 600 12px/1.3 var(--f-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rtile.pgm :is(.rtile-n, .rtile-name) {
+  color: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rtile-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 2px;
+  background: var(--sl-live-soft);
+  box-shadow: inset 0 0 0 1px var(--sl-live-rim);
+  color: var(--sl-live-word);
+  font: 700 8.5px/1 var(--f-num);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rtile-status::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--sl-live-dot);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rtile.is-paused .rtile-status {
+  background: var(--sl-brk-soft);
+  box-shadow: inset 0 0 0 1px var(--sl-brk-rim);
+  color: var(--sl-brk-word);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rtile.is-paused .rtile-status::before {
+  content: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail :is(.rtile-src, .dl-why) {
+  grid-column: 2 / 4;
+  color: var(--sl-ink-2);
+  font: 400 11px/1.3 var(--f-ui);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .dl-body {
+  display: contents;
+}
+/* The score and its bar step down through four colours with the rank. */
+html:root[data-theme][data-cards='hybrid-cb'] .rail .dl {
+  --dl-score: var(--sl-dir-4);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .dl[data-step='1'] {
+  --dl-score: var(--sl-dir-1);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .dl[data-step='2'] {
+  --dl-score: var(--sl-dir-2);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .dl[data-step='3'] {
+  --dl-score: var(--sl-dir-3);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .dl-v {
+  grid-area: 1 / 3;
+  min-width: 34px;
+  padding: 0;
+  color: var(--dl-score);
+  font: 600 11.5px/15.6px var(--f-num);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .dl-bar {
+  grid-column: 2 / 4;
+  height: 3px;
+  margin: 0;
+  border-radius: 0;
+  background: var(--sl-row-line);
+  transform: skewX(-8deg);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .dl-bar i {
+  background: var(--dl-score);
+}
+/* Show and Remove are over the end of the row while it is pointed at or has the focus. */
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rtile-actions {
+  position: absolute;
+  right: 0;
+  bottom: 5px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rtile:is(:hover, :focus-within) .rtile-actions {
+  opacity: 1;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rtile-actions .btn {
+  height: 20px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+@media (hover: none) {
+  html:root[data-theme][data-cards='hybrid-cb'] .rail .rtile-actions {
+    position: static;
+    grid-column: 2 / 4;
+    opacity: 1;
+  }
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rail .rules {
+  margin: 10px 0 0;
+  color: var(--sl-ink-3);
+  font: 400 10.5px/1.45 var(--f-ui);
+}
+
+/*
+ * The bundled Big Shoulders sets small text looser through its optical size axis. The look is drawn with
+ * the display cut at every size.
+ */
+html:root[data-theme][data-cards='hybrid-cb'] .ticker::before,
+html:root[data-theme][data-cards='hybrid-cb']
+  :is(
+    .top .nav button,
+    .top .ib:not(.gear)[aria-pressed='true'],
+    .fbtn.pri,
+    .m-app .m-home .m-watch,
+    .m-app .m-mvbar-o,
+    .m-app .m-mvbar-t b,
+    .live-plate,
+    .live-sec-t,
+    .hl-k,
+    .m-shead-t,
+    .rail h2 > b,
+    .glist h3,
+    .mk,
+    .hl-mark,
+    .mq-sc,
+    .bb-score,
+    .bb-start,
+    .bb-bout
+  ) {
+  font-optical-sizing: none;
+}
+
+/* ---------- motion ---------- */
+@media (hover: hover) and (pointer: fine) {
+  html:root[data-theme][data-cards='hybrid-cb']
+    :is(
+      .top .ib,
+      .fl-home .fbtn,
+      .fl-home .gtool button,
+      .fl-home .clip-filters button,
+      .fl-home .ch-tools button,
+      .rail .rtile-actions .btn
+    ):hover:not(:disabled, .pri, [aria-pressed='true']) {
+    background: var(--sl-twill-hot) 0 0 / var(--sl-twill-size) var(--sl-btn-hot);
+    box-shadow: inset 0 0 0 1px var(--sl-btn-rim-hot);
+    transform: none;
+  }
+  html:root[data-theme][data-cards='hybrid-cb']
+    :is(.top .ib:not(.gear)[aria-pressed='true'], .fl-home .fbtn.pri):hover:not(:disabled) {
+    transform: none;
+  }
+  html:root[data-theme][data-cards='hybrid-cb']
+    :is(.top .ib:not(.gear)[aria-pressed='true'], .fl-home .fbtn.pri):hover:not(:disabled)::before {
+    border: 0;
+    background: var(--sl-satin) var(--sl-on-hot);
+    transform: skewX(var(--sl-shear)) translateX(2px);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button:hover:not(:disabled) {
+    background: none;
+    color: var(--sl-btn-ink);
+    transform: none;
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button:not([aria-pressed='true']):hover::before {
+    background: var(--sl-twill-hot) 0 0 / var(--sl-twill-size) var(--sl-btn-hot);
+    box-shadow: inset 0 0 0 1px var(--sl-btn-rim-hot);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .fbar nav button:hover::after {
+    transform: scaleX(1);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .live-sec-x:hover:not(:disabled) {
+    background: none;
+    color: var(--ez-slash);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .live-sec-x:hover span {
+    opacity: 1;
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hm-star:hover {
+    background: var(--sl-twill-hot) 0 0 / var(--sl-twill-size) var(--sl-btn-hot);
+    box-shadow: inset 0 0 0 1px var(--sl-star-rim-hot);
+    color: var(--sl-star-hot);
+    transform: none;
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-card:hover {
+    --sl-rim: var(--sl-card-rim-hot);
+    border-color: transparent;
+  }
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home > :is(.fbar, .st-top, .live-sec, .hl-grid) {
+  animation: sl-in var(--sl-t-enter) var(--sl-ease) backwards;
+  animation-delay: calc(var(--i, 0) * var(--sl-t-stagger));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard[data-swept] {
+  animation: sl-wipe var(--sl-t-hero) var(--sl-ease) backwards;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard[data-swept] .bb-score {
+  animation: sl-roll var(--sl-t-hero) var(--sl-ease) backwards;
+}
+@keyframes sl-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--sl-enter-x), var(--sl-enter-y));
+  }
+}
+@keyframes sl-wipe {
+  from {
+    clip-path: polygon(0 0, 0 0, -20px 100%, 0 100%);
+  }
+  to {
+    clip-path: polygon(0 0, calc(100% + 20px) 0, 100% 100%, 0 100%);
+  }
+}
+@keyframes sl-roll {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes sl-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sl-glide-a {
+  from {
+    transform: translateX(calc(var(--gx) + var(--fx))) scaleX(var(--fs));
+  }
+}
+@keyframes sl-glide-b {
+  from {
+    transform: translateX(calc(var(--gx) + var(--fx))) scaleX(var(--fs));
+  }
+}
+@keyframes sl-kick-a {
+  40% {
+    transform: skewX(-13deg);
+  }
+}
+@keyframes sl-kick-b {
+  40% {
+    transform: skewX(-13deg);
+  }
+}
+@keyframes sl-satin-a {
+  from {
+    background-position: 100% 0;
+    background-size: 240% 100%;
+  }
+  to {
+    background-position: 0 0;
+    background-size: 100% 100%;
+  }
+}
+@keyframes sl-satin-b {
+  from {
+    background-position: 100% 0;
+    background-size: 240% 100%;
+  }
+  to {
+    background-position: 0 0;
+    background-size: 100% 100%;
+  }
+}
+
+/*
+ * Reduced motion: what comes in fades for 120 ms and nothing moves. floodlight.css turns every animation
+ * and transition off with `!important`, so these few say so too. `.rm` is the app's own switch.
+ */
+@media (prefers-reduced-motion: reduce) {
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home > :is(.fbar, .st-top, .live-sec, .hl-grid),
+  html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard[data-swept],
+  html:root[data-theme][data-cards='hybrid-cb'] .glider[data-kick] {
+    animation: sl-fade var(--sl-t-still) linear backwards !important;
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:is(:hover, :focus-within),
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:hover .thumb-art,
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.pri:hover {
+    transform: none;
+  }
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home > :is(.fbar, .st-top, .live-sec, .hl-grid),
+html:root[data-theme][data-cards='hybrid-cb'] .rm .feat.billboard[data-swept],
+html:root[data-theme][data-cards='hybrid-cb'] .rm .glider[data-kick] {
+  animation: sl-fade var(--sl-t-still) linear backwards !important;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .gc.marquee:is(:hover, :focus-within),
+html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .gc.marquee:hover .thumb-art,
+html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .fbtn.pri:hover {
+  transform: none;
+}

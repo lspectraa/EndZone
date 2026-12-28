@@ -107,6 +107,7 @@ export function Star({
     <button
       type="button"
       className="hm-star"
+      style={{ ['--team' as string]: team.color } as CSSProperties}
       {...(padStop ? null : padSkip)}
       aria-pressed={on}
       aria-label={`${on ? 'Unfavorite' : 'Favorite'} ${team.name}`}

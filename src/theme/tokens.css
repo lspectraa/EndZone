@@ -387,8 +387,8 @@
   --r-tile: 0;
   /* layout */
   --rail-w: 300px;
-  --top-h: 58px;
-  --ticker-h: 40px;
+  --top-h: 50px;
+  --ticker-h: 26px;
   --note-h: 30px;
   /* motion curves */
   --ease: cubic-bezier(0.2, 0.9, 0.1, 1);

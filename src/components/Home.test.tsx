@@ -334,7 +334,7 @@ describe('Home', () => {
     );
     expect(screen.queryByText(/Worth a look/)).toBeNull();
     expect(document.getElementById('sec-worth')).toBeNull();
-    const order = ['On the multiview', 'Headlines', 'Your teams', 'Recommended today', 'All games'].map(
+    const order = ['Your teams', 'Recommended today', 'Headlines', 'On the multiview', 'All games'].map(
       (name) => screen.getByRole('region', { name }),
     );
     order.slice(1).forEach((section, i) => {
@@ -577,7 +577,7 @@ describe('Home', () => {
     for (const button of finding) expect(button).toBeDisabled();
   });
 
-  it('shows scores and win probability on Home', () => {
+  it('shows scores on Home, and the win probability in the hero’s numbers', async () => {
     render(
       <Home
         games={[
@@ -596,21 +596,23 @@ describe('Home', () => {
       />,
     );
     expect(screen.getAllByText('23').length).toBeGreaterThan(0);
-    expect(screen.getByRole('img', { name: /Win probability/ })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /Win probability/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Numbers' }));
+    expect(screen.getByRole('img', { name: 'Win probability ER 52%, LKS 48%' })).toBeInTheDocument();
   });
 
   describe('Floodlight title and hero', () => {
-    it('rolls the LIVE title in on the first render only', () => {
-      const onTitlePlayed = vi.fn();
-      const { unmount } = render(
-        <Home games={[game('g')]} animateTitle onTitlePlayed={onTitlePlayed} onPlay={noop} onWatch={noop} />,
-      );
+    it('has the title at rest, and each section its turn in the entrance (ez-067)', () => {
+      const { container } = render(<Home games={[game('g')]} onPlay={noop} onWatch={noop} />);
       expect(screen.getByRole('heading', { level: 1, name: 'Live' })).toBeInTheDocument();
-      expect(screen.getAllByTestId('eh')[0]).toHaveClass('go');
-      expect(onTitlePlayed).toHaveBeenCalledTimes(1);
-      unmount();
-      render(<Home games={[game('g')]} animateTitle={false} onPlay={noop} onWatch={noop} />);
-      expect(screen.getAllByTestId('eh')[0]).not.toHaveClass('go');
+      const turns = [...container.querySelectorAll<HTMLElement>('#stage > [style*="--i"]')].map((el) =>
+        Number(el.style.getPropertyValue('--i')),
+      );
+      // The hero, then the sections in their order. One that is missing leaves its turn empty, so none
+      // of the others gets a new one (and comes in again) when it turns up.
+      expect(turns.length).toBeGreaterThan(2);
+      expect(turns[0]).toBe(0);
+      expect(turns).toEqual([...new Set(turns)].sort((a, b) => a - b));
     });
 
     it('recommends a sports channel when nothing is in play', async () => {
@@ -986,12 +988,36 @@ describe('Home', () => {
     expect(screen.getByRole('dialog', { name: 'North Ridge at Southvale' })).toBeInTheDocument();
   });
 
-  it('puts stats on the top pick card and skips an empty multiview', () => {
-    render(<Home games={[game('a')]} onPlay={noop} onWatch={noop} />);
-    const card = document.querySelector('.hero-card');
-    expect(card?.querySelector('.feat.billboard')).toBeTruthy();
-    expect(card?.querySelector('[aria-label="Stats"]')).toBeTruthy();
+  it('has the top pick’s stats behind its Numbers button, and skips an empty multiview', async () => {
+    const user = userEvent.setup();
+    const show = () => render(<Home games={[game('a')]} onPlay={noop} onWatch={noop} />);
+    const { unmount } = show();
+    const top = () => document.querySelector<HTMLElement>('.st-top')!;
+    expect(top().querySelector('.hero-card .feat.billboard')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'On the multiview' })).toBeNull();
+    const button = () => within(top()).getByRole('button', { name: 'Numbers' });
+    expect(button()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: 'Stats' })).toBeNull();
+    await user.click(button());
+    expect(button()).toHaveAttribute('aria-expanded', 'true');
+    const tray = document.getElementById(button().getAttribute('aria-controls')!);
+    expect(tray).toContainElement(screen.getByRole('region', { name: 'Stats' }));
+    // It stays open for the next visit, until it is closed.
+    unmount();
+    show();
+    expect(screen.getByRole('region', { name: 'Stats' })).toBeInTheDocument();
+    await user.click(button());
+    expect(screen.queryByRole('region', { name: 'Stats' })).toBeNull();
+  });
+
+  it('says how many games today’s only list has once they are more than a row (ez-067)', () => {
+    const list = (n: number) => Array.from({ length: n }, (_, i) => game(`g${i}`));
+    const { rerender } = render(<Home games={list(4)} onPlay={noop} onWatch={noop} />);
+    const head = () => screen.getByRole('region', { name: 'Recommended today' }).querySelector('.live-sec-h');
+    expect(head()).toHaveTextContent('The best games on now and later today.');
+    expect(head()).not.toHaveTextContent('4 games');
+    rerender(<Home games={list(6)} onPlay={noop} onWatch={noop} />);
+    expect(head()).toHaveTextContent('The best games on now and later today. 6 games');
   });
 
   it('lays sections out in LIVE_SECTION_ORDER', () => {
@@ -1086,77 +1112,30 @@ describe('Home', () => {
     });
   });
 
-  describe('dynamic background (ez-026)', () => {
+  describe('dynamic background (ez-067)', () => {
     afterEach(() => vi.unstubAllGlobals());
-    const rose = { id: 'eru', abbr: 'ERU', name: 'Ember Ridge', color: '#e05a7a', rank: null };
-    const blue = { id: 'lks', abbr: 'LKS', name: 'Lakeshire', color: '#5aa0e0', rank: null };
-    const games = [
-      game('cfb', { sport: 'college_football', topRank: 1, away: rose, home: blue }),
-      game('nba', { sport: 'basketball', topRank: 2, away: blue, home: rose }),
-      game('nhl', { sport: 'hockey', topRank: 3, status: 'final' }),
-    ];
-    const lit = () => document.querySelector('.bgd-layer[data-on]');
-    const said = () =>
-      [...document.querySelectorAll<HTMLElement>('[data-bg-sport]')].map(
-        (el) => `${el.className || el.getAttribute('role')}: ${el.dataset.bgSport}, ${el.dataset.bgState}`,
-      );
 
-    it('starts on the top event, and every league below says what it is about', () => {
-      render(<Home games={games} onPlay={noop} onWatch={noop} />);
-      expect(lit()).toHaveAttribute('data-sport', 'football');
-      expect(lit()).toHaveAttribute('data-state', 'live');
-      const top = document.querySelector<HTMLElement>('.st-top');
-      expect(top?.dataset).toMatchObject({ bgSport: 'football', bgAway: '#e05a7a', bgHome: '#5aa0e0' });
-      expect(said()).toEqual([
-        'st-top: football, live',
-        'home-league: hoops, live',
-        'home-league: hockey, quiet',
-        'home-league: football, live',
-      ]);
+    it('is the floodlights, whatever is on', () => {
+      const { rerender } = render(<Home games={[game('g')]} onPlay={noop} onWatch={noop} />);
+      const lights = document.querySelector('.sl-bg');
+      expect(lights).toHaveAttribute('aria-hidden', 'true');
+      rerender(<Home games={[game('nhl', { sport: 'hockey' })]} onPlay={noop} onWatch={noop} />);
+      rerender(<Home games={[]} onPlay={noop} onWatch={noop} />);
+      expect(document.querySelector('.sl-bg')).toBe(lights);
+      expect(document.querySelector('.bgd, [data-bg-sport]')).toBeNull();
     });
 
-    it('says the same with the games as rows', () => {
-      localStorage.setItem('endzone.live.view', JSON.stringify({ density: 'rows' }));
-      render(<Home games={games} onPlay={noop} onWatch={noop} />);
-      expect(said()).toEqual([
-        'st-top: football, live',
-        'rowgroup: hoops, live',
-        'rowgroup: hockey, quiet',
-        'rowgroup: football, live',
-      ]);
-    });
-
-    it('keeps to one league while it is picked, and watches the page for the rest', async () => {
+    it('leaves one observer on the page, the jump links’, which a new score does not make again', () => {
       const made = stubObserver();
-      const user = userEvent.setup();
-      render(<Home games={games} onPlay={noop} onWatch={noop} />);
+      const { rerender } = render(<Home games={[game('g')]} onPlay={noop} onWatch={noop} />);
+      rerender(<Home games={[game('g', { awayScore: 24 })]} onPlay={noop} onWatch={noop} />);
       expect(made).toHaveLength(1);
-      expect(made[0]?.seen.size).toBe(4);
-      await user.click(screen.getByRole('button', { name: /^NBA, / }));
-      expect(made[0]?.stopped).toBe(true);
-      expect(made).toHaveLength(1);
-      expect(lit()).toHaveAttribute('data-sport', 'hoops');
-      await user.click(screen.getByRole('button', { name: /^NHL, / }));
-      expect(lit()).toHaveAttribute('data-sport', 'hockey');
-      expect(lit()).toHaveAttribute('data-state', 'quiet');
-      await user.click(screen.getByRole('button', { name: /^All, / }));
-      expect(made).toHaveLength(2);
-      expect(made[1]?.seen.size).toBe(4);
+      expect([...made[0]!.seen].map((el) => el.id)).toEqual(expect.arrayContaining(['sec-games']));
     });
 
-    it('keeps the sport of games that are over', () => {
-      render(<Home games={games.filter((g) => g.id === 'nhl')} onPlay={noop} onWatch={noop} />);
-      expect(document.querySelector('.st-top')).toBeNull();
-      expect(lit()).toHaveAttribute('data-sport', 'hockey');
-      expect(lit()).toHaveAttribute('data-state', 'quiet');
-    });
-
-    it('is a quiet field with no games, and is not there at all when turned off', () => {
-      const { rerender } = render(<Home games={[]} onPlay={noop} onWatch={noop} />);
-      expect(lit()).toHaveAttribute('data-sport', 'football');
-      expect(lit()).toHaveAttribute('data-state', 'quiet');
-      rerender(<Home games={games} onPlay={noop} onWatch={noop} dynamicBackground={false} />);
-      expect(document.querySelector('.bgd')).toBeNull();
+    it('is not there at all when turned off', () => {
+      render(<Home games={[game('g')]} onPlay={noop} onWatch={noop} dynamicBackground={false} />);
+      expect(document.querySelector('.sl-bg, .bgd')).toBeNull();
       expect(screen.getByRole('region', { name: 'All games' })).toBeInTheDocument();
     });
   });
@@ -1224,7 +1203,9 @@ describe('Home', () => {
     expect(within(yours).getByText(/Coldwater Tech/)).toBeInTheDocument();
     expect(within(yours).getByText(/Lakeshire/)).toBeInTheDocument();
     await user.type(screen.getByRole('searchbox', { name: 'Search games' }), 'Coldwater');
-    expect(within(screen.getByRole('region', { name: 'Your teams' })).getByText(/Coldwater Tech/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Your teams' })).getByText(/Coldwater Tech/),
+    ).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Your teams' })).queryByText(/Lakeshire/)).toBeNull();
     await user.clear(screen.getByRole('searchbox', { name: 'Search games' }));
     await user.type(screen.getByRole('searchbox', { name: 'Search games' }), 'zzzz');

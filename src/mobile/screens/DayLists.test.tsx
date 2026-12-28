@@ -80,10 +80,11 @@ describe('Recommended today on the phone', () => {
       ['Late night 1 game', ['NINE']],
       ['Time TBD 1 game', ['TBD']],
     ]);
-    // Right under the hero (ez-033), and the rest of the page below it.
+    // Under the hero and your teams (ez-067), and the rest of the page below it.
     const after = (el: Element) => section()!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
     expect(after(screen.getByRole('article', { name: /^Featured: / }))).toBeFalsy();
-    expect(after(document.getElementById('m-sec-teams')!)).toBeTruthy();
+    expect(after(document.getElementById('m-sec-teams')!)).toBeFalsy();
+    expect(after(document.getElementById('m-sec-channels')!)).toBeTruthy();
     // All games is its own view, one tap away.
     expect(document.getElementById('m-sec-games')).toBeNull();
     expect(within(section()!).getByRole('button', { name: 'All games' })).toHaveClass('m-btn');

@@ -1,9 +1,8 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { useRef } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sceneAttrs, type BackdropScene, type BackdropSport } from '../lib/backdrop';
-import { stubObserver, type Watching } from '../test/observer';
+import type { BackdropScene, BackdropSport } from '../lib/backdrop';
 import { Backdrop } from './Backdrop';
 import { BackdropArt } from './BackdropArt';
 
@@ -14,29 +13,13 @@ const live = (sport: BackdropSport, away = '#e05a7a', home = '#5aa0e0'): Backdro
   home,
 });
 const football = live('football');
-const SECTIONS = [live('hoops'), live('hockey'), live('soccer')];
 
-function Page({
-  top = football,
-  locked = false,
-  still,
-  whole,
-  sections = SECTIONS,
-}: {
-  top?: BackdropScene;
-  locked?: boolean;
-  still?: boolean;
-  whole?: boolean;
-  sections?: BackdropScene[];
-}) {
+function Page({ top = football, still }: { top?: BackdropScene; still?: boolean }) {
   const page = useRef<HTMLDivElement>(null);
   return (
     <div className="m-page">
       <div ref={page}>
-        <Backdrop page={page} top={top} locked={locked} still={still} whole={whole} />
-        {sections.map((scene, i) => (
-          <section key={i} data-at={i} {...sceneAttrs(scene)} />
-        ))}
+        <Backdrop page={page} top={top} still={still} />
       </div>
     </div>
   );
@@ -50,15 +33,7 @@ const depth = () => document.querySelector<HTMLElement>('.bgd-sports')!.style.ge
 const scroller = () => document.querySelector<HTMLElement>('.m-page')!;
 
 describe('Backdrop', () => {
-  let made: Watching[];
   let frames: FrameRequestCallback[];
-  // jsdom has no layout: a 1000 px window over sections of 400 px, the first one 600 px down.
-  let scrolled: number;
-  const scrollTo = (y: number) =>
-    act(() => {
-      scrolled = y;
-      made.at(-1)?.notify();
-    });
   const frame = () => {
     const due = frames;
     frames = [];
@@ -66,22 +41,15 @@ describe('Backdrop', () => {
   };
 
   beforeEach(() => {
-    made = stubObserver();
     frames = [];
-    scrolled = 0;
-    vi.stubGlobal('innerHeight', 1000);
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      const top = 600 + Number(this.getAttribute('data-at') ?? 0) * 400 - scrolled;
-      return { top, bottom: top + 400 } as DOMRect;
-    });
   });
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it('starts on the top event, with nothing to click and nothing to read', () => {
+  it('starts on the page’s game, with nothing to click and nothing to read', () => {
     render(<Page />);
     expect(layers()).toEqual(['football*']);
     const root = document.querySelector('.bgd');
@@ -97,125 +65,39 @@ describe('Backdrop', () => {
     expect(layer?.style.getPropertyValue('--edge-home')).toBe('');
   });
 
-  describe('following the page', () => {
-    it('watches every section with one observer, in the middle of the window', () => {
-      render(<Page />);
-      expect(made).toHaveLength(1);
-      expect(made[0]?.options?.rootMargin).toBe('-35% 0px -45% 0px');
-      expect(made[0]?.seen.size).toBe(3);
-    });
+  it('fades from one picture to the next, never with more than two layers', () => {
+    const { rerender } = render(<Page />);
+    rerender(<Page top={live('hoops')} />);
+    expect(layers()).toEqual(['football', 'hoops*']);
+    // The same game in a new snapshot is the same picture.
+    rerender(<Page top={live('hoops')} />);
+    expect(layers()).toEqual(['football', 'hoops*']);
+    // Back again: the one it just left turns around where it is.
+    rerender(<Page />);
+    expect(layers()).toEqual(['football*', 'hoops']);
+    rerender(<Page top={live('hockey')} />);
+    expect(layers()).toHaveLength(2);
+    expect(layers()).toContain('hockey*');
+  });
 
-    it('fades from section to section, never with more than two layers', () => {
-      render(<Page />);
-      scrollTo(300);
-      expect(layers()).toEqual(['football', 'hoops*']);
-      scrollTo(700);
-      expect(layers()).toEqual(['hoops', 'hockey*']);
-      scrollTo(1100);
-      expect(layers()).toEqual(['hockey', 'soccer*']);
-      // Back up, the one it just left turns around where it is.
-      scrollTo(700);
-      expect(layers()).toEqual(['hockey*', 'soccer']);
-      scrollTo(0);
-      expect(layers()).toHaveLength(2);
-      expect(layers()).toContain('football*');
-    });
+  it('shows the game as it is now when it is over', () => {
+    const { rerender } = render(<Page top={live('hoops')} />);
+    rerender(<Page top={{ sport: 'hoops', state: 'quiet', away: null, home: null }} />);
+    expect(layers()).toEqual(['hoops', 'hoops*']);
+    expect(document.querySelector('.bgd-layer[data-on]')).toHaveAttribute('data-state', 'quiet');
+  });
 
-    it('stays put while the page rests on a boundary', () => {
-      render(<Page />);
-      scrollTo(300);
-      const before = layers();
-      // The two sections meet at 1000: level in the band at 550, then a few pixels either way.
-      for (const y of [550, 553, 547, 551, 549]) {
-        scrollTo(y);
-        expect(layers()).toEqual(before);
-      }
-    });
-
-    it('shows a section as it is now when its game changes', () => {
-      const { rerender } = render(<Page />);
-      scrollTo(300);
-      const over: BackdropScene = { sport: 'hoops', state: 'quiet', away: null, home: null };
-      rerender(<Page sections={[over, ...SECTIONS.slice(1)]} />);
-      expect(layers()).toEqual(['hoops', 'hoops*']);
-      expect(document.querySelector('.bgd-layer[data-on]')).toHaveAttribute('data-state', 'quiet');
-    });
-
-    it('waits for the whole page, so its first part does not win a tie (ez-039)', () => {
-      // Two sections that are nearly level in the band: the second one has a little more of it.
-      scrolled = 555;
-      const { unmount } = render(<Page />);
-      const both = layers();
-      unmount();
-      const { rerender } = render(<Page whole={false} sections={SECTIONS.slice(0, 1)} />);
-      expect(layers()).toEqual(['football*']);
-      rerender(<Page whole />);
-      expect(layers()).toEqual(both);
-      expect(both).toEqual(['football', 'hockey*']);
-    });
-
-    it('looks again when a section grows (ez-039)', () => {
-      let grew = () => {};
-      const sized = new Set<Element>();
-      vi.stubGlobal(
-        'ResizeObserver',
-        class {
-          constructor(cb: () => void) {
-            grew = cb;
-          }
-          observe = (el: Element) => sized.add(el);
-          unobserve = (el: Element) => sized.delete(el);
-          disconnect = () => sized.clear();
-        },
-      );
-      const { rerender, unmount } = render(<Page />);
-      expect(sized.size).toBe(3);
-      scrolled = 700;
-      act(() => grew());
-      expect(layers()).toEqual(['football', 'hockey*']);
-      rerender(<Page sections={SECTIONS.slice(0, 1)} />);
-      expect(sized.size).toBe(1);
-      unmount();
-      expect(sized.size).toBe(0);
-    });
-
-    it('follows the sections the filters leave', () => {
-      const { rerender } = render(<Page />);
-      scrollTo(700);
-      rerender(<Page sections={SECTIONS.slice(0, 1)} />);
-      expect(made).toHaveLength(1);
-      expect(made[0]?.seen.size).toBe(1);
-      expect(layers()).toContain('hoops*');
-      rerender(<Page sections={[]} />);
-      expect(made[0]?.seen.size).toBe(0);
-      expect(layers()).toContain('football*');
-    });
-
-    it('keeps one league’s picture wherever the page is, and lets go again', () => {
-      const nba = live('hoops', '#e07a3d', '#2e7d4f');
-      const { rerender } = render(<Page top={nba} locked />);
-      expect(made).toHaveLength(0);
-      scrolled = 1100;
-      rerender(<Page top={nba} locked />);
-      expect(layers()).toEqual(['hoops*']);
-      rerender(<Page />);
-      expect(made).toHaveLength(1);
-      expect(layers()).toContain('soccer*');
-      rerender(<Page top={nba} locked />);
-      expect(made[0]?.stopped).toBe(true);
-      expect(layers()).toContain('hoops*');
-    });
-
-    it('stops watching when it is taken away', () => {
-      const { unmount } = render(<Page />);
-      const page = scroller();
-      // With no frame on its way, a scroll would ask for one.
-      frame();
-      unmount();
-      expect(made[0]?.stopped).toBe(true);
-      fireEvent.scroll(page);
-      expect(frames).toHaveLength(0);
-    });
+  it('watches no section of the page, and lets go of the page when it is taken away', () => {
+    const made = vi.fn();
+    vi.stubGlobal('IntersectionObserver', made);
+    const { unmount } = render(<Page />);
+    expect(made).not.toHaveBeenCalled();
+    const page = scroller();
+    // With no frame on its way, a scroll would ask for one.
+    frame();
+    unmount();
+    fireEvent.scroll(page);
+    expect(frames).toHaveLength(0);
   });
 
   describe('depth', () => {
@@ -256,13 +138,13 @@ describe('Backdrop', () => {
   describe('fallbacks', () => {
     it('with reduced motion it still follows the sport, and nothing moves with the page', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-      render(<Page />);
+      const { rerender } = render(<Page />);
       expect(frames).toHaveLength(0);
       scroller().scrollTop = 300;
       fireEvent.scroll(scroller());
       expect(frames).toHaveLength(0);
       expect(depth()).toBe('');
-      scrollTo(300);
+      rerender(<Page top={live('hoops')} />);
       expect(layers()).toEqual(['football', 'hoops*']);
     });
 
@@ -280,25 +162,12 @@ describe('Backdrop', () => {
       expect(depth()).toBe('');
       fireEvent.scroll(scroller());
       expect(frames).toHaveLength(0);
-      scrollTo(300);
+      rerender(<Page still top={live('hoops')} />);
       expect(layers()).toEqual(['football', 'hoops*']);
       rerender(<Page />);
       expect(bgd).not.toHaveClass('rm');
       frame();
       expect(depth()).toBe('300px');
-    });
-
-    it('without IntersectionObserver it is the top event, still', () => {
-      vi.stubGlobal('IntersectionObserver', undefined);
-      const { rerender } = render(<Page />);
-      scrolled = 700;
-      rerender(<Page />);
-      fireEvent.scroll(scroller());
-      expect(frames).toHaveLength(0);
-      expect(layers()).toEqual(['football*']);
-      // The top event itself can change.
-      rerender(<Page top={live('hockey')} />);
-      expect(layers()).toEqual(['football', 'hockey*']);
     });
   });
 });

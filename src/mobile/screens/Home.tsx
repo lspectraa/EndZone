@@ -1,25 +1,16 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { LiveSearch } from '../../components/live/LiveSearch';
 import type { Bridge } from '../../bridge';
-import { Backdrop } from '../../components/Backdrop';
+import { Floodlights } from '../../components/Floodlights';
 import { statusWord } from '../../components/live/bits';
 import { channelRows } from '../../components/live/ChannelGrid';
 import { HeadlineRows } from '../../components/news/HeadlineRows';
 import { CardSummary } from '../../components/live/FightCard';
 import { MatchupSummary } from '../../components/live/MatchupSections';
 import { SituationBar } from '../../components/SituationBar';
-import { TeamLogo } from '../../components/TeamLogo';
 import { ChampTag, FavTag } from '../../components/live/GameTags';
+import { numbersWord } from '../../lib/heroNumbers';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
-import { pageScene, sceneAttrs, sceneOf } from '../../lib/backdrop';
 import { BACK, useBackLayer } from '../../lib/backStack';
 import { dayLists } from '../../lib/dayLists';
 import { favoriteSides, type FavoriteTeam } from '../../lib/favorites';
@@ -40,20 +31,29 @@ import {
   withStatus,
   type LiveFilters,
 } from '../../lib/liveFilters';
-import { loadLiveView, loadPinned, PHONE_VIEW_DEFAULTS, saveLiveView, savePinned } from '../../lib/livePrefs';
+import {
+  loadCollapsed,
+  loadLiveView,
+  loadPinned,
+  PHONE_VIEW_DEFAULTS,
+  saveCollapsed,
+  saveLiveView,
+  savePinned,
+} from '../../lib/livePrefs';
 import { ageClock } from '../../lib/pageClock';
 import { gameReason, inRankOrder } from '../../lib/recommend';
 import { startParts } from '../../lib/matchup';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
 import { leagueTag } from '../../lib/thumb/copy';
-import { PHONE_BOARD } from '../../lib/thumb/sizes';
+import { PHONE_BOARD, PHONE_BOARD_MARKS } from '../../lib/thumb/sizes';
 import { steady } from '../../lib/steady';
 import { useGameDetail } from '../../lib/useGameDetail';
 import { useLater } from '../../lib/useLater';
+import { useSwept } from '../../lib/useSwept';
 import { shallowEqual, useSameList } from '../../lib/useStable';
 import type { GameDetail, GameView, LinearChannel, Settings, UiSnapshot } from '../../types';
-import { LivePill, OnScreenBar, PageChrome, PageDock, SettingsButton, TopBar } from '../chrome';
+import { LivePill, OnScreenBar, PageChrome, PageDock, SectionHead, SettingsButton, TopBar } from '../chrome';
 import { PhoneGameSheet } from '../GameSheet';
 import { DirectorQueue } from '../stage';
 import { WinBar } from '../WinBar';
@@ -80,9 +80,11 @@ const Headlines = steady(HeadlineRows);
 const Clips = steady(PhoneClips);
 const Channels = steady(PhoneChannels);
 const NO_CHANNELS: LinearChannel[] = [];
+/** The hero's numbers, among the saved collapse choices. */
+const NUMBERS = 'numbers';
 
 /**
- * Live: the featured game, the day's best games, and the rest of the page under them. The app keeps
+ * Live: the featured game, your teams, the headlines, the day's best games, and the rest under them. The app keeps
  * `snap` and the other props the same for as long as nothing here would change (`useBoardSnap`,
  * `steady`), so most seconds do not draw it (ez-039).
  */
@@ -211,7 +213,8 @@ export function Home({
   const [query, setQuery] = useState('');
   const searching = query.trim().length > 0;
   // Search narrows the hero too: a featured stream that does not match stays off the card (ez-062).
-  const hero = topEvent(searching ? { ...snap, games: searchGames(snap.games, query), tiles: [] } : snap);
+  const found = searching ? searchGames(snap.games, query) : snap.games;
+  const hero = topEvent(searching ? { ...snap, games: found, tiles: [] } : snap);
   const ds = suppressNotice ? null : snap.dataStatus;
   // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
   const [view, setView] = useState(() => loadLiveView('cards', PHONE_VIEW_DEFAULTS));
@@ -227,9 +230,16 @@ export function Home({
   useBackLayer(sheetGame != null, () => setSheet(null), BACK.gameSheet);
   useBackLayer(moreGame != null, () => setMore(null), BACK.gameSheet);
   useBackLayer(filtering, () => setFiltering(false), BACK.gameSheet);
+  // Its numbers are open for a game still to start, else a press away. The choice is kept (ez-067).
+  const [numbers, setNumbers] = useState(() => loadCollapsed()[NUMBERS]);
+  const numbersOpen = hero != null && !(numbers ?? hero.status !== 'scheduled');
+  const toggleNumbers = () => {
+    setNumbers(numbersOpen);
+    saveCollapsed(NUMBERS, numbersOpen);
+  };
   // The hero asks only for a game still to start; once it is on, the card is the score (ez-023).
   // The sheet has a summary of its own, so the hero waits while it is open.
-  const heroNext = hero?.status === 'scheduled' ? hero.id : null;
+  const heroNext = numbersOpen && hero.status === 'scheduled' ? hero.id : null;
   const heroDetail = useGameDetail(bridge, heroNext, snap.detailRev ?? 0, sheetGame != null || allGames);
   const favorites = settings.favoriteTeams;
   const now = snap.now;
@@ -297,15 +307,7 @@ export function Home({
 
   return (
     <div ref={pageRef} className="m-page-in m-home" data-view={allGames ? 'games' : 'live'}>
-      {settings.dynamicBackground && (
-        <Backdrop
-          page={pageRef}
-          top={pageScene(allGames ? null : hero, allGames ? listed : sportBoard, sport !== 'all', playing)}
-          locked={sport !== 'all'}
-          still={still}
-          whole={later}
-        />
-      )}
+      {settings.dynamicBackground && <Floodlights />}
       <PageChrome>
         <TopBar>
           <LivePill count={sum.live} />
@@ -369,18 +371,41 @@ export function Home({
       ) : (
         <>
           <div className="m-lead">
-            {hero && <HeroCard g={hero} c={ctx} detail={heroDetail} />}
-            {todayLists.length > 0 ? (
-              <PhoneDayLists
-                lists={later ? todayLists : todayLists.slice(0, 1)}
+            {hero && (
+              <HeroTray
+                g={hero}
                 c={ctx}
-                follow={follow}
-                chips={{ sport: active.sport, conf: active.conf }}
-                onAllGames={() => openGames(true)}
+                detail={heroDetail}
+                numbers={{ open: numbersOpen, toggle: toggleNumbers }}
               />
-            ) : (
-              <PhoneSomeGames games={someGames} c={ctx} onAllGames={() => openGames(true)} />
             )}
+            <div className="m-lead-b">
+              {(!searching || found.some((g) => isFavoriteGame(g, favorites))) && (
+                <PhoneYourTeams games={found} c={ctx} />
+              )}
+              {settings.newsOnLive && (
+                <Headlines
+                  cards={snap.news}
+                  count={LIVE_HEADLINES}
+                  variant="phone"
+                  now={ageClock(snap.news.slice(0, LIVE_HEADLINES), now)}
+                  layout="list"
+                  onOpen={(id) => onOpenNews?.(id)}
+                  onAll={() => onAllNews?.()}
+                />
+              )}
+              {todayLists.length > 0 ? (
+                <PhoneDayLists
+                  lists={later ? todayLists : favorites.length > 0 ? [] : todayLists.slice(0, 1)}
+                  c={ctx}
+                  follow={follow}
+                  chips={{ sport: active.sport, conf: active.conf }}
+                  onAllGames={() => openGames(true)}
+                />
+              ) : (
+                <PhoneSomeGames games={someGames} c={ctx} onAllGames={() => openGames(true)} />
+              )}
+            </div>
           </div>
           {base.length === 0 && (
             <div className="m-lnote">
@@ -402,20 +427,6 @@ export function Home({
           )}
           {later && (
             <>
-              {(!searching || searchGames(snap.games, query).some((g) => isFavoriteGame(g, favorites))) && (
-                <PhoneYourTeams games={searchGames(snap.games, query)} c={ctx} />
-              )}
-              {settings.newsOnLive && (
-                <Headlines
-                  cards={snap.news}
-                  count={LIVE_HEADLINES}
-                  variant="phone"
-                  now={ageClock(snap.news.slice(0, LIVE_HEADLINES), now)}
-                  layout="list"
-                  onOpen={(id) => onOpenNews?.(id)}
-                  onAll={() => onAllNews?.()}
-                />
-              )}
               {sourceCount === 0 && snap.mode !== 'demo' && (
                 <div className="m-empty-card">
                   <b>No streams yet</b>
@@ -558,23 +569,35 @@ function leagueDay(g: GameView): string {
   return [leagueTag(g, true), day].filter(Boolean).join(' · ');
 }
 
+/** The hero's numbers, for the button in its header that opens them. */
+const NUMBERS_ID = 'm-hero-numbers';
+
 /**
- * The featured game: both names over its artwork, the crests and the score, why it leads, the two-team
- * win probability, and its one button. A tap on it opens the game page, like a card.
+ * The featured game in its own tray (ez-067): the names and the score over its artwork, and its one
+ * button. A tap on it opens the game page, like a card. Why it leads, the down, the records and the win
+ * probability are a press away in the header; before a game starts they are open, with its matchup.
  */
-function HeroCard({ g, c, detail }: { g: GameView; c: LiveCtx; detail: GameDetail | null }) {
+function HeroTray({
+  g,
+  c,
+  detail,
+  numbers,
+}: {
+  g: GameView;
+  c: LiveCtx;
+  detail: GameDetail | null;
+  numbers: { open: boolean; toggle: () => void };
+}) {
   const { snap } = c;
-  const wp = wpPercents(g);
   const phase = statusOf(g);
   const upcoming = g.status === 'scheduled';
   const start = upcoming ? startParts(g, snap.now) : null;
-  const hide = upcoming || !!g.scorePending;
+  const hide = !!g.scorePending;
   // The caption is about the featured tile's game, which is not always this one.
   const featured = snap.tiles.find((x) => x.index === snap.featured);
   const cap = featured?.gameId === g.id ? snap.caption : null;
   const t = snap.tiles.find((x) => x.gameId === g.id);
   const why = cap?.reasonLabel ?? (phase === 'live' ? gameReason(g) : '');
-  const down = downLine(g);
   const live = g.status === 'in_progress';
   const state =
     t && isCommercial(t)
@@ -582,59 +605,69 @@ function HeroCard({ g, c, detail }: { g: GameView; c: LiveCtx; detail: GameDetai
       : live
         ? `${statusWord(g.status)} · ${g.clockLabel}`
         : statusWord(g.status);
-  const kicker = HERO_KICKERS[phase];
-  const { away, home } = sidesNow(g);
   /** An MMA card has its round and clock where the score goes (ez-038). */
   const slot = cardSlot(g);
   const fav = favoriteSides(g, c.favorites);
-  const records = recordsNow(g) ?? (upcoming ? detail?.matchup?.records.map((r) => r?.overall) : undefined);
-  const starred = (side: 'away' | 'home') => fav === side || fav === 'both';
-  const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
+  const swept = useSwept(g.id);
+  const word = numbersWord(g);
+  const score = (mine: number, theirs: number) => (
+    <b className={!hide && mine < theirs ? 'trail' : undefined}>{hide ? '–' : mine}</b>
+  );
   return (
-    <>
-      <p className="m-kick" data-card-tone="primary" aria-hidden="true">
-        {kicker}
-      </p>
+    <section className="m-lsec m-herosec" data-card-tone="primary" aria-labelledby="m-hero-h">
+      <SectionHead
+        id="m-hero-h"
+        title={HERO_KICKERS[phase]}
+        action={{
+          label: word,
+          name: `${word}: ${matchup(g)}`,
+          open: numbers.open,
+          controls: NUMBERS_ID,
+          onClick: numbers.toggle,
+        }}
+        actionButton
+      />
       <article
+        key={g.id}
         className={`m-hero billboard sp-${themeFor(g.sport)}${fav !== 'none' ? ' is-fav' : ''}`}
         data-card-tone="primary"
-        style={style}
+        data-swept={swept ? '' : undefined}
         aria-label={`Featured: ${matchup(g)}`}
-        {...sceneAttrs(sceneOf(g))}
       >
-        <div className="bb-art">
-          <MarqueeArt game={g} art={PHONE_BOARD} favorites={c.favorites} chrome={false} />
-        </div>
-        <div className="bb-copy">
-          <p className="m-hero-top">
-            <span className="m-kick in" aria-hidden="true">
-              {kicker}
-            </span>
-            <span className="m-htag league">{leagueDay(g)}</span>
-            <span className={`m-htag st${live ? ' live' : ''}`}>{state}</span>
-          </p>
-          {g.champLabel || fav !== 'none' ? (
-            <p className="m-hero-marks">
-              <FavTag sides={fav} />
+        <div className="bb-stage">
+          <div className="bb-art">
+            <MarqueeArt
+              game={g}
+              art={PHONE_BOARD}
+              marks={PHONE_BOARD_MARKS}
+              favorites={c.favorites}
+              chrome={false}
+            />
+          </div>
+          <div className="bb-copy">
+            <p className="m-hero-top">
+              <span className="m-htag league">{leagueDay(g)}</span>
+              <span className={`m-htag st${live ? ' live' : ''}`}>{state}</span>
+              <FavTag sides={fav} short />
               {g.champLabel ? <ChampTag label={g.champLabel} /> : null}
             </p>
-          ) : null}
-          <button type="button" className="bb-match" onClick={() => c.a.onDetails(g)}>
-            <span className="sr-only">Details for {matchup(g)}: </span>
-            {g.fightCard ? (
-              gameName(g)
-            ) : (
-              <>
-                {g.away.name} <i>at</i> {g.home.name}
-              </>
-            )}
-          </button>
-          <div className="m-hero-mid">
-            <TeamLogo team={away} size={40} sticker className={starred('away') ? 'is-fav' : ''} />
+            <button type="button" className="bb-match" data-fit={fitOf(g)} onClick={() => c.a.onDetails(g)}>
+              <span className="sr-only">Details for {matchup(g)}: </span>
+              {g.fightCard ? (
+                gameName(g)
+              ) : (
+                <>
+                  <span className="bb-line">{g.away.name}</span>{' '}
+                  <span className="bb-line">
+                    <i>at</i> {g.home.name}
+                  </span>
+                </>
+              )}
+            </button>
             {start ? (
               <time className="bb-start" dateTime={new Date(g.startsAt ?? 0).toISOString()}>
-                {start.day ? <small>{start.day}</small> : null}
                 {start.time}
+                {start.day ? <small>{start.day}</small> : null}
               </time>
             ) : upcoming ? null : slot ? (
               slot.lead ? (
@@ -644,45 +677,64 @@ function HeroCard({ g, c, detail }: { g: GameView; c: LiveCtx; detail: GameDetai
               ) : null
             ) : (
               <div className="bb-score">
-                <b>{hide ? '–' : g.awayScore}</b>
+                {score(g.awayScore, g.homeScore)}
                 <span className="bb-dash">–</span>
-                <b>{hide ? '–' : g.homeScore}</b>
+                {score(g.homeScore, g.awayScore)}
               </div>
             )}
-            <TeamLogo team={home} size={40} sticker className={starred('home') ? 'is-fav' : ''} />
+            {cap && <p className="sr-only">{cap.headline}</p>}
           </div>
-          <div className="m-hero-tags">
-            {why && <span className="m-pill paper">{why}</span>}
-            {g.redZone && !/red zone/i.test(why) && <span className="m-pill red">Red zone</span>}
-            {down ? (
-              <span className="m-pill">{down}</span>
-            ) : upcoming ? null : (
-              <SituationBar game={g} mob clock={false} />
-            )}
-          </div>
-          <p className="bb-names">
-            {[away, home].map((team, i) => {
-              const record = records?.[i];
-              return (
-                <span key={i === 0 ? 'away' : 'home'}>
-                  {team.name} {record ? <b className="bb-rec">{record}</b> : null}
-                </span>
-              );
-            })}
-          </p>
-          {cap && <p className="sr-only">{cap.headline}</p>}
-          {wp && <WinBar g={g} wp={wp} />}
-          {!upcoming ? null : g.fightCard ? (
-            <CardSummary game={g} phone />
-          ) : (
-            <MatchupSummary game={g} matchup={detail?.matchup} phone />
-          )}
         </div>
+        {numbers.open ? <PhoneNumbers g={g} detail={detail} why={why} /> : null}
         <div className="m-cta">
           <WatchButton g={g} c={c} wide />
           <MoreButton g={g} c={c} />
         </div>
       </article>
-    </>
+    </section>
+  );
+}
+
+/** Its two lines stay beside the home mark: a long name is set smaller (slashPhone.css). */
+function fitOf(g: GameView): 'm' | 's' | undefined {
+  const chars = Math.max(g.away.name.length, `at ${g.home.name}`.length);
+  return chars > 20 ? 's' : chars > 15 ? 'm' : undefined;
+}
+
+/** Why the hero leads, the down, both records and the win probability; before a game its matchup. */
+function PhoneNumbers({ g, detail, why }: { g: GameView; detail: GameDetail | null; why: string }) {
+  const wp = wpPercents(g);
+  const upcoming = g.status === 'scheduled';
+  const down = downLine(g);
+  const { away, home } = sidesNow(g);
+  const records = recordsNow(g) ?? (upcoming ? detail?.matchup?.records.map((r) => r?.overall) : undefined);
+  return (
+    <div className="m-hero-more" id={NUMBERS_ID}>
+      <div className="m-hero-tags">
+        {why && <span className="m-pill paper">{why}</span>}
+        {g.redZone && !/red zone/i.test(why) && <span className="m-pill red">Red zone</span>}
+        {down ? (
+          <span className="m-pill">{down}</span>
+        ) : upcoming ? null : (
+          <SituationBar game={g} mob clock={false} />
+        )}
+      </div>
+      <p className="bb-names">
+        {[away, home].map((team, i) => {
+          const record = records?.[i];
+          return (
+            <span key={i === 0 ? 'away' : 'home'}>
+              {team.name} {record ? <b className="bb-rec">{record}</b> : null}
+            </span>
+          );
+        })}
+      </p>
+      {wp && <WinBar g={g} wp={wp} />}
+      {!upcoming ? null : g.fightCard ? (
+        <CardSummary game={g} phone />
+      ) : (
+        <MatchupSummary game={g} matchup={detail?.matchup} phone />
+      )}
+    </div>
   );
 }

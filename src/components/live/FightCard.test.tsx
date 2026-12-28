@@ -63,20 +63,23 @@ describe('MMA on the Live board', () => {
     expect(names()).toEqual([UFC]);
   });
 
-  it('leads with the card: its bout, the clock, both records and the main card beside it', () => {
-    const { gameDetail } = board([card('round')]);
+  it('leads with the card: its bout, the clock, both records and the main card under it', async () => {
+    const { gameDetail, user } = board([card('round')]);
     const hero = screen.getByRole('article', { name: `Top pick: ${UFC}` });
     expect(hero.querySelector('.bb-match')).toHaveTextContent('Okonkwovs.Carvalho');
     expect(hero.querySelector('.bb-bout')).toHaveTextContent('R2 3:14');
     expect(hero.querySelector('.bb-names')).toHaveTextContent('Maya Okonkwo 11-2-0Ines Carvalho 13-4-0');
     // The space is outside, so a long name puts the whole record on the next line.
     expect(hero.querySelector('.bb-rec')!.textContent).toBe('11-2-0');
-    expect(hero).toHaveTextContent(`${UFC} · Harborview Arena · Port Alder`);
-    expect(hero).toHaveTextContent('MMAMain cardBout 8 of 10');
+    expect(hero.querySelector('.bb-where')).toHaveTextContent('Top pick · UFC 900');
+    expect(hero.querySelector('.hd')).toHaveTextContent('MMAMain card');
+    expect(hero.querySelector('.bb-situ')).toHaveTextContent('Bout 8 of 10');
     // Nothing that only a game with a score has, and no page of numbers is asked for.
     expect(hero.querySelector('.bb-score, .sbar, .fwp')).toBeNull();
     expect(hero).not.toHaveTextContent(/Tied|undefined/);
+    await user.click(within(hero).getByRole('button', { name: 'Bouts' }));
     expect(gameDetail).not.toHaveBeenCalled();
+    expect(document.getElementById('hero-numbers')).toHaveTextContent('Harborview Arena · Port Alder');
     const bouts = within(screen.getByRole('region', { name: 'Bouts' }));
     expect(bouts.getByRole('heading', { name: 'Main card' })).toBeInTheDocument();
     expect(bouts.getAllByRole('listitem')).toHaveLength(5);

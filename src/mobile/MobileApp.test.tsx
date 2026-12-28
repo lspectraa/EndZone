@@ -1487,14 +1487,18 @@ describe('MobileApp updates (TM2 banner and Settings › About)', () => {
     expect(screen.getByRole('heading', { name: 'News' })).toBeInTheDocument();
   });
 
-  it('Live › headlines under the featured game and the lists, and Clips right after them (ez-040)', async () => {
+  it('Live › headlines under the featured game, then today’s list, and Clips right after them (ez-067)', async () => {
     await setup();
     const watch = document.querySelector('.m-cta .m-watch') as HTMLElement;
     const headlines = screen.getByRole('region', { name: 'Headlines' });
     expect(headlines).toHaveTextContent('walk-on');
     expect(watch.compareDocumentPosition(headlines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // A second card about the featured game was between the two.
-    expect(headlines.nextElementSibling).toBe(screen.getByRole('region', { name: /^Clips/ }));
+    // No second card about the featured game between them (ez-040).
+    const today = screen.getByRole('region', { name: /^Recommended today/ });
+    expect(headlines.nextElementSibling).toBe(today);
+    expect(today.nextElementSibling).toBeNull();
+    const lead = today.closest('.m-lead')!;
+    expect(lead.nextElementSibling).toBe(screen.getByRole('region', { name: /^Clips/ }));
   });
 
   it('MobileApp landscape › Live still shows the clock, scores and matchup', async () => {

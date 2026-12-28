@@ -621,22 +621,6 @@
   margin-left: 22px;
   margin-top: 2px;
 }
-.hcount {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 16px;
-}
-.hcount b {
-  font: 900 50px/1 var(--f-disp);
-  color: var(--amber);
-  transform: skewX(-8deg);
-}
-.hcount span {
-  color: var(--ink-2);
-  font-size: 13px;
-  line-height: 1.3;
-}
 .fl-home .title .actions {
   margin-top: 18px;
 }
@@ -2052,15 +2036,6 @@
   margin-left: 6px;
   font: 700 11px var(--f-num);
   opacity: 0.8;
-}
-.fbar .lchip .ldot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-left: 6px;
-  vertical-align: 1px;
-  border-radius: 50%;
-  background: var(--tally);
 }
 .fbar .lchip.off {
   display: inline-flex;

@@ -168,7 +168,7 @@ export function GameSheet({
       backLayer={BACK.gameSheet}
       initialFocus={focusFirst}
     >
-      {dynamicBackground ? <Backdrop page={desk} top={sceneOf(game)} locked /> : null}
+      {dynamicBackground ? <Backdrop page={desk} top={sceneOf(game)} /> : null}
       {bar ? (
         bar({ controls, onHome: onClose })
       ) : (

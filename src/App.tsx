@@ -360,7 +360,6 @@ export function App({ bridge }: { bridge: Bridge }) {
   const connectQuiet = useConnectQuiet();
   const rm = usePrefersReducedMotion();
   // LIVE rolls in on the first Home render of the session only.
-  const [titlePlayed, setTitlePlayed] = useState(false);
   // Home ⇄ Settings: an amber-then-black shard wipes across; the screen swaps under it at the
   // midpoint. Reduced motion skips the wipe and swaps at once.
   const [wipeKey, setWipeKey] = useState(0);
@@ -1384,6 +1383,7 @@ export function App({ bridge }: { bridge: Bridge }) {
         screen === 'watch' && !liveBanner ? ' ticker-off' : ''
       }${input.active === 'pad' ? ' nav-pad' : ''}${hintsOn ? ' hints-on' : ''}`}
       data-theme="floodlight"
+      data-screen={screen}
       data-fullscreen={gameFullscreen ? '1' : undefined}
       data-app-fullscreen={appFullscreen ? '1' : undefined}
     >
@@ -1423,8 +1423,6 @@ export function App({ bridge }: { bridge: Bridge }) {
           scores={snap.scores}
           open={openTiles}
           mode={snap.mode}
-          animateTitle={!titlePlayed && !rm}
-          onTitlePlayed={() => setTitlePlayed(true)}
           favorites={settingsReady ? settings.favoriteTeams : NO_TEAMS}
           pendingId={pendingId}
           channels={channels}

@@ -1,11 +1,11 @@
+import { useState } from 'react';
+import { markFor, teamsFor, useNewsArt } from '../../lib/newsArtStore';
+import { categoryOf, newsCategory } from '../../lib/newsCategory';
 import { ageFrom } from '../../lib/newsFormat';
 import { listLooks } from '../../lib/thumb/looks';
-import {
-  HEADLINE_GRID_COLS,
-  HEADLINE_THUMB,
-  headlineThumb,
-  type HeadlineVariant,
-} from '../../lib/thumb/newsSizes';
+import { HEADLINE_THUMB, type HeadlineVariant } from '../../lib/thumb/newsSizes';
+import { newsSportTag } from '../../lib/thumb/newsArt';
+import { safeLogoSrc } from '../../lib/teamLogo';
 import type { NewsCard } from '../../types';
 import { NewsThumb } from './NewsThumb';
 
@@ -31,7 +31,7 @@ export function HeadlineRow({
   now,
   onOpen,
   meta = true,
-  thumb = HEADLINE_THUMB.lane,
+  thumb = HEADLINE_THUMB.rail,
   look,
 }: {
   card: NewsCard;
@@ -67,6 +67,51 @@ export function HeadlineRow({
   );
 }
 
+/**
+ * A story's round 28px mark (ez-067): its team's logo or letters, else the league's. The story carries
+ * no picture here, so the mark is all there is to draw.
+ */
+function StoryMark({ card, league }: { card: NewsCard; league: string }) {
+  const data = useNewsArt();
+  const [team] = teamsFor(data, card.teamsConfident ?? [], card.sport);
+  const url = safeLogoSrc(team ? team.logo : markFor(data, card.sport)?.logo);
+  const [broken, setBroken] = useState<string | null>(null);
+  return (
+    <span className="hl-mark" aria-hidden="true">
+      {url && broken !== url ? (
+        <img src={url} alt="" decoding="async" onError={() => setBroken(url)} />
+      ) : (
+        <b>{team?.abbr ?? league}</b>
+      )}
+    </span>
+  );
+}
+
+/** One headline card on Live (ez-067): the mark, the headline, then league · kind and the age. */
+function HeadlineCard({ card, now, onOpen }: { card: NewsCard; now: number; onOpen: (id: string) => void }) {
+  const age = ageFrom(now, card.at);
+  const league = newsSportTag(card.sport);
+  const kind = newsCategory(categoryOf(card.headline, card.sport)).word;
+  return (
+    <button
+      type="button"
+      className="hl-row hl-card"
+      aria-label={`${card.source}, ${age}${card.yourTeam ? ' · Your team' : ''}: ${card.headline}. Opens summary`}
+      title={`${card.headline} (${card.source})`}
+      onClick={() => onOpen(card.id)}
+    >
+      <StoryMark card={card} league={league || 'EZ'} />
+      <span className="hl-copy">
+        <span className="hl-title">{card.headline}</span>
+        <span className="hl-meta">
+          <span>{[league, kind].filter(Boolean).join(' · ')}</span>
+          <time>{age}</time>
+        </span>
+      </span>
+    </button>
+  );
+}
+
 /** Shared headline rows for the Home story lane, the Rail, and the phone. */
 export function HeadlineRows({
   cards,
@@ -81,16 +126,17 @@ export function HeadlineRows({
   const shown = cards.slice(0, Math.max(0, count));
   if (shown.length === 0) return null;
   const showHeader = header && variant !== 'rail';
-  const thumb = headlineThumb(variant, layout);
-  const looks = listLooks(
-    shown.map((card) => card.id),
-    layout === 'grid' ? HEADLINE_GRID_COLS : 1,
-  );
+  // The side panel's rows keep their generated picture. Live's are cards with a round mark (ez-067).
+  const looks = variant === 'rail' ? listLooks(shown.map((card) => card.id)) : [];
   const list = (
     <ul className="hl-list" role="list">
       {shown.map((card, i) => (
         <li key={card.id}>
-          <HeadlineRow card={card} now={now} onOpen={onOpen} thumb={thumb} look={looks[i]} />
+          {variant === 'rail' ? (
+            <HeadlineRow card={card} now={now} onOpen={onOpen} thumb={HEADLINE_THUMB.rail} look={looks[i]} />
+          ) : (
+            <HeadlineCard card={card} now={now} onOpen={onOpen} />
+          )}
         </li>
       ))}
     </ul>

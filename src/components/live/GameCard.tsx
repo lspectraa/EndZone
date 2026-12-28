@@ -5,7 +5,7 @@ import { beforeStart } from '../../lib/beforeStart';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { padSkip } from '../../lib/input/focusNav';
 import { cardLine } from '../../lib/thumb/copy';
-import { isTagged, paintGame } from '../../lib/thumb/paint';
+import { paintGame } from '../../lib/thumb/paint';
 import { DESK_ART, type ArtBox } from '../../lib/thumb/sizes';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { SelectMark } from '../Hero';
@@ -102,7 +102,7 @@ export const GameCard = memo(function GameCard({
   return (
     <li
       className={`gc home-card marquee${tone}${selected ? ' is-picked' : ''}${paint.fav !== 'none' ? ' is-fav' : ''}`}
-      style={{ ...teamVars(game), width: art.w }}
+      style={teamVars(game)}
       tabIndex={0}
       data-focus-card=""
       data-col={col}
@@ -116,7 +116,13 @@ export const GameCard = memo(function GameCard({
       </div>
       <div className="mq-info">
         <div className="mq-title">
-          <button type="button" className="mq-open" aria-label={`Open ${title}`} onClick={() => onOpen(game)}>
+          <button
+            type="button"
+            className="mq-open"
+            aria-label={`Open ${title}`}
+            title={title}
+            onClick={() => onOpen(game)}
+          >
             {game.fightCard ? (
               <span className="mq-nm">{title}</span>
             ) : (
@@ -133,11 +139,9 @@ export const GameCard = memo(function GameCard({
               </>
             )}
           </button>
-          {star('away')}
-          {star('home')}
         </div>
         <div className="mq-sub">
-          {isTagged(paint) ? <MarqueeMeta game={game} paint={paint} /> : null}
+          <MarqueeMeta game={game} paint={paint} />
           {line.reason ? <span className="mq-reason">{line.reason}</span> : null}
           <span className="mq-rest">
             {line.rest}
@@ -166,6 +170,10 @@ export const GameCard = memo(function GameCard({
               <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} />
             ) : null}
             <MenuButton title={title} build={build} />
+          </span>
+          <span className="mq-stars">
+            {star('away')}
+            {star('home')}
           </span>
         </div>
       </div>

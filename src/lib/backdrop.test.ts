@@ -1,17 +1,11 @@
 import { game } from '../test/fixtures';
 import type { GameView, Sport, Team } from '../types';
 import {
-  BAND_MARGIN,
   backdropSport,
   featuredGame,
   firstView,
   glowColor,
-  listAttrs,
-  pageScene,
-  readScene,
-  sceneAttrs,
   sceneOf,
-  sectionInBand,
   showScene,
   type BackdropScene,
   type BackdropSport,
@@ -135,152 +129,6 @@ describe('the featured game of a list', () => {
     expect(featuredGame([over, soon], [])?.id).toBe('soon');
     expect(featuredGame([over], [])?.id).toBe('over');
     expect(featuredGame([], [])).toBeNull();
-  });
-});
-
-describe('the top of the page', () => {
-  const cfb = on('cfb');
-  const nba = on('nba', { sport: 'basketball' });
-
-  const over = on('over', { sport: 'hockey', status: 'final' });
-
-  it('is the top event', () => {
-    expect(pageScene(cfb, [nba], false, [])).toEqual(sceneOf(cfb));
-  });
-
-  it('keeps the sport of today’s games once they are over, and is a football field without any', () => {
-    expect(pageScene(null, [over], false, [])).toEqual(sceneOf(over));
-    expect(pageScene(null, [], false, [])).toEqual(sceneOf(null));
-  });
-
-  it('is the picked league’s, whatever leads the page', () => {
-    expect(pageScene(cfb, [nba], true, []).sport).toBe('hoops');
-    expect(pageScene(null, [over], true, [])).toMatchObject({ sport: 'hockey', state: 'quiet' });
-  });
-
-  it('is the top event when it is in the picked league', () => {
-    const top = on('top', { sport: 'basketball', topRank: 1, away: blue, home: rose });
-    expect(pageScene(nba, [top, nba], true, [])).toEqual(sceneOf(nba));
-  });
-});
-
-describe('what a section says about itself', () => {
-  const attrs = (el: HTMLElement, from: Record<string, string | undefined>) => {
-    for (const [k, v] of Object.entries(from)) if (v != null) el.setAttribute(k, v);
-    return el;
-  };
-
-  it('is read back as it was written', () => {
-    for (const scene of [sceneOf(on('g', { sport: 'soccer' })), sceneOf(null)]) {
-      expect(readScene(attrs(document.createElement('section'), sceneAttrs(scene)))).toEqual(scene);
-    }
-  });
-
-  it('comes from the list’s featured game', () => {
-    expect(listAttrs([on('a', { sport: 'hockey', topRank: 1 })], [])).toEqual({
-      'data-bg-sport': 'hockey',
-      'data-bg-state': 'live',
-      'data-bg-away': '#e05a7a',
-      'data-bg-home': '#5aa0e0',
-    });
-  });
-});
-
-describe('which section the background follows', () => {
-  // A 1000 px window: the band is 350 to 550.
-  const pick = (sections: [number, number][], current = -1) =>
-    sectionInBand(
-      sections.map(([top, bottom]) => ({ top, bottom })),
-      1000,
-      current,
-    );
-
-  it('watches the middle fifth of the window', () => {
-    expect(BAND_MARGIN).toBe('-35% 0px -45% 0px');
-    expect(pick([[551, 900]])).toBe(-1);
-    expect(pick([[549, 900]])).toBe(0);
-  });
-
-  it('is the one that fills most of the band', () => {
-    expect(
-      pick([
-        [0, 400],
-        [400, 900],
-      ]),
-    ).toBe(1);
-    expect(
-      pick([
-        [0, 500],
-        [500, 900],
-      ]),
-    ).toBe(0);
-  });
-
-  it('keeps the current one on a tie, from either side', () => {
-    const level: [number, number][] = [
-      [0, 450],
-      [450, 900],
-    ];
-    expect(pick(level, 0)).toBe(0);
-    expect(pick(level, 1)).toBe(1);
-  });
-
-  it('does not flicker while the page shakes on a boundary', () => {
-    let current = 0;
-    const seen = new Set<number>();
-    for (const edge of [452, 449, 451, 448, 453, 447, 450]) {
-      current = pick(
-        [
-          [0, edge],
-          [edge, 900],
-        ],
-        current,
-      );
-      seen.add(current);
-    }
-    expect([...seen]).toEqual([0]);
-    // Past the boundary for good, it hands over.
-    expect(
-      pick(
-        [
-          [0, 420],
-          [420, 900],
-        ],
-        current,
-      ),
-    ).toBe(1);
-  });
-
-  it('does not hold on to a current one that left the band', () => {
-    expect(
-      pick(
-        [
-          [0, 340],
-          [540, 900],
-        ],
-        0,
-      ),
-    ).toBe(1);
-  });
-
-  it('is the last one above the band when none is in it, else the top of the page', () => {
-    const list: [number, number][] = [
-      [-900, -500],
-      [-400, 100],
-      [700, 900],
-    ];
-    expect(pick(list, 2)).toBe(1);
-    expect(pick([[700, 900]], 0)).toBe(-1);
-    expect(pick([])).toBe(-1);
-  });
-
-  it('skips a section that is not laid out', () => {
-    expect(
-      pick([
-        [-400, 100],
-        [0, 0],
-      ]),
-    ).toBe(0);
   });
 });
 

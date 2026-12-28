@@ -123,21 +123,23 @@ describe('GameCard', () => {
     const star = (id: string): FavoriteTeam => ({ id, sport: 'college_football', name: id, abbr: id });
     const parts = (root: HTMLElement) => {
       const words = (sel: string) => [...root.querySelectorAll(`${sel} > *`)].map((e) => e.textContent);
-      return { top: words('.mq-top'), under: words('.mq-meta') };
+      const time = root.querySelector('.mq-time')?.textContent;
+      return { top: words('.mq-top'), under: words('.mq-meta'), ...(time ? { time } : null) };
     };
 
     it('leaves a regular card as it was: league, status and clock on the art, no rim', () => {
       const { container } = card(game('g1', { clockLabel: 'Q4 2:19' }));
-      expect(parts(container)).toEqual({ top: ['NCAA Football', 'Live', 'Q4 2:19'], under: [] });
+      expect(parts(container)).toEqual({ top: ['NCAAF', 'Live', 'Q4 2:19'], under: [] });
       expect(screen.getByRole('listitem')).not.toHaveClass('is-fav');
     });
 
-    it('has the gold tag at the right for a championship, and the league and clock under the art', () => {
+    it('has the gold tag at the right for a championship, the clock between the scores and the league under the art', () => {
       const g = game('g1', { champLabel: 'NATIONAL TITLE', clockLabel: 'Q4 2:19' });
       const { container } = card(g);
       expect(parts(container)).toEqual({
         top: ['Live', 'NATIONAL TITLE'],
-        under: ['NCAA Football', 'Q4 2:19'],
+        under: ['NCAAF'],
+        time: 'Q4 2:19',
       });
       expect(container.querySelector('.mq-top > .gt-champ')).not.toBeNull();
       expect(screen.getByRole('listitem')).not.toHaveClass('is-fav');
@@ -145,11 +147,11 @@ describe('GameCard', () => {
 
     it('has the pill there for a starred team, and the amber rim', () => {
       const one = card(game('g1'), 0, undefined, [star('cwt')]);
-      expect(parts(one.container).top).toEqual(['Live', 'Your team']);
+      expect(parts(one.container).top).toEqual(['NCAAF', 'Live', 'Your team']);
       expect(screen.getByRole('listitem')).toHaveClass('is-fav');
       one.unmount();
       const two = card(game('g1'), 0, undefined, [star('cwt'), star('iws')]);
-      expect(parts(two.container).top).toEqual(['Live', '2 favorites']);
+      expect(parts(two.container).top).toEqual(['NCAAF', 'Live', '2 favorites']);
       expect(two.container.querySelectorAll('.mk.is-fav')).toHaveLength(2);
     });
 
@@ -162,18 +164,19 @@ describe('GameCard', () => {
       );
       expect(parts(container)).toEqual({
         top: ['Live', 'FINAL FOUR'],
-        under: ['NCAA Football', 'Your team', 'Q4 2:19'],
+        under: ['NCAAF', 'Your team'],
+        time: 'Q4 2:19',
       });
     });
 
     it('still says a long final and which game of a doubleheader', () => {
       const over = { status: 'final', period: 5, clockLabel: 'FINAL', champLabel: 'SUPER BOWL' } as const;
       const long = card(game('g1', over));
-      expect(parts(long.container).under).toEqual(['NCAA Football', 'Final / OT']);
+      expect(parts(long.container)).toMatchObject({ under: ['NCAAF'], time: 'Final / OT' });
       long.unmount();
       const two = baseballGame('bb', { clockLabel: 'Bot 8th', champLabel: 'WORLD SERIES' });
       const second = { ...two, baseball: { ...two.baseball!, doubleheaderGame: 2 } };
-      expect(parts(card(second).container).under.at(-1)).toBe('Game 2 · Bot 8th');
+      expect(parts(card(second).container).time).toBe('Game 2 · Bot 8th');
     });
   });
 
