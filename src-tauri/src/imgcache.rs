@@ -15,7 +15,7 @@ use std::fs;
 use std::io::Read;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -208,6 +208,8 @@ pub struct ImageCache {
     fetcher: Arc<dyn Fetcher>,
     inner: Mutex<Inner>,
     workers: AtomicUsize,
+    /// Moves when a download ends, with a file or without (see [`ImageCache::changes`]).
+    changes: AtomicU64,
 }
 
 impl ImageCache {
@@ -248,6 +250,7 @@ impl ImageCache {
             fetcher,
             inner: Mutex::new(inner),
             workers: AtomicUsize::new(0),
+            changes: AtomicU64::new(0),
         }
     }
 
@@ -257,26 +260,46 @@ impl ImageCache {
 
     /// The local URL when `remote` is cached, else `None`. Missing or stale files are queued.
     pub fn resolve(&self, remote: &str, now: u64) -> Option<String> {
-        let remote = https_logo(Some(remote))?;
+        self.resolve_until(remote, now).0
+    }
+
+    /// Any answer of [`ImageCache::resolve_until`] may be out of date once this has moved.
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Ordering::Acquire)
+    }
+
+    /// [`ImageCache::resolve`], and until when asking again would do nothing: a file goes stale, a
+    /// failed one may be tried again. A finished download ends that sooner
+    /// ([`ImageCache::changes`]).
+    pub fn resolve_until(&self, remote: &str, now: u64) -> (Option<String>, u64) {
+        let Some(remote) = https_logo(Some(remote)) else {
+            return (None, u64::MAX);
+        };
         let k = key(&remote);
         let mut st = self.lock();
-        let hit = st
+        let stale_at = st
             .ready
             .get(&k)
-            .map(|r| now.saturating_sub(r.fetched_at) < self.spec.ttl_ms);
-        let backing_off = st
+            .map(|r| r.fetched_at.saturating_add(self.spec.ttl_ms));
+        let retry_at = st
             .failed
             .get(&k)
-            .is_some_and(|at| now.saturating_sub(*at) < self.spec.retry_ms);
-        if hit != Some(true)
-            && !backing_off
-            && !st.queued.contains(&k)
-            && st.queue.len() < MAX_QUEUE
-        {
+            .map(|at| at.saturating_add(self.spec.retry_ms));
+        let local = stale_at.map(|_| local_url(self.spec.scheme, &k));
+        let until = if let Some(at) = stale_at.filter(|at| now < *at) {
+            at
+        } else if let Some(at) = retry_at.filter(|at| now < *at) {
+            at
+        } else if st.queued.contains(&k) {
+            u64::MAX
+        } else if st.queue.len() < MAX_QUEUE {
             st.queued.insert(k.clone());
-            st.queue.push_back((k.clone(), remote));
-        }
-        hit.map(|_| local_url(self.spec.scheme, &k))
+            st.queue.push_back((k, remote));
+            u64::MAX
+        } else {
+            now
+        };
+        (local, until)
     }
 
     /// The local URL when the file is already on disk. Does not queue a download.
@@ -317,6 +340,7 @@ impl ImageCache {
                 st.failed.insert(k, now);
             }
         }
+        self.changes.fetch_add(1, Ordering::AcqRel);
         true
     }
 

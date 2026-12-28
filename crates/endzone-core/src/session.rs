@@ -3199,7 +3199,7 @@ mod tests {
     fn leader(e: &mut Engine, now: Millis) -> Option<String> {
         let snap = e.tick(now);
         let first = snap.games.into_iter().find(|g| g.top_rank == Some(1))?;
-        Some(first.id)
+        Some(first.id.clone())
     }
 
     #[test]

@@ -10,6 +10,7 @@ use crate::model::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 /// How recently a game must have been seen on for its first final board to say when it ended.
 /// Past this (the app was closed, asleep or offline) the end is unknown. The slowest poll
@@ -135,12 +136,14 @@ struct GameTrack {
 #[derive(Debug, Clone)]
 struct GameSample {
     at: Millis,
-    game: Game,
+    game: Arc<Game>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Slate {
-    games: BTreeMap<GameId, Game>,
+    /// Shared with the history and with whoever draws them. A poll that changes nothing keeps the
+    /// same one, so "is it the same game" is a pointer comparison.
+    games: BTreeMap<GameId, Arc<Game>>,
     order: Vec<GameId>,
     tracks: HashMap<GameId, GameTrack>,
     /// Scoreboard pictures, oldest first, kept for [`MAX_STREAM_DELAY_MS`].
@@ -181,10 +184,19 @@ impl Slate {
     }
 
     pub fn games(&self) -> impl Iterator<Item = &Game> {
+        self.shared_games().map(Arc::as_ref)
+    }
+
+    /// [`Slate::games`] to keep: the same `Arc` until something about the game changes.
+    pub fn shared_games(&self) -> impl Iterator<Item = &Arc<Game>> {
         self.order.iter().filter_map(|id| self.games.get(id))
     }
 
     pub fn game(&self, id: &str) -> Option<&Game> {
+        self.games.get(id).map(Arc::as_ref)
+    }
+
+    pub fn shared_game(&self, id: &str) -> Option<&Arc<Game>> {
         self.games.get(id)
     }
 
@@ -215,7 +227,7 @@ impl Slate {
 
     /// Oldest saved scoreboard. Used when the stream is further behind than the history.
     pub fn earliest(&self, id: &str) -> Option<(Millis, &Game)> {
-        self.history.get(id)?.first().map(|s| (s.at, &s.game))
+        self.history.get(id)?.first().map(|s| (s.at, &*s.game))
     }
 
     /// The scoreboard picture a stream delayed until `at` would be showing,
@@ -226,17 +238,18 @@ impl Slate {
             .iter()
             .rev()
             .find(|s| s.at <= at)
-            .map(|s| (s.at, &s.game))
+            .map(|s| (s.at, &*s.game))
     }
 
     /// The scoreboard picture a stream delayed until `at` would be showing.
     pub fn game_as_of(&self, id: &str, at: Millis) -> Option<&Game> {
-        self.history
-            .get(id)?
-            .iter()
-            .rev()
-            .find(|s| s.at <= at)
-            .map(|s| &s.game)
+        self.shared_as_of(id, at).map(Arc::as_ref)
+    }
+
+    /// [`Slate::game_as_of`] to keep, like [`Slate::shared_games`].
+    pub fn shared_as_of(&self, id: &str, at: Millis) -> Option<&Arc<Game>> {
+        let boards = self.history.get(id)?;
+        boards.iter().rev().find(|s| s.at <= at).map(|s| &s.game)
     }
 
     /// The saved boards up to `at`, oldest first.
@@ -246,14 +259,14 @@ impl Slate {
             .into_iter()
             .flatten()
             .take_while(move |s| s.at <= at)
-            .map(|s| &s.game)
+            .map(|s| &*s.game)
     }
 
     /// The last in-progress board at or before `at`. A stream whose clock is still
     /// running shows this after the feed has gone to a break or a final.
     pub fn playing_as_of(&self, id: &str, at: Millis) -> Option<&Game> {
         self.history.get(id)?.iter().rev().find_map(|s| {
-            (s.at <= at && s.game.status == GameStatus::InProgress).then_some(&s.game)
+            (s.at <= at && s.game.status == GameStatus::InProgress).then_some(&*s.game)
         })
     }
 
@@ -284,7 +297,7 @@ impl Slate {
             .iter()
             .rev()
             .find(|s| s.at <= at && s.game.status != GameStatus::Final)
-            .map(|s| &s.game)
+            .map(|s| &*s.game)
     }
 
     pub fn plays(&self, id: &str) -> &[Play] {
@@ -409,7 +422,7 @@ impl Slate {
         h.iter()
             .find(|s| s.at >= at)
             .or_else(|| h.last())
-            .map(|s| &s.game)
+            .map(|s| &*s.game)
     }
 
     /// Baseball: whether `side` has had a runner reach base this game. `None` when the app
@@ -503,7 +516,7 @@ impl Slate {
     pub fn apply_pregame(&mut self, rows: &[Pregame]) {
         for r in rows {
             if let Some(g) = self.games.get_mut(&r.game_id) {
-                g.pregame = Some(r.clone());
+                Arc::make_mut(g).pregame = Some(r.clone());
             }
         }
     }
@@ -517,7 +530,8 @@ impl Slate {
             if g.sport.is_baseball() {
                 self.note_baseball(&g);
             }
-            if let Some(prev) = self.games.get(&id) {
+            let prev = self.games.get(&id).cloned();
+            if let Some(prev) = prev.as_deref() {
                 // Keep fresher fields the scoreboard may lack.
                 if g.pregame.is_none() {
                     g.pregame = prev.pregame.clone();
@@ -651,6 +665,10 @@ impl Slate {
             }
             let status = g.status;
             let was_on = self.seen_on(&id, now);
+            let g = match prev {
+                Some(prev) if *prev == g => prev,
+                _ => Arc::new(g),
+            };
             self.games.insert(id.clone(), g);
             let track = self.tracks.entry(id.clone()).or_default();
             track.on_board_at = Some(now);
@@ -707,7 +725,7 @@ impl Slate {
             ev.push(SlateEvent::Play { at, play: p });
         }
         if let (Some(sit), Some(g)) = (up.situation, self.games.get_mut(game_id)) {
-            g.situation = sit;
+            Arc::make_mut(g).situation = sit;
         }
         if !up.win_probs.is_empty() {
             self.apply_win_probs(game_id, &up.win_probs);
@@ -732,7 +750,7 @@ impl Slate {
             })
             .collect();
         if let (Some(last), Some(g)) = (t.wp.last(), self.games.get_mut(game_id)) {
-            g.win_prob = Some(crate::model::WinProb::new(last.1));
+            set_win_prob(g, last.1);
         }
         // Attach before/after WP to the last scoring play if we can find it.
         if let (Some(side), Some(scoring)) = (
@@ -766,7 +784,7 @@ impl Slate {
             }
         }
         if let Some(g) = self.games.get_mut(game_id) {
-            g.win_prob = Some(crate::model::WinProb::new(home));
+            set_win_prob(g, home);
         }
         self.sync_history(game_id);
     }
@@ -837,7 +855,15 @@ impl Slate {
 
     /// Mutable access for drivers (demo/replay) that update games directly.
     pub fn game_mut(&mut self, id: &str) -> Option<&mut Game> {
-        self.games.get_mut(id)
+        self.games.get_mut(id).map(Arc::make_mut)
+    }
+}
+
+/// Leaves the shared game alone when it already says so.
+fn set_win_prob(g: &mut Arc<Game>, home: f32) {
+    let wp = Some(crate::model::WinProb::new(home));
+    if g.win_prob != wp {
+        Arc::make_mut(g).win_prob = wp;
     }
 }
 
@@ -1253,6 +1279,36 @@ mod tests {
             vec![ball(|g, _| g.last_play_text = Some("Mound visit".into()))],
         );
         assert_eq!(cues(&ev), vec![Cue::MoundVisit]);
+    }
+
+    #[test]
+    fn a_poll_that_changes_nothing_keeps_the_same_game() {
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![game("g")]);
+        let first = s.shared_game("g").unwrap().clone();
+        s.apply_scoreboard(10_000, vec![game("g")]);
+        assert!(Arc::ptr_eq(&first, s.shared_game("g").unwrap()));
+        assert!(Arc::ptr_eq(&first, s.shared_as_of("g", 10_000).unwrap()));
+        // A score makes a new one. The earlier board stays as it was.
+        let mut scored = game("g");
+        scored.home_score = 7;
+        s.apply_scoreboard(20_000, vec![scored]);
+        let now = s.shared_game("g").unwrap().clone();
+        assert_eq!((first.home_score, now.home_score), (0, 7));
+        assert_eq!(s.game_as_of("g", 19_999).unwrap().home_score, 0);
+        // The same win probability again changes nothing. Another one does.
+        let point = |home| WinProbPoint {
+            game_id: "g".into(),
+            play_id: "p".into(),
+            play_number: 1,
+            home,
+        };
+        s.apply_win_probs("g", &[point(0.6)]);
+        let sixty = s.shared_game("g").unwrap().clone();
+        assert!(!Arc::ptr_eq(&now, &sixty));
+        s.apply_win_probs("g", &[point(0.6)]);
+        assert!(Arc::ptr_eq(&sixty, s.shared_game("g").unwrap()));
+        assert_eq!(now.win_prob, game("g").win_prob);
     }
 
     #[test]

@@ -5957,10 +5957,10 @@ mod tests {
             let mut snap = r.tick(at);
             cache.rewrite(&mut snap.games, at);
             let game = snap.games.remove(0);
-            let bouts = game.fight_card.unwrap().bouts.into_iter();
+            let bouts = game.fight_card.iter().flat_map(|card| &card.bouts);
             bouts
-                .flat_map(|b| b.fighters.map(|f| f.flag))
-                .chain([game.home.logo, game.away.logo])
+                .flat_map(|b| b.fighters.iter().map(|f| f.flag.clone()))
+                .chain([game.home.logo.clone(), game.away.logo.clone()])
                 .collect()
         };
         assert!(flags(&mut r, NOW + 1_000).iter().all(Option::is_none));
