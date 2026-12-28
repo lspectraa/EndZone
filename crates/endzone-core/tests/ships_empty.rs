@@ -527,12 +527,23 @@ fn no_logo_image_files_ship_with_the_app() {
     let favicon = root.join("public/favicon.png");
     // ez-011: the marquee kit is procedural sport line art (white SVG), not a team logo or a photo.
     let thumbs = root.join("src/assets/thumbs");
+    // ez-067: the locked design's own surface textures (weave, film grain, light beams). They are listed
+    // by name, so any other picture put beside them still fails.
+    let textures = [
+        "twill.svg",
+        "twill-track.svg",
+        "twill-hover.svg",
+        "grain.png",
+        "beams.webp",
+    ]
+    .map(|name| root.join("src/assets/slash").join(name));
     let extra: Vec<String> = bundled_images(&root)
         .into_iter()
         .filter(|p| p != &favicon)
         .filter(|p| {
             !(p.starts_with(&thumbs) && p.extension().and_then(|e| e.to_str()) == Some("svg"))
         })
+        .filter(|p| !textures.contains(p))
         .map(|p| p.display().to_string())
         .collect();
     assert!(
