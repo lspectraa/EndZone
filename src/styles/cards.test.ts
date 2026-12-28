@@ -62,18 +62,32 @@ describe('the cards’ stylesheet', () => {
       expect(lift!.selector).not.toContain(rail);
   });
 
-  it('keeps the Multiview side panel off the section-panel floor', () => {
+  it('keeps the Multiview side panel off the section-panel floor and off frosted slabs', () => {
     for (const rule of PANEL_RULES) {
       expect(rule.selector).not.toMatch(/\.rail(?:-list|-streams| > section)/);
     }
-    const padded = cardRules.filter(
-      (r) =>
-        (r.selector.includes('.rail-list') ||
-          r.selector.includes('.rail-streams') ||
-          r.selector.includes('.rail > section')) &&
-        (r.css.padding || r.css.background === 'var(--ez-panel-bg)'),
-    );
-    expect(padded).toEqual([]);
+    for (const rule of SLAB_RULES) {
+      expect(rule.selector).not.toMatch(/\.rail(?:\s|\.|$)/);
+      expect(rule.selector.replaceAll(':not(.hl-rail)', '')).not.toContain('.hl-rail');
+    }
+    const boxed = cardRules.filter((r) => {
+      const selector = r.selector.replaceAll(':not(.hl-rail)', '');
+      return (
+        (selector.includes('.rail-list') ||
+          selector.includes('.rail-streams') ||
+          selector.includes('.rail > section') ||
+          selector.includes('.rail .dl-list') ||
+          selector.includes('.rail .rules') ||
+          selector.includes('.rail .rl-b') ||
+          selector.includes('.hl-rail')) &&
+        (r.css.background === 'var(--ez-panel-bg)' ||
+          r.css.background === 'var(--ez-card-bg)' ||
+          r.css.background === 'var(--ez-card-lift)' ||
+          r.css['backdrop-filter'] === 'var(--ez-card-blur)' ||
+          r.css['backdrop-filter'] === 'var(--ez-panel-blur)')
+      );
+    });
+    expect(boxed).toEqual([]);
   });
 
   it('keeps desktop game and clip cards on the lifted surface after later fills', () => {

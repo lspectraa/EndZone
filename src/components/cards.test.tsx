@@ -94,7 +94,7 @@ describe('the cards on the desktop (ez-041)', () => {
     }
   });
 
-  it('the side panel: On the grid is amber and the Director slate, each a group on one slab', async () => {
+  it('the side panel: On the grid is amber and the Director slate, and no group is a card', async () => {
     await open('Multiview');
     const rail = screen.getByRole('complementary', { name: 'Director and news' });
     const plate = (name: string) => within(rail).getByText(name, { selector: 'h2 > b' });
@@ -105,11 +105,13 @@ describe('the cards on the desktop (ez-041)', () => {
     expect(isPanel(rail)).toBe(false);
     expect(isPanel(rail.querySelector('.rail-streams')!)).toBe(false);
     expect(isPanel(rail.querySelector('[aria-labelledby="dir-h"]')!)).toBe(false);
-    expect(isSlab(rail.querySelector('.rail-streams ol')!)).toBe(true);
-    expect(isSlab(rail.querySelector('.dl-list')!)).toBe(true);
-    // The rows are divided, not cards of their own.
-    for (const row of rail.querySelectorAll('.rtile, .dl')) expect(isSlab(row)).toBe(false);
-    expect(bareText(rail)).toEqual([]);
+    for (const group of rail.querySelectorAll(
+      '.rail-streams, .rail-streams ol, .dl-list, .rules, .rl-b, .hl-row, .rtile, .dl',
+    )) {
+      expect(isPanel(group), group.className).toBe(false);
+      expect(isSlab(group), group.className).toBe(false);
+    }
+    expect(bareText(rail, '.rail')).toEqual([]);
   });
 
   it('News: every story is its own slab', async () => {

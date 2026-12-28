@@ -3,7 +3,7 @@
  * phone. Section headers, sub-labels and the words at the right are opaque slanted nameplates; what
  * they stand over is a frosted slab. Each section's content sits on a frosted glass panel,
  * so a rail, a grid or a list is never read straight off the background. The Multiview side panel
- * is chrome: its groups stay the slabs they were, not section panels.
+ * is chrome: its groups sit on the drawer itself, with no frosted card around them.
  *
  * Every value is a token in theme/cards.css, where the battery-saver and reduced-transparency
  * fallback is too. The long prefix is for its weight: it outranks the rules these replace whichever
@@ -153,7 +153,7 @@ html:root[data-theme][data-cards='hybrid-cb']
     .m-feedwhere .m-switch,
     .m-feeds > .m-sub,
     .feed-row,
-    .hl .hl-row,
+    .hl:not(.hl-rail) .hl-row,
     .offsz,
     .live-sec .card-note:not(.live-sec-note),
     .live-sec .empty-note,
@@ -162,10 +162,6 @@ html:root[data-theme][data-cards='hybrid-cb']
     .fl-home > .title,
     .hero-card,
     .gc.marquee,
-    .rail .rail-streams ol,
-    .rail .dl-list,
-    .rail .rules,
-    .rail .rl-b,
     .set-screen .box,
     .set-screen .src-banner,
     .set-screen .src-row,
@@ -412,12 +408,8 @@ html:root[data-theme][data-cards='hybrid-cb']
 }
 
 /* ---------- grouped slabs: hairlines between the rows, wells for what is set apart ---------- */
-html:root[data-theme][data-cards='hybrid-cb']
-  :where(.m-setlist li + li, .rail .rtile + .rtile, .rail .dl + .dl, .nf-aside li, .nf-aside-n) {
+html:root[data-theme][data-cards='hybrid-cb'] :where(.m-setlist li + li, .nf-aside li, .nf-aside-n) {
   border-top: 1px solid var(--ez-card-border-inner);
-}
-html:root[data-theme][data-cards='hybrid-cb'] :where(.rail .rtile, .rail .dl) {
-  border-bottom: 0;
 }
 html:root[data-theme][data-cards='hybrid-cb']
   :where(
@@ -426,8 +418,7 @@ html:root[data-theme][data-cards='hybrid-cb']
   ) {
   border-top: 1px solid var(--ez-card-border-inner);
 }
-html:root[data-theme][data-cards='hybrid-cb']
-  :where(.set-screen .box .list li, .mu-body .dscore li, .rail .rtile-actions .btn) {
+html:root[data-theme][data-cards='hybrid-cb'] :where(.set-screen .box .list li, .mu-body .dscore li) {
   background: var(--ez-card-well);
   border-color: var(--ez-card-border-inner);
 }
@@ -713,12 +704,6 @@ html:root[data-theme][data-cards='hybrid-cb'] .rail h2 > b::after {
 html:root[data-theme][data-cards='hybrid-cb'] .rail {
   padding-inline: 12px;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .rail :is(.rtile, .dl) {
-  padding: 8px 10px;
-}
-html:root[data-theme][data-cards='hybrid-cb'] .rail :is(.rules, .rl-b) {
-  padding: 9px 10px;
-}
 html:root[data-theme][data-cards='hybrid-cb'] .rail .rules {
   color: var(--ink-2);
 }
@@ -834,7 +819,7 @@ html:root[data-theme][data-cards='hybrid-cb'] :is(.src-row.over, .src-results li
       .m-hero.billboard:has(.bb-match:hover),
       .m-ncard:hover,
       .m-nlead:hover,
-      .hl .hl-row:hover,
+      .hl:not(.hl-rail) .hl-row:hover,
       .nc:hover
     ) {
     border-color: var(--amber);
