@@ -2799,7 +2799,9 @@ button.m-mvbar-o::after {
   width: calc(50% - 5px);
   scroll-snap-align: start;
 }
-.m-gcards.m-row:has(> :nth-child(3)) > * {
+/* Not `:has()`: with a `*` on its right it styled the whole app again for each node added to it (ez-039). */
+.m-gcards.m-row > :nth-last-child(n + 3):where(:first-child),
+.m-gcards.m-row > :nth-last-child(n + 3):where(:first-child) ~ * {
   width: 152px;
 }
 .m-gcards.m-row > .m-clipcard {

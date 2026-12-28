@@ -1,7 +1,8 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useState, type CSSProperties } from 'react';
 import type { Team } from '../types';
 import { measureTone, type LogoTone } from '../lib/logoTone';
 import { monogram, monogramInk, safeLogoSrc } from '../lib/teamLogo';
+import { shallowEqual } from '../lib/useStable';
 
 interface Props {
   /** The team; its feed `logo` (a local cache URL from the shell) is used when present. */
@@ -38,12 +39,24 @@ function useLogoTone(url: string | null): LogoTone | null {
   return tone;
 }
 
+/** A new score brings a new team object. The mark needs three of its fields (ez-039). */
+function sameMark({ team: a, ...before }: Props, { team: b, ...after }: Props): boolean {
+  return a.abbr === b.abbr && a.color === b.color && a.logo === b.logo && shallowEqual(before, after);
+}
+
 /**
  * Team mark. Team logos are on by default (ADR-003 amendment, 2026-11-17): the logo image shows
  * whenever the team has one. The slanted team-colour monogram is the fallback, drawn only when
  * there is no logo or the image fails to load.
  */
-export function TeamLogo({ team, size = 28, src, sticker = false, tone, className = '' }: Props) {
+export const TeamLogo = memo(function TeamLogo({
+  team,
+  size = 28,
+  src,
+  sticker = false,
+  tone,
+  className = '',
+}: Props) {
   const url = safeLogoSrc(src !== undefined ? src : team.logo);
   const [broken, setBroken] = useState<string | null>(null);
   const text = monogram(team.abbr);
@@ -71,4 +84,4 @@ export function TeamLogo({ team, size = 28, src, sticker = false, tone, classNam
       {showImg ? <img src={url} alt="" decoding="async" onError={() => setBroken(url)} /> : null}
     </span>
   );
-}
+}, sameMark);

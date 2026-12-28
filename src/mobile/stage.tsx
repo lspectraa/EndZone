@@ -5,6 +5,8 @@ import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { SectionHead } from './chrome';
 import { Icon, Marks } from './parts';
 import { NAV, type Tab } from './lib/nav';
+import { breakKind } from '../lib/multiview';
+import { steady } from '../lib/steady';
 import { choiceText, nextChoice, type LayoutChoice, type Orientation } from './lib/tileSlots';
 import { gameFor, reasonFor, scoreLine, statusLine } from './lib/view';
 
@@ -12,6 +14,13 @@ import { gameFor, reasonFor, scoreLine, statusLine } from './lib/view';
 // Wall: every shown tile, always mounted in tile order. Screens only change roles and CSS order,
 // so another layout, a turn of the phone and PiP never restart a stream.
 // ---------------------------------------------------------------------------------------------
+
+const PhoneTile = steady(MobileTile);
+
+/** A tile shows the time in a break and how long its final stays. Else it needs no clock (ez-039). */
+function tileClock(t: TileView, now: number): number {
+  return breakKind(t) || t.brk.state === 'final' ? now : 0;
+}
 
 export interface WallTile {
   tile: TileView;
@@ -46,8 +55,6 @@ export function Wall({
     captions: boolean;
     /** Sideways Multiview keeps clocks and scores on every tile. */
     landscape?: boolean;
-    /** The break band's "Listen to …" game for this tile. */
-    listenTo: (tile: number) => { tile: number; label: string } | null;
   };
 }) {
   const sorted = [...items].sort((a, b) => a.tile.index - b.tile.index);
@@ -64,7 +71,7 @@ export function Wall({
       style={{ ['--m-span' as string]: 6 / small, ['--m-rows' as string]: small } as CSSProperties}
     >
       {sorted.map((w) => (
-        <MobileTile
+        <PhoneTile
           key={w.tile.index}
           bare={bare}
           tile={w.tile}
@@ -72,7 +79,7 @@ export function Wall({
           role={w.role}
           position={w.position * 10}
           listening={common.listening === w.tile.index}
-          now={common.now}
+          now={tileClock(w.tile, common.now)}
           masterVolume={common.masterVolume}
           masterMuted={common.masterMuted}
           sampleMs={common.sampleMs(w.role, w.tile)}
@@ -85,7 +92,6 @@ export function Wall({
           landscape={common.landscape}
           scorebug={common.scorebug}
           captions={common.captions}
-          listenTo={common.listenTo(w.tile.index)}
           onTap={common.onTap}
           onLongPress={common.onLongPress}
           onItsBack={common.onItsBack}

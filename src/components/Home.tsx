@@ -8,7 +8,13 @@ import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
 import { dayLists } from '../lib/dayLists';
-import { DAY_LIST_CAP, LIVE_SECTION_ORDER, RECOMMENDED_TODAY, type LiveSectionId } from '../lib/liveConfig';
+import {
+  DAY_LIST_CAP,
+  LIVE_SECTION_ORDER,
+  LIVE_SECTIONS_FIRST,
+  RECOMMENDED_TODAY,
+  type LiveSectionId,
+} from '../lib/liveConfig';
 import {
   confChips,
   heroPool,
@@ -38,6 +44,7 @@ import type { StartAdds } from '../lib/useAddAtStart';
 import type { ListFollow } from '../lib/useFollowList';
 import { steady } from '../lib/steady';
 import { useGameDetail } from '../lib/useGameDetail';
+import { useLater } from '../lib/useLater';
 import { shallowEqual, useSameList, useStable } from '../lib/useStable';
 import { Backdrop } from './Backdrop';
 import { ClipCards } from './clips/ClipCards';
@@ -198,6 +205,7 @@ export function Home({
   const [barStuck, setBarStuck] = useState(false);
   const barStuckRef = useRef(false);
   const filters = filtersOf(view);
+  const later = useLater();
 
   useEffect(() => {
     onSheetChange?.(sheet != null);
@@ -580,7 +588,9 @@ export function Home({
           />
         )
       )}
-      {LIVE_SECTION_ORDER.map((id) => sections[id])}
+      {(later ? LIVE_SECTION_ORDER : LIVE_SECTION_ORDER.slice(0, LIVE_SECTIONS_FIRST)).map(
+        (id) => sections[id],
+      )}
       {chosen.length > 0 && (
         // A controller presses it with the triggers, never with the D-pad (`padSkip`).
         <div className="tray home-pick" role="region" aria-label="Selected games" {...padSkip}>

@@ -14,6 +14,9 @@ export const LIVE_SECTION_ORDER: readonly LiveSectionId[] = [
   'channels',
 ];
 
+/** The sections drawn with the page. The rest are under the window and come right after it (ez-039). */
+export const LIVE_SECTIONS_FIRST = 3;
+
 /** (b) What you missed starts collapsed. A saved toggle still wins. */
 export const MISSED_COLLAPSED_BY_DEFAULT = { desktop: true, phone: true } as const;
 

@@ -1,4 +1,12 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import { LiveSearch } from '../../components/live/LiveSearch';
 import type { Bridge } from '../../bridge';
 import { Backdrop } from '../../components/Backdrop';
@@ -33,23 +41,28 @@ import {
   type LiveFilters,
 } from '../../lib/liveFilters';
 import { loadLiveView, loadPinned, PHONE_VIEW_DEFAULTS, saveLiveView, savePinned } from '../../lib/livePrefs';
+import { ageClock } from '../../lib/pageClock';
 import { gameReason, inRankOrder } from '../../lib/recommend';
 import { startParts } from '../../lib/matchup';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
 import { leagueTag } from '../../lib/thumb/copy';
 import { PHONE_BOARD } from '../../lib/thumb/sizes';
+import { steady } from '../../lib/steady';
 import { useGameDetail } from '../../lib/useGameDetail';
+import { useLater } from '../../lib/useLater';
+import { shallowEqual, useSameList } from '../../lib/useStable';
 import type { GameDetail, GameView, LinearChannel, Settings, UiSnapshot } from '../../types';
 import { LivePill, OnScreenBar, PageChrome, PageDock, SettingsButton, TopBar } from '../chrome';
 import { PhoneGameSheet } from '../GameSheet';
 import { DirectorQueue } from '../stage';
 import { WinBar } from '../WinBar';
 import { Icon } from '../parts';
+import { LIVE_HEADLINES } from '../lib/boardSnap';
 import { newLivePlace, type LivePlace } from '../lib/livePlace';
 import { topEvent } from '../lib/scene';
 import { breakClock, downLine, gameFor, isCommercial, selectable, tileName } from '../lib/view';
-import { GameMore, MoreButton, WatchButton, type LiveCtx } from './GameCard';
+import { GameMore, MoreButton, WatchButton, type LiveActions, type LiveCtx } from './GameCard';
 import {
   FilterSheet,
   GamesRail,
@@ -63,7 +76,16 @@ import {
   type PhoneFollow,
 } from './LiveBoard';
 
-/** Live: the featured game, the day's best games, and the rest of the page under them. */
+const Headlines = steady(HeadlineRows);
+const Clips = steady(PhoneClips);
+const Channels = steady(PhoneChannels);
+const NO_CHANNELS: LinearChannel[] = [];
+
+/**
+ * Live: the featured game, the day's best games, and the rest of the page under them. The app keeps
+ * `snap` and the other props the same for as long as nothing here would change (`useBoardSnap`,
+ * `steady`), so most seconds do not draw it (ez-039).
+ */
 export function Home({
   snap,
   settings,
@@ -86,7 +108,7 @@ export function Home({
   onPlayClip,
   onClipSettings,
   bridge = null,
-  channels = [],
+  channels = NO_CHANNELS,
   slotScores = new Map(),
   onAddMany,
   room = Infinity,
@@ -169,6 +191,8 @@ export function Home({
     setAllGames(on);
   };
   useBackLayer(allGames, () => openGames(false), BACK.allGames);
+  /** What is under the window. Coming back to a page that was scrolled needs all of it at once. */
+  const later = useLater(allGames || at.current.scroll.live > 0);
   // Each view goes back to where it was scrolled.
   useLayoutEffect(() => {
     const page = pageRef.current?.closest<HTMLElement>('.m-page');
@@ -224,7 +248,7 @@ export function Home({
     sources: settings.clipSources,
   });
   const narrowed = active.sport !== 'all' || active.conf !== 'all' || searching;
-  const rows = channelRows(channels, base, 'all', narrowed, pinned, pinnedOnly);
+  const rows = useSameList(channelRows(channels, base, 'all', narrowed, pinned, pinnedOnly), shallowEqual);
   const filtered = narrowed || active.status !== 'all';
   const writeView = (next: typeof view) => {
     setView(next);
@@ -244,23 +268,31 @@ export function Home({
     else if (full) onFull?.(room);
     else setPicked((cur) => [...cur, g.id]);
   };
-  const isOpen = (g: GameView) => snap.tiles.some((t) => t.gameId === g.id && t.source);
-  const atStart = (g: GameView) => startAdds?.option(g, isOpen(g)) ?? null;
-  const ctx: LiveCtx = {
-    snap,
-    shown,
-    finding,
-    selected: new Set(picked),
-    favorites,
-    atStart,
-    a: {
+  const { tiles } = snap;
+  const isOpen = useCallback((g: GameView) => tiles.some((t) => t.gameId === g.id && t.source), [tiles]);
+  // The cards read these while they draw, so they are new only when an answer can be.
+  const atStart = useCallback((g: GameView) => startAdds?.option(g, isOpen(g)) ?? null, [startAdds, isOpen]);
+  const selected = useMemo(() => new Set(picked), [picked]);
+  const actions = useMemo<LiveActions>(
+    () => ({
       onOpenTile: onTile,
       onPlay,
       onDetails: (g) => setSheet(g.id),
       onMore: (g) => setMore(g.id),
-    },
+    }),
+    [onTile, onPlay],
+  );
+  const ctx: LiveCtx = {
+    snap,
+    shown,
+    finding,
+    selected,
+    favorites,
+    atStart,
+    a: actions,
   };
-  const playing = snap.tiles.filter((t) => t.source);
+  const playing = tiles.filter((t) => t.source);
+  const wallIds = useSameList(playing.flatMap((t) => (t.gameId ? [t.gameId] : [])));
   const someGames = inRankOrder(base);
 
   return (
@@ -339,7 +371,7 @@ export function Home({
             {hero && <HeroCard g={hero} c={ctx} detail={heroDetail} />}
             {todayLists.length > 0 ? (
               <PhoneDayLists
-                lists={todayLists}
+                lists={later ? todayLists : todayLists.slice(0, 1)}
                 c={ctx}
                 follow={follow}
                 chips={{ sport: active.sport, conf: active.conf }}
@@ -367,71 +399,75 @@ export function Home({
               )}
             </div>
           )}
-          {(!searching || searchGames(snap.games, query).some((g) => isFavoriteGame(g, favorites))) && (
-            <PhoneYourTeams games={searchGames(snap.games, query)} c={ctx} />
-          )}
-          {settings.newsOnLive && (
-            <HeadlineRows
-              cards={snap.news}
-              count={3}
-              variant="phone"
-              now={snap.now}
-              layout="list"
-              onOpen={(id) => onOpenNews?.(id)}
-              onAll={() => onAllNews?.()}
-            />
-          )}
-          {sourceCount === 0 && snap.mode !== 'demo' && (
-            <div className="m-empty-card">
-              <b>No streams yet</b>
-              <p>EndZone ships with no sources. Add your own streams, add-ons or a tuner.</p>
-              <button type="button" className="m-btn sm" onClick={onSources}>
-                <Icon name="plug" />
-                Sources
-              </button>
-            </div>
-          )}
-          <PhoneClips
-            strip={strip}
-            clips={snap.clips}
-            games={snap.games}
-            now={now}
-            onPlay={(id) => onPlayClip?.(id)}
-            onSettings={() => onClipSettings?.()}
-            favorites={favorites}
-            wallIds={playing.flatMap((t) => (t.gameId ? [t.gameId] : []))}
-          />
-          {snap.scores.length > 0 && (
-            <div className="m-lqueue">
-              <DirectorQueue
-                snap={snap}
-                rows={snap.scores}
-                shown={shown}
-                slotScores={slotScores}
-                onPick={(tile) => onQueuePick?.(tile)}
+          {later && (
+            <>
+              {(!searching || searchGames(snap.games, query).some((g) => isFavoriteGame(g, favorites))) && (
+                <PhoneYourTeams games={searchGames(snap.games, query)} c={ctx} />
+              )}
+              {settings.newsOnLive && (
+                <Headlines
+                  cards={snap.news}
+                  count={LIVE_HEADLINES}
+                  variant="phone"
+                  now={ageClock(snap.news.slice(0, LIVE_HEADLINES), now)}
+                  layout="list"
+                  onOpen={(id) => onOpenNews?.(id)}
+                  onAll={() => onAllNews?.()}
+                />
+              )}
+              {sourceCount === 0 && snap.mode !== 'demo' && (
+                <div className="m-empty-card">
+                  <b>No streams yet</b>
+                  <p>EndZone ships with no sources. Add your own streams, add-ons or a tuner.</p>
+                  <button type="button" className="m-btn sm" onClick={onSources}>
+                    <Icon name="plug" />
+                    Sources
+                  </button>
+                </div>
+              )}
+              <Clips
+                strip={strip}
+                clips={snap.clips}
+                games={snap.games}
+                now={ageClock(snap.clips, now)}
+                onPlay={(id) => onPlayClip?.(id)}
+                onSettings={() => onClipSettings?.()}
+                favorites={favorites}
+                wallIds={wallIds}
               />
-            </div>
+              {snap.scores.length > 0 && (
+                <div className="m-lqueue">
+                  <DirectorQueue
+                    snap={snap}
+                    rows={snap.scores}
+                    shown={shown}
+                    slotScores={slotScores}
+                    onPick={(tile) => onQueuePick?.(tile)}
+                  />
+                </div>
+              )}
+              <Channels
+                channels={channels}
+                rows={rows}
+                pinned={pinned}
+                pinnedOnly={pinnedOnly}
+                finding={finding}
+                onPin={(key) =>
+                  setPinned((cur) => {
+                    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+                    savePinned(next);
+                    return next;
+                  })
+                }
+                onPinnedOnly={setPinnedOnly}
+                inGrid={channelInGrid}
+                onWatch={(ch) => onWatchChannel?.(ch)}
+                onMultiview={onToggleChannel}
+                onDetails={(g) => setSheet(g.id)}
+                onSources={onSources}
+              />
+            </>
           )}
-          <PhoneChannels
-            channels={channels}
-            rows={rows}
-            pinned={pinned}
-            pinnedOnly={pinnedOnly}
-            finding={finding}
-            onPin={(key) =>
-              setPinned((cur) => {
-                const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
-                savePinned(next);
-                return next;
-              })
-            }
-            onPinnedOnly={setPinnedOnly}
-            inGrid={channelInGrid}
-            onWatch={(ch) => onWatchChannel?.(ch)}
-            onMultiview={onToggleChannel}
-            onDetails={(g) => setSheet(g.id)}
-            onSources={onSources}
-          />
         </>
       )}
       {chosen.length > 0 ? (

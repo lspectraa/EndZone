@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { categoryOf } from '../../lib/newsCategory';
 import { markFor, teamsFor, useNewsArt } from '../../lib/newsArtStore';
 import { safeLogoSrc } from '../../lib/teamLogo';
@@ -99,7 +99,14 @@ export function FillNewsThumb({
   );
 }
 
-export function NewsThumbArt({ paint, className }: { paint: NewsArtPaint; className?: string }) {
+/** The painter gives the same `paint` until the picture changes, so nothing else draws it again (ez-039). */
+export const NewsThumbArt = memo(function NewsThumbArt({
+  paint,
+  className,
+}: {
+  paint: NewsArtPaint;
+  className?: string;
+}) {
   const style = {
     ['--nt-w' as string]: `${paint.width}px`,
     ['--nk' as string]: paint.k.toFixed(3),
@@ -145,7 +152,7 @@ export function NewsThumbArt({ paint, className }: { paint: NewsArtPaint; classN
       </span>
     </div>
   );
-}
+});
 
 function Art({ paint }: { paint: NewsArtPaint }) {
   const uid = useId().replace(/:/g, '');

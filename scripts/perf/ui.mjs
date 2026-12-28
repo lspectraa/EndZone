@@ -286,12 +286,18 @@ try {
   const button = (name) =>
     `[...document.querySelectorAll('button,[role=tab],a')].filter((b) => !b.closest('[inert]')).find((b) => (b.getAttribute('aria-label') ?? b.textContent).trim().startsWith(${JSON.stringify(name)}))`;
   const press = async (name) => {
-    // From the press to the first frame painted after it.
-    const ms = await run(
-      `new Promise((ok) => { const b = ${button(name)}; if (!b) return ok(-1); const t = performance.now(); b.click(); requestAnimationFrame(() => setTimeout(() => ok(performance.now() - t), 0)); })`,
+    // `paint`: from the press to the first frame painted after it. `whole`: to the last node added to the
+    // page, once nothing was added for a while (a page may bring what is under the window later).
+    const [paint, whole] = await run(
+      `new Promise((ok) => { const b = ${button(name)}; if (!b) return ok([-1, -1]);
+        let last = 0; const seen = new MutationObserver(() => { last = performance.now(); });
+        seen.observe(document.body, { childList: true, subtree: true });
+        const t = performance.now(); b.click();
+        requestAnimationFrame(() => setTimeout(() => { const paint = performance.now() - t;
+          const end = () => { if (performance.now() - Math.max(last, t) < 250) return setTimeout(end, 50); seen.disconnect(); ok([paint, last - t]); }; end(); }, 0)); })`,
     );
-    if (ms < 0) throw new Error(`no button "${name}"`);
-    return ms;
+    if (paint < 0) throw new Error(`no button "${name}"`);
+    return { paint, whole };
   };
   const shot = async (name) => {
     if (!SHOTS) return;
@@ -394,12 +400,15 @@ try {
   for (let i = 0; i < 5; i++)
     for (const name of Object.keys(tabs)) {
       tabs[name].push(await press(name));
-      await sleep(350);
+      await sleep(100);
     }
-  const moves = Object.fromEntries(Object.entries(tabs).map(([k, v]) => [k, round(median(v), 1)]));
+  const middle = (part) =>
+    Object.fromEntries(Object.entries(tabs).map(([k, v]) => [k, round(median(v.map((x) => x[part])), 1)]));
+  const moves = middle('paint');
+  const whole = middle('whole');
   console.log(
     `\n== press to paint, median of 5: ${Object.entries(moves)
-      .map(([k, v]) => `${k} ${v} ms`)
+      .map(([k, v]) => `${k} ${v} ms (all of the page added after ${whole[k]} ms)`)
       .join(', ')}`,
   );
 
@@ -436,7 +445,7 @@ try {
   if (out)
     writeFileSync(
       out,
-      `${JSON.stringify({ ui: MOBILE ? 'mobile' : 'desktop', start, rows, moves, scroll, errors }, null, 2)}\n`,
+      `${JSON.stringify({ ui: MOBILE ? 'mobile' : 'desktop', start, rows, moves, whole, scroll, errors }, null, 2)}\n`,
     );
 } finally {
   ws.close();
