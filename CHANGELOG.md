@@ -2,6 +2,22 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Faster everywhere (ez-039, 2026-12-27)
+
+Nothing looks or works differently. The numbers before and after are in the pull request, and how they were
+measured is in `docs/PERFORMANCE.md`.
+
+- **A big playlist costs next to nothing while you watch.** EndZone looked up every channel against every game
+  once a second. It now keeps the answers until a channel or the board changes.
+- **The app opens sooner.** It loads the desktop's or the phone's pages, not both, and no longer builds a demo
+  it throws away.
+- **Live, Multiview, News and Settings are drawn when something on them changes,** not every second. Live
+  opens with the part you can see and adds the rest right after.
+- **The app sends its window what changed,** not the whole board every second.
+- **Reading the picture of a stream** (the clock, the scorebug, the channel's logo) takes a fraction of the
+  time, with the same answers.
+- **Headlines, clips and scoreboards** are read and sorted much faster, with the same result.
+
 ## [Unreleased] — Stream fallback, phone Live buttons, and live-edge resume (2026-12-26)
 
 - **Content sits on proper cards over the dynamic background,** on desktop and phone. Section names and the links beside them are solid slanted nameplates: amber for Your teams, Sources, Box score, Channels and On the grid, slate for the rest. Games, headlines, clips, settings and the game page's sections are frosted cards, with the background in the gaps. On the phone the blur is on by default. The cards turn 92% solid with no blur in Battery Saver, or when the system asks for reduced transparency. A game's page now shows that game's own background, unless Dynamic background is off (ez-041).

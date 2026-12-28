@@ -10,10 +10,11 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  bridge/  ── TauriBridge (invoke + "snapshot" events)                         │
 │           └─ BrowserBridge (plays src/demo/timeline.json; dev & tests)        │
 └───────────────▲──────────────────────────────────────────┬────────────────────┘
-       UiSnapshot (≈1/s, JSON)                       Command / settings / sources
+       UiSnapshot, then patches (≈1/s)               Command / settings / sources
 ┌───────────────┴────────── src-tauri/ (Tauri 2 shell) ────▼────────────────────┐
 │  lib.rs      commands, provider windows, opener, polling thread, smoke exit   │
 │  runtime.rs  demo ↔ live mode, engine ownership, jobs → ingest, toasts        │
+│  outbox.rs   what the page has, and the patch that brings it up to date       │
 │  settings.rs JSON store in the OS app-config dir (0600, atomic, key hints)   │
 │  net.rs      executes HttpRequest descriptors (reqwest, rustls, timeouts)     │
 │  logos.rs    team-logo disk cache (https → app cache) + ezlogo: scheme        │
@@ -28,6 +29,7 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  director/  situations → FeatureScore → filter/rank/hysteresis → captions     │
 │  ranking/   top games: global score (15 s cache) + the user → a place each    │
 │  engine.rs  one tick: data → breaks → director → UiSnapshot                   │
+│  patch.rs   what changed between two snapshots                                │
 │  session.rs prefs → EngineConfig, sources ↔ tiles, LivePoller, civil date    │
 │  sources/   URL rules, add-on client, tuner/M3U, auto-match, mpv args         │
 │  media.rs   clip rows from the video API (embed / link-out)                   │
@@ -251,13 +253,16 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **State first (ez-040).** `startup.rs` is a plugin whose setup hook manages `AppState` and `DisplayState`.
   Tauri builds the windows between the plugins' hooks and the app's `.setup()`, so state managed in `.setup()`
   can be missing when the page's first command arrives, and on Android it was. The page asks for its settings
-  until it has them (`src/lib/loadSettings.ts`).
+  until it has them (`src/lib/loadSettings.ts`). The window waits for that hook, so it does no slow work: the
+  demo engine is made in demo mode only, and the picture downloaders with their first picture (ez-039).
 - **Loop.** A background thread asks the runtime for due jobs every `min(commercial check, 1 s)`
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   A picture sample (`observe_frame`) ticks the engine too, but its snapshot is emitted only
   when the tick changed something the viewer acts on (`UiSnapshot::decisions_differ`: a break
   call, a mute, a cut, a toast, the phone's screens); an early or quiet sample emits nothing,
   and the loop's next pass carries the clock text (ez-006).
+  The page gets the whole snapshot once (`get_snapshot`) and a patch with every event after that (`outbox.rs`,
+  ez-039; the rules are in [`PERFORMANCE.md`](PERFORMANCE.md)).
   Errors become rate-limited toasts (`ToastKind::Error`) with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
 - **Commands** mirror `src/bridge/types.ts` and the phone bridge (49, the `COMMANDS` list in
@@ -270,7 +275,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Settings › Sources (ADR-014): `detect_source`, `save_source`, `edit_source`,
     `remove_source_entry`, `undo_remove_source`, `list_channels`, `check_source`,
     `refresh_source`, `find_streams`, `test_stream`, `pin_stream`, `addon_details`
-  - `watch_game`, `list_linear_channels`, `watch_channel`
+  - `watch_game`, `list_linear_channels` (the list only when it is not the one the page has),
+    `watch_channel`
   - `get_news`, `get_feeds`, `check_feed`, `refresh_news`, `open_news`, `game_detail`
   - `get_clip_sources`, `check_clip_source` (Settings › News & clips › Clip channels)
   - `team_catalog` (league teams for Favorites, including ones with no game on this date)
@@ -315,6 +321,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
 ## The UI
 
+- **Drawing.** `App` renders on every snapshot; a page, tile or card draws when something it shows changed.
+  How that is kept, and how to measure it: [`PERFORMANCE.md`](PERFORMANCE.md) (ez-039).
 - **Theme.** `src/theme/tokens.css` holds the tokens (ADR-008). The app runs the Floodlight v3
   set (`[data-theme='floodlight']`, layout in `src/styles/floodlight.css` and `settings.css`)
   over the Control Room defaults. Components use CSS custom properties only, so another look is
