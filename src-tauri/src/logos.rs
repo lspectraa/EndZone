@@ -37,8 +37,10 @@ pub const TTL_MS: u64 = 7 * 24 * 3600 * 1000;
 pub const RETRY_MS: u64 = 30 * 60 * 1000;
 
 #[cfg(test)]
+pub use imgcache::Fetched;
+pub use imgcache::Fetcher;
+#[cfg(test)]
 pub use imgcache::{key, valid_key, Kind};
-pub use imgcache::{Fetched, Fetcher};
 
 /// The logo limits passed to the shared cache.
 pub fn spec() -> imgcache::CacheSpec {
@@ -206,21 +208,6 @@ impl LogoCache {
     #[cfg(test)]
     pub(crate) fn idle(&self) -> bool {
         self.inner.idle()
-    }
-}
-
-/// The real downloader, capped at the logo file size.
-pub struct HttpFetcher(imgcache::HttpFetcher);
-
-impl HttpFetcher {
-    pub fn new() -> Result<HttpFetcher, String> {
-        Ok(HttpFetcher(imgcache::HttpFetcher::new(MAX_FILE)?))
-    }
-}
-
-impl Fetcher for HttpFetcher {
-    fn fetch(&self, url: &str) -> Result<Fetched, String> {
-        Fetcher::fetch(&self.0, url)
     }
 }
 

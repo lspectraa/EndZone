@@ -721,6 +721,15 @@ mod tests {
         }
     }
 
+    /// The shell starts from an empty engine and hands its phone screens to the demo's (ez-039). A
+    /// demo that has just played its games to the start must have none of its own to lose.
+    #[test]
+    fn a_new_demo_has_the_phone_screens_of_an_empty_engine() {
+        let d = DemoDriver::new(DEMO_SEED, EngineConfig::default());
+        let empty = Engine::new(EngineMode::Live, EngineConfig::default());
+        assert_eq!(d.engine().slot_layer(), empty.slot_layer());
+    }
+
     #[test]
     fn demo_starts_with_games_at_varied_stages() {
         let mut d = DemoDriver::new(DEMO_SEED, EngineConfig::default());

@@ -316,9 +316,11 @@ impl Runtime {
         let mut rt = Self {
             store,
             stored,
-            mode: Mode::Demo {
-                driver: Box::new(DemoDriver::new(DEMO_SEED, Default::default())),
-                started: Instant::now(),
+            // Only until `rebuild` below. Not a demo: that plays three hours of games to get to its
+            // start, which was nearly all of the app's startup (ez-039).
+            mode: Mode::Live {
+                engine: Box::new(Engine::new(EngineMode::Live, Default::default())),
+                poller: None,
             },
             last: None,
             ticks: 0,

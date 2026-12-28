@@ -322,3 +322,52 @@ fn perf_channel_poll() {
     cost.line("list_linear_channels + JSON");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// What the shell does before the window is there (`startup::manage`): settings with 200 playlist
+/// channels, a full headline store, and the picture caches of a few weeks.
+#[test]
+#[ignore = "timing harness; run in release with --ignored --nocapture"]
+fn perf_startup() {
+    let (r, dir) = saturday_app("startup", 200);
+    r.persist();
+    drop(r);
+    for (sub, n) in [("logos", 600), ("img", 900)] {
+        for i in 0..n {
+            let file = dir.join(sub).join(format!("{i:032x}.png"));
+            std::fs::write(file, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+        }
+    }
+    let mut cost: [Cost; 8] = Default::default();
+    for _ in 0..20 {
+        let [demo, runtime, logos, client, news, images, first, all] = &mut cost;
+        demo.run(|| DemoDriver::new(DEMO_SEED, Default::default()));
+        all.run(|| {
+            let mut r = runtime.run(|| Runtime::new(Store::new(&dir), NOW));
+            let fetcher = client.run(|| crate::imgcache::LazyFetcher::new(crate::logos::MAX_FILE));
+            r.set_logo_cache(
+                logos.run(|| Arc::new(LogoCache::new(dir.join("logos"), Arc::new(fetcher)))),
+            );
+            news.run(|| r.set_news_dir(dir.join("news")));
+            let fetcher =
+                client.run(|| crate::imgcache::LazyFetcher::new(crate::imgcache::NEWS_MAX_FILE));
+            r.set_news_images(
+                images.run(|| Arc::new(NewsImageCache::new(dir.join("img"), Arc::new(fetcher)))),
+            );
+            first.run(|| serde_json::to_string(&r.snapshot(NOW)).unwrap());
+        });
+    }
+    println!();
+    for (cost, name) in cost.iter().zip([
+        "one demo engine",
+        "Runtime::new",
+        "open the logo cache",
+        "one picture HTTP client",
+        "read the headlines",
+        "open the picture cache",
+        "first snapshot + JSON",
+        "all of it",
+    ]) {
+        cost.line(name);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

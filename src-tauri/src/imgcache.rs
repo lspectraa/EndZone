@@ -16,7 +16,7 @@ use std::io::Read;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use endzone_core::data::parse::https_logo;
@@ -633,6 +633,32 @@ pub struct HttpFetcher {
     proxied: Option<Arc<PublicDns>>,
 }
 
+/// An [`HttpFetcher`] that is made for the first picture and not before (ez-039). Making one reads
+/// the trusted certificates, and the caches are opened while the window waits.
+pub struct LazyFetcher {
+    max_file: usize,
+    made: OnceLock<Result<HttpFetcher, String>>,
+}
+
+impl LazyFetcher {
+    pub fn new(max_file: usize) -> Self {
+        Self {
+            max_file,
+            made: OnceLock::new(),
+        }
+    }
+}
+
+impl Fetcher for LazyFetcher {
+    fn fetch(&self, url: &str) -> Result<Fetched, String> {
+        self.made
+            .get_or_init(|| HttpFetcher::new(self.max_file))
+            .as_ref()
+            .map_err(Clone::clone)?
+            .fetch(url)
+    }
+}
+
 impl HttpFetcher {
     pub fn new(max_file: usize) -> Result<HttpFetcher, String> {
         let dns = PublicDns::new(Arc::new(system_lookup), env_proxy_hosts());
@@ -795,6 +821,17 @@ pub fn respond(cache: Option<&ImageCache>, path: &str) -> tauri::http::Response<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_client_is_made_for_the_first_picture() {
+        let lazy = LazyFetcher::new(1_000);
+        assert!(lazy.made.get().is_none(), "opening a cache makes none");
+        // The same rules as the client itself: this one is refused before anything is sent.
+        let refused = lazy.fetch("http://cdn.example.org/a.png").err().unwrap();
+        assert_eq!(refused, "not an https image URL");
+        assert!(lazy.made.get().is_some_and(Result::is_ok));
+        assert!(lazy.fetch("http://cdn.example.org/a.png").is_err());
+    }
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
     const URL: &str = "https://cdn.example.org/news/story.png";

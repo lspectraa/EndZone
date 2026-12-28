@@ -6,6 +6,7 @@
 //! command `get_settings`" and the UI stays on its default settings, so a saved ESPN choice looks
 //! lost. Plugin setup hooks run before any window is built, so the state is managed in one.
 
+use crate::imgcache::LazyFetcher;
 use crate::runtime::Runtime as EngineRuntime;
 use crate::settings::Store;
 use crate::{imgcache, logos, now_ms, AppState, DisplayState};
@@ -55,25 +56,21 @@ fn manage<R: Runtime>(app: &AppHandle<R>, dirs: Dirs, display: DisplayState) {
     let state = AppState::new(EngineRuntime::new(Store::new(&dirs.config), now_ms()));
     if let Some(dir) = dirs.cache {
         // Team logos from the data feeds, cached on disk and served as `ezlogo:` URLs.
-        if let Ok(fetcher) = logos::HttpFetcher::new() {
-            let cache = Arc::new(logos::LogoCache::new(
-                logos::cache_dir(&dir),
-                Arc::new(fetcher),
-            ));
-            app.manage(Arc::clone(&cache));
-            state.lock().set_logo_cache(cache);
-        }
+        let cache = Arc::new(logos::LogoCache::new(
+            logos::cache_dir(&dir),
+            Arc::new(LazyFetcher::new(logos::MAX_FILE)),
+        ));
+        app.manage(Arc::clone(&cache));
+        state.lock().set_logo_cache(cache);
         // News pictures, cached on disk and served as `ezimg:` URLs. Remote image URLs never
         // reach the webview.
         state.lock().set_news_dir(dir.join("news"));
-        if let Ok(fetcher) = imgcache::HttpFetcher::new(imgcache::NEWS_MAX_FILE) {
-            let cache = Arc::new(imgcache::NewsImageCache::new(
-                imgcache::news_cache_dir(&dir),
-                Arc::new(fetcher),
-            ));
-            app.manage(Arc::clone(&cache));
-            state.lock().set_news_images(cache);
-        }
+        let cache = Arc::new(imgcache::NewsImageCache::new(
+            imgcache::news_cache_dir(&dir),
+            Arc::new(LazyFetcher::new(imgcache::NEWS_MAX_FILE)),
+        ));
+        app.manage(Arc::clone(&cache));
+        state.lock().set_news_images(cache);
     }
     app.manage(display);
     app.manage(state);
