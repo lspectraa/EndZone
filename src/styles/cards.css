@@ -10,8 +10,9 @@
  * sheet loads last (the phone's come after this one). The lists are in `:where()`, so every rule here
  * weighs the same as the prefix and a state further down (failing, hover) can say otherwise.
  *
- * The page itself stays transparent, so the background shows between the cards. Chrome (top bar,
- * rails, docked bars, tabs) stays opaque and is not in here.
+ * The page itself stays transparent, so the background shows between the cards. The top nav
+ * (and the Live filters once they stick) uses the same frost as a card, so the background and
+ * the cards that scroll under it show through blurred. Rails, docked bars and tabs stay opaque.
  */
 
 /* ---------- nameplates: a section's name, its slash at the left ---------- */
@@ -196,6 +197,13 @@ html:root[data-theme][data-cards='hybrid-cb']
   border-radius: 4px;
   box-shadow: var(--ez-card-shadow);
   clip-path: none;
+}
+
+/* ---------- top nav: the same frost as a card, so a stuck bar is not a solid lid ---------- */
+html:root[data-theme][data-cards='hybrid-cb'] :where(.top, .m-chrome, .fbar.stuck) {
+  background: var(--ez-card-bg);
+  -webkit-backdrop-filter: var(--ez-card-blur);
+  backdrop-filter: var(--ez-card-blur);
 }
 
 /* ---------- section panels: the floor a section's content sits on ---------- */

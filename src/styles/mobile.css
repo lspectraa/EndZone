@@ -148,7 +148,7 @@
 }
 
 /* ---------- page chrome (ez-033): top bar, one rail, docked bar ---------- */
-/* Opaque, all of it: neither the background nor a card that scrolls under it shows through. */
+/* Opaque here. Hybrid CB (cards.css) frosts it with the same fill and blur as a card. */
 .m-chrome {
   position: sticky;
   top: 0;

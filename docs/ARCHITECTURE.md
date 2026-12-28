@@ -411,7 +411,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   A section's name and the words at its right are opaque slanted nameplates. Each section's content
   (game rails, grids, lists, empty states) sits on a frosted glass panel (`--ez-panel-bg`,
   about 68%), and the cards on that panel use the same transparency with a lighter tint
-  (`--ez-card-lift`) so their rim still reads. The Multiview side panel is chrome: its groups sit
+  (`--ez-card-lift`) so their rim still reads. The top nav, and the Live filters once they stick,
+  use that same card frost (`--ez-card-bg`, `--ez-card-blur`). The Multiview side panel is chrome: its groups sit
   on the drawer, with no frosted card around them. The locked values are the `--ez-*` tokens in `src/theme/cards.css`;
   `src/styles/cards.css` draws with them, for
   both UIs. `applyCards` (`src/lib/cards.ts`) puts `data-cards="hybrid-cb"` on
@@ -556,7 +557,7 @@ ADR-012; build and run steps in [`android.md`](android.md).
   and the tabs stay. `MobileApp.tsx` is the orchestrator. `stage.tsx` has the one persistent wall, ordered
   with CSS `order` so streams never remount, the four quick controls, the tabs and the error lane;
   `MobileTile.tsx` a tile's player and overlays; `overlays.tsx` the Controls sheet, the tile menu and the
-  swap sheet; `chrome.tsx` the opaque top bar, the rail of chips under it, the on-screen bar and section
+  swap sheet; `chrome.tsx` the frosted top bar, the rail of chips under it, the on-screen bar and section
   heads. There is no page for one stream: a double tap focuses that game on the wall, and the others stay
   on screen. Tokens in `src/theme/mobile.css`, layout in `src/styles/mobile.css`.
 - **Sideways (ez-040).** With a game on screen the wall is the whole screen, the page can't scroll, and there

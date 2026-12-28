@@ -15,6 +15,15 @@ describe('the cards’ stylesheet', () => {
     for (const rule of ACTION_RULES) expect(rule.css.background).toBe('var(--ez-plate-bg)');
   });
 
+  it('draws the top nav with the same frost and transparency as a card', () => {
+    const nav = cardRules.find((r) => r.selector.endsWith(':where(.top, .m-chrome, .fbar.stuck)'));
+    expect(nav?.css).toEqual({
+      background: 'var(--ez-card-bg)',
+      '-webkit-backdrop-filter': 'var(--ez-card-blur)',
+      'backdrop-filter': 'var(--ez-card-blur)',
+    });
+  });
+
   it('draws a slab with the frosted fill, the rim, the 2px keyline and the shadow', () => {
     expect(SLAB_RULES[0]?.css).toMatchObject({
       background: 'var(--ez-card-bg)',

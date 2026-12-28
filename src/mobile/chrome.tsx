@@ -6,8 +6,8 @@ import { Icon } from './parts';
 
 /**
  * The phone's own chrome around a page (ez-033): the top bar, one rail of chips under it, and the
- * docked "on screen" bar over the bottom tabs. All of it is opaque, so neither the dynamic
- * background (ez-026) nor a card that scrolls under it shows through.
+ * docked "on screen" bar over the bottom tabs. The dock stays opaque. The top bar is frosted with
+ * the cards (ez-041), so the background and a card that scrolls under it show through blurred.
  */
 
 /** The dynamic background behind a page that keeps one picture (`steadyScene`). Live has its own. */
