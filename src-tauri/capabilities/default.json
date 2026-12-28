@@ -13,6 +13,7 @@
     "allow-set-secret",
     "allow-retry-data",
     "allow-list-sources",
+    "allow-source-count",
     "allow-read-manifest",
     "allow-add-addon-stream",
     "allow-remove-source",

@@ -1659,6 +1659,11 @@ impl Runtime {
 
     // ---- sources ----
 
+    /// The length of `sources().sources`.
+    pub fn source_count(&self) -> usize {
+        self.stored.session.sources.sources.len()
+    }
+
     pub fn sources(&self) -> session::SourcesState {
         let mut state = self.stored.session.state();
         state.pending = self
@@ -5271,6 +5276,21 @@ mod tests {
         assert_eq!(on_tile0(&st), "src-3");
         let st = r.pin_stream(NOW + 3, "g", None).unwrap();
         assert!(st.pins.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_source_count_is_the_length_of_the_list() {
+        let (mut r, d) = rt("count");
+        assert_eq!(r.source_count(), 0);
+        for name in ["a", "b"] {
+            let url = format!("https://{name}.example.org/{name}.m3u8");
+            r.add_stream_url(NOW, &url, None).unwrap();
+            assert_eq!(r.source_count(), r.sources().sources.len());
+        }
+        assert_eq!(r.source_count(), 2);
+        r.remove_entry(NOW, "ent-1").unwrap();
+        assert_eq!(r.source_count(), r.sources().sources.len());
         let _ = std::fs::remove_dir_all(d);
     }
 

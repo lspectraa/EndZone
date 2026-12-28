@@ -19,7 +19,7 @@ import type { StartAdds } from '../../lib/useAddAtStart';
 import { clipStrip } from '../../lib/clips';
 import { liveSummary } from '../../lib/hero';
 import { cardSlot, recordsNow, sidesNow } from '../../lib/fightCard';
-import { gameName, matchup, wpPercents } from '../../lib/format';
+import { dateText, gameName, matchup, wpPercents } from '../../lib/format';
 import { DAY_LIST_CAP, HERO_KICKERS } from '../../lib/liveConfig';
 import {
   confChips,
@@ -513,12 +513,11 @@ export function Home({
   );
 }
 
+const WEEKDAY: Intl.DateTimeFormatOptions = { weekday: 'short' };
+
 /** "NCAAF · Sat", or the league alone when the feed has no start time. */
 function leagueDay(g: GameView): string {
-  const day =
-    g.startsAt == null
-      ? null
-      : new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(g.startsAt));
+  const day = g.startsAt == null ? null : dateText(WEEKDAY, g.startsAt);
   return [leagueTag(g, true), day].filter(Boolean).join(' · ');
 }
 

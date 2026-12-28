@@ -4,6 +4,9 @@
 //   npm run build
 //   node scripts/perf/ui.mjs --dist dist --data /tmp/ez-perf --ui desktop [--json out.json] [--shots DIR]
 //
+// `--profile` also prints the functions that take the most time in the quiet seconds. Build with
+// `npx vite build --minify false --outDir <dir>` first, so they have their names.
+//
 // `--ui mobile` runs the phone UI with the CPU slowed 4x. One Chrome, one page, nothing leaves the
 // machine: logos and pictures come from this script's server, stream and embed requests are held open.
 import { spawn } from 'node:child_process';
@@ -20,6 +23,7 @@ const MOBILE = opt('--ui', 'desktop') === 'mobile';
 const DATA = resolve(opt('--data', '/tmp/ez-perf'), MOBILE ? 'phone' : 'desktop');
 const LOADS = Number(opt('--loads', '5'));
 const SHOTS = opt('--shots', null);
+const PROFILE = args.includes('--profile');
 const CPU = MOBILE ? 4 : 1;
 const SIZE = MOBILE ? { w: 412, h: 915, scale: 2 } : { w: 1440, h: 900, scale: 1 };
 /** Scoreboards land every 15 recorded seconds. Each screen gets five quiet seconds, then one of those. */
@@ -176,6 +180,30 @@ ws.onmessage = (e) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const round = (n, d = 2) => Number(n.toFixed(d));
+/** Self time and time with everything called, by function name, in ms. */
+const profileTimes = ({ nodes, samples, timeDeltas }) => {
+  const byId = new Map(nodes.map((n) => [n.id, { ...n, self: 0 }]));
+  samples.forEach((s, i) => (byId.get(s).self += timeDeltas[i] / 1000));
+  const self = new Map();
+  const all = new Map();
+  const add = (map, name, ms) => map.set(name, (map.get(name) ?? 0) + ms);
+  const walk = (n, open) => {
+    const name = n.callFrame.functionName || '(anonymous)';
+    const outer = !open.has(name);
+    if (outer) open.add(name);
+    const ms = (n.children ?? []).reduce((sum, c) => sum + walk(byId.get(c), open), n.self);
+    if (outer) (open.delete(name), add(all, name, ms));
+    add(self, name, n.self);
+    return ms;
+  };
+  walk(byId.get(nodes[0].id), new Set());
+  const top = (map, n) =>
+    [...map]
+      .filter(([name]) => !/^\((idle|program|root|garbage)/.test(name))
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, n);
+  return { self: top(self, 25), all: top(all, 60) };
+};
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
 
 try {
@@ -200,6 +228,7 @@ try {
     send('Runtime.enable'),
     send('Performance.enable'),
     send('Network.enable'),
+    send('Profiler.enable'),
   ]);
   await send('Network.setCacheDisabled', { cacheDisabled: true });
   await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
@@ -295,6 +324,8 @@ try {
     ]) {
       await run('(__perf.calls = {}, __perf.bytes = 0, __perf.eventBytes = 0, __perf.long.length = 0, 0)');
       await send('HeapProfiler.collectGarbage');
+      const watch = PROFILE;
+      if (watch) await send('Profiler.start');
       const a = await metrics();
       const t0 = Date.now();
       for (let s = 0; s < seconds; s++) {
@@ -302,6 +333,17 @@ try {
         await sleep(Math.max(0, t0 + (s + 1) * 1000 - Date.now()));
       }
       const b = await metrics();
+      if (watch) {
+        const { self, all } = profileTimes((await send('Profiler.stop')).profile);
+        const list = (rows_) => rows_.map(([n, ms]) => `${n} ${round(ms / seconds)}`).join(', ');
+        console.log(`-- ${name} ${kind}, ms per second, own time: ${list(self)}`);
+        console.log(`-- ${name} ${kind}, ms per second, with calls: ${list(all)}`);
+        console.log(
+          await run(
+            `(() => { const n = {}; for (const a of document.getAnimations()) { if (a.playState !== 'running') continue; const e = a.effect, t = e.target; const k = (a.animationName ?? a.transitionProperty ?? '?') + ' on ' + t.tagName + '.' + (t.className?.baseVal ?? t.className) + (e.pseudoElement ?? '') + ' ' + [...new Set(e.getKeyframes().flatMap((f) => Object.keys(f)))].filter((x) => !['offset','computedOffset','easing','composite'].includes(x)).join('+') + ' x' + e.getComputedTiming().iterations; n[k] = (n[k] ?? 0) + 1; } return '-- running animations: ' + JSON.stringify(n, null, 1); })()`,
+          ),
+        );
+      }
       const p = await run(
         '({ calls: __perf.calls, bytes: __perf.bytes, eventBytes: __perf.eventBytes, long: __perf.long, unknown: __perf.unknown })',
       );

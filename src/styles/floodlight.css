@@ -388,7 +388,7 @@
   clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
 }
 /* On the multiview the plate is a real button, so the painted word would double it. */
-[data-theme='floodlight'] .app:has(.live-plate) .ticker::before {
+[data-theme='floodlight'] .top:has(.live-plate) ~ .ticker::before {
   content: none;
 }
 [data-theme='floodlight'] .live-plate {
@@ -1360,10 +1360,10 @@
 .fl-home .sel .sel-word > span:first-child {
   visibility: visible;
 }
-.fl-home .sel:has(input:checked) .sel-word > span:first-child {
+.fl-home .sel input:checked ~ .sel-word > span:first-child {
   visibility: hidden;
 }
-.fl-home .sel:has(input:checked) .sel-word > span:last-child {
+.fl-home .sel input:checked ~ .sel-word > span:last-child {
   visibility: visible;
 }
 .fl-home .sel input {
@@ -2321,6 +2321,19 @@
 }
 .home-row > .gc.marquee {
   scroll-snap-align: start;
+}
+/* Until its row is drawn (`useRowRest`), a card outside the window is not styled, laid out or painted
+   (ez-039). The height is that of a card without a tag line. */
+.home-row:not([data-drawn]) > .gc.marquee {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 232.5px;
+}
+.home-row:not([data-drawn]) > .gc.clip-card {
+  contain-intrinsic-height: auto 214.8px;
+}
+/* Every pulsing dot is a layer of its own, and so is what is drawn over it. */
+.home-row[data-off] .hm-status::before {
+  animation: none;
 }
 /* A mouse drag (useRowScroll) moves the row freely; it snaps again on release. */
 .home-row.is-dragging,

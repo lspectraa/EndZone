@@ -1,9 +1,11 @@
+import { vi } from 'vitest';
 import { BrowserBridge } from '../bridge/browser';
 import { cleanSportPath, validateHttpUrl, validateManifestUrl } from '../bridge';
 import { webPlayable } from '../players';
 import { baseballGame, game, liveBrk, pflCard, tile, ufcCard } from '../test/fixtures';
 import {
   ballX,
+  dateText,
   gameName,
   gameOff,
   kickoffLabel,
@@ -15,12 +17,29 @@ import {
   wpPercents,
 } from './format';
 
+const timeText = (ms: number) =>
+  new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
 describe('format helpers', () => {
   it('maps the scoreboard spot to a 0–100 field position from the away goal', () => {
     expect(ballX(game('a', { situationLabel: '1st & Goal · IWS 4', possession: 'away' }))).toBe(96);
     expect(ballX(game('a', { situationLabel: '2nd & 7 · CWT 38', possession: 'away' }))).toBe(38);
     expect(ballX(game('a', { situationLabel: '3rd & 4 · 50', possession: 'home' }))).toBe(50);
     expect(ballX(game('a', { situationLabel: '', possession: null }))).toBe(50);
+  });
+
+  it('makes one formatter for a kind of text, and a new one in another time zone', () => {
+    const how: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+    const at = new Date(2026, 10, 16, 19, 5, 0).getTime();
+    const made = vi.spyOn(Intl, 'DateTimeFormat');
+    const zone = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(420);
+    const text = dateText(how, at);
+    expect([text, dateText(how, at + 60_000)]).toEqual([at, at + 60_000].map((ms) => timeText(ms)));
+    expect(made).toHaveBeenCalledTimes(1);
+    zone.mockReturnValue(0);
+    dateText(how, at);
+    expect(made).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
   });
 
   it('writes a start time in the local timezone, and the date when it is another day', () => {

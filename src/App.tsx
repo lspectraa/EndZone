@@ -65,12 +65,22 @@ import type { PadAction } from './lib/input/gamepad';
 import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
 import { usePlaybackLife } from './lib/usePlaybackLife';
-import { fallbackFailedStream, gameFindQuery, pruneFailedSlate, STREAM_FALLBACK_TEXT } from './lib/streamFallback';
+import {
+  fallbackFailedStream,
+  gameFindQuery,
+  pruneFailedSlate,
+  STREAM_FALLBACK_TEXT,
+} from './lib/streamFallback';
 import { replaceFrozenOnDesktop } from './lib/freezeReplace';
 import { pickFreezeReplacement } from './lib/freezeSwitch';
 import { usePrefersReducedMotion } from './lib/useReducedMotion';
 import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapshot } from './types';
 import { publishNewsArt } from './lib/newsArtStore';
+import { ageClock, pageClock } from './lib/pageClock';
+import { steady } from './lib/steady';
+import type { PageBar } from './components/live/GameSheet';
+import { countSources } from './lib/countSources';
+import { shallowEqual, useSame, useSameList } from './lib/useStable';
 
 /** Wipe timing (mockup: 0.62 s shard pass, screen swaps at 0.3 s, gone by 0.72 s). */
 const WIPE_MID_MS = 300;
@@ -78,6 +88,20 @@ const WIPE_MS = 720;
 
 /** Before the first snapshot. One value, so nothing that reads the tiles runs again for it. */
 const NO_TILES: UiSnapshot['tiles'] = [];
+const NO_GAMES: UiSnapshot['games'] = [];
+const NO_SCORES: UiSnapshot['scores'] = [];
+/** The most headlines the side panel or Live shows. Their ages move the clock both are drawn with. */
+const NEWS_SHOWN = 12;
+const NO_NEWS: UiSnapshot['news'] = [];
+const NO_TEAMS: Settings['favoriteTeams'] = [];
+
+/** The app renders with every snapshot, once a second. These do when something they show changes. */
+const LivePage = steady(Home);
+const SidePanel = steady(Rail);
+const Bar = steady(TopBar);
+const ControlBar = steady(Dock);
+const ControlStrip = steady(DockStrip);
+const NewsScreen = steady(NewsPage);
 
 const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -412,9 +436,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       throughWipe(() => {
         setPanel(null);
         // Sources may have changed in Settings › Sources.
-        void bridge
-          .listSources()
-          .then((s) => setSourceCount(s.sources.length))
+        void countSources(bridge)
+          .then(setSourceCount)
           .catch(() => undefined);
         window.setTimeout(() => {
           const back = returnFocus.current;
@@ -453,9 +476,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   useEffect(() => {
     let stop = false;
     const pull = () => {
-      void bridge.listSources().then((s) => {
-        if (stop) return;
-        setSourceCount(s.sources.length);
+      void countSources(bridge).then((n) => {
+        if (!stop) setSourceCount(n);
       });
     };
     pull();
@@ -495,10 +517,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     if (!settingsReady || setupChecked.current) return;
     setupChecked.current = true;
     if (settingsRef.current.setupDone) return;
-    void bridge
-      .listSources()
-      .then((st) => {
-        if (shouldAutoRunSetup(settingsRef.current, st.sources.length)) setSetupStep(1);
+    void countSources(bridge)
+      .then((n) => {
+        if (shouldAutoRunSetup(settingsRef.current, n)) setSetupStep(1);
       })
       .catch(() => setSetupStep(1));
   }, [bridge, settingsReady]);
@@ -938,10 +959,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     if (gameFullscreen) setMenu((m) => (m === 'follow' ? null : m));
   }, [gameFullscreen]);
   /** The Panel button and a controller's View. A list picker open in the panel closes with it. */
-  const toggleRail = () => {
+  const toggleRail = useCallback(() => {
     setMenu((m) => (m === 'follow' ? null : m));
     setRailOpen((on) => !on);
-  };
+  }, []);
 
   const syncIndex = selected ?? snap?.featured ?? null;
   const syncTile = snap?.tiles.find((t) => t.index === syncIndex) ?? null;
@@ -1217,7 +1238,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     screen,
   ]);
 
-  const audio: AudioReadout = (() => {
+  const readAudio = (): AudioReadout => {
     const a = snap?.audioTile ?? null;
     const at = snap?.tiles.find((x) => x.index === a);
     if (a == null || !at) return { tile: 'none', autoMuted: false };
@@ -1228,7 +1249,16 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       autoMuted: gameOff(at.brk.state) && !held,
       game: g ? leagueMatchup(g) : undefined,
     };
-  })();
+  };
+  const audio = useSame(readAudio());
+  const sync = useSame({
+    tile: (syncTile?.index ?? 0) + 1,
+    delayMs: syncTile?.delayMs ?? 0,
+    auto: !syncTile?.delayLocked,
+    source: syncTile?.source?.typeLabel ?? '',
+    detail: syncTile?.source?.detail ?? '',
+  });
+  const back = useSame(glyphFor(input, 'back') ?? { text: 'Esc', name: 'Escape' });
 
   const dockProps = {
     up: dock.up,
@@ -1237,15 +1267,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     collapsed: dock.collapsed,
     onCollapse: setCollapsed,
     dockRef: dock.dockRef,
-    sync: syncTile
-      ? {
-          tile: syncTile.index + 1,
-          delayMs: syncTile.delayMs,
-          auto: !syncTile.delayLocked,
-          source: syncTile.source?.typeLabel ?? '',
-          detail: syncTile.source?.detail ?? '',
-        }
-      : null,
+    sync: syncTile ? sync : null,
     onNudge: (delta: number) =>
       syncIndex != null && void send({ type: 'nudge_delay', tile: syncIndex, delta_ms: delta }),
     onSyncAuto: (follow: boolean) =>
@@ -1257,7 +1279,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     onMute: toggleMute,
     audio,
     tiles: snap?.tiles.filter((x) => x.gameId != null).length ?? 0,
-    back: glyphFor(input, 'back') ?? { text: 'Esc', name: 'Escape' },
+    back,
     layout,
     layoutAuto,
     onLayout: setLayout,
@@ -1286,7 +1308,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     onShortcuts: () => setSheet(true),
   };
 
-  const games = snap?.games ?? [];
+  const games = snap?.games ?? NO_GAMES;
   // Failures remembered for a game last only while that game is on the slate (ez-061).
   useEffect(() => {
     if (!snap) return;
@@ -1308,14 +1330,18 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     ...(snap?.toasts ?? []).map((t) => ({ id: `e-${t.id}`, text: t.text })),
   ];
 
-  const topBar: ComponentProps<typeof TopBar> = {
+  const goHome = useCallback(() => setScreen('home'), []);
+  const goWatch = useCallback(() => setScreen('watch'), []);
+  const goNews = useCallback(() => setScreen('news'), []);
+  const toggleBanner = useCallback(() => setLiveBanner((on) => !on), []);
+  const topBar: ComponentProps<typeof TopBar> = useSame({
     mode: snap?.mode ?? 'demo',
     sourceCount,
     onSources: openSources,
     onSettings: openSettings,
-    onHome: () => setScreen('home'),
-    onWatch: () => setScreen('watch'),
-    onNews: () => setScreen('news'),
+    onHome: goHome,
+    onWatch: goWatch,
+    onNews: goNews,
     screen,
     railOpen,
     onToggleRail: toggleRail,
@@ -1326,8 +1352,34 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     onToggleMaximize: chrome.toggleMaximize,
     onClose: chrome.close,
     liveBanner,
-    onToggleLiveBanner: screen === 'watch' ? () => setLiveBanner((on) => !on) : undefined,
-  };
+    onToggleLiveBanner: screen === 'watch' ? toggleBanner : undefined,
+  });
+  /** The same bar on the game page, which covers this one. */
+  const pageBar: PageBar = useCallback((page) => <TopBar {...topBar} {...page} />, [topBar]);
+
+  // ---- What Live and the side panel show. All of it stays the same object until it changes. ----
+  const now = pageClock(games, Date.now());
+  const ticker = useMemo(() => games.filter((g) => showsOnHome(g, now)), [games, now]);
+  const newsAt = snap ? ageClock([...snap.news.slice(0, NEWS_SHOWN), ...(snap.clips ?? [])], snap.now) : 0;
+  const openTiles = useSameList(
+    (snap?.tiles ?? NO_TILES)
+      .filter((t) => t.source)
+      .map((t) => ({
+        index: t.index,
+        gameId: t.gameId,
+        sourceId: t.source?.id ?? null,
+        label: t.source?.label ?? null,
+        featured: t.index === snap?.featured,
+        audible: t.audible,
+        inBreak: t.brk.muted || ['break', 'halftime', 'intermission', 'delay'].includes(t.brk.state),
+      })),
+    shallowEqual,
+  );
+  const channelInGrid = useCallback((ch: LinearChannel) => channelTileOf(ch) != null, [channelTileOf]);
+  const padTriggers = useSame({
+    add: glyphFor(input, 'volumeDown')?.text ?? 'LT',
+    clear: glyphFor(input, 'volumeUp')?.text ?? 'RT',
+  });
 
   return (
     <div
@@ -1338,13 +1390,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       data-fullscreen={gameFullscreen ? '1' : undefined}
       data-app-fullscreen={appFullscreen ? '1' : undefined}
     >
-      <TopBar {...topBar} />
+      <Bar {...topBar} />
       {(screen !== 'watch' || liveBanner) && (
-        <Ticker
-          games={games.filter((g) => showsOnHome(g))}
-          featuredGame={featuredTile?.gameId ?? null}
-          reducedMotion={rm}
-        />
+        <Ticker games={ticker} featuredGame={featuredTile?.gameId ?? null} reducedMotion={rm} />
       )}
       {screen === 'feeds' ? (
         <FeedsPage
@@ -1359,7 +1407,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onBack={() => setScreen('news')}
         />
       ) : screen === 'news' ? (
-        <NewsPage
+        <NewsScreen
           bridge={bridge}
           now={snap?.now ?? 0}
           newsRev={snap?.newsRev}
@@ -1372,29 +1420,20 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onManage={() => setScreen('feeds')}
         />
       ) : screen === 'home' && snap ? (
-        <Home
+        <LivePage
           games={games}
+          now={now}
           scores={snap.scores}
-          open={snap.tiles
-            .filter((t) => t.source)
-            .map((t) => ({
-              index: t.index,
-              gameId: t.gameId,
-              sourceId: t.source?.id ?? null,
-              label: t.source?.label ?? null,
-              featured: t.index === snap.featured,
-              audible: t.audible,
-              inBreak: t.brk.muted || ['break', 'halftime', 'intermission', 'delay'].includes(t.brk.state),
-            }))}
+          open={openTiles}
           mode={snap.mode}
           animateTitle={!titlePlayed && !rm}
           onTitlePlayed={() => setTitlePlayed(true)}
-          favorites={settingsReady ? settings.favoriteTeams : []}
+          favorites={settingsReady ? settings.favoriteTeams : NO_TEAMS}
           pendingId={pendingId}
           channels={channels}
           onPlay={(list) => void play(list)}
           onWatchChannel={(ch) => void watchChannel(ch)}
-          channelInGrid={(ch) => channelTileOf(ch) != null}
+          channelInGrid={channelInGrid}
           onToggleChannel={toggleChannel}
           startAdds={startAdds}
           follow={follow}
@@ -1431,19 +1470,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }
           onWatch={() => setScreen('watch')}
           onSheetChange={setLiveSheet}
-          pageBar={(page) => <TopBar {...topBar} {...page} />}
+          pageBar={pageBar}
           news={snap.news}
-          newsAt={snap.now}
+          newsAt={newsAt}
           newsOnLive={settings.newsOnLive}
           dynamicBackground={settings.dynamicBackground}
-          triggers={
-            input.active === 'pad'
-              ? {
-                  add: glyphFor(input, 'volumeDown')?.text ?? 'LT',
-                  clear: glyphFor(input, 'volumeUp')?.text ?? 'RT',
-                }
-              : null
-          }
+          triggers={input.active === 'pad' ? padTriggers : null}
           bridge={bridge}
           detailRev={snap.detailRev ?? 0}
           onOpenNews={setSummaryId}
@@ -1497,8 +1529,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onVisible={(v) => (visibleRef.current = v)}
           controls={
             <>
-              <Dock {...dockProps} />
-              <DockStrip {...dockProps} />
+              <ControlBar {...dockProps} />
+              <ControlStrip {...dockProps} />
             </>
           }
           onPin={(tile) => void send({ type: 'toggle_pin', tile })}
@@ -1559,13 +1591,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         </main>
       )}
       {railShown && (
-        <Rail
-          now={snap?.now ?? 0}
-          scores={snap?.scores ?? []}
+        <SidePanel
+          now={newsAt}
+          scores={snap?.scores ?? NO_SCORES}
           featured={snap?.featured ?? null}
           lookahead={settings.directorLookahead}
-          news={snap?.news ?? []}
-          tiles={snap?.tiles ?? []}
+          news={snap?.news ?? NO_NEWS}
+          tiles={snap?.tiles ?? NO_TILES}
           games={games}
           list={
             listInPanel && (

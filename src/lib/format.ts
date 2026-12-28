@@ -51,8 +51,29 @@ const START_TIME: Intl.DateTimeFormatOptions = {
   hour: 'numeric',
   minute: '2-digit',
 };
+const START_DAY: Intl.DateTimeFormatOptions = {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+};
 
-function sameLocalDay(ms: number, now: number): boolean {
+const formats = new Map<Intl.DateTimeFormatOptions, { zone: number; format: Intl.DateTimeFormat }>();
+
+/**
+ * A time in the viewer's words. Making a formatter takes longer than anything else on a card, so one is
+ * kept for each `how` (a constant), until the computer's time zone changes (ez-039).
+ */
+export function dateText(how: Intl.DateTimeFormatOptions, at: number): string {
+  const zone = new Date().getTimezoneOffset();
+  let made = formats.get(how);
+  if (made?.zone !== zone) {
+    made = { zone, format: new Intl.DateTimeFormat(undefined, how) };
+    formats.set(how, made);
+  }
+  return made.format.format(at);
+}
+
+export function sameLocalDay(ms: number, now: number): boolean {
   const a = new Date(ms);
   const b = new Date(now);
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -64,15 +85,8 @@ function sameLocalDay(ms: number, now: number): boolean {
  */
 export function kickoffLabel(startsAt: number | null | undefined, now = Date.now()): string {
   if (startsAt == null) return 'Time TBD';
-  const when = new Date(startsAt);
-  const time = new Intl.DateTimeFormat(undefined, START_TIME).format(when);
-  if (sameLocalDay(startsAt, now)) return time;
-  const day = new Intl.DateTimeFormat(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  }).format(when);
-  return `${day} · ${time}`;
+  const time = dateText(START_TIME, startsAt);
+  return sameLocalDay(startsAt, now) ? time : `${dateText(START_DAY, startsAt)} · ${time}`;
 }
 
 /** Away/home win probability as integer percents. */

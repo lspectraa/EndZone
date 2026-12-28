@@ -21,7 +21,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **48 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **49 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
@@ -50,7 +50,7 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
   pins that fit) and refuses anything else with a fixed message (`SlotRefusal`).
 - **Settings:** `get_settings`, `save_settings`, `set_secret`
 - **Data feed:** `retry_data`
-- **Sources:** `list_sources`, `read_manifest`, `add_addon_stream`, `remove_source`,
+- **Sources:** `list_sources`, `source_count`, `read_manifest`, `add_addon_stream`, `remove_source`,
   `assign_source`, `try_mirror`, `find_another_stream`
 - **Settings › Sources:** `detect_source`, `save_source`, `edit_source`, `remove_source_entry`,
   `undo_remove_source`, `list_channels`, `check_source`, `refresh_source`, `find_streams`,

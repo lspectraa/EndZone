@@ -74,8 +74,17 @@ export function newsArtFrom(src: Source | null | undefined): NewsArtData {
   return { bySport, byId, marks, sig };
 }
 
+let published: Source | null | undefined = null;
+
 /** The app calls this with each snapshot (null resets, as tests do). */
 export function publishNewsArt(src: Source | null | undefined): void {
+  // Most snapshots have the lists the last one had.
+  const same =
+    src?.games === published?.games &&
+    src?.newsTeams === published?.newsTeams &&
+    src?.leagueMarks === published?.leagueMarks;
+  published = src;
+  if (src && same) return;
   const next = newsArtFrom(src);
   if (next === current) return;
   current = next;

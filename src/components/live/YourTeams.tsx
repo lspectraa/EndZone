@@ -1,6 +1,7 @@
 import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
 import type { StartAdds } from '../../lib/useAddAtStart';
+import { cardClock } from '../../lib/pageClock';
 import { rowLooks } from '../../lib/thumb/looks';
 import type { OpenTile } from './bits';
 import { gameForTeam } from './bits';
@@ -14,7 +15,7 @@ export function YourTeams({
   tiles,
   pendingId,
   selected,
-  now,
+  now = Date.now(),
   onPlay,
   onGoWatch,
   onToggleSelect,
@@ -56,11 +57,11 @@ export function YourTeams({
           game={game}
           col={i}
           look={looks[i]}
-          now={now}
+          now={cardClock(game, now)}
           tile={tiles.find((t) => t.gameId === game.id)}
           selected={selected.has(game.id)}
           pending={pendingId === game.id}
-          favorites={[...favorites]}
+          favorites={favorites}
           onPlay={onPlay}
           onToggleSelect={onToggleSelect}
           onGoWatch={onGoWatch}

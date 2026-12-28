@@ -378,6 +378,13 @@ fn list_sources(state: State<'_, AppState>) -> SourcesState {
     state.lock().sources()
 }
 
+/// How many streams are saved. The page asks every few seconds, and the list itself can be
+/// hundreds of kilobytes (ez-039).
+#[tauri::command]
+fn source_count(state: State<'_, AppState>) -> usize {
+    state.lock().source_count()
+}
+
 /// How many channels to show from one manifest. Each catalog is one page.
 const MAX_CHANNELS: usize = 200;
 
@@ -2299,6 +2306,7 @@ pub fn run() {
             set_secret,
             retry_data,
             list_sources,
+            source_count,
             read_manifest,
             add_addon_stream,
             remove_source,

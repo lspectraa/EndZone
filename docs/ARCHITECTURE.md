@@ -260,11 +260,12 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and the loop's next pass carries the clock text (ez-006).
   Errors become rate-limited toasts (`ToastKind::Error`) with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` and the phone bridge (46, the `COMMANDS` list in
+- **Commands** mirror `src/bridge/types.ts` and the phone bridge (49, the `COMMANDS` list in
   `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
-  - `list_sources`, `read_manifest`, `add_addon_stream`, `remove_source`,
+  - `list_sources`, `source_count` (what the page asks every few seconds), `read_manifest`,
+    `add_addon_stream`, `remove_source`,
     `assign_source`, `try_mirror`, `find_another_stream`
   - Settings › Sources (ADR-014): `detect_source`, `save_source`, `edit_source`,
     `remove_source_entry`, `undo_remove_source`, `list_channels`, `check_source`,

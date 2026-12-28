@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { memo, type KeyboardEvent } from 'react';
 import type { GameView } from '../../types';
 import { ADD_AT_START } from '../../lib/addAtStart';
 import { beforeStart } from '../../lib/beforeStart';
@@ -17,9 +17,10 @@ import { Star, WatchButton, matchName, sportIdOf, starred, teamVars, type OpenTi
 
 /**
  * One TV card. Enter on the card watches the game. A final, and a game before its scheduled start
- * (ez-035), opens its page instead.
+ * (ez-035), opens its page instead. It is drawn again only when its own props change, so a list passes
+ * it `cardClock` and handlers that stay the same (ez-039).
  */
-export function GameCard({
+export const GameCard = memo(function GameCard({
   game,
   tile,
   selected,
@@ -40,7 +41,7 @@ export function GameCard({
   tile: OpenTile | undefined;
   selected: boolean;
   pending: boolean;
-  favorites: FavoriteTeam[];
+  favorites: readonly FavoriteTeam[];
   /** Index in the row. Arrow keys use it. */
   col?: number;
   /** Look after the row rule. Omitted: the game's base look. */
@@ -176,4 +177,4 @@ export function GameCard({
       </p>
     </li>
   );
-}
+});

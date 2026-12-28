@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import type { AutoStyle, Caption as CaptionT, DwellView, GameView, NewsCard, TileView } from '../types';
 import {
   arrangeOrder,
@@ -19,8 +27,13 @@ import { NoGamesOn } from './NoGamesOn';
 import { useNoGamesCause } from '../lib/useNoGamesCause';
 import type { MultiviewState } from '../lib/multiviewState';
 import type { Quality } from '../lib/multiview';
+import { gameOff } from '../lib/format';
+import { steady } from '../lib/steady';
 import { SwapPicker, type SwapChoice } from './SwapPicker';
 import { Tile, type TileActions } from './Tile';
+
+/** A tile is drawn again when its own game, stream or place changes, not with every snapshot (ez-039). */
+const GridTile = steady(Tile);
 
 export interface SwapRequest {
   tile: number;
@@ -83,9 +96,13 @@ interface Props extends TileActions {
   onHome?: () => void;
 }
 
+const place = (r: Rect | undefined): CSSProperties =>
+  r ? { left: r.x, top: r.y, width: r.w, height: r.h } : NOWHERE;
+
 /** Stage size used before the first measurement (and in tests without ResizeObserver). */
 const FALLBACK = { w: 1416, h: 700 };
 const GAP = 8;
+const NOWHERE: CSSProperties = { left: 0, top: 0, width: 0, height: 0 };
 
 /** `shown`: the grid is drawn. It is not while no game is on, and is measured once it is back. */
 function useAreaSize(ref: React.RefObject<HTMLElement | null>, shown: boolean) {
@@ -135,12 +152,14 @@ export function Stage(p: Props) {
     pending.current = null;
   }
   order.current = next;
-  const switched = prevFeatured != null && p.featured != null && prevFeatured !== p.featured;
   useEffect(() => {
     lastFeatured.current = p.featured;
   });
 
-  const { rects } = layoutGeometry(layout, box.w, box.h, GAP);
+  const { rects, places } = useMemo(() => {
+    const found = layoutGeometry(layout, box.w, box.h, GAP).rects;
+    return { rects: found, places: found.map((r) => ({ size: { w: r.w, h: r.h }, style: place(r) })) };
+  }, [layout, box.w, box.h]);
   const visible = next.slice(0, info.tiles);
   const slotOf = new Map(next.map((i, k) => [i, k]));
   const byIndex = new Map(p.tiles.map((t) => [t.index, t]));
@@ -213,9 +232,6 @@ export function Stage(p: Props) {
   const tileProps = (t: TileView, slot: number) => ({
     tile: t,
     game: gameOf(t),
-    caption: t.featured ? p.caption : null,
-    dwell: t.featured ? p.dwell : null,
-    captionDelayed: switched && !p.reducedMotion,
     useMpvForTuners: p.useMpvForTuners,
     breakCheckMs: p.breakCheckMs,
     offscreen: slot < 0,
@@ -229,7 +245,8 @@ export function Stage(p: Props) {
     away: p.away === true,
     systemText: p.systemText,
     isMain: slot === 0 && !info.equal,
-    now: p.now,
+    // Only a tile whose game is off shows a time that runs.
+    now: gameOff(t.brk.state) ? p.now : undefined,
     audioTile: p.audioTile ?? null,
     masterVolume: p.masterVolume,
     masterMuted: p.masterMuted,
@@ -262,8 +279,6 @@ export function Stage(p: Props) {
     dragging: tileDrag?.from === t.index,
   });
 
-  const place = (r: Rect | undefined): CSSProperties =>
-    r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { left: 0, top: 0, width: 0, height: 0 };
   const news = p.news ?? [];
   const spareOn = visible.filter((index) => {
     const tile = byIndex.get(index);
@@ -299,13 +314,13 @@ export function Stage(p: Props) {
         {p.tiles.map((t) => {
           const slot = slotOf.get(t.index) ?? -1;
           const onScreen = slot >= 0 && slot < info.tiles;
-          const r = onScreen ? rects[slot] : rects[rects.length - 1];
+          const at = places[onScreen ? slot : places.length - 1];
           return (
-            <Tile
+            <GridTile
               key={t.index}
               {...tileProps(t, onScreen ? slot : -1)}
-              size={r ? { w: r.w, h: r.h } : null}
-              style={place(r)}
+              size={at?.size ?? null}
+              style={at?.style ?? NOWHERE}
             />
           );
         })}

@@ -1,6 +1,9 @@
+import { useMemo } from 'react';
 import type { Bridge } from '../../bridge';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { ageFrom, dayGroup, type DayGroup } from '../../lib/newsFormat';
+import { ageClock } from '../../lib/pageClock';
+import { steady } from '../../lib/steady';
 import { listLooks } from '../../lib/thumb/looks';
 import { useFeedStatuses, usePagedNews } from '../../lib/useNews';
 import type { GameView, NewsFeedPref, NewsView, Sport } from '../../types';
@@ -65,6 +68,9 @@ function matches(item: NewsView, filters: NewsFilterState): boolean {
   return true;
 }
 
+const Filters = steady(NewsFilters);
+const Feeds = steady(FeedAside);
+
 /** The News screen: counts, filters, day groups, and the feed list. */
 export function NewsPage({
   bridge,
@@ -92,17 +98,21 @@ export function NewsPage({
 
   const statuses = useFeedStatuses(bridge, feeds, newsRev);
 
-  const visible = all.filter((item) => matches(item, filters));
+  const visible = useMemo(() => all.filter((item) => matches(item, filters)), [all, filters]);
   const feedsOn = feeds.filter((feed) => feed.enabled).length;
   const filtered = filters.sport !== 'all' || filters.source !== 'all' || filters.team !== 'any';
-  const grouped = GROUPS.map((name) => ({
-    name,
-    items: visible.filter((item) => dayGroup(now, item.at) === name),
-  })).filter((group) => group.items.length > 0);
-  // One list in reading order (ez-012 §8): no card shares a look with the card above it.
-  const order = grouped.flatMap((group) => group.items);
-  const picked = listLooks(order.map((item) => item.id));
-  const looks = new Map(order.map((item, i) => [item.id, picked[i]]));
+  /** When this day began. It decides the groups and whether a game's start is today. */
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const { grouped, looks } = useMemo(() => {
+    const days = GROUPS.map((name) => ({
+      name,
+      items: visible.filter((item) => dayGroup(today, item.at) === name),
+    })).filter((group) => group.items.length > 0);
+    // One list in reading order (ez-012 §8): no card shares a look with the card above it.
+    const order = days.flatMap((group) => group.items);
+    const picked = listLooks(order.map((item) => item.id));
+    return { grouped: days, looks: new Map(order.map((item, i) => [item.id, picked[i]])) };
+  }, [visible, today]);
 
   let empty: string | null = null;
   if (feeds.length > 0 && feedsOn === 0) empty = 'All feeds are off. Turn one on in Manage feeds.';
@@ -114,6 +124,10 @@ export function NewsPage({
   const feedsOnCount = page?.counts.feedsOn ?? feedsOn;
   const mine = page?.counts.forYourTeams ?? visible.filter((item) => item.yourTeam).length;
   const failing = page?.failing ?? 0;
+  const checked = ageClock(
+    statuses.flatMap((feed) => (feed.lastOkAt != null ? [{ at: feed.lastOkAt }] : [])),
+    now,
+  );
 
   return (
     <main className="news-page" aria-labelledby="news-page-title">
@@ -158,7 +172,7 @@ export function NewsPage({
             Manage feeds
           </button>
         </header>
-        <NewsFilters value={filters} onChange={onFilters} items={all} feeds={feeds} favorites={favorites} />
+        <Filters value={filters} onChange={onFilters} items={all} feeds={feeds} favorites={favorites} />
         {page?.stale && (
           <p role="status" className="news-stale">
             Can't reach the feeds right now · showing what was saved {updated ?? 'earlier'}
@@ -194,7 +208,7 @@ export function NewsPage({
                   <li key={item.id}>
                     <NewsCard
                       item={item}
-                      now={now}
+                      now={Math.max(today, ageClock([item], now))}
                       game={games.find((g) => g.id === item.gameId)}
                       onOpen={onOpen}
                       look={looks.get(item.id)}
@@ -211,7 +225,7 @@ export function NewsPage({
           </button>
         )}
       </div>
-      <FeedAside feeds={statuses} now={now} onManage={() => onManage()} />
+      <Feeds feeds={statuses} now={checked} onManage={() => onManage()} />
     </main>
   );
 }

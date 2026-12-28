@@ -115,6 +115,9 @@ export class TauriBridge implements Bridge {
   listSources(): Promise<SourcesState> {
     return call('list_sources');
   }
+  sourceCount(): Promise<number> {
+    return call('source_count');
+  }
   readManifest(url: string): Promise<ManifestRead> {
     return call('read_manifest', { url });
   }

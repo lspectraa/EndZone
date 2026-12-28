@@ -1,6 +1,7 @@
 import type { GameView } from '../../types';
 import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
+import { cardClock } from '../../lib/pageClock';
 import { rowLooks } from '../../lib/thumb/looks';
 import type { ListScope } from '../../lib/followList';
 import type { StartAdds } from '../../lib/useAddAtStart';
@@ -75,11 +76,11 @@ export function DayLists({
                   game={game}
                   col={i}
                   look={looks[i]}
-                  now={now}
+                  now={cardClock(game, now)}
                   tile={tiles.find((t) => t.gameId === game.id)}
                   selected={selected.has(game.id)}
                   pending={pendingId === game.id}
-                  favorites={[...favorites]}
+                  favorites={favorites}
                   onPlay={onPlay}
                   onToggleSelect={onToggleSelect}
                   onGoWatch={onGoWatch}

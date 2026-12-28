@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { GameView } from '../../types';
 import { ADD_AT_START } from '../../lib/addAtStart';
 import { beforeStart } from '../../lib/beforeStart';
@@ -22,8 +23,8 @@ import {
   type OpenTile,
 } from './bits';
 
-/** A compact game line inside the rows table. */
-export function GameRow({
+/** A compact game line inside the rows table. Drawn again only when its props change, like `GameCard`. */
+export const GameRow = memo(function GameRow({
   game,
   tile,
   selected,
@@ -41,7 +42,7 @@ export function GameRow({
   tile: OpenTile | undefined;
   selected: boolean;
   pending: boolean;
-  favorites: FavoriteTeam[];
+  favorites: readonly FavoriteTeam[];
   /** The page clock, for a game before its scheduled start. */
   now?: number;
   onPlay: (game: GameView) => void;
@@ -131,4 +132,4 @@ export function GameRow({
       <MenuButton title={title} build={build} />
     </div>
   );
-}
+});

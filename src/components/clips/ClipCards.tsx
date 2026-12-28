@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { memo, useState, type KeyboardEvent } from 'react';
 import {
   CLIP_FILTER_EMPTY,
   CLIP_FILTERS,
@@ -8,6 +8,7 @@ import {
 } from '../../lib/clipFilters';
 import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
 import type { FavoriteTeam } from '../../lib/favorites';
+import { ageClock } from '../../lib/pageClock';
 import { rowLooks } from '../../lib/thumb/looks';
 import { DESK_ART } from '../../lib/thumb/sizes';
 import type { Clip, GameView } from '../../types';
@@ -15,7 +16,7 @@ import { CardRow } from '../live/CardRow';
 import { ClipArt } from './ClipArt';
 
 /** One clip card. Like a game card it is one focus stop: Enter, A or a click plays it. */
-function ClipCard({
+const ClipCard = memo(function ClipCard({
   clip,
   game,
   col,
@@ -65,7 +66,7 @@ function ClipCard({
       </div>
     </li>
   );
-}
+});
 
 /** The Clips section on the desktop Live page: a row of cards, or why there are none yet. */
 export function ClipCards({
@@ -129,7 +130,7 @@ export function ClipCards({
               game={gameOfClip(c, games)}
               col={i}
               look={looks[i]}
-              now={now}
+              now={ageClock([c], now)}
               onPlay={onPlay}
             />
           ))}
