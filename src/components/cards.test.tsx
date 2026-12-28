@@ -102,8 +102,9 @@ describe('the cards on the desktop (ez-041)', () => {
     expect(toneOf(plate('On the grid'))).toBe('primary');
     expect(isPlate(plate('Director'))).toBe(true);
     expect(toneOf(plate('Director'))).toBe('secondary');
-    expect(isPanel(rail.querySelector('.rail-streams')!)).toBe(true);
-    expect(isPanel(rail.querySelector('[aria-labelledby="dir-h"]')!)).toBe(true);
+    expect(isPanel(rail)).toBe(false);
+    expect(isPanel(rail.querySelector('.rail-streams')!)).toBe(false);
+    expect(isPanel(rail.querySelector('[aria-labelledby="dir-h"]')!)).toBe(false);
     expect(isSlab(rail.querySelector('.rail-streams ol')!)).toBe(true);
     expect(isSlab(rail.querySelector('.dl-list')!)).toBe(true);
     // The rows are divided, not cards of their own.

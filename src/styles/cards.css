@@ -1,8 +1,9 @@
 /*
  * ez-041 Hybrid CB · how the cards look over the dynamic background (ez-026), on the desktop and the
  * phone. Section headers, sub-labels and the words at the right are opaque slanted nameplates; what
- * they stand over is a frosted slab. Each section's content sits on a frosted, mostly opaque panel,
- * so a rail, a grid or a list is never read straight off the background.
+ * they stand over is a frosted slab. Each section's content sits on a frosted glass panel,
+ * so a rail, a grid or a list is never read straight off the background. The Multiview side panel
+ * is chrome: its groups stay the slabs they were, not section panels.
  *
  * Every value is a token in theme/cards.css, where the battery-saver and reduced-transparency
  * fallback is too. The long prefix is for its weight: it outranks the rules these replace whichever
@@ -216,9 +217,6 @@ html:root[data-theme][data-cards='hybrid-cb']
     .m-setbody > section,
     .m-feeds .m-feedlist,
     .m-feedwhere,
-    .rail-list,
-    .rail-streams,
-    .rail > section,
     .mu-sec:not(.mu-story),
     .set-panel,
     .m-gsheet-page
@@ -232,7 +230,7 @@ html:root[data-theme][data-cards='hybrid-cb']
   box-shadow: var(--ez-panel-shadow);
   clip-path: none;
 }
-/* Cards on a panel step up from it, so the rim, the hover and the amber favorite still read. */
+/* Cards on a panel share its transparency; a lighter tint, the rim, the hover and the favorite still read. */
 html:root[data-theme][data-cards='hybrid-cb']
   :where(
     .live-sec .gc.marquee,
@@ -248,11 +246,6 @@ html:root[data-theme][data-cards='hybrid-cb']
     .m-gsec .m-grow,
     .hl-phone .hl-row,
     .m-queue li button,
-    .rail-list .rl-b,
-    .rail-streams ol,
-    .rail .dl-list,
-    .rail .rules,
-    .rail .hl-row,
     .mu-sec .mu-body,
     .set-panel .box,
     .set-panel .src-row,
@@ -547,12 +540,6 @@ html:root[data-theme][data-cards='hybrid-cb'] .news-daysec .news-day {
 html:root[data-theme][data-cards='hybrid-cb'] .feeds-page .feed-list {
   margin: 0 0 16px;
   padding: 8px;
-}
-html:root[data-theme][data-cards='hybrid-cb'] .rail-list,
-html:root[data-theme][data-cards='hybrid-cb'] .rail-streams,
-html:root[data-theme][data-cards='hybrid-cb'] .rail > section {
-  margin: 0 0 12px;
-  padding: 10px 10px 12px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .mu-sec:not(.mu-story) {
   padding: 10px 12px 12px;

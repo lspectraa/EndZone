@@ -27,7 +27,7 @@ describe('the cards’ stylesheet', () => {
     }
   });
 
-  it('draws a section panel as a frosted, mostly opaque floor with a rim and a shadow', () => {
+  it('draws a section panel as a frosted glass floor with a rim and a shadow', () => {
     expect(PANEL_RULES[0]?.css).toMatchObject({
       background: 'var(--ez-panel-bg)',
       border: '1px solid var(--ez-panel-border)',
@@ -38,6 +38,8 @@ describe('the cards’ stylesheet', () => {
     }
     for (const section of ['.live-sec', '.m-lsec', '.news-daysec', '.m-daysec', '.hl-phone', '.set-panel'])
       expect(PANEL_RULES[0]!.selector).toContain(section);
+    for (const rail of ['.rail-list', '.rail-streams', '.rail > section'])
+      expect(PANEL_RULES[0]!.selector).not.toContain(rail);
   });
 
   it('lifts a card on a panel so its rim still reads against the floor', () => {
@@ -52,10 +54,26 @@ describe('the cards’ stylesheet', () => {
       '.hl-row',
       '.src-row',
       '.m-switch',
-      '.rules',
+      '.box',
     ])
       expect(lift!.selector).toContain(card);
     expect(lift!.selector).not.toContain('.ch-card');
+    for (const rail of ['.rail-list', '.rail-streams', '.rail .dl-list', '.rail .rules', '.rail .hl-row'])
+      expect(lift!.selector).not.toContain(rail);
+  });
+
+  it('keeps the Multiview side panel off the section-panel floor', () => {
+    for (const rule of PANEL_RULES) {
+      expect(rule.selector).not.toMatch(/\.rail(?:-list|-streams| > section)/);
+    }
+    const padded = cardRules.filter(
+      (r) =>
+        (r.selector.includes('.rail-list') ||
+          r.selector.includes('.rail-streams') ||
+          r.selector.includes('.rail > section')) &&
+        (r.css.padding || r.css.background === 'var(--ez-panel-bg)'),
+    );
+    expect(padded).toEqual([]);
   });
 
   it('keeps desktop game and clip cards on the lifted surface after later fills', () => {
