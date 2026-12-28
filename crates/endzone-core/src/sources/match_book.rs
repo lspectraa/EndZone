@@ -8,6 +8,7 @@
 use super::matching::{self, best_of, MatchRank, Slate, Title};
 use crate::fight::FightCard;
 use crate::model::{Game, GameStatus, Source, SourceKind, Team};
+use crate::tracked::Tracked;
 use std::collections::{BTreeSet, HashMap};
 
 /// What [`matching`] reads from a game to rank a title against it.
@@ -112,16 +113,20 @@ pub struct MatchBook {
     board: Vec<GameText>,
     /// One for each source, in the same order.
     rows: Vec<Row>,
+    /// The list the rows were last compared with.
+    stamp: Option<u64>,
     /// Two of the streams have the same address.
     copies: bool,
 }
 
 impl MatchBook {
-    pub fn sync(&mut self, sources: &[Source], games: &[&Game]) {
+    pub fn sync(&mut self, sources: &Tracked<Vec<Source>>, games: &[&Game]) {
         let board_same =
             self.board.len() == games.len() && self.board.iter().zip(games).all(|(b, g)| b.same(g));
-        let rows_same = self.rows.len() == sources.len()
-            && self.rows.iter().zip(sources).all(|(r, s)| r.same(s));
+        let rows_same = self.stamp == Some(sources.stamp())
+            || (self.rows.len() == sources.len()
+                && self.rows.iter().zip(sources.iter()).all(|(r, s)| r.same(s)));
+        self.stamp = Some(sources.stamp());
         if board_same && rows_same {
             return;
         }
@@ -198,7 +203,11 @@ mod tests {
     use crate::titles;
 
     fn sync(book: &mut MatchBook, sources: &[Source], games: &[Game]) {
-        book.sync(sources, &games.iter().collect::<Vec<_>>());
+        // Twice: a list with a new stamp, then the same one again.
+        let sources = Tracked::from(sources.to_vec());
+        for _ in 0..2 {
+            book.sync(&sources, &games.iter().collect::<Vec<_>>());
+        }
     }
 
     /// Every answer of the book, against a slate made for the question.

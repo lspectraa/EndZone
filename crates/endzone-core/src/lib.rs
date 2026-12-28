@@ -27,6 +27,7 @@ pub mod secret;
 pub mod session;
 pub mod sim;
 pub mod sources;
+pub mod tracked;
 pub mod update;
 
 #[cfg(test)]

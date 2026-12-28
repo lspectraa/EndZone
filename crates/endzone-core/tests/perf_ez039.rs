@@ -344,7 +344,7 @@ fn perf_matching() {
     let old = stale.run(|| {
         let games: Vec<&Game> = games.iter().collect();
         let mut book = MatchBook::default();
-        book.sync(&sources, &games);
+        book.sync(&sources.clone().into(), &games);
         book.stale_addon_ids(&sources, &games, &keep)
     });
     stale.line("stale_addon_ids");

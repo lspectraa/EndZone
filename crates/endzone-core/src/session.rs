@@ -772,7 +772,7 @@ impl Session {
                 })
                 .collect(),
             pending: vec![],
-            sources: self.sources.sources.clone(),
+            sources: self.sources.sources.to_vec(),
             tiles: self
                 .tiles
                 .iter()

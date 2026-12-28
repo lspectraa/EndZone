@@ -2157,7 +2157,7 @@ mod tests {
     fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<String>) -> Vec<String> {
         let games: Vec<&Game> = games.iter().collect();
         let mut book = crate::sources::match_book::MatchBook::default();
-        book.sync(sources, &games);
+        book.sync(&sources.to_vec().into(), &games);
         book.stale_addon_ids(sources, &games, keep)
     }
 

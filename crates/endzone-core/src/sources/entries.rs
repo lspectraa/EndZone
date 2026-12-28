@@ -419,7 +419,7 @@ struct ById<'a> {
 impl<'a> ById<'a> {
     fn new(list: &'a SourceList) -> Self {
         let mut sources = HashMap::with_capacity(list.sources.len());
-        for s in &list.sources {
+        for s in list.sources.iter() {
             sources.entry(s.id.as_str()).or_insert(s);
         }
         let mut entries = HashMap::with_capacity(list.sources.len());
@@ -728,7 +728,7 @@ impl SourceList {
             }
         }
         if let Some(g) = game {
-            for s in &self.sources {
+            for s in self.sources.iter() {
                 if !by_id.entries.contains_key(s.id.as_str()) && open(&s.id) && slate.fits(s, g) {
                     out.push(FallbackStep::Source(s.id.clone()));
                 }
@@ -1078,7 +1078,7 @@ impl SourceList {
                 kept.push(s);
             }
         }
-        self.sources = kept;
+        self.sources = kept.into();
         let mut mirrors = Vec::new();
         for (_, src) in &sources {
             if let Some(m) = self.mirrors.remove(&src.id) {

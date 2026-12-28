@@ -1,7 +1,7 @@
 //! Headlines on disk. One JSON file, at most 500 items, rebuilt from the
 //! network when it is missing or from a version this build does not know.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -147,10 +147,17 @@ impl NewsStore {
     }
 
     pub fn to_json(&self) -> String {
-        let file = File {
+        /// [`File`], borrowed.
+        #[derive(Serialize)]
+        struct Saved<'a> {
+            version: u32,
+            items: &'a [NewsItem],
+            feeds: &'a BTreeMap<String, FeedState>,
+        }
+        let file = Saved {
             version: 1,
-            items: self.items.clone(),
-            feeds: self.feeds.clone(),
+            items: &self.items,
+            feeds: &self.feeds,
         };
         serde_json::to_string(&file)
             .unwrap_or_else(|_| "{\"version\":1,\"items\":[],\"feeds\":{}}".into())
@@ -165,9 +172,14 @@ impl NewsStore {
     ) -> MergeResult {
         let mut added = 0;
         let mut updated = 0;
+        let mut place: HashMap<String, usize> = HashMap::new();
+        for (at, i) in self.items.iter().enumerate() {
+            place.entry(i.id.clone()).or_insert(at);
+        }
         for mut item in incoming {
             item.feed_id = feed_id.to_string();
-            if let Some(existing) = self.items.iter_mut().find(|i| i.id == item.id) {
+            if let Some(at) = place.get(&item.id) {
+                let existing = &mut self.items[*at];
                 let first = existing.first_seen;
                 if !item.at_from_feed {
                     // An undated story keeps the time it was first seen; "now" on every poll
@@ -182,6 +194,7 @@ impl NewsStore {
                 if item.first_seen == 0 {
                     item.first_seen = now;
                 }
+                place.insert(item.id.clone(), self.items.len());
                 self.items.push(item);
                 added += 1;
             }
@@ -270,12 +283,7 @@ impl NewsStore {
                     .as_ref()
                     .is_none_or(|t| i.teams.iter().any(|id| id == t))
             })
-            .filter(|i| {
-                !q.my_teams
-                    || i.teams
-                        .iter()
-                        .any(|t| ctx.favourite_teams.iter().any(|f| f == t))
-            })
+            .filter(|i| !q.my_teams || is_yours(i, ctx))
             .filter(|i| {
                 q.before
                     .is_none_or(|b| after_cursor(i, b, q.before_id.as_deref()))
@@ -284,14 +292,7 @@ impl NewsStore {
         rows.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
         let limit = q.limit.clamp(1, 60);
         let stories = rows.len();
-        let for_your_teams = rows
-            .iter()
-            .filter(|i| {
-                i.teams
-                    .iter()
-                    .any(|t| ctx.favourite_teams.iter().any(|f| f == t))
-            })
-            .count();
+        let for_your_teams = rows.iter().filter(|i| is_yours(i, ctx)).count();
         let items = rows.into_iter().take(limit).map(|i| view(i, ctx)).collect();
         NewsPage {
             items,
@@ -325,60 +326,26 @@ impl NewsStore {
     }
 
     pub fn top_cards(&self, n: usize, ctx: &RankCtx<'_>) -> Vec<NewsView> {
-        let ranked: Vec<(f64, &NewsItem)> = self
-            .items
-            .iter()
-            .filter(|i| i.dup_of.is_none())
-            .filter(|i| ctx.enabled.iter().any(|id| id == &i.feed_id))
-            .map(|i| {
-                let order = ctx
-                    .enabled
-                    .iter()
-                    .position(|id| id == &i.feed_id)
-                    .unwrap_or(0);
-                let your = i
-                    .teams
-                    .iter()
-                    .any(|t| ctx.favourite_teams.iter().any(|f| f == t));
-                let on = i
-                    .game_id
-                    .as_ref()
-                    .and_then(|g| ctx.on_tile.get(g))
-                    .is_some();
-                let live = i
-                    .game_id
-                    .as_ref()
-                    .is_some_and(|g| ctx.live_games.iter().any(|id| id == g));
-                let s = rank::score(
-                    ctx.now,
-                    i.at,
-                    your,
-                    on,
-                    live,
-                    order,
-                    ctx.enabled.len(),
-                    ctx.cfg,
-                );
-                (s, i)
-            })
-            .collect();
-        let mut keys: Vec<Ranked> = ranked
-            .iter()
-            .map(|(s, i)| Ranked {
-                id: i.id.clone(),
+        let feeds = ctx.enabled.len();
+        let ranked = self.items.iter().enumerate().filter_map(|(place, i)| {
+            if i.dup_of.is_some() {
+                return None;
+            }
+            let order = ctx.enabled.iter().position(|id| *id == i.feed_id)?;
+            let game = i.game_id.as_ref();
+            let on = game.is_some_and(|g| ctx.on_tile.contains_key(g));
+            let live = game.is_some_and(|g| ctx.live_games.contains(g));
+            let your = is_yours(i, ctx);
+            Some(Ranked {
+                id: &i.id,
                 at: i.at,
-                score: *s,
+                score: rank::score(ctx.now, i.at, your, on, live, order, feeds, ctx.cfg),
+                place,
             })
-            .collect();
-        rank::sort_by_score(&mut keys);
-        keys.truncate(n.min(super::SNAPSHOT_HEADLINES));
-        keys.into_iter()
-            .filter_map(|k| {
-                ranked
-                    .iter()
-                    .find(|(_, i)| i.id == k.id)
-                    .map(|(_, i)| view(i, ctx))
-            })
+        });
+        rank::top_cards(ranked.collect(), n.min(super::SNAPSHOT_HEADLINES))
+            .into_iter()
+            .map(|r| view(&self.items[r.place], ctx))
             .collect()
     }
 
@@ -400,11 +367,13 @@ impl NewsStore {
     }
 }
 
+/// A story about one of the starred teams.
+fn is_yours(item: &NewsItem, ctx: &RankCtx<'_>) -> bool {
+    item.teams.iter().any(|t| ctx.favourite_teams.contains(t))
+}
+
 fn view(item: &NewsItem, ctx: &RankCtx<'_>) -> NewsView {
-    let your_team = item
-        .teams
-        .iter()
-        .any(|t| ctx.favourite_teams.iter().any(|f| f == t));
+    let your_team = is_yours(item, ctx);
     let on_tile = item
         .game_id
         .as_ref()

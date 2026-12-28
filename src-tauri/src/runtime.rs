@@ -4633,7 +4633,7 @@ mod tests {
             engine.ingest_scoreboard(NOW, vec![game]);
         }
         r.stored.session.tiles[0].game_id = Some("g".into());
-        for src in &mut r.stored.session.sources.sources {
+        for src in r.stored.session.sources.sources.iter_mut() {
             src.match_text = "Coldwater Tech at Ironwood State".into();
         }
         let again = r.try_mirror(NOW + MIRROR_FAIL_TTL_MS + 4, 0).unwrap();
@@ -4867,7 +4867,7 @@ mod tests {
             engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
         }
         r.tick(NOW + 1);
-        for s in &mut r.stored.session.sources.sources {
+        for s in r.stored.session.sources.sources.iter_mut() {
             s.broadcast_hint = Some("Saturday game".into());
             s.match_text = "Coldwater Tech at Ironwood State".into();
             s.origin = "Add-on manifest".into();
