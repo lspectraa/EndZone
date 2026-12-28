@@ -56,8 +56,16 @@ describe('the cards on the phone (ez-041)', () => {
     const sections = [...page().querySelectorAll('.m-lsec')];
     expect(sections.length).toBeGreaterThan(3);
     for (const section of sections) expect(isPanel(section), section.id).toBe(true);
-    for (const card of page().querySelectorAll('.m-lsec .m-tv'))
+    for (const card of page().querySelectorAll('.m-lsec .m-tv')) {
       expect(isPanel(card.closest('.m-lsec')!)).toBe(true);
+      expect(getComputedStyle(card).backgroundColor || getComputedStyle(card).background).toMatch(
+        /rgba?\(\s*20,\s*26,\s*36/,
+      );
+    }
+    const rail = page().querySelector('.m-gcards.m-row');
+    expect(rail).not.toBeNull();
+    const pad = getComputedStyle(rail!).paddingLeft || getComputedStyle(rail!).paddingInlineStart;
+    expect(Number.parseFloat(pad)).toBeGreaterThan(0);
   });
 
   it('News, Manage feeds and Settings have no words on the background either', async () => {

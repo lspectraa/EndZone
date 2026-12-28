@@ -43,7 +43,57 @@ describe('the cards’ stylesheet', () => {
   it('lifts a card on a panel so its rim still reads against the floor', () => {
     const lift = cardRules.find((r) => r.css.background === 'var(--ez-card-lift)');
     expect(lift).toBeDefined();
-    for (const card of ['.gc.marquee', '.m-tv', '.ch-card', '.nc']) expect(lift!.selector).toContain(card);
+    for (const card of [
+      '.gc.marquee',
+      '.m-tv',
+      '.nc',
+      '.grow',
+      '.feed-row',
+      '.hl-row',
+      '.src-row',
+      '.m-switch',
+      '.rules',
+    ])
+      expect(lift!.selector).toContain(card);
+    expect(lift!.selector).not.toContain('.ch-card');
+  });
+
+  it('keeps desktop game and clip cards on the lifted surface after later fills', () => {
+    const fills = cardRules.filter((r) => r.selector.includes('.gc.marquee') && r.css.background);
+    expect(fills.length).toBeGreaterThan(0);
+    expect(fills.at(-1)!.css.background).toBe('var(--ez-card-lift)');
+    const afterLift = fills.slice(fills.findIndex((r) => r.css.background === 'var(--ez-card-lift)') + 1);
+    for (const rule of afterLift) expect(rule.css.background).toBe('var(--ez-card-lift)');
+  });
+
+  it('lifts a channel card through --chn-glass and leaves its studio-light layers alone', () => {
+    const glass = cardRules.find((r) => r.selector.endsWith('.ch-card') && r.css['--chn-glass']);
+    expect(glass?.css['--chn-glass']).toBe('var(--ez-card-lift)');
+    expect(glass?.css.background).toBeUndefined();
+    const painted = cardRules.filter((r) => r.selector.includes('.ch-card') && r.css.background);
+    expect(painted).toEqual([]);
+  });
+
+  it('keeps phone Settings boxes on the lifted surface', () => {
+    const box = cardRules.filter((r) => r.selector.includes('.set-screen .box') && r.css.background);
+    expect(box.length).toBeGreaterThan(0);
+    expect(box.at(-1)!.css.background).toBe('var(--ez-card-lift)');
+  });
+
+  it('keeps rail side padding so focus rings, scale and favorite glows are not clipped', () => {
+    const desk = cardRules.find((r) => r.selector.endsWith('.live-sec .home-row'));
+    expect(desk?.css['padding-inline']).toBe('14px');
+    expect(desk?.css['scroll-padding-inline']).toBe('14px');
+    const phone = cardRules.find(
+      (r) => r.selector.includes('.m-gcards.m-row') && r.css['padding-inline'] !== '0',
+    );
+    const phonePad = cardRules.find(
+      (r) => r.selector.includes('.m-gcards.m-row') && (r.css.padding || r.css['padding-inline']),
+    );
+    expect(phone ?? phonePad).toBeDefined();
+    const pad = (phone ?? phonePad)!.css;
+    expect(pad['padding-inline'] === '0' || pad.padding?.includes(' 0')).toBe(false);
+    expect(pad.padding ?? pad['padding-inline']).toMatch(/12px/);
   });
 
   it('has no colour or blur of its own, so the fallback reaches all of it', () => {

@@ -236,15 +236,14 @@ html:root[data-theme][data-cards='hybrid-cb']
 html:root[data-theme][data-cards='hybrid-cb']
   :where(
     .live-sec .gc.marquee,
-    .live-sec .ch-card,
     .live-sec .hl-row,
+    .live-sec .grow,
     .hl-grid .hl-row,
     .news-daysec .nc,
     .m-daysec .m-ncard,
     .m-daysec .m-nlead,
     .m-lsec .m-tv,
     .m-lsec .m-clipcard,
-    .m-lsec .ch-card,
     .m-gsec .m-tv,
     .m-gsec .m-grow,
     .hl-phone .hl-row,
@@ -252,11 +251,24 @@ html:root[data-theme][data-cards='hybrid-cb']
     .rail-list .rl-b,
     .rail-streams ol,
     .rail .dl-list,
+    .rail .rules,
+    .rail .hl-row,
     .mu-sec .mu-body,
     .set-panel .box,
+    .set-panel .src-row,
+    .set-panel .src-results li,
+    .set-panel .src-banner,
+    .set-panel .src-bar,
+    .set-panel .src-foot,
     .m-gsheet-page .mu-body,
     .m-setbody .m-srccard,
-    .m-setbody .m-setlist
+    .m-setbody .m-setlist,
+    .m-setbody .box,
+    .m-setbody .src-row,
+    .m-setbody :is(.ph-head, .src-add, .src-loading, .set-err),
+    .feeds-page .feed-list .feed-row,
+    .m-feedlist .feed-row,
+    .m-feedwhere .m-switch
   ) {
   background: var(--ez-card-lift);
 }
@@ -496,7 +508,7 @@ html:root[data-theme][data-cards='hybrid-cb'] :is(.m-shead, .m-gsec-h) .m-btn.gh
 }
 /* The one card whose own rule on the phone weighs more than the prefix. */
 html:root[data-theme][data-cards='hybrid-cb'] .m-app .set-screen .box {
-  background: var(--ez-card-bg);
+  background: var(--ez-card-lift);
   border-color: var(--ez-card-border);
   border-top-color: var(--ez-key);
 }
@@ -517,9 +529,9 @@ html:root[data-theme][data-cards='hybrid-cb'] .live-sec {
   padding: 14px 16px 16px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .live-sec .home-row {
-  margin-inline: -8px;
-  padding-inline: 8px;
-  scroll-padding-inline: 8px;
+  margin-inline: -14px;
+  padding-inline: 14px;
+  scroll-padding-inline: 14px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .hl-grid {
   margin-bottom: 20px;
@@ -574,7 +586,6 @@ html:root[data-theme][data-cards='hybrid-cb'] .m-games > .m-gsec .m-gsec-h {
 html:root[data-theme][data-cards='hybrid-cb']
   :is(.m-lsec, .m-gsec, .m-daysec, .m-queue)
   :is(
-    .m-gcards.m-row,
     .m-cardgrid,
     .m-chlist,
     .m-clipgrid,
@@ -584,10 +595,16 @@ html:root[data-theme][data-cards='hybrid-cb']
     .m-chips,
     .m-lnote,
     .m-empty,
-    ul
+    ul:not(.m-gcards)
   ) {
   margin-inline: 0;
   padding-inline: 0;
+}
+/* The sideways rail keeps room for the focus ring, the hover scale and a favorite’s glow. */
+html:root[data-theme][data-cards='hybrid-cb'] :is(.m-lsec, .m-gsec) .m-gcards.m-row {
+  margin-inline: -12px;
+  padding: 8px 12px 10px;
+  scroll-padding-inline: 12px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .hl-phone .hl-h,
 html:root[data-theme][data-cards='hybrid-cb'] .hl-phone .hl-list {
@@ -676,7 +693,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .hero-card > .stx {
   border-top-color: var(--ez-card-border-inner);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .gc.marquee {
-  background: var(--ez-card-bg);
+  background: var(--ez-card-lift);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .gc.marquee.is-picked {
   border-color: var(--amber);
@@ -684,7 +701,8 @@ html:root[data-theme][data-cards='hybrid-cb'] .gc.marquee.is-picked {
 html:root[data-theme][data-cards='hybrid-cb'] .gc.marquee .mq-info {
   padding: 8px 10px 6px;
 }
-/* A channel's studio light is over the slab, where it was over a monitor in an opaque bezel. */
+/* A channel's studio light is over the lifted glass, where it was over a monitor in an opaque bezel.
+   Do not set `background` here: the vignette, scanlines, sheen and glow live on that property. */
 html:root[data-theme][data-cards='hybrid-cb'] .ch-card {
   --chn-glass: var(--ez-card-lift);
   --chn-edge: var(--ez-card-border);
@@ -693,6 +711,11 @@ html:root[data-theme][data-cards='hybrid-cb'] .ch-card {
   backdrop-filter: var(--ez-card-blur);
   border-top: 2px solid var(--ez-key);
   border-radius: 4px;
+}
+/* These later fills outrank the :where() lift, so they name the lifted surface themselves. */
+html:root[data-theme][data-cards='hybrid-cb'] .live-sec .gc.marquee,
+html:root[data-theme][data-cards='hybrid-cb'] .m-app .set-screen .box {
+  background: var(--ez-card-lift);
 }
 
 /* ---------- the side panel ---------- */

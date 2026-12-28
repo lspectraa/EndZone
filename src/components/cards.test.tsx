@@ -7,6 +7,16 @@ import { bareText, cardsOn, isPanel, isPlate, isSlab, newsPage, plates, toneOf }
 import { playedDetail } from '../test/details';
 import { mockBridge, snapshot } from '../test/fixtures';
 import { stubObserver } from '../test/observer';
+import type { LinearChannel } from '../types';
+
+const ADDON = 'https://addon.example.org/manifest.json';
+const HARBOR: LinearChannel = {
+  id: 'hn',
+  type: 'tv',
+  name: 'Harbor Network',
+  description: '',
+  manifestUrl: ADDON,
+};
 
 // The nameplates and slabs on the desktop (ez-041): the app's own pages, the real sheet's selectors.
 
@@ -15,10 +25,18 @@ async function open(screenName: 'Live' | 'News' | 'Multiview', settings = DEFAUL
   const bridge = mockBridge(snapshot(), settings);
   bridge.gameDetail = vi.fn(async () => playedDetail());
   bridge.getNews = vi.fn(async () => newsPage());
+  if (screenName === 'Live') {
+    vi.mocked(bridge.getSettings).mockResolvedValue({
+      ...settings,
+      savedAddons: [{ name: 'Example', url: ADDON }],
+    });
+    vi.mocked(bridge.listLinearChannels).mockResolvedValue([HARBOR]);
+  }
   const view = render(<App bridge={bridge} />);
   await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
   const nav = within(screen.getByRole('navigation', { name: 'Screens' }));
   await user.click(nav.getByRole('button', { name: new RegExp(`^${screenName}`) }));
+  if (screenName === 'Live') await screen.findByRole('button', { name: 'Watch Harbor Network' });
   return { user, view };
 }
 
@@ -53,8 +71,23 @@ describe('the cards on the desktop (ez-041)', () => {
       for (const rail of section.querySelectorAll('.home-row, .ch-grid, .hl-list, .glist'))
         expect(rail.closest('.live-sec')).toBe(section);
     }
-    for (const card of main.querySelectorAll('.gc.marquee'))
+    for (const card of main.querySelectorAll('.gc.marquee')) {
       expect(isPanel(card.closest('.live-sec')!)).toBe(true);
+      expect(getComputedStyle(card).backgroundColor || getComputedStyle(card).background).toMatch(
+        /rgba?\(\s*20,\s*26,\s*36/,
+      );
+    }
+    const rail = main.querySelector('.live-sec .home-row');
+    expect(rail).not.toBeNull();
+    const pad = getComputedStyle(rail!).paddingLeft || getComputedStyle(rail!).paddingInlineStart;
+    expect(Number.parseFloat(pad)).toBeGreaterThanOrEqual(14);
+    const channels = main.querySelectorAll('.ch-card');
+    expect(channels.length).toBeGreaterThan(0);
+    for (const card of channels) {
+      expect(getComputedStyle(card).getPropertyValue('--chn-glass').trim()).toMatch(
+        /rgba?\(\s*20,\s*26,\s*36/,
+      );
+    }
     for (let el: Element | null = main; el; el = el.parentElement) {
       expect(isSlab(el)).toBe(false);
       expect(isPanel(el)).toBe(false);

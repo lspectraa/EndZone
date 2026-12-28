@@ -106,16 +106,21 @@ export const newsPage = (now = Date.now()): NewsPage => ({
   stale: false,
 });
 
+const lookCss = readFileSync(join(here, '../styles/cards.css'), 'utf8');
+
 /** Turns the cards on for a test, with their tokens in the page. Returns what takes them off again. */
 export function cardsOn(): () => void {
   const root = document.documentElement;
-  const sheet = document.createElement('style');
-  sheet.textContent = themeCss;
-  document.head.append(sheet);
+  const tokens = document.createElement('style');
+  tokens.textContent = themeCss;
+  const look = document.createElement('style');
+  look.textContent = lookCss;
+  document.head.append(tokens, look);
   root.dataset.theme = 'floodlight';
   applyCards();
   return () => {
-    sheet.remove();
+    tokens.remove();
+    look.remove();
     delete root.dataset.theme;
     delete root.dataset.cards;
   };
