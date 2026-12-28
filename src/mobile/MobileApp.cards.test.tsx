@@ -150,8 +150,9 @@ describe('the cards in battery saver', () => {
     };
     const { view } = await open(media);
     expect(root).not.toHaveAttribute('data-battery-saver');
-    expect([slab(), blur()]).toEqual(['rgba(11, 15, 22, 0.74)', 'blur(14px) saturate(125%)']);
-    expect(getComputedStyle(root).getPropertyValue('--ez-panel-bg').trim()).toBe('rgba(9, 12, 18, 0.87)');
+    expect([slab(), blur()]).toEqual(['rgba(11, 15, 22, 0.68)', 'blur(14px) saturate(125%)']);
+    expect(getComputedStyle(root).getPropertyValue('--ez-panel-bg').trim()).toBe('rgba(9, 12, 18, 0.68)');
+    expect(getComputedStyle(root).getPropertyValue('--ez-card-lift').trim()).toBe('rgba(20, 26, 36, 0.68)');
     expect(getComputedStyle(root).getPropertyValue('--ez-panel-blur').trim()).toBe(
       'blur(18px) saturate(130%)',
     );

@@ -11,8 +11,8 @@
   --ez-plate-clip: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   --ez-plate-clip-action: polygon(6px 0, 100% 0, 100% 100%, 0 100%);
 
-  --ez-card-bg: rgba(11, 15, 22, 0.74);
-  --ez-card-well: rgba(17, 22, 31, 0.72);
+  --ez-card-bg: rgba(11, 15, 22, 0.68);
+  --ez-card-well: rgba(17, 22, 31, 0.68);
   --ez-card-border: rgba(255, 255, 255, 0.23);
   --ez-card-border-inner: rgba(255, 255, 255, 0.12);
   --ez-card-key-primary: #ffb547;
@@ -20,13 +20,13 @@
   --ez-card-shadow: 0 8px 24px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.15);
   --ez-card-blur: blur(14px) saturate(125%);
 
-  /* Section panels: frosted, mostly opaque floors for rails, grids and lists. */
-  --ez-panel-bg: rgba(9, 12, 18, 0.87);
+  /* Section panels: frosted glass floors for rails, grids and lists. Same alpha as the cards. */
+  --ez-panel-bg: rgba(9, 12, 18, 0.68);
   --ez-panel-border: rgba(255, 255, 255, 0.2);
   --ez-panel-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   --ez-panel-blur: blur(18px) saturate(130%);
-  /* A card on a panel: a lighter, more opaque step so its rim and hover still read. */
-  --ez-card-lift: rgba(20, 26, 36, 0.94);
+  /* A card on a panel: same transparency, a lighter tint, so the rim and hover still read. */
+  --ez-card-lift: rgba(20, 26, 36, 0.68);
 
   /* ez-053 (locked): a starred team's card, mark and pill, and a championship game's gold tag. The
      gold and amber inside the art are in lib/thumb/foil.ts. */

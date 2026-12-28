@@ -409,9 +409,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (core `Prefs::dynamic_background`, on by default) turns it off, and then nothing of it is rendered.
 - **Cards over the background (ez-041, Hybrid CB).** Nothing is read straight off the dynamic background.
   A section's name and the words at its right are opaque slanted nameplates. Each section's content
-  (game rails, grids, lists, empty states) sits on a frosted, mostly opaque panel (`--ez-panel-bg`,
-  about 87%), and the cards on that panel use a lighter lift so their rim still reads. The locked
-  values are the `--ez-*` tokens in `src/theme/cards.css`; `src/styles/cards.css` draws with them, for
+  (game rails, grids, lists, empty states) sits on a frosted glass panel (`--ez-panel-bg`,
+  about 68%), and the cards on that panel use the same transparency with a lighter tint
+  (`--ez-card-lift`) so their rim still reads. The Multiview side panel is chrome: its groups sit
+  on the drawer, with no frosted card around them. The locked values are the `--ez-*` tokens in `src/theme/cards.css`;
+  `src/styles/cards.css` draws with them, for
   both UIs. `applyCards` (`src/lib/cards.ts`) puts `data-cards="hybrid-cb"` on
   `<html>`, and only there: `.app` and `.m-app` have `data-theme` too, and the tokens set again on them
   would undo the fallback. It is not a choice in Settings. A section is slate unless its markup says
