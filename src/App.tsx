@@ -268,9 +268,7 @@ export function App({ bridge }: { bridge: Bridge }) {
   }, []);
   const frozen = useMemo(
     () =>
-      bridge.kind === 'browser' &&
-      typeof location !== 'undefined' &&
-      previewParams(location.search).freeze,
+      bridge.kind === 'browser' && typeof location !== 'undefined' && previewParams(location.search).freeze,
     [bridge],
   );
   const {
