@@ -10,11 +10,13 @@ pub mod check;
 pub mod detect;
 pub mod entries;
 pub mod lineup;
+pub mod match_book;
 pub mod matching;
 pub mod mpv;
 pub mod url;
 
 use crate::model::{Source, SourceKind};
+use crate::tracked::Tracked;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -90,7 +92,8 @@ pub fn clean_label(s: &str, max: usize) -> String {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceList {
-    pub sources: Vec<Source>,
+    /// With a stamp, so [`match_book::MatchBook`] can tell the list it has read (ez-039).
+    pub sources: Tracked<Vec<Source>>,
     #[serde(default)]
     next_id: u32,
     /// Other addresses from the same add-on channel, in the order to try them.
@@ -254,7 +257,7 @@ impl SourceList {
             SourceKind::VideoEmbed { video_id } => addon::video_id_ok(video_id),
             SourceKind::Demo => true,
         });
-        for s in &mut self.sources {
+        for s in self.sources.iter_mut() {
             s.label = clean_label(&s.label, MAX_LABEL + 32);
             if let SourceKind::StreamUrl { headers, .. } = &mut s.kind {
                 *headers = clean_headers(headers);

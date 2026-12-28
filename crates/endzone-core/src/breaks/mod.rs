@@ -13,6 +13,7 @@
 //!    (halftime ~18:00) and reads "Back any moment" instead of going negative.
 //! 5. Manual "It's back" (B) and "Not a break" (N) overrides are logged as labelled examples.
 
+mod ink;
 pub mod picture;
 pub mod scorebug;
 mod text;

@@ -772,7 +772,7 @@ impl Session {
                 })
                 .collect(),
             pending: vec![],
-            sources: self.sources.sources.clone(),
+            sources: self.sources.sources.to_vec(),
             tiles: self
                 .tiles
                 .iter()
@@ -1086,6 +1086,19 @@ impl Session {
 /// Auto-map tiles to games: manual picks stay, sources match by broadcast hint, and tiles
 /// without a match fill with the remaining games (live first, then upcoming).
 pub fn auto_map(tiles: &mut [Tile], sources: &[Source], games: &[Game]) {
+    let slate = sources::matching::Slate::new(games);
+    auto_map_with(tiles, sources, slate.games(), &|s, keep| {
+        slate.best(s, keep)
+    });
+}
+
+/// [`auto_map`], asking `find` which game a stream names.
+pub fn auto_map_with(
+    tiles: &mut [Tile],
+    sources: &[Source],
+    games: &[&Game],
+    find: sources::matching::FindGame,
+) {
     for t in tiles.iter_mut() {
         if t.source_id.is_some() {
             continue;
@@ -1112,10 +1125,11 @@ pub fn auto_map(tiles: &mut [Tile], sources: &[Source], games: &[Game]) {
             t.matched_by = None;
         }
     }
-    sources::matching::assign_games(tiles, sources, games, &manual);
+    sources::matching::assign_games(tiles, sources, &manual, find);
     let mut taken: Vec<GameId> = tiles.iter().filter_map(|t| t.game_id.clone()).collect();
     let mut pool: Vec<&Game> = games
         .iter()
+        .copied()
         .filter(|g| g.status != GameStatus::Final)
         .collect();
     pool.sort_by_key(|g| (!g.status.is_live(), g.id.clone()));
@@ -3185,7 +3199,7 @@ mod tests {
     fn leader(e: &mut Engine, now: Millis) -> Option<String> {
         let snap = e.tick(now);
         let first = snap.games.into_iter().find(|g| g.top_rank == Some(1))?;
-        Some(first.id)
+        Some(first.id.clone())
     }
 
     #[test]

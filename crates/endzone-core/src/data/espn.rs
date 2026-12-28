@@ -32,6 +32,7 @@
 //! They have a parser of their own ([`mma`]) and no summary.
 
 mod mma;
+mod stats;
 
 use super::parse::{
     classify_play_type, derive_abbr, finalize_plays, parse_clock, parse_iso8601_ms,
@@ -46,6 +47,7 @@ use crate::model::{
     Side, Situation, SoccerState, Sport, Team, TeamStat, WinProb, WinProbPoint,
 };
 use serde::Deserialize;
+use serde_json::value::RawValue;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const DEFAULT_BASE_URL: &str =
@@ -1007,6 +1009,15 @@ fn team_stats(sport: Sport, home: &Competitor, away: &Competitor) -> Vec<TeamSta
         .collect()
 }
 
+/// Whether a stat row uses the feed's `name`. The name comes back as the row has it.
+fn shown_stat(name: &str) -> Option<&'static str> {
+    BASKETBALL_STATS
+        .iter()
+        .chain(SOCCER_STATS)
+        .flat_map(|(first, second, _)| std::iter::once(*first).chain(*second))
+        .find(|shown| *shown == name)
+}
+
 /// Soccer cards from the competition's details, `[away, home]` each.
 fn soccer_cards(comp: &Competition, home_id: &str, away_id: &str) -> ([u8; 2], [u8; 2]) {
     let mut yellow = [0u8; 2];
@@ -1072,20 +1083,26 @@ fn inning_half(kind: &StatusType) -> InningHalf {
 
 /// Parse a list and drop elements that don't match. One bad game or play is skipped.
 /// `null` is an empty list: a board with `"events": null` is no games, not an unreadable body.
+///
+/// Each element is read from its own piece of the body, so the fields nobody asks for are never
+/// built (ez-039). Only for bodies that are read from a string.
 fn skip_bad<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned,
 {
-    let v = serde_json::Value::deserialize(d)?;
-    let raw = match v {
-        serde_json::Value::Null => return Ok(Vec::new()),
-        serde_json::Value::Array(raw) => raw,
-        _ => return Err(serde::de::Error::custom("expected a list")),
-    };
+    let raw = Option::<Vec<&'de RawValue>>::deserialize(d)?;
     Ok(raw
+        .unwrap_or_default()
         .into_iter()
-        .filter_map(|v| serde_json::from_value(v).ok())
+        .filter_map(|v| {
+            serde_json::from_str(v.get()).ok().or_else(|| {
+                // A field that is there twice is an error above. In a JSON value the last one
+                // counts, so a rejected element is tried again as the value it comes to.
+                let value: serde_json::Value = serde_json::from_str(v.get()).ok()?;
+                serde_json::from_str(&value.to_string()).ok()
+            })
+        })
         .collect())
 }
 
@@ -1168,20 +1185,17 @@ struct Competitor {
     hits: Option<u16>,
     #[serde(default, deserialize_with = "lenient_u16")]
     errors: Option<u16>,
-    /// Team stats (college basketball, soccer). A bad entry is skipped.
-    #[serde(default, deserialize_with = "skip_bad")]
+    /// Team stats (college basketball, soccer): the ones that are shown. A bad entry is skipped.
+    #[serde(default, deserialize_with = "stats::shown")]
     statistics: Vec<EspnStat>,
     /// Season record: overall, at home, away.
     #[serde(default)]
     records: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 struct EspnStat {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
+    name: &'static str,
     display_value: String,
 }
 
@@ -2401,6 +2415,22 @@ mod tests {
             .parse_scoreboard(r#"{"events":null,"leagues":null}"#)
             .expect("null lists are no games");
         assert!(games.is_empty());
+    }
+
+    #[test]
+    fn a_field_that_is_there_twice_counts_as_the_last_one() {
+        let adapter = EspnAdapter::new(true);
+        let read = |body: &str| adapter.parse_scoreboard(body).unwrap();
+        let plain = read(SCOREBOARD);
+        let twice = SCOREBOARD
+            .replace(
+                "\"competitions\":",
+                "\"competitions\": [], \"competitions\":",
+            )
+            .replace("\"homeAway\":", "\"homeAway\": \"x\", \"homeAway\":");
+        assert_ne!(twice, SCOREBOARD);
+        assert!(!plain.is_empty());
+        assert_eq!(read(&twice), plain);
     }
 
     #[test]

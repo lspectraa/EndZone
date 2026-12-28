@@ -21,6 +21,8 @@ use endzone_core::sources::addon::{self, AcceptedStream, StreamTriage};
 use endzone_core::sources::entries::FallbackStep;
 #[cfg(test)]
 use endzone_core::sources::lineup::Channel;
+use endzone_core::sources::match_book::MatchBook;
+use endzone_core::sources::matching::FindGame;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
@@ -168,7 +170,7 @@ pub struct Runtime {
     store: Store,
     pub stored: Stored,
     mode: Mode,
-    last: Option<UiSnapshot>,
+    last: Option<Arc<UiSnapshot>>,
     /// Ticks run so far, so the shell can tell whether a command ticked (ez-006 PERF-4).
     ticks: u64,
     /// The last tick changed something the viewer acts on ([`UiSnapshot::decisions_differ`]).
@@ -178,7 +180,7 @@ pub struct Runtime {
     /// Not written to the settings file.
     stream_cache: BTreeMap<(String, String, String), (Millis, StreamTriage)>,
     /// Channel cards from the last catalog read, for this set of manifest URLs.
-    channel_list: Option<(Vec<String>, Vec<CachedChannel>)>,
+    channel_list: Option<(Vec<String>, Arc<[CachedChannel]>)>,
     /// Clip sources: when each is read, and the clips it gave. Kept across a rebuild.
     clip_book: ClipBook,
     last_error_toast: Millis,
@@ -205,6 +207,8 @@ pub struct Runtime {
     logos: Option<Arc<LogoCache>>,
     /// News and clip pictures. `None` until a cache is attached, so cards have no image.
     news_images: Option<Arc<NewsImageCache>>,
+    /// Which games every saved stream names, kept between passes over the board.
+    matches: MatchBook,
     news_store: NewsStore,
     news_path: std::path::PathBuf,
     news_in_flight: BTreeSet<String>,
@@ -312,9 +316,11 @@ impl Runtime {
         let mut rt = Self {
             store,
             stored,
-            mode: Mode::Demo {
-                driver: Box::new(DemoDriver::new(DEMO_SEED, Default::default())),
-                started: Instant::now(),
+            // Only until `rebuild` below. Not a demo: that plays three hours of games to get to its
+            // start, which was nearly all of the app's startup (ez-039).
+            mode: Mode::Live {
+                engine: Box::new(Engine::new(EngineMode::Live, Default::default())),
+                poller: None,
             },
             last: None,
             ticks: 0,
@@ -331,6 +337,7 @@ impl Runtime {
             tried_urls: BTreeMap::new(),
             logos: None,
             news_images: None,
+            matches: MatchBook::default(),
             news_store,
             news_path,
             news_in_flight: BTreeSet::new(),
@@ -436,9 +443,11 @@ impl Runtime {
                     t.delay_locked = e.delay_locked;
                 }
             }
-            let games: Vec<_> = engine.slate.games().cloned().collect();
-            let sources = self.stored.session.sources.sources.clone();
-            session::auto_map(&mut tiles, &sources, &games);
+            let games: Vec<_> = engine.slate.games().collect();
+            let (sources, book) = (&self.stored.session.sources.sources, &mut self.matches);
+            book.sync(sources, &games);
+            let find: FindGame = &|s, keep| book.best(s, &games, keep);
+            session::auto_map_with(&mut tiles, sources, &games, find);
             let tile_sources = self.stored.session.tile_sources();
             let previous: Vec<(u8, Option<String>)> = engine
                 .tiles
@@ -475,15 +484,15 @@ impl Runtime {
             self.refresh_tiles();
             return;
         }
-        let games = match &self.mode {
-            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
-            Mode::Demo { .. } => return,
-        };
         let Mode::Live { engine, .. } = &mut self.mode else {
             return;
         };
+        let games: Vec<_> = engine.slate.games().collect();
         let mut tiles = engine.tiles.clone();
-        session::auto_map(&mut tiles, &self.stored.session.sources.sources, &games);
+        let (sources, book) = (&self.stored.session.sources.sources, &mut self.matches);
+        book.sync(sources, &games);
+        let find: FindGame = &|s, keep| book.best(s, &games, keep);
+        session::auto_map_with(&mut tiles, sources, &games, find);
         if tiles != engine.tiles {
             let sources = self.stored.session.tile_sources();
             engine.set_tiles(tiles, sources);
@@ -493,13 +502,12 @@ impl Runtime {
     /// Drop duplicate streams, take period breaks off the grid, and put a stream back
     /// when the picture's clock says play has resumed.
     fn reconcile_board(&mut self, now: Millis) -> bool {
-        if self.is_demo() {
-            return false;
-        }
-        let games = match &self.mode {
-            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
+        let games: Vec<_> = match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().collect(),
             Mode::Demo { .. } => return false,
         };
+        let sources = &self.stored.session.sources.sources;
+        self.matches.sync(sources, &games);
         let mut changed = false;
         let keep: BTreeSet<String> = self
             .stored
@@ -508,21 +516,10 @@ impl Runtime {
             .iter()
             .filter_map(|t| t.source_id.clone())
             .collect();
-        let dupes = endzone_core::sources::matching::duplicate_source_ids(
-            &self.stored.session.sources.sources,
-            &keep,
-        );
-        for id in dupes {
-            self.watched.remove(&id);
-            self.stored.session.watched.remove(&id);
-            changed |= self.stored.session.remove_source(&id);
-        }
-        let stale = endzone_core::sources::matching::stale_addon_ids(
-            &self.stored.session.sources.sources,
-            &games,
-            &keep,
-        );
-        for id in stale {
+        // Whether a stream is stale does not depend on the others, so both lists come off together.
+        let dupes = self.matches.duplicate_source_ids(sources, &keep);
+        let stale = self.matches.stale_addon_ids(sources, &games, &keep);
+        for id in dupes.into_iter().chain(stale) {
             self.watched.remove(&id);
             self.stored.session.watched.remove(&id);
             changed |= self.stored.session.remove_source(&id);
@@ -530,7 +527,7 @@ impl Runtime {
         changed |= self.drop_unopened_finals();
         changed |= self.keep_one_copy();
         changed |= self.park_period_breaks(now);
-        changed |= self.place_idle_sources(&games, now);
+        changed |= self.place_idle_sources(now);
         if changed {
             let _ = self.store.save(&self.stored);
         }
@@ -654,15 +651,18 @@ impl Runtime {
     /// A second tile for a game already on the grid steps aside. The source stays saved
     /// so it can be tried if the one on screen fails.
     fn keep_one_copy(&mut self) -> bool {
-        let games = match &self.mode {
-            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
+        let games: Vec<_> = match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().collect(),
             Mode::Demo { .. } => return false,
         };
+        let sources = &self.stored.session.sources.sources;
+        self.matches.sync(sources, &games);
         let extra = endzone_core::sources::matching::extra_tiles_for_same_game(
             &self.stored.session.tiles,
-            &self.stored.session.sources.sources,
+            sources,
             &games,
             &self.watched,
+            &|s, keep| self.matches.best(s, &games, keep),
         );
         let mut changed = false;
         for index in extra {
@@ -734,65 +734,63 @@ impl Runtime {
 
     /// Saved sources open on a free tile when the stream's clock says the game is in progress.
     /// One source per game.
-    fn place_idle_sources(&mut self, games: &[endzone_core::model::Game], now: Millis) -> bool {
-        let playing: Vec<_> = games
-            .iter()
-            .filter(|g| self.on_the_stream(g, now) == endzone_core::model::GameStatus::InProgress)
-            .cloned()
-            .collect();
-        if playing.is_empty() {
+    fn place_idle_sources(&mut self, now: Millis) -> bool {
+        let session = &self.stored.session;
+        let full = session.tiles.len() >= endzone_core::sources::MAX_TILES
+            && session.tiles.iter().all(|t| t.source_id.is_some());
+        if full {
             return false;
         }
-        let assigned: std::collections::BTreeSet<String> = self
-            .stored
-            .session
+        let Mode::Live { engine, .. } = &self.mode else {
+            return false;
+        };
+        let games: Vec<_> = engine.slate.games().collect();
+        let on = |g: &&endzone_core::model::Game| {
+            self.on_the_stream(g, now) == endzone_core::model::GameStatus::InProgress
+        };
+        let playing: Vec<bool> = games.iter().map(on).collect();
+        if !playing.contains(&true) {
+            return false;
+        }
+        let list = &session.sources;
+        self.matches.sync(&list.sources, &games);
+        let best = |at: usize, s| self.matches.best_at(at, s, &games, |i, _| playing[i]);
+        let assigned: BTreeSet<&str> = session
             .tiles
             .iter()
-            .filter_map(|t| t.source_id.clone())
+            .filter_map(|t| t.source_id.as_deref())
             .collect();
-        let mut taken: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for t in &self.stored.session.tiles {
-            let Some(id) = t.source_id.as_deref() else {
+        // The game each stream would open for, and the games that already have one on a tile.
+        let mut idle: HashMap<&str, &str> = HashMap::new();
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        for (at, s) in list.sources.iter().enumerate() {
+            let on_tile = assigned.contains(s.id.as_str());
+            if !on_tile && s.origin == "Add-on manifest" {
                 continue;
-            };
-            let Some(src) = self
-                .stored
-                .session
-                .sources
-                .sources
-                .iter()
-                .find(|s| s.id == id)
-            else {
-                continue;
-            };
-            if let Some(g) =
-                endzone_core::sources::matching::best_matched(src, playing.iter(), games)
-            {
-                taken.insert(g.id.clone());
+            }
+            match best(at, s) {
+                Some(g) if on_tile => _ = taken.insert(g.id.clone()),
+                Some(g) => _ = idle.insert(&s.id, &g.id),
+                None => {}
             }
         }
         // Pinned streams first, then the user's ranking. Paused sources and hidden channels
         // never open by themselves.
-        let list = &self.stored.session.sources;
-        let mut picks: Vec<(String, String)> = playing
-            .iter()
-            .filter_map(|g| {
+        let on_now = games.iter().zip(&playing).filter(|(_, on)| **on);
+        let mut picks: Vec<(String, String)> = on_now
+            .filter_map(|(g, _)| {
                 let pin = list.pin_for(&g.id)?;
                 (list.usable(pin) && !assigned.contains(pin))
                     .then(|| (pin.to_string(), g.id.clone()))
             })
             .collect();
-        picks.extend(
-            list.ranked_usable()
-                .into_iter()
-                .filter(|s| s.origin != "Add-on manifest")
-                .filter(|s| !assigned.contains(&s.id))
-                .filter_map(|s| {
-                    let g =
-                        endzone_core::sources::matching::best_matched(s, playing.iter(), games)?;
-                    Some((s.id.clone(), g.id.clone()))
-                }),
-        );
+        idle.retain(|_, game| !taken.contains(*game));
+        if !idle.is_empty() {
+            let ranked = list.ranked_usable().into_iter();
+            picks.extend(
+                ranked.filter_map(|s| Some((s.id.clone(), idle.get(s.id.as_str())?.to_string()))),
+            );
+        }
         let mut placed = false;
         for (id, game_id) in picks {
             if !taken.insert(game_id.clone()) {
@@ -1162,18 +1160,14 @@ impl Runtime {
             }
         }
         // Best match wins; between equal matches, the higher-ranked source.
+        let slate = endzone_core::sources::matching::Slate::new(games);
         list.ranked_usable()
             .into_iter()
             .enumerate()
             .filter(|(_, s)| !busy.contains(s.id.as_str()))
-            .filter(|(_, s)| endzone_core::sources::matching::fits_game(s, game, games))
-            .max_by_key(|(i, s)| {
-                (
-                    endzone_core::sources::matching::match_rank(s, game, games),
-                    std::cmp::Reverse(*i),
-                )
-            })
-            .map(|(_, s)| s.id.clone())
+            .filter_map(|(i, s)| Some((slate.fit_rank(s, game)?, std::cmp::Reverse(i), s)))
+            .max_by_key(|(rank, i, _)| (*rank, *i))
+            .map(|(_, _, s)| s.id.clone())
     }
 
     /// Put a saved source on a free tile. A source already on a tile stays there.
@@ -1412,7 +1406,7 @@ impl Runtime {
         changed
     }
 
-    pub fn tick(&mut self, now: Millis) -> UiSnapshot {
+    pub fn tick(&mut self, now: Millis) -> Arc<UiSnapshot> {
         if self.reconcile_board(now) {
             self.refresh_tiles();
         }
@@ -1477,7 +1471,8 @@ impl Runtime {
             .last
             .as_ref()
             .is_none_or(|old| old.decisions_differ(&snap));
-        self.last = Some(snap.clone());
+        let snap = Arc::new(snap);
+        self.last = Some(Arc::clone(&snap));
         snap
     }
 
@@ -1502,9 +1497,9 @@ impl Runtime {
         self.logos.clone()
     }
 
-    pub fn snapshot(&mut self, now: Millis) -> UiSnapshot {
+    pub fn snapshot(&mut self, now: Millis) -> Arc<UiSnapshot> {
         match &self.last {
-            Some(s) => s.clone(),
+            Some(s) => Arc::clone(s),
             None => self.tick(now),
         }
     }
@@ -1666,6 +1661,11 @@ impl Runtime {
 
     // ---- sources ----
 
+    /// The length of `sources().sources`.
+    pub fn source_count(&self) -> usize {
+        self.stored.session.sources.sources.len()
+    }
+
     pub fn sources(&self) -> session::SourcesState {
         let mut state = self.stored.session.state();
         state.pending = self
@@ -1783,12 +1783,12 @@ impl Runtime {
     }
 
     /// The channel cards already read for these manifests, in list order.
-    pub fn cached_channels(&self, urls: &[String]) -> Option<Vec<CachedChannel>> {
+    pub fn cached_channels(&self, urls: &[String]) -> Option<Arc<[CachedChannel]>> {
         let (cached_urls, channels) = self.channel_list.as_ref()?;
         (cached_urls == urls).then(|| channels.clone())
     }
 
-    pub fn store_channels(&mut self, urls: Vec<String>, channels: Vec<CachedChannel>) {
+    pub fn store_channels(&mut self, urls: Vec<String>, channels: Arc<[CachedChannel]>) {
         self.channel_list = Some((urls, channels));
     }
 
@@ -2126,6 +2126,7 @@ impl Runtime {
         let hint = source.broadcast_hint.clone().filter(|h| !h.is_empty())?;
         let kind = source.kind.clone();
         let game = game_id.and_then(|id| games.iter().find(|g| g.id == id));
+        let slate = endzone_core::sources::matching::Slate::new(games);
         self.stored
             .session
             .sources
@@ -2138,7 +2139,7 @@ impl Runtime {
                     && s.broadcast_hint.as_deref() == Some(hint.as_str())
                     && s.kind != kind
                     && game.is_some_and(|g| {
-                        endzone_core::sources::matching::fits_game(s, g, games)
+                        slate.fits(s, g)
                             || self.stored.session.tiles.iter().any(|t| {
                                 t.source_id.as_deref() == Some(s.id.as_str())
                                     && t.game_id.as_deref() == Some(g.id.as_str())
@@ -3229,6 +3230,9 @@ fn feed_reason(host: &str, state: &FeedState) -> Option<String> {
 }
 
 #[cfg(test)]
+mod perf_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use endzone_core::model::{
@@ -3283,7 +3287,7 @@ mod tests {
         espn_on(&mut r);
         let old = r.due_jobs(NOW)[0].clone();
         r.rebuild(NOW + 1);
-        let before = r.tick(NOW + 2).data_status.map(|s| s.kind);
+        let before = r.tick(NOW + 2).data_status.as_ref().map(|s| s.kind);
         r.ingest(
             NOW + 3,
             &old,
@@ -3292,7 +3296,8 @@ mod tests {
                 why: "down".into(),
             }),
         );
-        assert_eq!(r.tick(NOW + 4).data_status.map(|s| s.kind), before);
+        let after = r.tick(NOW + 4).data_status.as_ref().map(|s| s.kind);
+        assert_eq!(after, before);
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -3667,7 +3672,7 @@ mod tests {
     }
 
     /// Ticks until `done`, since downloads run on their own threads.
-    fn tick_until(r: &mut Runtime, done: impl Fn(&UiSnapshot) -> bool) -> UiSnapshot {
+    fn tick_until(r: &mut Runtime, done: impl Fn(&UiSnapshot) -> bool) -> Arc<UiSnapshot> {
         for _ in 0..1_000 {
             let snap = r.tick(NOW + 2_000);
             if done(&snap) {
@@ -4637,7 +4642,7 @@ mod tests {
             engine.ingest_scoreboard(NOW, vec![game]);
         }
         r.stored.session.tiles[0].game_id = Some("g".into());
-        for src in &mut r.stored.session.sources.sources {
+        for src in r.stored.session.sources.sources.iter_mut() {
             src.match_text = "Coldwater Tech at Ironwood State".into();
         }
         let again = r.try_mirror(NOW + MIRROR_FAIL_TTL_MS + 4, 0).unwrap();
@@ -4871,7 +4876,7 @@ mod tests {
             engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
         }
         r.tick(NOW + 1);
-        for s in &mut r.stored.session.sources.sources {
+        for s in r.stored.session.sources.sources.iter_mut() {
             s.broadcast_hint = Some("Saturday game".into());
             s.match_text = "Coldwater Tech at Ironwood State".into();
             s.origin = "Add-on manifest".into();
@@ -5273,6 +5278,21 @@ mod tests {
         assert_eq!(on_tile0(&st), "src-3");
         let st = r.pin_stream(NOW + 3, "g", None).unwrap();
         assert!(st.pins.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_source_count_is_the_length_of_the_list() {
+        let (mut r, d) = rt("count");
+        assert_eq!(r.source_count(), 0);
+        for name in ["a", "b"] {
+            let url = format!("https://{name}.example.org/{name}.m3u8");
+            r.add_stream_url(NOW, &url, None).unwrap();
+            assert_eq!(r.source_count(), r.sources().sources.len());
+        }
+        assert_eq!(r.source_count(), 2);
+        r.remove_entry(NOW, "ent-1").unwrap();
+        assert_eq!(r.source_count(), r.sources().sources.len());
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -5958,13 +5978,13 @@ mod tests {
         on_board(&mut r, vec![fight_card(NOW, ON, SOON)]);
         let cache = LogoCache::new(d.join("logos"), Arc::new(Png));
         let flags = |r: &mut Runtime, at: Millis| -> Vec<Option<String>> {
-            let mut snap = r.tick(at);
+            let mut snap = Arc::unwrap_or_clone(r.tick(at));
             cache.rewrite(&mut snap.games, at);
             let game = snap.games.remove(0);
-            let bouts = game.fight_card.unwrap().bouts.into_iter();
+            let bouts = game.fight_card.iter().flat_map(|card| &card.bouts);
             bouts
-                .flat_map(|b| b.fighters.map(|f| f.flag))
-                .chain([game.home.logo, game.away.logo])
+                .flat_map(|b| b.fighters.iter().map(|f| f.flag.clone()))
+                .chain([game.home.logo.clone(), game.away.logo.clone()])
                 .collect()
         };
         assert!(flags(&mut r, NOW + 1_000).iter().all(Option::is_none));

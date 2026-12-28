@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge/types';
 import type { Clip, EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import { pageScene, sceneAttrs, sceneOf } from '../lib/backdrop';
@@ -8,7 +8,13 @@ import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
 import { dayLists } from '../lib/dayLists';
-import { DAY_LIST_CAP, LIVE_SECTION_ORDER, RECOMMENDED_TODAY, type LiveSectionId } from '../lib/liveConfig';
+import {
+  DAY_LIST_CAP,
+  LIVE_SECTION_ORDER,
+  LIVE_SECTIONS_FIRST,
+  RECOMMENDED_TODAY,
+  type LiveSectionId,
+} from '../lib/liveConfig';
 import {
   confChips,
   heroPool,
@@ -36,7 +42,10 @@ import { leagueChips, visibleTabs } from '../lib/sportTabs';
 import type { ListScope } from '../lib/followList';
 import type { StartAdds } from '../lib/useAddAtStart';
 import type { ListFollow } from '../lib/useFollowList';
+import { steady } from '../lib/steady';
 import { useGameDetail } from '../lib/useGameDetail';
+import { useLater } from '../lib/useLater';
+import { shallowEqual, useSameList, useStable } from '../lib/useStable';
 import { Backdrop } from './Backdrop';
 import { ClipCards } from './clips/ClipCards';
 import { HeadlineRows } from './news/HeadlineRows';
@@ -59,6 +68,12 @@ import { PAD_TRIGGER, padSkip } from '../lib/input/focusNav';
 
 export type { OpenTile };
 
+const NO_TILES: readonly OpenTile[] = [];
+const NO_TEAMS: readonly FavoriteTeam[] = [];
+const Channels = steady(ChannelGrid);
+const Headlines = steady(HeadlineRows);
+const Clips = steady(ClipCards);
+
 function filtersOf(view: ReturnType<typeof loadLiveView>): LiveFilters {
   return { sport: view.sport, status: view.status, conf: view.conf };
 }
@@ -74,12 +89,16 @@ function heroAsks(game: GameView | undefined): string | undefined {
   return short && phaseOf(game) !== 'pregame' ? undefined : game.id;
 }
 
-/** The Live page: one slate for the hero, the channels and the games. */
+/**
+ * The Live page: one slate for the hero, the channels and the games. The app keeps its props the same
+ * for as long as nothing on it changes, so most seconds do not draw it (ez-039).
+ */
 export function Home({
   games,
-  open = [],
+  now = Date.now(),
+  open = NO_TILES,
   mode = 'demo',
-  favorites = [],
+  favorites = NO_TEAMS,
   pendingId = null,
   channels = [],
   animateTitle = false,
@@ -111,10 +130,12 @@ export function Home({
   dynamicBackground = true,
 }: {
   games: GameView[];
+  /** The page's clock (`pageClock`). Omitted: the wall clock. */
+  now?: number;
   /** Tiles that already have a stream. */
-  open?: OpenTile[];
+  open?: readonly OpenTile[];
   mode?: EngineMode;
-  favorites?: FavoriteTeam[];
+  favorites?: readonly FavoriteTeam[];
   /** The one game or channel whose stream is being looked up. */
   pendingId?: string | null;
   /** Linear networks from a saved add-on. */
@@ -184,7 +205,7 @@ export function Home({
   const [barStuck, setBarStuck] = useState(false);
   const barStuckRef = useRef(false);
   const filters = filtersOf(view);
-  const now = Date.now();
+  const later = useLater();
 
   useEffect(() => {
     onSheetChange?.(sheet != null);
@@ -226,7 +247,8 @@ export function Home({
   const counts = statusCounts(base);
   const listed = withStatus(base, active.status);
   const pool = searchGames(heroPool(games, active, favorites, now), query);
-  const playing = open.filter((t) => t.sourceId || t.label);
+  const playing = useMemo(() => open.filter((t) => t.sourceId || t.label), [open]);
+  const wallIds = useMemo(() => playing.flatMap((t) => (t.gameId ? [t.gameId] : [])), [playing]);
   const liveGames = withStatus(pool, 'live');
   // ADR-017: the core's order picks the lead. See docs/adrs/017-top-game-ranking.md.
   const top = topGame(liveGames);
@@ -246,12 +268,18 @@ export function Home({
   const narrowed = active.sport !== 'all' || active.conf !== 'all' || searching;
   // Off-season strips are the unfiltered league list. Live / Final hide them too.
   const gamesFiltered = narrowed || active.status !== 'all';
-  const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
+  const rows = useSameList(
+    channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly),
+    shallowEqual,
+  );
   const selected = new Set(picked);
   const chosen = games.filter((g) => selected.has(g.id) && !beforeStart(g, now));
-  const play1 = (game: GameView) => onPlay([game]);
-  const toggle = (game: GameView) =>
-    setPicked((cur) => (cur.includes(game.id) ? cur.filter((id) => id !== game.id) : [...cur, game.id]));
+  const play1 = useStable((game: GameView) => onPlay([game]));
+  const toggle = useCallback(
+    (game: GameView) =>
+      setPicked((cur) => (cur.includes(game.id) ? cur.filter((id) => id !== game.id) : [...cur, game.id])),
+    [],
+  );
 
   const writeView = (next: ReturnType<typeof loadLiveView>) => {
     setView(next);
@@ -312,7 +340,7 @@ export function Home({
         {channels.length === 0 ? (
           <p className="card-note">Save an add-on in Settings › Sources. Its channels are listed here.</p>
         ) : (
-          <ChannelGrid
+          <Channels
             rows={rows}
             pinned={pinned}
             pinnedOnly={pinnedOnly}
@@ -345,7 +373,7 @@ export function Home({
               All news <span aria-hidden="true">›</span>
             </button>
           </div>
-          <HeadlineRows
+          <Headlines
             cards={news}
             count={3}
             variant="lane"
@@ -361,32 +389,32 @@ export function Home({
       ) : null,
     teams:
       searching && favorites.length > 0 && !shownGames.some((g) => isFavoriteGame(g, favorites)) ? null : (
-      <Section
-        key="teams"
-        id="sec-teams"
-        headingId="home-fav-t"
-        title="Your teams"
-        tone="primary"
-        note="starred"
-        collapsed={isCollapsed('teams')}
-        onToggle={() => toggleSection('teams')}
-      >
-        <YourTeams
-          favorites={favorites}
-          games={shownGames}
-          tiles={playing}
-          pendingId={pendingId}
-          selected={selected}
-          now={now}
-          onPlay={play1}
-          onGoWatch={onWatch}
-          onToggleSelect={toggle}
-          onToggleTeam={onToggleTeam}
-          onOpen={setSheet}
-          startAdds={startAdds}
-        />
-      </Section>
-    ),
+        <Section
+          key="teams"
+          id="sec-teams"
+          headingId="home-fav-t"
+          title="Your teams"
+          tone="primary"
+          note="starred"
+          collapsed={isCollapsed('teams')}
+          onToggle={() => toggleSection('teams')}
+        >
+          <YourTeams
+            favorites={favorites}
+            games={shownGames}
+            tiles={playing}
+            pendingId={pendingId}
+            selected={selected}
+            now={now}
+            onPlay={play1}
+            onGoWatch={onWatch}
+            onToggleSelect={toggle}
+            onToggleTeam={onToggleTeam}
+            onOpen={setSheet}
+            startAdds={startAdds}
+          />
+        </Section>
+      ),
     today:
       todayLists.length === 0 ? null : (
         <Section
@@ -429,7 +457,7 @@ export function Home({
           collapsed={isCollapsed('clips')}
           onToggle={() => toggleSection('clips')}
         >
-          <ClipCards
+          <Clips
             strip={clipStrip}
             clips={clips}
             games={games}
@@ -437,7 +465,7 @@ export function Home({
             onPlay={(id) => onPlayClip?.(id)}
             onSettings={() => onClipSettings?.()}
             favorites={favorites}
-            wallIds={playing.flatMap((t) => (t.gameId ? [t.gameId] : []))}
+            wallIds={wallIds}
           />
         </Section>
       ),
@@ -549,7 +577,7 @@ export function Home({
         </div>
       ) : (
         newsOnLive && (
-          <HeadlineRows
+          <Headlines
             cards={news}
             count={6}
             variant="lane"
@@ -560,7 +588,9 @@ export function Home({
           />
         )
       )}
-      {LIVE_SECTION_ORDER.map((id) => sections[id])}
+      {(later ? LIVE_SECTION_ORDER : LIVE_SECTION_ORDER.slice(0, LIVE_SECTIONS_FIRST)).map(
+        (id) => sections[id],
+      )}
       {chosen.length > 0 && (
         // A controller presses it with the triggers, never with the D-pad (`padSkip`).
         <div className="tray home-pick" role="region" aria-label="Selected games" {...padSkip}>
@@ -651,6 +681,7 @@ export function Home({
           page={mainRef}
           top={pageScene(hero?.game, sportBoard, sport !== 'all', playing)}
           locked={sport !== 'all'}
+          whole={later}
         />
       )}
       <ItemMenuHost>{page}</ItemMenuHost>

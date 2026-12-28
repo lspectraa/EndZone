@@ -7,10 +7,10 @@
 //! when at least one occurrence of one of its matched names is not inside a longer team
 //! name, is not a nickname two or more teams share, and is not a common-word abbreviation.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::NewsItem;
-use crate::model::{CatalogTeam, Game, GameStatus, Millis, Sport, Team};
+use crate::model::{CatalogTeam, Game, GameId, GameStatus, Millis, Sport, Team};
 use crate::sources::matching::{cased_words, words};
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
@@ -33,8 +33,8 @@ struct KnownTeam {
     sport: Sport,
     /// Display name, abbreviation, nickname, other names and the location, each split into words.
     names: Vec<Vec<String>>,
-    /// The mascot ("tigers"), as words joined by one space. Empty when not known.
-    mascot: String,
+    /// The mascot ("tigers"), split into words. Empty when not known.
+    mascot: Vec<String>,
 }
 
 impl KnownTeam {
@@ -54,7 +54,7 @@ impl KnownTeam {
             id: id.to_string(),
             sport,
             names,
-            mascot: lower_words(mascot).join(" "),
+            mascot: lower_words(mascot),
         }
     }
 
@@ -133,65 +133,42 @@ impl TeamDirectory {
 /// nickname two teams share is not enough on its own, and MMA fighter surnames are not
 /// used. A fight card can still match its event name ("UFC 336"), never a lone "UFC".
 pub fn game_for_title(title: &str, games: &[Game], now: Millis) -> Option<String> {
-    let mut item = clip_item(title, now);
-    annotate(&mut item, games, &[], now);
-    // Only a confident team may name the game: a common-word abbreviation ("MORE") or a
-    // nickname two teams share is not enough (ez-012, ez-060).
-    games
-        .iter()
-        .find_map(|g| {
-            if !in_window(g, now) {
+    Matcher::new(games, &[], &TeamDirectory::new())
+        .title(title)
+        .game(games, now)
+        .cloned()
+}
+
+/// What a clip title names on a board. It does not depend on the time or on how the games stand,
+/// so an answer holds until the board's names change. [`TitleNames::game`] applies the rest.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TitleNames {
+    /// Only a confident team may name the game: a common-word abbreviation ("MORE") or a
+    /// nickname two teams share is not enough (ez-012, ez-060).
+    teams: Vec<String>,
+    /// Fight cards named by their event title.
+    cards: Vec<GameId>,
+}
+
+impl TitleNames {
+    /// The first of today's games with one of the teams, else the first of the cards.
+    pub fn game<'g>(
+        &self,
+        games: impl IntoIterator<Item = &'g Game> + Clone,
+        now: Millis,
+    ) -> Option<&'g GameId> {
+        let first = |ids: &[String], named: &dyn Fn(&Game, &String) -> bool| {
+            if ids.is_empty() {
                 return None;
             }
-            let hit = item
-                .teams_confident
-                .iter()
-                .any(|id| id == &g.home.id || id == &g.away.id);
-            hit.then(|| g.id.clone())
-        })
-        .or_else(|| card_for_title(title, games, now))
-}
-
-fn clip_item(title: &str, now: Millis) -> NewsItem {
-    NewsItem {
-        id: String::new(),
-        feed_id: String::new(),
-        source: String::new(),
-        builtin: false,
-        headline: title.to_string(),
-        teaser: None,
-        author: None,
-        categories: Vec::new(),
-        via: None,
-        at: now,
-        at_from_feed: false,
-        first_seen: now,
-        url: None,
-        image: None,
-        sport: None,
-        teams: Vec::new(),
-        teams_confident: Vec::new(),
-        game_id: None,
-        also_in: Vec::new(),
-        guid: None,
-        dup_of: None,
+            let mut games = games.clone().into_iter();
+            games
+                .find(|g| ids.iter().any(|id| named(g, id)) && in_window(g, now))
+                .map(|g| &g.id)
+        };
+        first(&self.teams, &|g, id| *id == g.home.id || *id == g.away.id)
+            .or_else(|| first(&self.cards, &|g, id| *id == g.id))
     }
-}
-
-/// A fight card named by its event title. Fighter surnames stay out, as they do for news.
-fn card_for_title(title: &str, games: &[Game], now: Millis) -> Option<String> {
-    let lower = words(title);
-    games.iter().find_map(|g| {
-        if g.sport != crate::model::Sport::Mma || !in_window(g, now) {
-            return None;
-        }
-        let card = g.fight_card.as_ref()?;
-        let names = [card.short_name.as_str(), card.name.as_str()];
-        names.iter().find_map(|name| {
-            let phrase = words(name);
-            (phrase.len() >= 2 && contains_phrase(&lower, &phrase)).then(|| g.id.clone())
-        })
-    })
 }
 
 /// Mark which teams a story is about, which of them are confident, and the game it links to.
@@ -212,105 +189,350 @@ pub fn annotate_with(
 
 /// The board and the lists, read once for a batch of stories.
 pub struct Matcher<'a> {
-    games: &'a [Game],
-    favourites: &'a [Team],
-    /// Teams per sport the confidence rule compares against: the directory and the board.
-    universe: BTreeMap<Sport, Vec<KnownTeam>>,
+    games: Vec<&'a Game>,
+    words: Vocab,
+    /// The sides of the board's games in board order, then the favourites.
+    teams: Vec<Listed<'a>>,
+    /// The places in `teams` with a name that starts with a word.
+    by_word: HashMap<WordId, Vec<usize>>,
+    /// Per sport, the names the confidence rule compares against: the directory and the board.
+    longer: BTreeMap<Sport, LongNames>,
     /// Favourites count in every sport: a favourite takes the story's sport.
-    favs: Vec<KnownTeam>,
-    /// Mascot → how many different teams of the sport (or favourites) have it.
-    mascots: BTreeMap<Sport, BTreeMap<String, usize>>,
-    /// The same count over every sport, for a favourite in an untagged story.
-    mascots_any: BTreeMap<String, usize>,
+    fav_names: LongNames,
+    /// Mascots that two or more teams of the sport (or favourites) have.
+    shared: BTreeMap<Sport, HashSet<Phrase>>,
+    /// The same over every sport, for a favourite in an untagged story.
+    shared_any: HashSet<Phrase>,
+}
+
+type WordId = u32;
+type Phrase = Vec<WordId>;
+
+/// A number for each distinct word (or team id), so names compare as numbers.
+#[derive(Default)]
+struct Vocab(HashMap<String, u32>);
+
+impl Vocab {
+    /// A word no name has. It is in no phrase, so it never matches.
+    const OTHER: u32 = u32::MAX;
+
+    fn add(&mut self, word: &str) -> u32 {
+        if let Some(id) = self.0.get(word) {
+            return *id;
+        }
+        let id = self.0.len() as u32;
+        self.0.insert(word.to_string(), id);
+        id
+    }
+
+    fn get(&self, word: &str) -> u32 {
+        self.0.get(word).copied().unwrap_or(Self::OTHER)
+    }
+
+    fn phrase(&mut self, words: &[String]) -> Phrase {
+        words.iter().map(|w| self.add(w)).collect()
+    }
+
+    fn read(&self, words: &[String]) -> Phrase {
+        words.iter().map(|w| self.get(w)).collect()
+    }
+}
+
+/// A team a headline can name, and the names that do it.
+struct Listed<'a> {
+    team: &'a Team,
+    /// None for a favourite: only the mention counts.
+    sport: Option<Sport>,
+    /// The team's id as a number.
+    no: u32,
+    names: Vec<Name>,
+}
+
+struct Name {
+    words: Phrase,
+    /// A one-word name of three letters or fewer, with its case. It must appear exactly like
+    /// this in the text (any case in the feed's category words).
+    exact: Option<String>,
+    /// The team's abbreviation, and an ordinary word too ([`COMMON_ABBRS`]).
+    common: bool,
+}
+
+impl Name {
+    /// None for a name with no letter or digit in it.
+    fn new(alias: &str, team: &Team, words: &mut Vocab) -> Option<Self> {
+        let cased = cased_words(alias);
+        let lower: Vec<String> = cased.iter().map(|w| w.to_ascii_lowercase()).collect();
+        let short = matches!(cased.as_slice(), [one] if one.len() <= 3);
+        (!cased.is_empty()).then(|| Self {
+            words: words.phrase(&lower),
+            exact: short.then(|| cased[0].clone()),
+            common: alias == team.abbr
+                && COMMON_ABBRS
+                    .iter()
+                    .any(|w| w.eq_ignore_ascii_case(alias.trim())),
+        })
+    }
+
+    /// The headline, the teaser or the feed's category words carry this name.
+    fn is_in(&self, text: &Text) -> bool {
+        match &self.exact {
+            Some(abbr) => {
+                text.cased.iter().any(|w| w == abbr) || text.categories.contains(&self.words[0])
+            }
+            None => {
+                contains_phrase(&text.words, &self.words)
+                    || contains_phrase(&text.categories, &self.words)
+            }
+        }
+    }
+}
+
+/// Names of two or more words by their first word, each with its team's number.
+#[derive(Default)]
+struct LongNames(HashMap<WordId, Vec<(Phrase, u32)>>);
+
+impl LongNames {
+    fn add(&mut self, team: u32, name: Phrase) {
+        if name.len() >= 2 {
+            self.0.entry(name[0]).or_default().push((name, team));
+        }
+    }
+
+    /// A longer name of a team other than `not` occurs in `field` around the `len` words at
+    /// `start`.
+    fn cover(&self, field: &[WordId], start: usize, len: usize, not: u32) -> bool {
+        (0..=start).any(|j| {
+            self.0
+                .get(&field[j])
+                .into_iter()
+                .flatten()
+                .any(|(name, team)| {
+                    name.len() > len
+                        && j + name.len() >= start + len
+                        && *team != not
+                        && field[j..].starts_with(name)
+                })
+        })
+    }
+}
+
+/// Mascots by how many different teams have them, as far as "more than one".
+#[derive(Default)]
+struct Mascots {
+    first: HashMap<Phrase, u32>,
+    shared: HashSet<Phrase>,
+}
+
+impl Mascots {
+    fn add(&mut self, team: u32, mascot: &Phrase) {
+        if mascot.is_empty() || self.shared.contains(mascot) {
+            return;
+        }
+        match self.first.get(mascot) {
+            Some(had) if *had != team => {
+                self.shared.insert(mascot.clone());
+            }
+            Some(_) => {}
+            None => {
+                self.first.insert(mascot.clone(), team);
+            }
+        }
+    }
+}
+
+/// A story's text, split once for every name it is compared with.
+struct Text {
+    /// The headline and the teaser, each word with its case.
+    cased: Vec<String>,
+    /// The same, lower-case, with "vs" where the text has "@" or a spaced dash.
+    words: Phrase,
+    categories: Phrase,
+}
+
+impl Text {
+    fn of(item: &NewsItem, vocab: &Vocab) -> Self {
+        let text = format!("{} {}", item.headline, item.teaser.as_deref().unwrap_or(""));
+        let categories = item.categories.iter().flat_map(|c| words(c));
+        Self {
+            cased: cased_words(&text),
+            words: vocab.read(&words(&text)),
+            categories: categories.map(|w| vocab.get(&w)).collect(),
+        }
+    }
+}
+
+/// A team that matched, and every name that matched.
+struct Found<'m, 'a> {
+    listed: &'m Listed<'a>,
+    hits: Vec<&'m Name>,
 }
 
 impl<'a> Matcher<'a> {
-    pub fn new(games: &'a [Game], favourites: &'a [Team], directory: &TeamDirectory) -> Self {
-        let mut universe: BTreeMap<Sport, Vec<KnownTeam>> = BTreeMap::new();
+    pub fn new(
+        games: impl IntoIterator<Item = &'a Game>,
+        favourites: &'a [Team],
+        directory: &TeamDirectory,
+    ) -> Self {
+        let games: Vec<&Game> = games.into_iter().collect();
+        let (mut words, mut ids) = (Vocab::default(), Vocab::default());
+        let mut longer: BTreeMap<Sport, LongNames> = BTreeMap::new();
+        let mut mascots: BTreeMap<Sport, Mascots> = BTreeMap::new();
+        let mut mascots_any = Mascots::default();
+        let mut know = |t: &KnownTeam, words: &mut Vocab, ids: &mut Vocab| {
+            let no = ids.add(&t.id);
+            let list = longer.entry(t.sport).or_default();
+            for name in &t.names {
+                list.add(no, words.phrase(name));
+            }
+            let mascot = words.phrase(&t.mascot);
+            mascots.entry(t.sport).or_default().add(no, &mascot);
+            mascots_any.add(no, &mascot);
+        };
         for t in &directory.teams {
-            universe.entry(t.sport).or_default().push(t.clone());
+            know(t, &mut words, &mut ids);
         }
+        let mut teams = Vec::new();
         for g in games.iter().filter(|g| has_news(g)) {
-            let list = universe.entry(g.sport).or_default();
-            list.push(KnownTeam::from_team(&g.home, g.sport));
-            list.push(KnownTeam::from_team(&g.away, g.sport));
+            for team in [&g.home, &g.away] {
+                know(&KnownTeam::from_team(team, g.sport), &mut words, &mut ids);
+                teams.push(Listed::new(team, Some(g.sport), &mut words, &mut ids));
+            }
         }
-        let favs: Vec<KnownTeam> = favourites
-            .iter()
-            .map(|f| KnownTeam::from_team(f, Sport::default()))
-            .collect();
-        let mascots = universe
-            .iter()
-            .map(|(sport, list)| (*sport, mascot_counts(list.iter().chain(&favs))))
-            .collect();
-        let mascots_any = mascot_counts(universe.values().flatten().chain(&favs));
+        let mut fav_names = LongNames::default();
+        for f in favourites {
+            let t = KnownTeam::from_team(f, Sport::default());
+            let no = ids.add(&t.id);
+            for name in &t.names {
+                fav_names.add(no, words.phrase(name));
+            }
+            let mascot = words.phrase(&t.mascot);
+            for m in mascots.values_mut().chain([&mut mascots_any]) {
+                m.add(no, &mascot);
+            }
+            teams.push(Listed::new(f, None, &mut words, &mut ids));
+        }
+        let mut by_word: HashMap<WordId, Vec<usize>> = HashMap::new();
+        for (at, t) in teams.iter().enumerate() {
+            for name in &t.names {
+                let list = by_word.entry(name.words[0]).or_default();
+                if list.last() != Some(&at) {
+                    list.push(at);
+                }
+            }
+        }
         Self {
             games,
-            favourites,
-            universe,
-            favs,
-            mascots,
-            mascots_any,
+            words,
+            teams,
+            by_word,
+            longer,
+            fav_names,
+            shared: mascots.into_iter().map(|(s, m)| (s, m.shared)).collect(),
+            shared_any: mascots_any.shared,
         }
     }
 
     pub fn annotate(&self, item: &mut NewsItem, now: Millis) {
         let tagged = item.sport;
-        let mut found: Vec<Found<'_>> = Vec::new();
-        for game in self.games.iter().filter(|g| has_news(g)) {
-            if tagged.is_some_and(|s| s != game.sport) {
-                continue;
-            }
-            consider(&mut found, &game.home, item, Some(game.sport));
-            consider(&mut found, &game.away, item, Some(game.sport));
-        }
-        // A favourite here has no sport, so only the mention counts.
-        for team in self.favourites {
-            consider(&mut found, team, item, None);
-        }
-        found.truncate(MAX_TEAMS);
-        let fields = [
-            lower_words(&item.headline),
-            lower_words(item.teaser.as_deref().unwrap_or("")),
-        ];
-        let confident: Vec<String> = found
-            .iter()
-            .filter(|f| self.is_confident(&fields, f, tagged))
-            .map(|f| f.team.id.clone())
-            .collect();
-        let teams: Vec<String> = found.iter().map(|f| f.team.id.clone()).collect();
+        let found = self.found(&Text::of(item, &self.words), tagged);
+        let confident = self.confident(&item.headline, item.teaser.as_deref(), &found, tagged);
+        let teams: Vec<String> = found.iter().map(|f| f.listed.team.id.clone()).collect();
         if item.sport.is_none() {
             // Only a confident match may name the story's sport.
-            let sports: Vec<Sport> = confident
-                .iter()
-                .filter_map(|id| {
-                    self.games.iter().find_map(|g| {
-                        if g.home.id == *id || g.away.id == *id {
-                            Some(g.sport)
-                        } else {
-                            None
-                        }
-                    })
-                })
-                .collect();
-            let agreed = !sports.is_empty() && sports.windows(2).all(|w| w[0] == w[1]);
-            if agreed {
-                item.sport = sports.first().copied();
+            let mut sports = confident.iter().filter_map(|id| {
+                let on = |g: &&&Game| g.home.id == *id || g.away.id == *id;
+                self.games.iter().find(on).map(|g| g.sport)
+            });
+            let first = sports.next();
+            if sports.all(|s| Some(s) == first) {
+                item.sport = first;
             }
         }
-        item.game_id = self.games.iter().find_map(|g| {
-            if tagged.is_some_and(|s| s != g.sport) || !in_window(g, now) {
-                return None;
-            }
-            let hit = teams.iter().any(|id| id == &g.home.id || id == &g.away.id);
-            if hit {
-                Some(g.id.clone())
-            } else {
-                None
-            }
-        });
+        item.game_id = if teams.is_empty() {
+            None
+        } else {
+            self.games
+                .iter()
+                .find(|g| {
+                    tagged.is_none_or(|s| s == g.sport)
+                        && teams.iter().any(|id| *id == g.home.id || *id == g.away.id)
+                        && in_window(g, now)
+                })
+                .map(|g| g.id.clone())
+        };
         item.teams = teams;
         item.teams_confident = confident;
+    }
+
+    /// What a clip title names: the same rules as a headline with no teaser, categories or tag.
+    pub fn title(&self, title: &str) -> TitleNames {
+        let lower = words(title);
+        let text = Text {
+            cased: cased_words(title),
+            words: self.words.read(&lower),
+            categories: Vec::new(),
+        };
+        let found = self.found(&text, None);
+        TitleNames {
+            teams: self.confident(title, None, &found, None),
+            cards: self
+                .games
+                .iter()
+                .filter(|g| is_card_of(g, &lower))
+                .map(|g| g.id.clone())
+                .collect(),
+        }
+    }
+
+    /// The first [`MAX_TEAMS`] teams with a name in the text: the board's in its order, then the
+    /// favourites. A tag leaves out the other sports.
+    fn found(&self, text: &Text, tagged: Option<Sport>) -> Vec<Found<'_, 'a>> {
+        // Every name in the text has its first word in the text.
+        let mut near: Vec<usize> = text
+            .words
+            .iter()
+            .chain(&text.categories)
+            .filter_map(|w| self.by_word.get(w))
+            .flatten()
+            .copied()
+            .collect();
+        near.sort_unstable();
+        near.dedup();
+        let mut found: Vec<Found<'_, 'a>> = Vec::new();
+        for listed in near.into_iter().map(|at| &self.teams[at]) {
+            if found.len() >= MAX_TEAMS {
+                break;
+            }
+            if tagged.zip(listed.sport).is_some_and(|(tag, s)| tag != s)
+                || found.iter().any(|f| f.listed.no == listed.no)
+            {
+                continue;
+            }
+            let hits: Vec<&Name> = listed.names.iter().filter(|n| n.is_in(text)).collect();
+            if !hits.is_empty() {
+                found.push(Found { listed, hits });
+            }
+        }
+        found
+    }
+
+    /// The ids of the found teams that pass the confidence rule.
+    fn confident(
+        &self,
+        headline: &str,
+        teaser: Option<&str>,
+        found: &[Found<'_, 'a>],
+        tagged: Option<Sport>,
+    ) -> Vec<String> {
+        if found.is_empty() {
+            return Vec::new();
+        }
+        let fields = [headline, teaser.unwrap_or("")].map(|t| self.words.read(&lower_words(t)));
+        found
+            .iter()
+            .filter(|f| self.is_confident(&fields, f, tagged))
+            .map(|f| f.listed.team.id.clone())
+            .collect()
     }
 
     /// The confidence rule for one matched team (spec ez-012 §5).
@@ -318,68 +540,57 @@ impl<'a> Matcher<'a> {
     /// sport when the story has no tag.
     fn is_confident(
         &self,
-        fields: &[Vec<String>],
-        found: &Found<'_>,
+        fields: &[Phrase],
+        found: &Found<'_, 'a>,
         tagged: Option<Sport>,
     ) -> bool {
-        let empty = Vec::new();
-        let (board, mascots): (Vec<&KnownTeam>, Option<&BTreeMap<String, usize>>) =
-            match found.sport.or(tagged) {
-                Some(sport) => (
-                    self.universe.get(&sport).unwrap_or(&empty).iter().collect(),
-                    self.mascots.get(&sport),
-                ),
-                None => (
-                    self.universe.values().flatten().collect(),
-                    Some(&self.mascots_any),
-                ),
-            };
-        for alias in &found.hits {
-            let parts = lower_words(alias);
-            if parts.is_empty() {
-                continue;
+        let sport = found.listed.sport.or(tagged);
+        let shared = match sport {
+            Some(sport) => self.shared.get(&sport),
+            None => Some(&self.shared_any),
+        };
+        let inside = |field: &Phrase, start: usize, len: usize| {
+            let mut lists = self
+                .longer
+                .iter()
+                .filter(|(s, _)| sport.is_none_or(|x| x == **s));
+            let not = found.listed.no;
+            lists.any(|(_, names)| names.cover(field, start, len, not))
+                || self.fav_names.cover(field, start, len, not)
+        };
+        found.hits.iter().any(|name| {
+            // A common word that is also the team's abbreviation, or a nickname two or more teams
+            // of the sport share ("Tigers").
+            if name.common || shared.is_some_and(|m| m.contains(&name.words)) {
+                return false;
             }
-            // A common word that is also the team's abbreviation.
-            if *alias == found.team.abbr
-                && COMMON_ABBRS
-                    .iter()
-                    .any(|w| w.eq_ignore_ascii_case(alias.trim()))
-            {
-                continue;
-            }
-            // A nickname two or more teams of the sport share ("Tigers").
-            let key = parts.join(" ");
-            if mascots
-                .and_then(|m| m.get(&key))
-                .is_some_and(|count| *count > 1)
-            {
-                continue;
-            }
+            let len = name.words.len();
             let mut seen = false;
             for field in fields {
-                for start in occurrences(field, &parts) {
+                for start in occurrences(field, &name.words) {
                     seen = true;
-                    let inside = board
-                        .iter()
-                        .copied()
-                        .chain(&self.favs)
-                        .filter(|o| o.id != found.team.id)
-                        .any(|o| {
-                            o.names
-                                .iter()
-                                .any(|name| covers(field, name, start, parts.len()))
-                        });
-                    if !inside {
+                    if !inside(field, start, len) {
                         return true;
                     }
                 }
             }
             // Only the feed's category words named it: kept.
-            if !seen {
-                return true;
-            }
+            !seen
+        })
+    }
+}
+
+impl<'a> Listed<'a> {
+    fn new(team: &'a Team, sport: Option<Sport>, words: &mut Vocab, ids: &mut Vocab) -> Self {
+        Self {
+            team,
+            sport,
+            no: ids.add(&team.id),
+            names: aliases(team)
+                .iter()
+                .filter_map(|alias| Name::new(alias, team, words))
+                .collect(),
         }
-        false
     }
 }
 
@@ -389,67 +600,15 @@ fn has_news(g: &Game) -> bool {
     g.sport != Sport::Mma
 }
 
-/// Mascot → how many different teams in `teams` have it.
-fn mascot_counts<'k>(teams: impl Iterator<Item = &'k KnownTeam>) -> BTreeMap<String, usize> {
-    let mut ids: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
-    for t in teams.filter(|t| !t.mascot.is_empty()) {
-        ids.entry(t.mascot.clone())
-            .or_default()
-            .insert(t.id.as_str());
-    }
-    ids.into_iter().map(|(m, set)| (m, set.len())).collect()
-}
-
-/// A team that matched, the sport it matched in (none for a favourite), and every name that
-/// matched.
-struct Found<'t> {
-    team: &'t Team,
-    sport: Option<Sport>,
-    hits: Vec<String>,
-}
-
-fn consider<'t>(out: &mut Vec<Found<'t>>, team: &'t Team, item: &NewsItem, sport: Option<Sport>) {
-    if out.len() >= MAX_TEAMS || out.iter().any(|f| f.team.id == team.id) {
-        return;
-    }
-    if item.sport.zip(sport).is_some_and(|(tag, s)| tag != s) {
-        return;
-    }
-    let hits = matched_names(item, team);
-    if !hits.is_empty() {
-        out.push(Found { team, sport, hits });
-    }
-}
-
-/// The team's names that the headline, the teaser or the feed's category words carry. A
-/// one-word name of three letters or fewer must appear exactly, in the same case, in the
-/// text (any case in the category words).
-fn matched_names(item: &NewsItem, team: &Team) -> Vec<String> {
-    let text = format!("{} {}", item.headline, item.teaser.as_deref().unwrap_or(""));
-    let raw = cased_words(&text);
-    let lower = words(&text);
-    let cats: Vec<String> = item.categories.iter().flat_map(|c| words(c)).collect();
-    let mut hits = Vec::new();
-    for alias in aliases(team) {
-        let parts = cased_words(&alias);
-        if parts.is_empty() {
-            continue;
-        }
-        if parts.len() == 1 && parts[0].chars().count() <= 3 {
-            let abbr = &parts[0];
-            let exact = raw.iter().any(|w| w == abbr);
-            let in_cat = cats.iter().any(|w| w.eq_ignore_ascii_case(abbr));
-            if exact || in_cat {
-                hits.push(alias);
-            }
-            continue;
-        }
-        let phrase: Vec<String> = parts.iter().map(|w| w.to_ascii_lowercase()).collect();
-        if contains_phrase(&lower, &phrase) || contains_phrase(&cats, &phrase) {
-            hits.push(alias);
-        }
-    }
-    hits
+/// A fight card with its event title in a clip's. Fighter surnames stay out, as they do for news.
+fn is_card_of(g: &Game, title: &[String]) -> bool {
+    let card = g.fight_card.as_ref().filter(|_| g.sport == Sport::Mma);
+    card.is_some_and(|card| {
+        [&card.short_name, &card.name].into_iter().any(|name| {
+            let phrase = words(name);
+            phrase.len() >= 2 && contains_phrase(title, &phrase)
+        })
+    })
 }
 
 fn aliases(team: &Team) -> Vec<String> {
@@ -494,27 +653,12 @@ fn lower_words(s: &str) -> Vec<String> {
 }
 
 /// Word positions where `phrase` starts in `field`.
-fn occurrences(field: &[String], phrase: &[String]) -> Vec<usize> {
-    if phrase.is_empty() || phrase.len() > field.len() {
-        return Vec::new();
-    }
-    field
-        .windows(phrase.len())
-        .enumerate()
-        .filter_map(|(i, w)| (w == phrase).then_some(i))
-        .collect()
+fn occurrences<'t>(field: &'t [WordId], phrase: &'t [WordId]) -> impl Iterator<Item = usize> + 't {
+    let at = field.windows(phrase.len()).enumerate();
+    at.filter_map(move |(i, w)| (w == phrase).then_some(i))
 }
 
-/// A longer `name` occurs in `field` around the `len` words at `start`.
-fn covers(field: &[String], name: &[String], start: usize, len: usize) -> bool {
-    if name.len() <= len {
-        return false;
-    }
-    let first = (start + len).saturating_sub(name.len());
-    (first..=start).any(|j| field.get(j..j + name.len()) == Some(name))
-}
-
-fn contains_phrase(words: &[String], phrase: &[String]) -> bool {
+fn contains_phrase<W: PartialEq>(words: &[W], phrase: &[W]) -> bool {
     words.windows(phrase.len()).any(|w| w == phrase)
 }
 
@@ -1367,7 +1511,7 @@ mod tests {
         let mut lsu = lsu();
         lsu.mascot.clear();
         let known = KnownTeam::from_team(&lsu, Sport::CollegeFootball);
-        assert_eq!(known.mascot, "tigers");
+        assert_eq!(known.mascot, ["tigers"]);
     }
 
     #[test]

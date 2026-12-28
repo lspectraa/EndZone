@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { safeLogoSrc } from '../../lib/teamLogo';
 import { assetUrl } from '../../lib/thumb/assets';
 import { FIELD_BASE, type ResolvedSide } from '../../lib/thumb/colors';
@@ -16,8 +16,16 @@ import type { ThumbPaint } from '../../lib/thumb/paint';
  *
  * `corners`: the marks are smaller and stand at the two sides, clear of the badges over them on the
  * phone's half-width card (ez-033). Otherwise each is in the middle of its half.
+ *
+ * `paintGame` gives the same `paint` until the picture changes, so a new score does not draw it (ez-039).
  */
-export function GameThumb({ paint, corners = false }: { paint: ThumbPaint; corners?: boolean }) {
+export const GameThumb = memo(function GameThumb({
+  paint,
+  corners = false,
+}: {
+  paint: ThumbPaint;
+  corners?: boolean;
+}) {
   const uid = useId().replace(/:/g, '');
   const { width: w, height: h, look, away, home, champ, fav } = paint;
   const { top, bottom } = seamEnds(look, w, h);
@@ -188,7 +196,7 @@ export function GameThumb({ paint, corners = false }: { paint: ThumbPaint; corne
       ) : null}
     </div>
   );
-}
+});
 
 function Hatch({ id, color }: { id: string; color: string }) {
   return (

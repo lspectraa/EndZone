@@ -1,7 +1,8 @@
 //! Same story, told twice. The feed higher in the user's order keeps its own
 //! fields. The other copy stays, marked, so a source filter can still find it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::cmp::Ordering;
+use std::collections::HashMap;
 
 use super::url::canonical_key;
 use super::NewsItem;
@@ -36,12 +37,13 @@ pub fn dedup(items: &mut [NewsItem], feed_order: &[String]) {
         .filter_map(|(i, item)| rank.get(item.feed_id.as_str()).map(|&r| (r, i)))
         .collect();
     order.sort_unstable();
-    let keys: Vec<Keys> = items.iter().map(Keys::of).collect();
+    let titles = title_words(items);
+    let keys: Vec<Keys> = items.iter().zip(titles).map(Keys::of).collect();
 
     // Each map keeps the first winner (in feed order) that carries the key.
     let mut by_guid: HashMap<(&str, &str), usize> = HashMap::new();
     let mut by_url: HashMap<&str, usize> = HashMap::new();
-    let mut titled: Vec<usize> = Vec::new();
+    let mut titled = Titled::default();
     let mut pos_of = vec![usize::MAX; items.len()];
     let mut loser_of: Vec<Option<usize>> = vec![None; items.len()];
     for (pos, &(_, i)) in order.iter().enumerate() {
@@ -65,11 +67,12 @@ pub fn dedup(items: &mut [NewsItem], feed_order: &[String]) {
             }
         }
         if k.title.len() >= MIN_TITLE_TOKENS {
-            if let Some(&j) = titled.iter().find(|&&j| {
+            let same = |j: usize| {
                 items[j].id != item.id
                     && items[j].at.abs_diff(item.at) <= TITLE_WINDOW_MS
                     && jaccard_match(&keys[j].title, &k.title)
-            }) {
+            };
+            if let Some(j) = titled.first(&k.title, same) {
                 offer(j);
             }
         }
@@ -84,7 +87,7 @@ pub fn dedup(items: &mut [NewsItem], feed_order: &[String]) {
             by_url.entry(url).or_insert(i);
         }
         if k.title.len() >= MIN_TITLE_TOKENS {
-            titled.push(i);
+            titled.push(i, &k.title);
         }
     }
     drop(by_guid);
@@ -106,36 +109,111 @@ const MIN_TITLE_TOKENS: usize = 5;
 struct Keys<'a> {
     guid: Option<&'a str>,
     url: Option<String>,
-    title: BTreeSet<String>,
+    title: Title,
 }
 
 impl<'a> Keys<'a> {
-    fn of(item: &'a NewsItem) -> Self {
+    fn of((item, title): (&'a NewsItem, Title)) -> Self {
         Self {
             guid: item.guid.as_deref().filter(|g| !g.is_empty()),
             url: item.url.as_deref().map(canonical_key),
-            title: title_tokens(&item.headline),
+            title,
         }
     }
 }
 
-fn jaccard_match(ta: &BTreeSet<String>, tb: &BTreeSet<String>) -> bool {
-    let inter = ta.intersection(tb).count();
+/// A headline's words as numbers, sorted. The rarer the word is in this run, the lower its number.
+type Title = Vec<u32>;
+
+/// Two headlines are the same story when they share four words in five.
+fn jaccard_match(ta: &[u32], tb: &[u32]) -> bool {
+    let (mut a, mut b, mut inter) = (0, 0, 0);
+    while a < ta.len() && b < tb.len() {
+        match ta[a].cmp(&tb[b]) {
+            Ordering::Less => a += 1,
+            Ordering::Greater => b += 1,
+            Ordering::Equal => (a, b, inter) = (a + 1, b + 1, inter + 1),
+        }
+    }
     let union = ta.len() + tb.len() - inter;
-    union > 0 && inter as f64 / union as f64 >= 0.8
+    union > 0 && 5 * inter >= 4 * union
 }
 
-fn title_tokens(headline: &str) -> BTreeSet<String> {
-    words(headline)
-        .into_iter()
-        .map(|w| w.to_ascii_lowercase())
-        .filter(|w| !STOP.contains(&w.as_str()))
-        .collect()
+/// The rarest words of a headline. Two that [`jaccard_match`] share at least four fifths of either
+/// one's words, so with both sorted the same way they share one of these.
+fn rarest(title: &[u32]) -> &[u32] {
+    &title[..title.len() / 5 + 1]
+}
+
+/// The winners with a headline worth comparing, by their rarest words.
+#[derive(Default)]
+struct Titled {
+    items: Vec<usize>,
+    by_word: HashMap<u32, Vec<usize>>,
+}
+
+impl Titled {
+    fn push(&mut self, item: usize, title: &[u32]) {
+        for word in rarest(title) {
+            self.by_word
+                .entry(*word)
+                .or_default()
+                .push(self.items.len());
+        }
+        self.items.push(item);
+    }
+
+    /// The first one pushed that is the same story.
+    fn first(&self, title: &[u32], same: impl Fn(usize) -> bool) -> Option<usize> {
+        let lists = rarest(title).iter().filter_map(|w| self.by_word.get(w));
+        let mut near: Vec<usize> = lists.flatten().copied().collect();
+        near.sort_unstable();
+        near.dedup();
+        near.into_iter().map(|at| self.items[at]).find(|j| same(*j))
+    }
+}
+
+fn title_words(items: &[NewsItem]) -> Vec<Title> {
+    let mut numbers: HashMap<String, u32> = HashMap::new();
+    let mut seen_in: Vec<u32> = Vec::new();
+    let mut titles: Vec<Title> = Vec::with_capacity(items.len());
+    for item in items {
+        let mut title = Title::new();
+        for word in words(&item.headline) {
+            if STOP.contains(&word.as_str()) {
+                continue;
+            }
+            let next = seen_in.len() as u32;
+            let no = *numbers.entry(word).or_insert(next);
+            if no == next {
+                seen_in.push(0);
+            }
+            title.push(no);
+        }
+        title.sort_unstable();
+        title.dedup();
+        for no in &title {
+            seen_in[*no as usize] += 1;
+        }
+        titles.push(title);
+    }
+    let mut rare_first: Vec<u32> = (0..seen_in.len() as u32).collect();
+    rare_first.sort_unstable_by_key(|no| (seen_in[*no as usize], *no));
+    let mut place = vec![0; seen_in.len()];
+    for (at, no) in (0..).zip(rare_first) {
+        place[no as usize] = at;
+    }
+    for title in &mut titles {
+        title.iter_mut().for_each(|no| *no = place[*no as usize]);
+        title.sort_unstable();
+    }
+    titles
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     fn item(feed: &str, source: &str, headline: &str) -> NewsItem {
         NewsItem {
@@ -284,6 +362,11 @@ mod tests {
         assert!(items.iter().all(|i| i.also_in.is_empty()));
     }
 
+    fn title_tokens(headline: &str) -> BTreeSet<String> {
+        let words = words(headline).into_iter();
+        words.filter(|w| !STOP.contains(&w.as_str())).collect()
+    }
+
     /// The pairwise algorithm this module used before keys were precomputed (Dec 10 audit
     /// E11), with the E3 rules (marks cleared, only ordered feeds take part).
     fn reference(items: &mut [NewsItem], feed_order: &[String]) {
@@ -370,34 +453,47 @@ mod tests {
             "week",
             "preview",
         ];
-        let mut items = Vec::new();
-        for n in 0..500 {
-            let feed = feeds[next(4) as usize];
-            let len = 3 + next(5) as usize;
-            let start = next(4) as usize;
-            let headline: Vec<&str> = (0..len).map(|w| words[(start + w) % words.len()]).collect();
-            let mut it = item(feed, &feed.to_uppercase(), &headline.join(" "));
-            it.id = format!("{feed}-{n}");
-            it.at = next(72) * HOUR_MS;
-            it.guid = (next(3) == 0).then(|| format!("g{}", next(20)));
-            it.url = match next(4) {
-                0 => None,
-                1 => Some(format!(
-                    "https://www.news.example/s/{}?utm_source=x",
-                    next(40)
-                )),
-                _ => Some(format!("https://news.example/s/{}", next(40))),
-            };
-            items.push(it);
-        }
-        let order: Vec<String> = ["mine", "espn", "yahoo"].map(String::from).to_vec();
-        let mut want = items.clone();
-        reference(&mut want, &order);
-        dedup(&mut items, &order);
-        assert!(want.iter().filter(|i| i.dup_of.is_some()).count() > 50);
-        for (got, want) in items.iter().zip(&want) {
-            assert_eq!(got.dup_of, want.dup_of, "{}", got.id);
-            assert_eq!(got.also_in, want.also_in, "{}", got.id);
+        for long in [false, true] {
+            let mut items = Vec::new();
+            for n in 0..500 {
+                let feed = feeds[next(4) as usize];
+                let headline: Vec<&str> = if long {
+                    // Ten to fourteen words with up to three left out, in another order.
+                    let mut all = words[..10 + next(5) as usize].to_vec();
+                    for _ in 0..next(4) {
+                        all.remove(next(all.len() as u64) as usize);
+                    }
+                    all.rotate_left(next(5) as usize);
+                    all.extend(["the", "over"]);
+                    all
+                } else {
+                    let len = 3 + next(5) as usize;
+                    let start = next(4) as usize;
+                    (0..len).map(|w| words[(start + w) % words.len()]).collect()
+                };
+                let mut it = item(feed, &feed.to_uppercase(), &headline.join(" "));
+                it.id = format!("{feed}-{n}");
+                it.at = next(72) * HOUR_MS;
+                it.guid = (next(3) == 0).then(|| format!("g{}", next(20)));
+                it.url = match next(4) {
+                    0 => None,
+                    1 => Some(format!(
+                        "https://www.news.example/s/{}?utm_source=x",
+                        next(40)
+                    )),
+                    _ => Some(format!("https://news.example/s/{}", next(40))),
+                };
+                items.push(it);
+            }
+            let order: Vec<String> = ["mine", "espn", "yahoo"].map(String::from).to_vec();
+            let mut want = items.clone();
+            reference(&mut want, &order);
+            dedup(&mut items, &order);
+            assert!(want.iter().filter(|i| i.dup_of.is_some()).count() > 50);
+            for (got, want) in items.iter().zip(&want) {
+                assert_eq!(got.dup_of, want.dup_of, "{}", got.id);
+                assert_eq!(got.also_in, want.also_in, "{}", got.id);
+            }
         }
     }
 }

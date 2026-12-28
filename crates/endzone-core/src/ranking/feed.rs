@@ -13,12 +13,13 @@ use crate::data::slate::Slate;
 use crate::director::{inputs, DirectorConfig};
 use crate::fight::Billing;
 use crate::model::{Game, GameStatus, InningHalf, Millis, SeasonType, Side, Sport};
+use std::sync::Arc;
 
 /// What the screen shows of a game. A stream that runs behind the feed shows an older board, and
 /// the ranking reads that same board, so the order never gives a score away.
 #[derive(Debug, Clone, Copy)]
 pub struct Shown<'a> {
-    pub game: &'a Game,
+    pub game: &'a Arc<Game>,
     /// The status on screen. A halftime or a final still reads as in progress while the score is
     /// pending.
     pub status: GameStatus,
@@ -259,7 +260,7 @@ mod tests {
     /// The ranking's view of a board shown with no delay, with `slate` as its history.
     fn seen(g: &Game, slate: &Slate) -> GameInput {
         let shown = Shown {
-            game: g,
+            game: &Arc::new(g.clone()),
             status: g.status,
             score_pending: false,
             at: 1_000_000,
@@ -403,7 +404,7 @@ mod tests {
             ..game("g")
         };
         let shown = Shown {
-            game: &g,
+            game: &Arc::new(g.clone()),
             status: g.status,
             score_pending: false,
             at: 0,
@@ -663,7 +664,7 @@ mod tests {
         });
         g.win_prob = Some(WinProb::new(0.5));
         let shown = Shown {
-            game: &g,
+            game: &Arc::new(g.clone()),
             status: g.status,
             score_pending: true,
             at: 0,

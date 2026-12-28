@@ -12,6 +12,7 @@ import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
 import { boutTag, cardSlot, sidesNow, winnerSide } from '../lib/fightCard';
 import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
+import { useStable } from '../lib/useStable';
 import { breakKind, BREAK_KINDS } from '../lib/multiview';
 import type { PictureMode } from '../lib/picture';
 import { swallowRelease } from './lib/swallowRelease';
@@ -79,11 +80,12 @@ interface Props extends TileHandlers {
   crop: PictureMode | null;
   /** Closed captions on the stream that is heard. */
   captions: boolean;
-  /** The best live game to listen to during this tile's break, or null. */
-  listenTo: { tile: number; label: string } | null;
+  /** The best live game to listen to during this tile's break. It is not drawn. */
+  listenTo?: { tile: number; label: string } | null;
 }
 
 const LONG_PRESS_MS = 500;
+const TELL_PLAYER_MS = 1000;
 
 const GIVE_UP_MS = 20_000;
 
@@ -299,7 +301,7 @@ export function MobileTile(p: Props) {
 
   const st = t.brk.state;
   const commercial = isCommercial(t);
-  useEffect(() => {
+  const tellPlayer = useStable(() => {
     const pl = player.current;
     if (!pl) return;
     // The engine decides who is heard (R1–R11); master mute and volume are a gain on top.
@@ -310,6 +312,13 @@ export function MobileTile(p: Props) {
     pl.setCaptions?.(p.captions && t.audible);
     if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, commercial);
   });
+  useEffect(tellPlayer);
+  // The player only applies what its stream already has, so it is told again every second, also while
+  // nothing here is drawn. The desktop tile does the same (ez-039).
+  useEffect(() => {
+    const id = window.setInterval(tellPlayer, TELL_PLAYER_MS);
+    return () => window.clearInterval(id);
+  }, [tellPlayer]);
 
   // ---- gestures: tap, long-press (the slab menu) ----
   const press = useRef<{ timer: number; fired: boolean; x: number; y: number } | null>(null);

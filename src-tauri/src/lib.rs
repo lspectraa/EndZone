@@ -12,6 +12,7 @@ mod meter;
 mod mobile;
 mod net;
 mod ocr;
+mod outbox;
 mod runtime;
 mod settings;
 mod startup;
@@ -31,10 +32,12 @@ use endzone_core::sources::entries::{ChannelView, EntryKind, FoundStream};
 use endzone_core::sources::lineup::{self, Channel};
 use endzone_core::sources::url::{parse_http_url, MAX_URL_LEN};
 use fullscreen_win::window_mode;
+use outbox::{Outbox, Whole};
 use runtime::Runtime;
 use serde::Serialize;
 use settings::{SecretKind, SettingsView};
 use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -68,6 +71,8 @@ struct AppState {
     /// Held while the add-on catalogs are walked for the channel list, so a second read
     /// waits and takes the stored list instead of walking them again.
     listing: Arc<Mutex<()>>,
+    /// The snapshot the page has. Never locked together with `runtime`.
+    outbox: Arc<Mutex<Outbox>>,
 }
 
 impl AppState {
@@ -78,7 +83,12 @@ impl AppState {
             prefetching: Arc::new(AtomicBool::new(false)),
             prefetch_next: Arc::new(Mutex::new(None)),
             listing: Arc::new(Mutex::new(())),
+            outbox: Arc::default(),
         }
+    }
+
+    fn outbox(&self) -> MutexGuard<'_, Outbox> {
+        self.outbox.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn lock(&self) -> MutexGuard<'_, Runtime> {
@@ -142,9 +152,16 @@ async fn blocking<T: Send + 'static>(
 static UI_SNAPSHOT_CALLS: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command]
-fn get_snapshot(state: State<'_, AppState>) -> UiSnapshot {
+fn get_snapshot(state: State<'_, AppState>) -> Whole {
     UI_SNAPSHOT_CALLS.fetch_add(1, Ordering::Relaxed);
-    state.lock().snapshot(now_ms())
+    let snap = state.lock().snapshot(now_ms());
+    state.outbox().whole(snap)
+}
+
+/// Tell the page what changed since the last snapshot it was sent. The runtime must be unlocked.
+fn send_snapshot(app: &AppHandle, state: &AppState, snap: Arc<UiSnapshot>) {
+    let update = state.outbox().next(snap);
+    let _ = app.emit("snapshot", &update);
 }
 
 #[tauri::command]
@@ -182,7 +199,7 @@ async fn engine_command(
             let snap = frame_snapshot(&mut rt, None);
             drop(rt);
             if let Some(snap) = snap {
-                let _ = app.emit("snapshot", snap);
+                send_snapshot(&app, &state, snap);
             }
             return Ok(CommandResult {
                 ok: true,
@@ -201,7 +218,7 @@ async fn engine_command(
     };
     drop(rt);
     if let Some(snap) = snap {
-        let _ = app.emit("snapshot", snap);
+        send_snapshot(&app, &state, snap);
     }
     Ok(res)
 }
@@ -210,7 +227,7 @@ async fn engine_command(
 /// early (no tick since `ticks_before`) sends nothing, and neither does one whose tick changed
 /// nothing the viewer acts on: the polling loop sends the next snapshot within one pass (at
 /// most 1 s). A break call, a mute, a cut or a toast from the sample goes out at once.
-fn frame_snapshot(rt: &mut Runtime, ticks_before: Option<u64>) -> Option<UiSnapshot> {
+fn frame_snapshot(rt: &mut Runtime, ticks_before: Option<u64>) -> Option<Arc<UiSnapshot>> {
     let ticked = ticks_before.is_none_or(|n| rt.tick_count() != n);
     (ticked && rt.last_tick_decided()).then(|| rt.snapshot(now_ms()))
 }
@@ -360,6 +377,13 @@ fn retry_data(state: State<'_, AppState>) -> Result<(), String> {
 #[tauri::command]
 fn list_sources(state: State<'_, AppState>) -> SourcesState {
     state.lock().sources()
+}
+
+/// How many streams are saved. The page asks every few seconds, and the list itself can be
+/// hundreds of kilobytes (ez-039).
+#[tauri::command]
+fn source_count(state: State<'_, AppState>) -> usize {
+    state.lock().source_count()
 }
 
 /// How many channels to show from one manifest. Each catalog is one page.
@@ -617,10 +641,9 @@ struct FoundChannel {
 fn channel_score(
     text: &str,
     game: &endzone_core::model::Game,
-    games: &[endzone_core::model::Game],
-) -> endzone_core::sources::matching::MatchRank {
+    slate: &endzone_core::sources::matching::Slate,
+) -> Option<endzone_core::sources::matching::MatchRank> {
     use endzone_core::model::{Source, SourceKind};
-    use endzone_core::sources::matching::{fits_game, match_rank, MatchRank};
     let source = Source {
         id: String::new(),
         label: text.to_string(),
@@ -631,10 +654,7 @@ fn channel_score(
         linear: false,
         breaks_off: false,
     };
-    if !fits_game(&source, game, games) {
-        return MatchRank { points: 0, tags: 0 };
-    }
-    match_rank(&source, game, games)
+    slate.fit_rank(&source, game)
 }
 
 /// Catalogs first. Stream lists are fetched one channel at a time by the caller,
@@ -644,6 +664,7 @@ fn rank_channels(
     game: &endzone_core::model::Game,
     games: &[endzone_core::model::Game],
 ) -> Result<Vec<(String, AddonChannel)>, String> {
+    let slate = endzone_core::sources::matching::Slate::new(games);
     let mut ranked = Vec::new();
     for (url, off) in urls {
         let Ok(channels) = addon_channels_for_game(url, off, game) else {
@@ -651,8 +672,7 @@ fn rank_channels(
         };
         for channel in channels {
             let blob = addon::channel_blob(&channel.name, &channel.description);
-            let score = channel_score(&blob, game, games);
-            if score.points >= 1 {
+            if let Some(score) = channel_score(&blob, game, &slate) {
                 ranked.push((score, url.clone(), channel));
             }
         }
@@ -879,7 +899,7 @@ fn with_catalogs_off(state: &AppState, urls: &[String]) -> Vec<(String, BTreeSet
         .collect()
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LinearChannel {
     id: String,
@@ -891,19 +911,6 @@ struct LinearChannel {
     /// Local cache URL once the mark has been downloaded. Never a remote address.
     #[serde(skip_serializing_if = "Option::is_none")]
     logo: Option<String>,
-}
-
-impl From<runtime::CachedChannel> for LinearChannel {
-    fn from(c: runtime::CachedChannel) -> Self {
-        Self {
-            id: c.id,
-            kind: c.kind,
-            name: c.name,
-            description: c.description,
-            manifest_url: c.manifest_url,
-            logo: c.logo,
-        }
-    }
 }
 
 impl From<&LinearChannel> for runtime::CachedChannel {
@@ -921,20 +928,45 @@ impl From<&LinearChannel> for runtime::CachedChannel {
 
 /// The list the webview may render. A remote mark stays in the session cache and is
 /// replaced here with the local URL, or omitted until that download has landed.
-fn channels_for_ui(channels: Vec<runtime::CachedChannel>, state: &AppState) -> Vec<LinearChannel> {
+fn channels_for_ui(channels: &[runtime::CachedChannel], state: &AppState) -> Vec<LinearChannel> {
     let now = now_ms();
     let cache = state.lock().logo_cache();
     channels
-        .into_iter()
-        .map(|c| {
-            let remote = c.logo.clone();
-            let mut channel = LinearChannel::from(c);
-            channel.logo = cache
+        .iter()
+        .map(|c| LinearChannel {
+            id: c.id.clone(),
+            kind: c.kind.clone(),
+            name: c.name.clone(),
+            description: c.description.clone(),
+            manifest_url: c.manifest_url.clone(),
+            logo: cache
                 .as_ref()
-                .and_then(|cache| remote.as_deref().and_then(|url| cache.resolve(url, now)));
-            channel
+                .and_then(|cache| c.logo.as_deref().and_then(|url| cache.resolve(url, now))),
         })
         .collect()
+}
+
+/// The channel list for the page. The page asks every few seconds and nearly always has the list
+/// already: then only its number goes back (ez-039).
+#[derive(Serialize)]
+struct ChannelAnswer {
+    /// Made from the list, so the same list has the same number.
+    rev: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channels: Option<Vec<LinearChannel>>,
+}
+
+impl ChannelAnswer {
+    fn new(channels: Vec<LinearChannel>, known: Option<u64>) -> Self {
+        let mut hash = DefaultHasher::new();
+        channels.hash(&mut hash);
+        // A number in the page holds 53 bits.
+        let rev = hash.finish() >> 11;
+        Self {
+            rev,
+            channels: (known != Some(rev)).then_some(channels),
+        }
+    }
 }
 
 fn sort_channels(channels: &mut [LinearChannel]) {
@@ -1049,8 +1081,12 @@ fn prefetch_streams(state: AppState, channels: Vec<LinearChannel>) {
 /// Network listings from the user's saved add-ons, at most `addon::MAX_LINEAR_CHANNELS`
 /// from a bounded number of catalog pages. Matchup titles are left out; those stay on the
 /// game path. The list stays in memory until the add-ons change or the app exits.
+/// `known`: the number of the list the page has.
 #[tauri::command]
-async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearChannel>, String> {
+async fn list_linear_channels(
+    state: State<'_, AppState>,
+    known: Option<u64>,
+) -> Result<ChannelAnswer, String> {
     let urls = state.lock().addon_manifest_urls();
     let cached = state.lock().cached_channels(&urls);
     let (stored, fresh) = if let Some(cached) = cached {
@@ -1070,14 +1106,14 @@ async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearCh
                 found.extend(linear_from_manifest(url, off, &mut budget));
             }
             sort_channels(&mut found);
-            let stored: Vec<runtime::CachedChannel> =
+            let stored: Arc<[runtime::CachedChannel]> =
                 found.iter().map(runtime::CachedChannel::from).collect();
             st.lock().store_channels(urls, stored.clone());
             Ok((stored, true))
         })
         .await?
     };
-    let listed = channels_for_ui(stored, state.inner());
+    let listed = channels_for_ui(&stored, state.inner());
     // Only the first few (featured networks first) are read ahead, once, when the catalog is.
     // The rest are read on Watch. Later calls only refresh marks that have finished downloading.
     if fresh {
@@ -1088,7 +1124,7 @@ async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearCh
             .collect();
         prefetch_streams(state.inner().clone(), ahead);
     }
-    Ok(listed)
+    Ok(ChannelAnswer::new(listed, known))
 }
 
 /// Open one linear network on a tile. Commercial detection stays off for it.
@@ -1191,8 +1227,10 @@ fn try_mirror(
 ) -> Result<SourcesState, String> {
     let mut rt = state.lock();
     let res = rt.try_mirror(now_ms(), tile);
-    if res.is_ok() {
-        let _ = app.emit("snapshot", rt.snapshot(now_ms()));
+    let snap = res.is_ok().then(|| rt.snapshot(now_ms()));
+    drop(rt);
+    if let Some(snap) = snap {
+        send_snapshot(&app, &state, snap);
     }
     res
 }
@@ -1708,6 +1746,7 @@ fn search_addon_catalogs(
     games: &[endzone_core::model::Game],
     query: &str,
 ) -> Vec<FoundStream> {
+    let asked = endzone_core::sources::entries::CatalogQuery::new(games, query);
     let mut out = Vec::new();
     for addon in addons {
         let Ok(client) = AddonClient::from_manifest_url(&addon.address) else {
@@ -1745,14 +1784,7 @@ fn search_addon_catalogs(
                     continue;
                 }
                 let description = meta.description.clone().unwrap_or_default();
-                let Some((game_id, game, reason)) =
-                    endzone_core::sources::entries::catalog_query_hit(
-                        games,
-                        query,
-                        &meta.name,
-                        &description,
-                    )
-                else {
+                let Some((game_id, game, reason)) = asked.hit(&meta.name, &description) else {
                     continue;
                 };
                 let kind = if addon::is_listable_type(&meta.kind) {
@@ -2171,7 +2203,7 @@ fn spawn_loop(app: AppHandle, state: AppState) {
                     });
             }
             let snap = state.lock().tick(now_ms());
-            let _ = app.emit("snapshot", &snap);
+            send_snapshot(&app, &state, snap);
             // Loop cadence follows Settings → Commercial check (never slower than 1 s); read
             // each pass so a change applies at once. Bound first: the lock must not be held
             // across the sleep.
@@ -2291,6 +2323,7 @@ pub fn run() {
             set_secret,
             retry_data,
             list_sources,
+            source_count,
             read_manifest,
             add_addon_stream,
             remove_source,
@@ -2340,6 +2373,34 @@ pub fn run() {
 #[cfg(test)]
 mod clip_lookup_tests {
     use super::*;
+
+    #[test]
+    fn a_known_channel_list_is_not_sent_again() {
+        let channel = |id: &str, logo: Option<&str>| LinearChannel {
+            id: id.into(),
+            kind: "tv".into(),
+            name: "Harbor Sports".into(),
+            description: String::new(),
+            manifest_url: "https://addon.example.com/manifest.json".into(),
+            logo: logo.map(Into::into),
+        };
+        let first = ChannelAnswer::new(vec![channel("a", None)], None);
+        assert_eq!(first.channels.as_ref().unwrap().len(), 1);
+        assert!(first.rev < 1 << 53, "a number in the page is exact to here");
+        let again = ChannelAnswer::new(vec![channel("a", None)], Some(first.rev));
+        assert_eq!(again.rev, first.rev);
+        assert_eq!(
+            serde_json::to_value(&again).unwrap(),
+            serde_json::json!({ "rev": first.rev })
+        );
+        // A mark that finished downloading is a new list.
+        let marked = vec![channel("a", Some("ezlogo://localhost/a"))];
+        let marked = ChannelAnswer::new(marked, Some(first.rev));
+        assert_ne!(marked.rev, first.rev);
+        assert!(marked.channels.is_some());
+        // An empty list is also a list the page has to be told about once.
+        assert!(ChannelAnswer::new(Vec::new(), None).channels.is_some());
+    }
     use std::cell::RefCell;
 
     const FEED: &str = include_str!("../../crates/endzone-core/fixtures/clips/channel.xml");

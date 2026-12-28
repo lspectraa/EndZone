@@ -30,3 +30,5 @@ and PFL Lyon. **None is of a card that was on.** The tests make a live one by ed
 - `addon/`, `tuner/`, `m3u/` — source fixtures using `example.org`/`example.com` hosts.
 - `replay/` — the synthetic Saturday slate used by the replay harness, and `baseline.json`, the
   24-seed eval baseline the regression gate compares against (see `docs/EVAL.md`).
+- `patch.json` — pairs of small snapshots and the patch between them. The core writes the patches
+  (`patch.rs`) and the page applies them (`src/bridge/patch.test.ts`).

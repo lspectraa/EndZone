@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameView, UiSnapshot } from '../types';
 import {
   addedText,
@@ -162,13 +162,17 @@ export function useAddAtStart({
     void run();
   }, [snap, run, write]);
 
-  return {
-    option: (game, open) => {
-      if (!WATCH_LATER_AUTO_ADD) return null;
-      const on = marks.includes(game.id);
-      if (!on && !canAddAtStart(game, open)) return null;
-      return { on, toggle: () => toggle(game.id) };
-    },
-    note: (gameId) => notes[gameId] ?? null,
-  };
+  // Cards read it while they draw: a new one when an answer changes, and only then (ez-039).
+  return useMemo(
+    () => ({
+      option: (game, open) => {
+        if (!WATCH_LATER_AUTO_ADD) return null;
+        const on = marks.includes(game.id);
+        if (!on && !canAddAtStart(game, open)) return null;
+        return { on, toggle: () => toggle(game.id) };
+      },
+      note: (gameId) => notes[gameId] ?? null,
+    }),
+    [marks, notes, toggle],
+  );
 }

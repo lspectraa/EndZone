@@ -5,9 +5,10 @@
 //! A fight card (ez-038) is matched by its own name and its fighters instead of two schools
 //! ([`card_rank`]).
 
-use crate::fight::{Bout, FightCard, Fighter};
+use crate::fight::{FightCard, Fighter};
 use crate::model::{Game, GameId, GameStatus, Source, SourceKind, Team, Tile, MAX_STREAM_DELAY_MS};
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Lowercase alphanumerics only ("Ch 4.1" → "ch41").
 fn norm(s: &str) -> String {
@@ -53,63 +54,305 @@ pub struct MatchRank {
 }
 
 /// How strongly a source matches a game. Campus tags are compared against `games`
-/// so two schools that share a name stay apart.
+/// so two schools that share a name stay apart. To ask about more than one source or game, make
+/// the [`Slate`] once.
 pub fn match_rank(source: &Source, game: &Game, games: &[Game]) -> MatchRank {
-    let hints: Vec<String> = source
-        .broadcast_hint
-        .iter()
-        .cloned()
-        .chain(std::iter::once(source.label.clone()))
-        .chain(match &source.kind {
-            SourceKind::Tuner { channel, name, .. } => vec![channel.clone(), name.clone()],
-            _ => vec![],
-        })
-        .chain((!source.match_text.is_empty()).then(|| source.match_text.clone()))
-        .collect();
-    let mut best = 0;
-    // A card is on the board for weeks. Its network counts on the day; until then the network is
-    // showing something else.
-    let airs_today = game.card().is_none_or(|c| c.today);
-    for b in game.broadcasts.iter().filter(|_| airs_today) {
-        let bn = norm(&b.name);
-        if bn.is_empty() {
-            continue;
-        }
-        for h in &hints {
-            let hn = norm(h);
-            if hn.is_empty() {
-                continue;
-            }
-            if hn == bn {
-                best = best.max(3);
-            } else if hn.len() >= 3
-                && bn.len() >= 3
-                && hn.len() <= bn.len() + 12
-                && (hn.contains(&bn) || bn.contains(&hn))
-            {
-                // A long game title that merely mentions a network is not that network.
-                // A one- or two-character channel must not match inside a longer number.
-                best = best.max(2);
-            } else if let (Some(a), Some(c)) = (channel_number(h), channel_number(&b.name)) {
-                if a == c {
-                    best = best.max(2);
-                }
-            }
-        }
-    }
-    let (points, tags) = match game.card() {
-        Some(card) => card_rank(&hints, game, card, games),
-        None => team_name_score(&hints, game, games),
-    };
-    MatchRank {
-        points: best.max(points),
-        tags: if points >= best { tags } else { 0 },
-    }
+    let others = Others::new(games.iter().collect());
+    GameNames::new(game, &others).rank(&Title::of(source), &others)
 }
 
 /// How strongly a source matches a game's broadcasts (0 = no match).
 pub fn match_score(source: &Source, game: &Game) -> u8 {
     match_rank(source, game, &[]).points
+}
+
+/// One name a source goes by, split once.
+struct Hint {
+    title: TitleWords,
+    text: String,
+    /// [`Self::plain`], once a fight card is on the board.
+    plain: OnceCell<Vec<String>>,
+    net: Net,
+    /// "at" or "vs" is in it.
+    versus: bool,
+}
+
+impl Hint {
+    fn new(h: &str) -> Self {
+        let title = tokenize(h);
+        let versus = |w: &String| matches!(w.as_str(), "at" | "vs" | "v" | "versus");
+        Self {
+            versus: title.words.iter().any(versus),
+            title,
+            text: h.to_string(),
+            plain: OnceCell::new(),
+            net: Net::new(h),
+        }
+    }
+
+    /// The words with the marks taken off, for fighters' names.
+    fn plain(&self) -> &[String] {
+        self.plain.get_or_init(|| words(&plain(&self.text)))
+    }
+}
+
+/// Every name a source goes by: its channel, its label, a tuner's number and name, and the
+/// stream's own title.
+pub struct Title {
+    hints: Vec<Hint>,
+}
+
+impl Title {
+    pub fn of(source: &Source) -> Self {
+        let tuner = match &source.kind {
+            SourceKind::Tuner { channel, name, .. } => [Some(channel), Some(name)],
+            _ => [None, None],
+        };
+        let text = Some(&source.match_text).filter(|t| !t.is_empty());
+        let hints = [source.broadcast_hint.as_ref(), Some(&source.label)]
+            .into_iter()
+            .chain(tuner)
+            .chain([text])
+            .flatten()
+            .map(|h| Hint::new(h))
+            .collect();
+        Self { hints }
+    }
+}
+
+/// A channel or network name as it is compared: letters and digits only, and its number.
+#[derive(PartialEq, Eq, Hash)]
+struct Net {
+    name: String,
+    number: Option<String>,
+}
+
+impl Net {
+    fn new(s: &str) -> Self {
+        Self {
+            name: norm(s),
+            number: channel_number(s),
+        }
+    }
+
+    /// How strongly a source with this name is that network.
+    fn points(&self, network: &Net) -> u8 {
+        let (hn, bn) = (&self.name, &network.name);
+        if bn.is_empty() || hn.is_empty() {
+            0
+        } else if hn == bn {
+            3
+        } else if hn.len() >= 3
+            && bn.len() >= 3
+            && hn.len() <= bn.len() + 12
+            && (hn.contains(bn.as_str()) || bn.contains(hn.as_str()))
+        {
+            // A long game title that merely mentions a network is not that network.
+            // A one- or two-character channel must not match inside a longer number.
+            2
+        } else if self.number.is_some() && self.number == network.number {
+            2
+        } else {
+            0
+        }
+    }
+}
+
+/// The networks showing a game. A card is on the board for weeks: its network counts on the day,
+/// and until then it is showing something else.
+fn networks(game: &Game) -> impl Iterator<Item = Net> + '_ {
+    let airs_today = game.card().is_none_or(|c| c.today);
+    let on = game.broadcasts.iter().filter(move |_| airs_today);
+    on.map(|b| Net::new(&b.name)).filter(|n| !n.name.is_empty())
+}
+
+/// What a title is compared with to say whether it names a game, split once.
+struct GameNames<'a> {
+    game: &'a Game,
+    who: Who,
+}
+
+enum Who {
+    Schools(Box<[TeamNames; 2]>),
+    Card(CardNames),
+}
+
+impl<'a> GameNames<'a> {
+    fn new(game: &'a Game, others: &Others) -> Self {
+        let who = match game.card() {
+            Some(card) => Who::Card(CardNames::new(card)),
+            None => Who::Schools(Box::new([
+                TeamNames::new(&game.away, others),
+                TeamNames::new(&game.home, others),
+            ])),
+        };
+        Self { game, who }
+    }
+
+    fn rank(&self, title: &Title, others: &Others) -> MatchRank {
+        let on: Vec<Net> = networks(self.game).collect();
+        let pairs = on
+            .iter()
+            .flat_map(|n| title.hints.iter().map(|h| h.net.points(n)));
+        self.rank_with(title, others, pairs.max().unwrap_or(0))
+    }
+
+    /// [`Self::rank`] when the points for its networks are already known.
+    fn rank_with(&self, title: &Title, others: &Others, best: u8) -> MatchRank {
+        let (points, tags) = match &self.who {
+            Who::Card(card) => card_rank(&title.hints, self.game, card, &others.games),
+            Who::Schools(teams) => team_name_score(&title.hints, teams, others),
+        };
+        MatchRank {
+            points: best.max(points),
+            tags: if points >= best { tags } else { 0 },
+        }
+    }
+}
+
+/// The board, ready to be asked which games a stream names. Every school's names are split once,
+/// and an index by word means a title is only compared with the games it shares a word with.
+pub struct Slate<'a> {
+    others: Others<'a>,
+    games: Vec<GameNames<'a>>,
+    /// Word → the games with a school a title with that word may name.
+    by_word: HashMap<String, Vec<u32>>,
+    /// The same for fight cards, on words with the marks taken off.
+    by_card_word: HashMap<String, Vec<u32>>,
+    /// Every network once, with the games it shows.
+    networks: Vec<(Net, Vec<u32>)>,
+}
+
+fn file_under(index: &mut HashMap<String, Vec<u32>>, word: &str, at: u32) {
+    let games = index.entry(word.to_string()).or_default();
+    if games.last() != Some(&at) {
+        games.push(at);
+    }
+}
+
+impl<'a> Slate<'a> {
+    pub fn new(games: impl IntoIterator<Item = &'a Game>) -> Self {
+        let others = Others::new(games.into_iter().collect());
+        let names: Vec<GameNames> = others
+            .games
+            .iter()
+            .map(|g| GameNames::new(g, &others))
+            .collect();
+        let (mut by_word, mut by_card_word) = (HashMap::new(), HashMap::new());
+        let mut networks_at: HashMap<Net, Vec<u32>> = HashMap::new();
+        for (at, g) in (0u32..).zip(&names) {
+            match &g.who {
+                Who::Schools(teams) => {
+                    for word in teams.iter().flat_map(TeamNames::ways_in) {
+                        file_under(&mut by_word, word, at);
+                    }
+                }
+                Who::Card(card) => {
+                    for word in card.ways_in() {
+                        file_under(&mut by_card_word, word, at);
+                    }
+                }
+            }
+            for net in networks(g.game) {
+                networks_at.entry(net).or_default().push(at);
+            }
+        }
+        Self {
+            others,
+            games: names,
+            by_word,
+            by_card_word,
+            networks: networks_at.into_iter().collect(),
+        }
+    }
+
+    pub fn games(&self) -> &[&'a Game] {
+        &self.others.games
+    }
+
+    /// Every game the title names, in the board's order, and how strongly. A game that is left out
+    /// ranks 0.
+    pub fn ranks(&self, title: &Title) -> Vec<(usize, MatchRank)> {
+        let mut on_air = vec![0u8; self.games.len()];
+        for (net, games) in &self.networks {
+            let points = title.hints.iter().map(|h| h.net.points(net)).max();
+            for at in games.iter().filter(|_| points > Some(0)) {
+                let had = &mut on_air[*at as usize];
+                *had = (*had).max(points.unwrap_or(0));
+            }
+        }
+        let mut shares_word = vec![false; self.games.len()];
+        let mut mark = |games: Option<&Vec<u32>>| {
+            for at in games.into_iter().flatten() {
+                shares_word[*at as usize] = true;
+            }
+        };
+        for h in &title.hints {
+            h.title.each_form(|word| mark(self.by_word.get(word)));
+            if !self.by_card_word.is_empty() {
+                h.plain()
+                    .iter()
+                    .for_each(|w| mark(self.by_card_word.get(w)));
+            }
+        }
+        let rank = |at: usize| match shares_word[at] {
+            true => self.games[at].rank_with(title, &self.others, on_air[at]),
+            false => MatchRank {
+                points: on_air[at],
+                tags: 0,
+            },
+        };
+        (0..self.games.len())
+            .filter(|at| shares_word[*at] || on_air[*at] > 0)
+            .map(|at| (at, rank(at)))
+            .filter(|(_, r)| r.points > 0)
+            .collect()
+    }
+
+    /// The game a source names best, of the ones `keep` allows ([`best_of`]).
+    pub fn best(&self, source: &Source, keep: impl Fn(&Game) -> bool) -> Option<&'a Game> {
+        let games = self.games();
+        let ranks = self.ranks(&Title::of(source));
+        let kept = ranks.into_iter().filter(|(at, _)| keep(games[*at]));
+        best_of(source, kept.map(|(at, r)| (r, games[at])))
+    }
+
+    /// The source names this game, and it does not name a different sport's game.
+    pub fn fits(&self, source: &Source, game: &Game) -> bool {
+        self.fit_rank(source, game).is_some()
+    }
+
+    /// [`Self::fits`], with how strongly the source names the game.
+    pub fn fit_rank(&self, source: &Source, game: &Game) -> Option<MatchRank> {
+        let title = Title::of(source);
+        let games = self.games();
+        let ranks = self.ranks(&title);
+        let mine = match games.iter().position(|g| std::ptr::eq(*g, game)) {
+            Some(at) => ranks.iter().find(|(i, _)| *i == at).map(|(_, r)| *r)?,
+            // Another copy of the game, which may be older than the board.
+            None => GameNames::new(game, &self.others).rank(&title, &self.others),
+        };
+        if mine.points < 1 {
+            return None;
+        }
+        let both = |(at, r): &(usize, MatchRank)| is_matchable(games[*at]) && r.points >= 2;
+        if mine.points < 2 && ranks.iter().any(both) {
+            return None;
+        }
+        let fits = ranks.iter().all(|(at, n)| {
+            let other = games[*at];
+            other.id == game.id
+                || other.status == GameStatus::Final
+                || ((other.sport == game.sport || n.points < 2) && *n <= mine)
+        });
+        fits.then_some(mine)
+    }
+
+    /// A game still to come or on is named by this source.
+    fn names_open_game(&self, source: &Source) -> bool {
+        let ranks = self.ranks(&Title::of(source));
+        ranks.iter().any(|(at, _)| is_matchable(self.games()[*at]))
+    }
 }
 
 /// Letters with a mark, and how a title is usually typed without it ("Procházka", "Prochazka").
@@ -138,6 +381,10 @@ const PLAIN_LETTERS: &[(&str, &str)] = &[
 pub(crate) fn plain(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii() {
+            out.push(c);
+            continue;
+        }
         match PLAIN_LETTERS.iter().find(|(marked, _)| marked.contains(c)) {
             Some((_, letters)) => out.push_str(letters),
             None => out.push(c),
@@ -149,23 +396,90 @@ pub(crate) fn plain(s: &str) -> String {
 /// Ends of a surname that titles leave off ("Rosas" for "Rosas Jr.").
 const NAME_SUFFIXES: &[&str] = &["jr", "sr", "ii", "iii", "iv"];
 
-/// The title has this fighter's surname. The last word of a longer one is enough when it is not a
-/// short word: "Garry" for "Machado Garry".
-fn names_fighter(title: &[String], fighter: &Fighter) -> bool {
-    if fighter.id.is_empty() {
-        return false;
+/// How a title gives a fighter: the surname, or the last word of a longer one when it is not a
+/// short word ("Garry" for "Machado Garry").
+enum FighterName {
+    /// Not announced yet.
+    Unknown,
+    Last(String),
+    Whole(Vec<String>),
+}
+
+impl FighterName {
+    fn new(fighter: &Fighter) -> Self {
+        if fighter.id.is_empty() {
+            return Self::Unknown;
+        }
+        let mut name = words(&plain(&fighter.last_name));
+        while name.len() > 1
+            && name
+                .last()
+                .is_some_and(|w| NAME_SUFFIXES.contains(&w.as_str()))
+        {
+            name.pop();
+        }
+        match name.pop_if(|last| last.len() >= 4) {
+            Some(last) => Self::Last(last),
+            None => Self::Whole(name),
+        }
     }
-    let mut name = words(&plain(&fighter.last_name));
-    while name.len() > 1
-        && name
-            .last()
-            .is_some_and(|w| NAME_SUFFIXES.contains(&w.as_str()))
-    {
-        name.pop();
+
+    fn named_in(&self, title: &[String]) -> bool {
+        match self {
+            Self::Unknown => false,
+            Self::Last(word) => title.contains(word),
+            Self::Whole(name) => has_run(title, name),
+        }
     }
-    match name.last() {
-        Some(last) if last.len() >= 4 => title.contains(last),
-        _ => has_run(title, &name),
+
+    /// The word a title that names this fighter has in it.
+    fn first_word(&self) -> Option<&String> {
+        match self {
+            Self::Unknown => None,
+            Self::Last(word) => Some(word),
+            Self::Whole(name) => name.first(),
+        }
+    }
+}
+
+/// What matching reads from a fight card, split once.
+struct CardNames {
+    /// The two fighters of every bout. The main event is last.
+    bouts: Vec<[FighterName; 2]>,
+    has_main_event: bool,
+    promotion: String,
+    /// The card's own name.
+    own: Vec<String>,
+    /// That name only says what kind of card it is ("UFC Fight Night").
+    kind_only: bool,
+}
+
+impl CardNames {
+    fn new(card: &FightCard) -> Self {
+        let promotion = card.promotion.label().to_ascii_lowercase();
+        let own = words(&plain(&card.short_name));
+        Self {
+            bouts: card
+                .bouts
+                .iter()
+                .map(|b| b.fighters.each_ref().map(FighterName::new))
+                .collect(),
+            has_main_event: card.main_event().is_some(),
+            kind_only: own
+                .iter()
+                .all(|w| *w == promotion || matches!(w.as_str(), "fight" | "night")),
+            promotion,
+            own,
+        }
+    }
+
+    /// Every word one of which is in any title that names this card.
+    fn ways_in(&self) -> impl Iterator<Item = &String> {
+        let fighters = self.bouts.iter().flatten();
+        fighters
+            .filter_map(FighterName::first_word)
+            .chain(self.own.first())
+            .chain([&self.promotion])
     }
 }
 
@@ -180,29 +494,24 @@ fn has_run(title: &[String], run: &[String]) -> bool {
 ///
 /// One surname on its own says nothing: "Allen" and "Garcia" are in plenty of titles. A title with
 /// another card's number is that card.
-fn title_names_card(title: &[String], card: &FightCard) -> u8 {
-    let both = |b: &Bout| b.fighters.iter().all(|f| names_fighter(title, f));
-    let main = card.main_event();
+fn title_names_card(title: &[String], card: &CardNames) -> u8 {
+    let both = |b: &[FighterName; 2]| b.iter().all(|f| f.named_in(title));
+    let main = card.bouts.last().filter(|_| card.has_main_event);
     if main.is_some_and(both) {
         return 3;
     }
-    let promotion = card.promotion.label().to_ascii_lowercase();
-    let own = words(&plain(&card.short_name));
-    let named = has_run(title, &own);
-    let kind_only = own
-        .iter()
-        .all(|w| *w == promotion || matches!(w.as_str(), "fight" | "night"));
-    if named && !kind_only {
+    let named = has_run(title, &card.own);
+    if named && !card.kind_only {
         return 3;
     }
-    let numbered = title
-        .windows(2)
-        .any(|w| w[0] == promotion && w[1].len() == 3 && w[1].bytes().all(|b| b.is_ascii_digit()));
+    let numbered = title.windows(2).any(|w| {
+        w[0] == card.promotion && w[1].len() == 3 && w[1].bytes().all(|b| b.is_ascii_digit())
+    });
     if numbered {
         return 0;
     }
-    let one = main.is_some_and(|b| b.fighters.iter().any(|f| names_fighter(title, f)));
-    if (one && title.contains(&promotion)) || card.bouts.iter().any(both) {
+    let one = main.is_some_and(|b| b.iter().any(|f| f.named_in(title)));
+    if (one && title.contains(&card.promotion)) || card.bouts.iter().any(both) {
         2
     } else {
         u8::from(named)
@@ -211,10 +520,10 @@ fn title_names_card(title: &[String], card: &FightCard) -> u8 {
 
 /// [`title_names_card`] for the best of the source's titles. The second number breaks a tie between
 /// two cards of a promotion: the one that is on, or starts first.
-fn card_rank(hints: &[String], game: &Game, card: &FightCard, games: &[Game]) -> (u8, u8) {
+fn card_rank(hints: &[Hint], game: &Game, card: &CardNames, games: &[&Game]) -> (u8, u8) {
     let points = hints
         .iter()
-        .map(|h| title_names_card(&words(&plain(h)), card))
+        .map(|h| title_names_card(h.plain(), card))
         .max()
         .unwrap_or(0);
     let turn = |g: &Game| (!started(g), g.starts_at.unwrap_or(u64::MAX));
@@ -225,20 +534,179 @@ fn card_rank(hints: &[String], game: &Game, card: &FightCard, games: &[Game]) ->
     (points, u8::from(points > 0 && first))
 }
 
+/// The other schools on the board, by the words their names start with.
+struct Others<'a> {
+    games: Vec<&'a Game>,
+    /// First word → the short name, location and name of the schools it starts, with their ids.
+    keys: HashMap<String, Vec<(&'a str, Vec<String>)>>,
+    /// What each school is called (its short name, else its name), joined → its ids.
+    called: HashMap<String, Vec<&'a str>>,
+    /// Base name → the campus tags on it, with the id of the school that has each.
+    tagged: HashMap<String, Vec<(String, &'a str)>>,
+}
+
+impl<'a> Others<'a> {
+    fn new(games: Vec<&'a Game>) -> Self {
+        let teams: Vec<&'a Team> = games.iter().flat_map(|g| [&g.away, &g.home]).collect();
+        let mut out = Self {
+            games,
+            keys: HashMap::new(),
+            called: HashMap::new(),
+            tagged: HashMap::new(),
+        };
+        for team in teams {
+            let id = team.id.as_str();
+            for key in [
+                team.short_name.as_str(),
+                team.location.as_str(),
+                campus_base(&team.name),
+            ] {
+                let theirs = words(key);
+                if let Some(first) = theirs.first() {
+                    out.keys
+                        .entry(first.clone())
+                        .or_default()
+                        .push((id, theirs));
+                }
+            }
+            let ids = out.called.entry(called(team).join(" ")).or_default();
+            ids.push(id);
+            if let Some(tag) = team_campus_tag(team) {
+                let tags = out.tagged.entry(team_base_key(team)).or_default();
+                tags.push((tag, id));
+            }
+        }
+        out
+    }
+
+    /// The names that start with this word, of every school but `id`.
+    fn starting<'s>(
+        &'s self,
+        word: Option<&String>,
+        id: &'s str,
+    ) -> impl Iterator<Item = &'s [String]> {
+        let keys = word.and_then(|w| self.keys.get(w));
+        let keys = keys.into_iter().flatten();
+        keys.filter(move |(other, _)| *other != id)
+            .map(|(_, key)| key.as_slice())
+    }
+
+    /// Another school uses this base name with this campus tag.
+    fn own_tag(&self, base: &str, tag: &str, id: &str) -> bool {
+        let tags = self.tagged.get(base);
+        let mut tags = tags.into_iter().flatten();
+        tags.any(|(t, other)| *other != id && t == tag)
+    }
+}
+
+/// What a school goes by on the board: its short name, else its name without the campus.
+fn called(team: &Team) -> Vec<String> {
+    words(if team.short_name.trim().is_empty() {
+        campus_base(&team.name)
+    } else {
+        team.short_name.trim()
+    })
+}
+
+/// What matching reads from one school, split once.
+struct TeamNames {
+    id: String,
+    name: Vec<String>,
+    /// The name without its campus tag.
+    base: Vec<String>,
+    /// [`team_campus_tag`], [`team_base_key`], [`team_match_base`] and [`school_is_campus_name`].
+    tag: Option<String>,
+    base_key: String,
+    match_base: Vec<String>,
+    is_campus: bool,
+    acronyms: Acronyms,
+    /// The short name, when it is long enough to look for and is not the name again.
+    nick: Option<Vec<String>>,
+    aliases: Vec<AliasNames>,
+    /// What shorter schools on the board are called, when this one's name starts with it ("Ohio"
+    /// for Ohio State).
+    shorter: Vec<Vec<String>>,
+}
+
+enum AliasNames {
+    Acronym(String),
+    Name(Box<TeamNames>),
+}
+
+impl TeamNames {
+    fn new(team: &Team, others: &Others) -> Self {
+        let nick = team.short_name.trim();
+        let mine = called(team);
+        Self {
+            id: team.id.clone(),
+            name: words(&team.name),
+            base: words(campus_base(&team.name)),
+            tag: team_campus_tag(team),
+            base_key: team_base_key(team),
+            match_base: team_match_base(team),
+            is_campus: school_is_campus_name(team),
+            acronyms: team_acronyms(team),
+            nick: (nick.len() >= 4 && !nick.eq_ignore_ascii_case(&team.name)).then(|| words(nick)),
+            aliases: team
+                .aliases
+                .iter()
+                .map(|a| a.trim())
+                .filter(|a| {
+                    !a.is_empty()
+                        && !a.eq_ignore_ascii_case(&team.name)
+                        && !a.eq_ignore_ascii_case(&team.abbr)
+                })
+                .map(|a| match alias_acronym(a) {
+                    Some(acronym) => AliasNames::Acronym(acronym),
+                    None => {
+                        let name = Self::new(&alias_stand_in(a), others);
+                        AliasNames::Name(Box::new(name))
+                    }
+                })
+                .collect(),
+            shorter: (1..mine.len())
+                .map(|len| &mine[..len])
+                .filter(|part| {
+                    let ids = others.called.get(&part.join(" "));
+                    ids.is_some_and(|ids| ids.iter().any(|id| *id != team.id))
+                })
+                .map(<[String]>::to_vec)
+                .collect(),
+        }
+    }
+
+    /// Every word one of which is in any title that names this school ([`name_hit`]).
+    fn ways_in(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        for start in [&self.name, &self.base, &self.match_base] {
+            out.extend(start.first().map(String::as_str));
+        }
+        out.extend(self.acronyms.strong.iter().map(String::as_str));
+        out.extend(self.acronyms.weak.iter().map(String::as_str));
+        out.extend(self.nick.iter().flat_map(|n| n.first()).map(String::as_str));
+        for alias in &self.aliases {
+            match alias {
+                AliasNames::Acronym(a) => out.push(a),
+                AliasNames::Name(team) => out.extend(team.ways_in()),
+            }
+        }
+        out
+    }
+}
+
 /// Nickname as consecutive tokens. A campus tag right after it has to fit this school.
-fn nick_in_title(tw: &TitleWords, nick: &str, team: &Team, games: &[Game]) -> bool {
-    let parts = words(nick);
+fn nick_in_title(tw: &TitleWords, parts: &[String], team: &TeamNames, others: &Others) -> bool {
     if parts.is_empty() {
         return false;
     }
     tw.words.windows(parts.len()).enumerate().any(|(i, w)| {
-        if w != parts.as_slice() {
+        if w != parts {
             return false;
         }
         match tw.words.get(i + parts.len()) {
-            Some(_) if longer_sibling_continues(tw, i, &parts, team, games) => false,
+            Some(_) if longer_sibling_continues(tw, i, parts, team, others) => false,
             Some(next) => campus_token(next)
-                .map(|tag| campus_tag_fits(team, &tag, games))
+                .map(|tag| team.tag_fits(&tag, others))
                 .unwrap_or(true),
             None => true,
         }
@@ -250,56 +718,25 @@ fn longer_sibling_continues(
     tw: &TitleWords,
     start: usize,
     parts: &[String],
-    team: &Team,
-    games: &[Game],
+    team: &TeamNames,
+    others: &Others,
 ) -> bool {
-    games.iter().any(|g| {
-        [&g.away, &g.home].into_iter().any(|other| {
-            if other.id == team.id {
-                return false;
-            }
-            [
-                other.short_name.as_str(),
-                other.location.as_str(),
-                campus_base(&other.name),
-            ]
-            .into_iter()
-            .any(|key| {
-                let theirs = words(key);
-                theirs.len() > parts.len()
-                    && theirs.starts_with(parts)
-                    && tw.words.get(start..start + theirs.len()) == Some(theirs.as_slice())
-            })
-        })
+    others.starting(parts.first(), &team.id).any(|theirs| {
+        theirs.len() > parts.len()
+            && theirs.starts_with(parts)
+            && tw.words.get(start..start + theirs.len()) == Some(theirs)
     })
 }
 
 /// A one-word prefix of a longer feed name is not this school when another school
 /// on the slate is exactly that word ("Ohio" is not Ohio State).
-fn prefix_not_other_school(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
-    let name_parts = words(&team.name);
-    games.iter().all(|g| {
-        [&g.away, &g.home].into_iter().all(|other| {
-            if other.id == team.id {
-                return true;
-            }
-            let other_keys = [
-                other.short_name.as_str(),
-                other.location.as_str(),
-                campus_base(&other.name),
-            ];
-            other_keys.iter().all(|key| {
-                let parts = words(key);
-                if parts.is_empty() || name_parts.first() != parts.first() {
-                    return true;
-                }
-                if parts.len() == 1 {
-                    return !tokens_match(&tw.words, &parts, 4);
-                }
-                // "Ohio State" in the title is the Buckeyes, not a prefix of Ohio Bobcats.
-                tw.words.windows(parts.len()).all(|w| w != parts.as_slice())
-            })
-        })
+fn prefix_not_other_school(tw: &TitleWords, team: &TeamNames, others: &Others) -> bool {
+    others.starting(team.name.first(), &team.id).all(|parts| {
+        if parts.len() == 1 {
+            return !tokens_match(&tw.words, parts, 4);
+        }
+        // "Ohio State" in the title is the Buckeyes, not a prefix of Ohio Bobcats.
+        tw.words.windows(parts.len()).all(|w| w != parts)
     })
 }
 
@@ -380,48 +817,36 @@ impl Tok {
 /// "Lakeshire - Harbor"). A dash before a number stays a plain split ("Game - 2").
 /// A parenthetical token keeps a flag so a campus tag can be told from a longer name.
 fn tokenize(s: &str) -> TitleWords {
-    let chars: Vec<char> = s.chars().collect();
     let mut tok = Tok::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+    let mut before: Option<char> = None;
+    let mut rest = s.chars();
+    while let Some(c) = rest.next() {
+        let last = before.replace(c);
         if c == '(' {
             tok.push();
             tok.in_paren = true;
-            i += 1;
-            continue;
-        }
-        if c == ')' {
+        } else if c == ')' {
             tok.push();
             tok.in_paren = false;
-            i += 1;
-            continue;
-        }
-        if c == '@' {
+        } else if c == '@' {
             tok.push();
             tok.push_fixed("vs");
-            i += 1;
-            continue;
-        }
-        if is_dash(c) {
-            let spaced = i > 0
-                && chars[i - 1].is_whitespace()
-                && chars.get(i + 1).is_some_and(|c| c.is_whitespace());
-            let next = chars[i + 1..]
-                .iter()
-                .find(|ch| !ch.is_whitespace())
-                .copied();
+        } else if is_dash(c) {
+            let mut after = rest.clone();
+            let spaced = last.is_some_and(char::is_whitespace)
+                && after.clone().next().is_some_and(char::is_whitespace);
             tok.push();
-            if spaced && next.is_some_and(|c| c.is_ascii_alphabetic()) {
+            if spaced
+                && after
+                    .find(|ch| !ch.is_whitespace())
+                    .is_some_and(|c| c.is_ascii_alphabetic())
+            {
                 tok.push_fixed("vs");
             } else {
                 // "Ember-ER" keeps the tag attached. "Ember - Harbor" is versus.
                 tok.glue_next = true;
             }
-            i += 1;
-            continue;
-        }
-        if c.is_ascii_alphanumeric() {
+        } else if c.is_ascii_alphanumeric() {
             if c.is_ascii_alphabetic() {
                 tok.cur_letter = true;
                 if c.is_ascii_lowercase() {
@@ -429,13 +854,9 @@ fn tokenize(s: &str) -> TitleWords {
                 }
             }
             tok.cur.push(c.to_ascii_lowercase());
-        } else if c.is_whitespace() && tok.in_paren && tok.cur.is_empty() {
-            i += 1;
-            continue;
-        } else {
+        } else if !(c.is_whitespace() && tok.in_paren && tok.cur.is_empty()) {
             tok.push();
         }
-        i += 1;
     }
     tok.finish()
 }
@@ -486,8 +907,7 @@ fn tokens_match(hay: &[String], parts: &[String], min_letters: usize) -> bool {
 
 /// A leading part of a longer feed name ("Lakeshire" for "Lakeshire Gulls"), ended by
 /// versus / at / the end of the title. "Lakeshire" does not match inside "Lakeshire State".
-fn name_prefix_match(hay: &[String], name: &str) -> bool {
-    let parts = words(name);
+fn name_prefix_match(hay: &[String], parts: &[String]) -> bool {
     if parts.len() < 2 {
         return false;
     }
@@ -571,10 +991,12 @@ fn campus_token(word: &str) -> Option<String> {
     if w.is_empty() || NOT_A_CAMPUS.contains(&w.as_str()) || NAME_SEPS.contains(&w.as_str()) {
         return None;
     }
-    if let Some((_, code)) = STATE_TAGS
-        .iter()
-        .find(|(name, code)| w == *name || w == *code)
-    {
+    // Every code has two letters, and so does a name that is its own code.
+    let mut tags = STATE_TAGS.iter();
+    if let Some((_, code)) = match w.len() {
+        2 => tags.find(|(_, code)| w == *code),
+        _ => tags.find(|(name, _)| w == *name),
+    } {
         return Some((*code).to_string());
     }
     is_campus_word(&w).then_some(w)
@@ -706,29 +1128,25 @@ fn team_base_key(team: &Team) -> String {
     words(campus_base(&team.name)).join(" ")
 }
 
-/// Another school on the slate uses this base name with this campus tag.
-fn other_owns(games: &[Game], team: &Team, tag: &str) -> bool {
-    let base = team_base_key(team);
-    games.iter().any(|g| {
-        [&g.away, &g.home].into_iter().any(|other| {
-            other.id != team.id
-                && team_base_key(other) == base
-                && team_campus_tag(other).as_deref() == Some(tag)
-        })
-    })
+impl TeamNames {
+    /// A campus tag in the title agrees with this school, or names the untagged school
+    /// when no other school on the slate owns that tag.
+    fn tag_fits(&self, tag: &str, others: &Others) -> bool {
+        let Some(want) = campus_token(tag) else {
+            return true;
+        };
+        match &self.tag {
+            Some(have) => *have == want,
+            None if is_state_tag(&want) && !self.is_campus => false,
+            None => !others.own_tag(&self.base_key, &want, &self.id),
+        }
+    }
 }
 
-/// A campus tag in the title agrees with this school, or names the untagged school
-/// when no other school on the slate owns that tag.
+/// [`TeamNames::tag_fits`] for one school.
 pub(crate) fn campus_tag_fits(team: &Team, tag: &str, games: &[Game]) -> bool {
-    let Some(want) = campus_token(tag) else {
-        return true;
-    };
-    match team_campus_tag(team) {
-        Some(have) => have == want,
-        None if is_state_tag(&want) && !school_is_campus_name(team) => false,
-        None => !other_owns(games, team, &want),
-    }
+    let others = Others::new(games.iter().collect());
+    TeamNames::new(team, &others).tag_fits(tag, &others)
 }
 
 fn followed_by_campus(tw: &TitleWords, base: &[String]) -> Vec<String> {
@@ -756,31 +1174,25 @@ fn team_match_base(team: &Team) -> Vec<String> {
 
 /// The title puts a different campus tag on this school's base ("Ember (ER)" is not "Ember (CW)").
 /// An agreeing mention keeps the title: the two campuses can play each other.
-fn contradicts(tw: &TitleWords, team: &Team) -> bool {
-    let Some(tag) = team_campus_tag(team) else {
+fn contradicts(tw: &TitleWords, team: &TeamNames) -> bool {
+    let Some(tag) = &team.tag else {
         return false;
     };
-    let base = team_match_base(team);
-    if base.is_empty() {
+    if team.match_base.is_empty() {
         return false;
     }
-    let tags = followed_by_campus(tw, &base);
-    tags.iter().any(|t| t != &tag) && !tags.iter().any(|t| t == &tag)
-}
-
-fn hint_contradicts(hint: &str, game: &Game) -> bool {
-    let tw = tokenize(hint);
-    contradicts(&tw, &game.away) || contradicts(&tw, &game.home)
+    let tags = followed_by_campus(tw, &team.match_base);
+    tags.iter().any(|t| t != tag) && !tags.iter().any(|t| t == tag)
 }
 
 /// Base name immediately followed by this school's campus tag, in parentheses or not.
-fn tag_in_title(tw: &TitleWords, team: &Team) -> bool {
-    let Some(tag) = team_campus_tag(team) else {
+fn tag_in_title(tw: &TitleWords, team: &TeamNames) -> bool {
+    let Some(tag) = &team.tag else {
         return false;
     };
-    let base = team_match_base(team);
+    let base = &team.match_base;
     let letters: usize = base.iter().map(|t| t.len()).sum::<usize>() + tag.len();
-    if base.is_empty() || letters < name_letter_min(&base) {
+    if base.is_empty() || letters < name_letter_min(base) {
         return false;
     }
     tw.words.windows(base.len()).enumerate().any(|(i, w)| {
@@ -795,7 +1207,13 @@ fn tag_in_title(tw: &TitleWords, team: &Team) -> bool {
 }
 
 /// The token ends the school: a separator, a parenthetical, or a dash-glued campus tag.
-fn closes_name(tw: &TitleWords, next_i: usize, next: &str, games: &[Game], team: &Team) -> bool {
+fn closes_name(
+    tw: &TitleWords,
+    next_i: usize,
+    next: &str,
+    others: &Others,
+    team: &TeamNames,
+) -> bool {
     if NAME_SEPS.contains(&next) {
         return true;
     }
@@ -804,19 +1222,19 @@ fn closes_name(tw: &TitleWords, next_i: usize, next: &str, games: &[Game], team:
         return paren;
     };
     // "Miami FL" and "Miami (FL)" both put the state on the school.
-    campus_tag_fits(team, &tag, games)
+    team.tag_fits(&tag, others)
 }
 
 /// The school name, ended by versus / the end of the title / a parenthetical.
 /// A campus tag in parentheses or after a dash ("Ember (ER)", "Ember-ER") still names
 /// the untagged school, unless another school on the slate owns that tag.
-fn untagged_in_title(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
-    if team_campus_tag(team).is_some() {
+fn untagged_in_title(tw: &TitleWords, team: &TeamNames, others: &Others) -> bool {
+    if team.tag.is_some() {
         return false;
     }
-    let base = words(&team.name);
+    let base = &team.name;
     let letters: usize = base.iter().map(|t| t.len()).sum();
-    if base.is_empty() || letters < name_letter_min(&base) {
+    if base.is_empty() || letters < name_letter_min(base) {
         return false;
     }
     tw.words.windows(base.len()).enumerate().any(|(i, w)| {
@@ -826,7 +1244,7 @@ fn untagged_in_title(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
         let next_i = i + base.len();
         match tw.words.get(next_i) {
             None => true,
-            Some(next) => closes_name(tw, next_i, next, games, team),
+            Some(next) => closes_name(tw, next_i, next, others, team),
         }
     })
 }
@@ -884,6 +1302,65 @@ fn single_cap(tw: &TitleWords, i: usize) -> bool {
     })
 }
 
+impl TitleWords {
+    /// Every token, and every form an acronym takes over several: a run of single capitals
+    /// ("C.W.T.") and a dashed one ("E-CW").
+    fn each_form(&self, mut seen: impl FnMut(&str)) {
+        self.words.iter().for_each(|w| seen(w));
+        self.capital_runs(|run| {
+            seen(run);
+            false
+        });
+        self.dashed(|word, _| {
+            seen(word);
+            false
+        });
+    }
+
+    /// Runs of single capitals, joined. Stops at the first one `found` accepts.
+    fn capital_runs(&self, mut found: impl FnMut(&str) -> bool) -> bool {
+        let mut i = 0;
+        while i < self.words.len() {
+            if !single_cap(self, i) {
+                i += 1;
+                continue;
+            }
+            let mut built = String::new();
+            while single_cap(self, i) {
+                built.push_str(&self.words[i]);
+                i += 1;
+            }
+            if found(&built) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Tokens glued with dashes, joined, and whether all of it was in capitals. Stops at the first
+    /// one `found` accepts.
+    fn dashed(&self, mut found: impl FnMut(&str, bool) -> bool) -> bool {
+        let flag = |of: &[bool], i: usize| of.get(i).copied().unwrap_or(false);
+        for i in 0..self.words.len() {
+            if flag(&self.glued, i) || !flag(&self.glued, i + 1) {
+                continue;
+            }
+            let mut built = self.words[i].clone();
+            let mut caps = flag(&self.caps, i);
+            let mut j = i + 1;
+            while j < self.words.len() && flag(&self.glued, j) {
+                built.push_str(&self.words[j]);
+                caps = caps && flag(&self.caps, j);
+                j += 1;
+            }
+            if found(&built, caps) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 /// `acronym` is a token, a run of single capitals ("C.W.T."), or a dashed form ("E-CW").
 /// Two-letter acronyms have to be written in capitals so an ordinary word does not count.
 /// Initials-derived acronyms (`force_caps`) need capitals at any length.
@@ -892,48 +1369,10 @@ fn acronym_in_title(tw: &TitleWords, acronym: &str, force_caps: bool) -> bool {
         return false;
     }
     let short = force_caps || acronym.len() < 3;
-    if tw
-        .words
-        .iter()
-        .enumerate()
-        .any(|(i, w)| w == acronym && (!short || tw.caps.get(i).copied().unwrap_or(false)))
-    {
-        return true;
-    }
-    let mut i = 0;
-    while i < tw.words.len() {
-        if !single_cap(tw, i) {
-            i += 1;
-            continue;
-        }
-        let mut built = String::new();
-        let mut j = i;
-        while single_cap(tw, j) {
-            built.push_str(&tw.words[j]);
-            j += 1;
-        }
-        if built == acronym {
-            return true;
-        }
-        i = j;
-    }
-    for i in 0..tw.words.len() {
-        if tw.glued.get(i).copied().unwrap_or(false) {
-            continue;
-        }
-        let mut built = tw.words[i].clone();
-        let mut caps_ok = tw.caps.get(i).copied().unwrap_or(false);
-        let mut j = i + 1;
-        while j < tw.words.len() && tw.glued.get(j).copied().unwrap_or(false) {
-            built.push_str(&tw.words[j]);
-            caps_ok = caps_ok && tw.caps.get(j).copied().unwrap_or(false);
-            j += 1;
-        }
-        if j > i + 1 && built == acronym && (!short || caps_ok) {
-            return true;
-        }
-    }
-    false
+    let mut tokens = tw.words.iter().enumerate();
+    tokens.any(|(i, w)| w == acronym && (!short || tw.caps.get(i).copied().unwrap_or(false)))
+        || tw.capital_runs(|run| run == acronym)
+        || tw.dashed(|word, caps| word == acronym && (!short || caps))
 }
 
 struct NameHit {
@@ -983,45 +1422,11 @@ fn alias_acronym(alias: &str) -> Option<String> {
 }
 
 /// Title names a shorter school whose name is the start of this one ("Ohio" vs Ohio State).
-fn names_shorter_sibling(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
-    let mine = words(if team.short_name.trim().is_empty() {
-        campus_base(&team.name)
-    } else {
-        team.short_name.trim()
-    });
-    if mine.len() < 2 {
-        return false;
-    }
-    games.iter().any(|g| {
-        [&g.away, &g.home].into_iter().any(|other| {
-            if other.id == team.id {
-                return false;
-            }
-            let theirs = words(if other.short_name.trim().is_empty() {
-                campus_base(&other.name)
-            } else {
-                other.short_name.trim()
-            });
-            theirs.len() < mine.len()
-                && mine.starts_with(&theirs)
-                && tokens_match(&tw.words, &theirs, 4)
-        })
-    })
+fn names_shorter_sibling(tw: &TitleWords, team: &TeamNames) -> bool {
+    team.shorter.iter().any(|t| tokens_match(&tw.words, t, 4))
 }
 
-fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
-    let acronyms = team_acronyms(team);
-    let nick = team.short_name.trim();
-    let aliases: Vec<&str> = team
-        .aliases
-        .iter()
-        .map(|a| a.trim())
-        .filter(|a| {
-            !a.is_empty()
-                && !a.eq_ignore_ascii_case(&team.name)
-                && !a.eq_ignore_ascii_case(&team.abbr)
-        })
-        .collect();
+fn name_hit(hints: &[&Hint], team: &TeamNames, others: &Others) -> NameHit {
     let mut hit = NameHit {
         name: false,
         abbr: false,
@@ -1031,51 +1436,46 @@ fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
         tags: 0,
     };
     for h in hints {
-        let tw = tokenize(h);
-        if names_shorter_sibling(&tw, team, games) {
-            continue;
-        }
-        if tag_in_title(&tw, team) {
+        let tw = &h.title;
+        if tag_in_title(tw, team) {
             hit.name = true;
             hit.tags = hit.tags.saturating_add(1);
-        } else if untagged_in_title(&tw, team, games) {
+        } else if untagged_in_title(tw, team, others) {
             hit.name = true;
         }
-        if team_campus_tag(team).is_none()
+        if team.tag.is_none()
             && (name_prefix_match(&tw.words, &team.name)
-                || name_prefix_match(&tw.words, campus_base(&team.name)))
+                || name_prefix_match(&tw.words, &team.base))
         {
-            hit.prefix = prefix_not_other_school(&tw, team, games);
+            hit.prefix = prefix_not_other_school(tw, team, others);
         }
-        if acronyms
-            .strong
-            .iter()
-            .any(|a| acronym_in_title(&tw, a, false))
-        {
+        let mut strong = team.acronyms.strong.iter();
+        if strong.any(|a| acronym_in_title(tw, a, false)) {
             hit.abbr = true;
         }
-        if acronyms.weak.iter().any(|a| acronym_in_title(&tw, a, true)) {
+        let mut weak = team.acronyms.weak.iter();
+        if weak.any(|a| acronym_in_title(tw, a, true)) {
             hit.weak = true;
         }
-        for alias in &aliases {
-            if let Some(acr) = alias_acronym(alias) {
-                if acronym_in_title(&tw, &acr, false) {
-                    hit.abbr = true;
+        for alias in &team.aliases {
+            match alias {
+                AliasNames::Acronym(acronym) => {
+                    if acronym_in_title(tw, acronym, false) {
+                        hit.abbr = true;
+                    }
                 }
-            } else {
-                let stand_in = alias_stand_in(alias);
-                if tag_in_title(&tw, &stand_in) || untagged_in_title(&tw, &stand_in, games) {
-                    hit.name = true;
-                }
-                if name_prefix_match(&tw.words, alias) {
-                    hit.prefix = true;
+                AliasNames::Name(alias) => {
+                    if tag_in_title(tw, alias) || untagged_in_title(tw, alias, others) {
+                        hit.name = true;
+                    }
+                    if name_prefix_match(&tw.words, &alias.name) {
+                        hit.prefix = true;
+                    }
                 }
             }
         }
-        if nick.len() >= 4
-            && !nick.eq_ignore_ascii_case(&team.name)
-            && nick_in_title(&tw, nick, team, games)
-        {
+        let nick = team.nick.as_ref();
+        if nick.is_some_and(|nick| nick_in_title(tw, nick, team, others)) {
             hit.nick = true;
         }
     }
@@ -1086,19 +1486,15 @@ fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
 /// One nickname on its own is not enough. Both nicknames, or a full name, are.
 /// A leading piece of a longer feed name counts less than the full name, so the
 /// exact title wins when both are on the board. `tags` counts campus tags that agreed.
-fn team_name_score(hints: &[String], game: &Game, games: &[Game]) -> (u8, u8) {
-    let usable: Vec<&str> = hints
-        .iter()
-        .map(String::as_str)
-        .filter(|h| !hint_contradicts(h, game))
-        .filter(|h| {
-            let tw = tokenize(h);
-            !names_shorter_sibling(&tw, &game.away, games)
-                && !names_shorter_sibling(&tw, &game.home, games)
-        })
-        .collect();
-    let away = name_hit(&usable, &game.away, games);
-    let home = name_hit(&usable, &game.home, games);
+fn team_name_score(hints: &[Hint], [away, home]: &[TeamNames; 2], others: &Others) -> (u8, u8) {
+    let not_theirs = |tw: &TitleWords| {
+        [away, home]
+            .iter()
+            .any(|t| contradicts(tw, t) || names_shorter_sibling(tw, t))
+    };
+    let usable: Vec<&Hint> = hints.iter().filter(|h| !not_theirs(&h.title)).collect();
+    let away = name_hit(&usable, away, others);
+    let home = name_hit(&usable, home, others);
     let lone_nick = !away.name
         && !away.abbr
         && !away.prefix
@@ -1119,13 +1515,7 @@ fn team_name_score(hints: &[String], game: &Game, games: &[Game]) -> (u8, u8) {
     }
     // Both schools' initials, next to "at" / "vs", name the matchup. One initials
     // hit does not: "IS" inside an unrelated title is not that school.
-    let versus = usable.iter().any(|h| {
-        tokenize(h)
-            .words
-            .iter()
-            .any(|w| matches!(w.as_str(), "at" | "vs" | "v" | "versus"))
-    });
-    if versus && away.weak && home.weak {
+    if away.weak && home.weak && usable.iter().any(|h| h.versus) {
         if !(away.name || away.nick || away.abbr || away.prefix) {
             score = score.saturating_add(1);
         }
@@ -1236,20 +1626,17 @@ fn dedupe_key(source: &Source) -> Option<String> {
     stream_key(&source.kind)
 }
 
-fn is_matchable(g: &Game) -> bool {
+pub(super) fn is_matchable(g: &Game) -> bool {
     g.status != GameStatus::Final && g.status != GameStatus::Postponed
 }
 
 /// Both schools (or one full name) outrank a single acronym. When nothing on the
-/// candidate list reaches that, one school is enough.
-pub fn best_matched<'a, I>(source: &Source, candidates: I, slate: &[Game]) -> Option<&'a Game>
-where
-    I: IntoIterator<Item = &'a Game>,
-{
-    let ranked: Vec<(MatchRank, &'a Game)> = candidates
-        .into_iter()
-        .map(|g| (match_rank(source, g, slate), g))
-        .collect();
+/// candidate list reaches that, one school is enough. A candidate with 0 points is no match.
+pub(super) fn best_of<'a>(
+    source: &Source,
+    candidates: impl Iterator<Item = (MatchRank, &'a Game)>,
+) -> Option<&'a Game> {
+    let ranked: Vec<(MatchRank, &'a Game)> = candidates.collect();
     let floor = if ranked.iter().any(|(r, _)| r.points >= 2) {
         2
     } else {
@@ -1262,14 +1649,27 @@ where
             (
                 *rank,
                 doubleheader_pref(source, g),
-                std::cmp::Reverse(g.id.clone()),
+                std::cmp::Reverse(g.id.as_str()),
             )
         })
         .map(|(_, g)| g)
 }
 
-fn covered_game(source: &Source, games: &[Game]) -> Option<GameId> {
-    best_matched(source, games.iter().filter(|g| is_matchable(g)), games).map(|g| g.id.clone())
+/// Looks up the game a source names best, of the ones the second argument allows.
+/// [`Slate::best`] and [`MatchBook::best`] both answer it.
+///
+/// [`MatchBook::best`]: super::match_book::MatchBook::best
+pub type FindGame<'f, 'a> = &'f dyn Fn(&Source, &dyn Fn(&Game) -> bool) -> Option<&'a Game>;
+
+fn covered_game(source: &Source, find: FindGame) -> Option<GameId> {
+    find(source, &is_matchable).map(|g| g.id.clone())
+}
+
+/// The game a network listing is carrying right now: one on the board that has started, is
+/// not over, and names this channel as its broadcast. Before kickoff the network stays a
+/// channel, so its pre-game shows are not read as a commercial.
+fn network_game(source: &Source, find: FindGame) -> Option<GameId> {
+    find(source, &started).map(|g| g.id.clone())
 }
 
 /// Tie-break between the two games of a baseball doubleheader, which name the same teams:
@@ -1367,13 +1767,6 @@ fn started(g: &Game) -> bool {
     )
 }
 
-/// The game a network listing is carrying right now: one on the board that has started, is
-/// not over, and names this channel as its broadcast. Before kickoff the network stays a
-/// channel, so its pre-game shows are not read as a commercial.
-fn network_game(src: &Source, games: &[Game]) -> Option<GameId> {
-    best_matched(src, games.iter().filter(|g| started(g)), games).map(|g| g.id.clone())
-}
-
 /// How Watch opens a network listing: the name to save it under and whether it is a linear
 /// channel. A game whose mirror is named like a network stays a game (its matchup text is what
 /// gets matched). A network that a game still on the board names as its broadcast is saved as
@@ -1399,8 +1792,8 @@ pub fn channel_to_open(
 pub fn listing_game<'a>(label: &str, match_text: &str, games: &'a [Game]) -> Option<&'a Game> {
     let is_card = |title: &str| {
         let title = words(&plain(title));
-        let mut cards = games.iter().filter_map(Game::card);
-        cards.any(|card| title_names_card(&title, card) == 3)
+        let mut cards = games.iter().filter_map(Game::card).map(CardNames::new);
+        cards.any(|card| title_names_card(&title, &card) == 3)
     };
     let text = [match_text, label]
         .into_iter()
@@ -1415,7 +1808,7 @@ pub fn listing_game<'a>(label: &str, match_text: &str, games: &'a [Game]) -> Opt
         linear: false,
         breaks_off: false,
     };
-    best_matched(&source, games.iter().filter(|g| is_matchable(g)), games)
+    Slate::new(games).best(&source, is_matchable)
 }
 
 /// A catalog title to watch on its own: not a matchup, and not a broadcast name already
@@ -1451,63 +1844,33 @@ pub fn is_linear_listing(title: &str, games: &[Game]) -> bool {
         linear: false,
         breaks_off: false,
     };
-    !games.iter().any(|g| {
-        g.status != GameStatus::Final
-            && g.status != GameStatus::Postponed
-            && match_rank(&source, g, games).points >= 1
-    })
+    !Slate::new(games).names_open_game(&source)
 }
 
 /// Add-on streams that are not on a tile and do not name a game still on the board.
 /// An empty slate removes nothing: the feed may simply be down. One with nothing but fight cards of
 /// another day is as good as empty, because those are always there.
 /// A linear network is kept: it is not supposed to name a game.
-pub fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<String>) -> Vec<String> {
+///
+/// `still_on` says whether the source at a place in the list names a game still on the board.
+pub(super) fn stale_addon_ids(
+    sources: &[Source],
+    games: &[&Game],
+    keep: &BTreeSet<String>,
+    still_on: impl Fn(usize) -> bool,
+) -> Vec<String> {
     if games.iter().all(|g| g.card().is_some_and(|c| !c.today)) {
         return Vec::new();
     }
-    let still_on = |s: &Source| {
-        games.iter().any(|g| {
-            g.status != GameStatus::Final
-                && g.status != GameStatus::Postponed
-                && match_rank(s, g, games).points >= 1
-        })
-    };
     sources
         .iter()
-        .filter(|s| s.origin == "Add-on manifest")
-        .filter(|s| !s.linear)
-        .filter(|s| !keep.contains(&s.id))
-        .filter(|s| !still_on(s))
-        .map(|s| s.id.clone())
+        .enumerate()
+        .filter(|(_, s)| s.origin == "Add-on manifest")
+        .filter(|(_, s)| !s.linear)
+        .filter(|(_, s)| !keep.contains(&s.id))
+        .filter(|(at, _)| !still_on(*at))
+        .map(|(_, s)| s.id.clone())
         .collect()
-}
-
-/// The source names this game, and it does not name a different sport's game.
-pub fn fits_game(source: &Source, game: &Game, games: &[Game]) -> bool {
-    let mine = match_rank(source, game, games);
-    let floor = if games
-        .iter()
-        .filter(|g| is_matchable(g))
-        .any(|g| match_rank(source, g, games).points >= 2)
-    {
-        2
-    } else {
-        1
-    };
-    if mine.points < floor {
-        return false;
-    }
-    games.iter().all(|other| {
-        if other.id == game.id || other.status == GameStatus::Final {
-            return true;
-        }
-        let n = match_rank(source, other, games);
-        if other.sport != game.sport && n.points >= 2 {
-            return false;
-        }
-        n <= mine
-    })
 }
 
 /// The stream's own title names a different game more strongly than `game_id`.
@@ -1527,9 +1890,10 @@ pub fn names_other_game(label: &str, match_text: &str, game_id: &str, games: &[G
         breaks_off: false,
     };
     let mine = match_rank(&own, game, games);
-    games.iter().any(|other| {
-        let n = match_rank(&own, other, games);
-        other.id != game.id && other.status != GameStatus::Final && n.points >= 1 && n > mine
+    let ranks = Slate::new(games).ranks(&Title::of(&own));
+    ranks.iter().any(|(at, n)| {
+        let other = &games[*at];
+        other.id != game.id && other.status != GameStatus::Final && *n > mine
     })
 }
 
@@ -1555,11 +1919,13 @@ pub fn stream_fits_game(
         linear: false,
         breaks_off: false,
     };
-    if fits_game(&own, game, games) {
+    let slate = Slate::new(games);
+    if slate.fits(&own, game) {
         return true;
     }
-    if games.iter().any(|g| {
-        g.id != game.id && g.status != GameStatus::Final && match_rank(&own, g, games).points >= 1
+    if slate.ranks(&Title::of(&own)).iter().any(|(at, _)| {
+        let g = &games[*at];
+        g.id != game.id && g.status != GameStatus::Final
     }) {
         return false;
     }
@@ -1567,7 +1933,7 @@ pub fn stream_fits_game(
         broadcast_hint: Some(channel.to_string()),
         ..own
     };
-    fits_game(&stamped, game, games)
+    slate.fits(&stamped, game)
 }
 
 /// Another saved stream for the same game, skipping ones that already failed or are on a tile.
@@ -1578,9 +1944,10 @@ pub fn next_mirror<'a>(
     skip: &BTreeSet<String>,
 ) -> Option<&'a Source> {
     let game = games.iter().find(|g| g.id == game_id)?;
+    let slate = Slate::new(games);
     sources
         .iter()
-        .find(|s| !skip.contains(&s.id) && fits_game(s, game, games))
+        .find(|s| !skip.contains(&s.id) && slate.fits(s, game))
 }
 
 /// Tiles showing a game that already has a stream. Their sources stay saved.
@@ -1590,8 +1957,9 @@ pub fn next_mirror<'a>(
 pub fn extra_tiles_for_same_game(
     tiles: &[Tile],
     sources: &[Source],
-    games: &[Game],
+    games: &[&Game],
     prefer: &BTreeSet<String>,
+    find: FindGame,
 ) -> Vec<u8> {
     let mut groups: Vec<(GameId, Vec<u8>)> = Vec::new();
     for t in tiles {
@@ -1609,7 +1977,7 @@ pub fn extra_tiles_for_same_game(
                     .iter()
                     .any(|g| &g.id == id && g.status != GameStatus::Final)
             })
-            .or_else(|| covered_game(src, games));
+            .or_else(|| covered_game(src, find));
         let Some(id) = game else {
             continue;
         };
@@ -1674,8 +2042,8 @@ pub fn is_saved_channel(sources: &[Source], channel_name: &str, kind: &SourceKin
 pub fn assign_games(
     tiles: &mut [Tile],
     sources: &[Source],
-    games: &[Game],
     manual: &BTreeMap<u8, GameId>,
+    find: FindGame,
 ) {
     let mut taken: Vec<GameId> = manual.values().cloned().collect();
     for t in tiles.iter_mut() {
@@ -1710,7 +2078,7 @@ pub fn assign_games(
         t.linear = false;
         // Score every live game, including ones already on a tile. A taken best
         // match leaves this tile unmapped instead of falling through to a weaker game.
-        if let Some(id) = covered_game(src, games) {
+        if let Some(id) = covered_game(src, find) {
             if !taken.contains(&id) {
                 t.game_id = Some(id.clone());
                 t.matched_by = Some("schedule".into());
@@ -1730,7 +2098,7 @@ pub fn assign_games(
         else {
             continue;
         };
-        match network_game(src, games).filter(|id| !taken.contains(id)) {
+        match network_game(src, find).filter(|id| !taken.contains(id)) {
             Some(id) => {
                 t.linear = false;
                 t.game_id = Some(id.clone());
@@ -1763,6 +2131,70 @@ mod tests {
     use super::*;
     use crate::model::test_support::{game, team};
     use crate::model::{Broadcast, Sport};
+
+    // The board is asked through a slate; these take the games themselves, as the tests read best.
+    fn assign_games(
+        tiles: &mut [Tile],
+        sources: &[Source],
+        games: &[Game],
+        manual: &BTreeMap<u8, GameId>,
+    ) {
+        let slate = Slate::new(games);
+        super::assign_games(tiles, sources, manual, &|s, keep| slate.best(s, keep));
+    }
+
+    fn extra_tiles_for_same_game(
+        tiles: &[Tile],
+        sources: &[Source],
+        games: &[Game],
+        prefer: &BTreeSet<String>,
+    ) -> Vec<u8> {
+        let slate = Slate::new(games);
+        let find: FindGame = &|s, keep| slate.best(s, keep);
+        super::extra_tiles_for_same_game(tiles, sources, slate.games(), prefer, find)
+    }
+
+    fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<String>) -> Vec<String> {
+        let games: Vec<&Game> = games.iter().collect();
+        let mut book = crate::sources::match_book::MatchBook::default();
+        book.sync(&sources.to_vec().into(), &games);
+        book.stale_addon_ids(sources, &games, keep)
+    }
+
+    fn fits_game(source: &Source, game: &Game, games: &[Game]) -> bool {
+        Slate::new(games).fits(source, game)
+    }
+
+    fn team_name_score(hints: &[String], game: &Game, games: &[Game]) -> (u8, u8) {
+        let others = Others::new(games.iter().collect());
+        let teams = [&game.away, &game.home].map(|t| TeamNames::new(t, &others));
+        let hints: Vec<Hint> = hints.iter().map(|h| Hint::new(h)).collect();
+        super::team_name_score(&hints, &teams, &others)
+    }
+
+    /// The index only skips games a title cannot name: the answers are the ones every pair gives on
+    /// its own.
+    #[test]
+    fn the_board_index_leaves_out_only_games_the_title_does_not_name() {
+        use crate::titles;
+        let games = titles::games();
+        let slate = Slate::new(&games);
+        let mut named = 0;
+        for s in titles::sources(300, &games) {
+            let one_by_one: Vec<_> = games
+                .iter()
+                .map(|g| match_rank(&s, g, &games))
+                .enumerate()
+                .filter(|(_, r)| r.points > 0)
+                .collect();
+            named += one_by_one.len();
+            assert_eq!(slate.ranks(&Title::of(&s)), one_by_one, "{s:?}");
+        }
+        assert!(
+            named > 1_000,
+            "the titles should name plenty of games: {named}"
+        );
+    }
 
     fn src(id: &str, label: &str, hint: Option<&str>) -> Source {
         Source {
@@ -2922,7 +3354,7 @@ mod tests {
         ] {
             let of = |g: &Game| {
                 let words = words(&plain(title));
-                title_names_card(&words, g.card().unwrap())
+                title_names_card(&words, &CardNames::new(g.card().unwrap()))
             };
             assert_eq!((of(&numbered), of(&night)), (on_336, on_night), "{title}");
         }
@@ -2955,7 +3387,11 @@ mod tests {
             night("next", 0, "Al Cedar", "Bo Dogwood"),
         ];
         let plain_name = src("s", "UFC Fight Night", None);
-        let pick = |games: &[Game]| best_matched(&plain_name, games, games).map(|g| g.id.clone());
+        let pick = |games: &[Game]| {
+            Slate::new(games)
+                .best(&plain_name, |_| true)
+                .map(|g| g.id.clone())
+        };
         assert_eq!(pick(&games).as_deref(), Some("next"));
         // The one that is on, although the other was due before it.
         games[0].status = GameStatus::InProgress;

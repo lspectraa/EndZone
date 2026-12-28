@@ -3,7 +3,10 @@ import { matchup } from '../lib/format';
 import { directorLine, reasonFamily } from '../lib/reasons';
 import { leagueMatchup } from '../lib/sportTabs';
 import type { BreakState, GameStatus, GameView, NewsCard, Sport, TileScore, TileView } from '../types';
+import { steady } from '../lib/steady';
 import { HeadlineRows } from './news/HeadlineRows';
+
+const Headlines = steady(HeadlineRows);
 
 interface Props {
   now: number;
@@ -214,7 +217,7 @@ export function Rail({
         {news.length === 0 ? (
           <p className="rules">Add RSS feeds in Settings to see headlines here.</p>
         ) : (
-          <HeadlineRows
+          <Headlines
             cards={news}
             count={12}
             variant="rail"

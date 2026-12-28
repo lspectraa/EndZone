@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,8 +9,8 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from 'react';
-import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
-import { previewParams } from '../bridge/browser';
+import { DEFAULT_SETTINGS, type Bridge } from '../bridge';
+import { previewParams } from '../bridge/preview';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { useNoGamesCause } from '../lib/useNoGamesCause';
@@ -25,9 +26,12 @@ import { loadSettings } from '../lib/loadSettings';
 import { gameOpener } from '../lib/gameOpener';
 import { replaceFrozenOnMobile } from '../lib/freezeReplace';
 import { pickFreezeReplacement } from '../lib/freezeSwitch';
+import { countSources } from '../lib/countSources';
 import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
 import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
+import { steady } from '../lib/steady';
+import { useSame, useSameList, useStable } from '../lib/useStable';
 import { webPlayable, type CapturedFrame } from '../players';
 import type {
   Command,
@@ -45,8 +49,10 @@ import { useLinearChannels } from '../lib/useLinearChannels';
 import { DAY_LIST_CAP } from '../lib/liveConfig';
 import { useAddAtStart } from '../lib/useAddAtStart';
 import { useFollowList, type ListFollow } from '../lib/useFollowList';
+import type { ListScope } from '../lib/followList';
 import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
+import { useBoardSnap } from './lib/boardSnap';
 import { swallowRelease } from './lib/swallowRelease';
 import {
   autoShown,
@@ -86,6 +92,7 @@ import { newLivePlace } from './lib/livePlace';
 import type { Tab } from './lib/nav';
 import { NEWS_START, type PhoneNewsFilters } from './lib/news';
 import { steadyScene } from './lib/scene';
+import type { SportTab } from '../lib/sportTabs';
 import { PAGE_SECTION, pageAbove, pageOfSection, settingsPage, type SettingsPage } from './lib/settingsPages';
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, ListSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
@@ -131,6 +138,30 @@ interface TileCrop {
 
 /** Before the first snapshot. One value, so nothing that reads the tiles runs again for it. */
 const NO_TILES: TileView[] = [];
+/** Before the core has the phone's screens. */
+const NO_SCREENS: number[] = [];
+
+// A snapshot comes every second and draws this component. These only draw when one of their props is
+// new (ez-039).
+const LivePage = steady(Home);
+const NewsPage = steady(News);
+const FeedsPage = steady(Feeds);
+const Controls = steady(Dock);
+const Tabs = steady(NavBar);
+const SideRail = steady(LandscapeRail);
+
+/** Behind News, Manage feeds and Settings. Live has its own, which follows the page. */
+const Behind = memo(function Behind({
+  snap,
+  sport,
+  still,
+}: {
+  snap: UiSnapshot;
+  sport: SportTab;
+  still: boolean;
+}) {
+  return <PageBackdrop scene={steadyScene(snap, sport)} still={still} />;
+});
 
 /**
  * A found stream that goes on screen once the engine shows it, for the game or the channel it was
@@ -176,6 +207,7 @@ const KEEP_MS = 8_000;
 /** How long a found stream may take to come up before its add lapses (2026-12-12 E4). */
 const PENDING_ADD_MS = 10_000;
 const ERROR_MS = 6_000;
+const SOURCES_MS = 5_000;
 const DOUBLE_TAP_MS = 350;
 /** How far apart the two presses of a double tap may be. */
 const DOUBLE_TAP_PX = 48;
@@ -229,14 +261,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   };
 }
 
-export function MobileApp({
-  bridge: injected,
-  media: injectedMedia,
-}: {
-  bridge?: Bridge;
-  media?: NativeMedia;
-}) {
-  const bridge = useMemo(() => injected ?? createBridge(), [injected]);
+export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; media?: NativeMedia }) {
   const media = useMemo(() => injectedMedia ?? createNativeMedia(), [injectedMedia]);
   const browser = bridge.kind === 'browser';
   const preview = useMemo(
@@ -284,7 +309,7 @@ export function MobileApp({
   const [said, setSaid] = useState('');
   const [promoId, setPromoId] = useState<number | null>(null);
   const [sources, setSources] = useState<SourcesState | null>(null);
-  const sourceCount = sources?.sources.length ?? 0;
+  const [sourceCount, setSourceCount] = useState(0);
   /** Games and channels whose stream is being found. There can be several at once. */
   const [finding, setFinding] = useState<ReadonlySet<string>>(() => new Set());
   const [hint, setHint] = useState(preview.hint);
@@ -347,17 +372,35 @@ export function MobileApp({
   useEffect(() => {
     let stop = false;
     const pull = () =>
-      void bridge
-        .listSources()
-        .then((s) => !stop && setSources(s))
+      void countSources(bridge)
+        .then((n) => !stop && setSourceCount(n))
         .catch(() => undefined);
     pull();
-    const id = window.setInterval(pull, 5000);
+    const id = window.setInterval(pull, SOURCES_MS);
     return () => {
       stop = true;
       window.clearInterval(id);
     };
   }, [bridge, onSources]);
+  /**
+   * The Settings list says how the sources are doing. The whole list can be hundreds of kilobytes, so it
+   * is read again only while that is on screen, and once when their number changes (ez-039).
+   */
+  const sourcesCard = settingsOpen && page == null;
+  useEffect(() => {
+    let stop = false;
+    const pull = () =>
+      void bridge
+        .listSources()
+        .then((s) => !stop && setSources(s))
+        .catch(() => undefined);
+    pull();
+    const id = sourcesCard ? window.setInterval(pull, SOURCES_MS) : undefined;
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+    };
+  }, [bridge, sourcesCard, sourceCount]);
   useEffect(() => {
     const c = (navigator as Navigator & { connection?: EventTarget }).connection;
     const on = () => setNet(currentNet());
@@ -1383,7 +1426,26 @@ export function MobileApp({
     if (emptied) say(emptied === 'finalClosed' ? 'Final closed. No games on screen.' : 'No games on screen.');
   }, [emptied, say]);
 
-  if (!snap) {
+  // ---- what the pages are drawn from ----
+  const pageSnap = useBoardSnap(snap);
+  const slotScores = useMemo(() => scoresOf(slots), [slots]);
+  const channelInGrid = useCallback(
+    (ch: LinearChannel) => (slotOrder ?? NO_SCREENS).includes(channelTileOf(ch) ?? -1),
+    [slotOrder, channelTileOf],
+  );
+  const liveFollow = useSame({
+    list: follow,
+    onWatch: useStable((scope: ListScope) => {
+      follow.start(scope);
+      showWall();
+    }),
+    onGoWatch: showWall,
+  });
+  const newsWall = useSameList(
+    (snap?.tiles ?? NO_TILES).flatMap((t) => (t.source && t.gameId ? [t.gameId] : [])),
+  );
+
+  if (!snap || !pageSnap) {
     return (
       <div className="m-app" data-theme="floodlight">
         <div className="m-boot" role="status">
@@ -1451,23 +1513,8 @@ export function MobileApp({
   });
   const checkMs = timingMs(COMMERCIAL_CHECK_METER, settings.breakCheckMs);
   const sampleMs = (role: TileRole, t: TileView) => sampleEveryMs(role, t.sampleMs, checkMs, docHidden);
-  const slotScores = scoresOf(slots);
   const maxHeight =
     quality !== 'auto' ? Number(quality) : net === 'cellular' && prefs.cellularCap720 ? 720 : null;
-  /** The break band's former "Listen to" target. Kept so the tile props stay stable. */
-  const listenFor = (tile: number) => {
-    const t = snap.tiles.find((x) => x.index === tile);
-    if (!t?.brk.muted || view !== 'mv') return null;
-    const r = [...snap.scores]
-      .filter((x) => !x.excluded && x.tile !== tile && x.breakState === 'live' && shown.includes(x.tile))
-      .sort((a, b) => b.score - a.score || a.tile - b.tile)[0];
-    if (!r) return null;
-    const g = gameFor(
-      snap,
-      snap.tiles.find((x) => x.index === r.tile),
-    );
-    return { tile: r.tile, label: g ? matchup(g) : nameOf(r.tile) };
-  };
   const clipList = clipStrip({ clips: snap.clips, mode: snap.mode, sources: settings.clipSources });
   const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
 
@@ -1693,12 +1740,8 @@ export function MobileApp({
       appUpdate={appUpdate}
     />
   );
-  /** Behind News, Manage feeds and Settings. Live has its own, which follows the page. */
   const backdrop = settings.dynamicBackground && (
-    <PageBackdrop
-      scene={steadyScene(snap, tab === 'news' ? newsFilters.sport : 'all')}
-      still={native.powerSave}
-    />
+    <Behind snap={pageSnap} sport={tab === 'news' ? newsFilters.sport : 'all'} still={native.powerSave} />
   );
 
   return (
@@ -1756,7 +1799,6 @@ export function MobileApp({
             landscape,
             scorebug: prefs.scorebug,
             captions,
-            listenTo: listenFor,
             onTap,
             onLongPress: (tile) => setOverlay({ kind: 'slab', tile }),
             onItsBack: (tile) => void send({ type: 'its_back', tile }),
@@ -1801,7 +1843,7 @@ export function MobileApp({
         </div>
       )}
       {showRail && (
-        <LandscapeRail
+        <SideRail
           tab={tab}
           settings={settingsOpen}
           badge={shown.length}
@@ -1818,10 +1860,10 @@ export function MobileApp({
           inert={feedsPage || inSettings ? true : undefined}
         >
           {tab === 'home' && (
-            <Home
-              snap={snap}
+            <LivePage
+              snap={pageSnap}
               settings={settings}
-              shown={slotOrder ?? []}
+              shown={slotOrder ?? NO_SCREENS}
               sourceCount={sourceCount}
               key={liveVisit}
               place={livePlace}
@@ -1861,16 +1903,9 @@ export function MobileApp({
               // As on the desktop: a star before the settings have loaded would replace the saved list.
               onToggleTeam={settingsReady ? toggleTeam : undefined}
               startAdds={startAdds}
-              follow={{
-                list: follow,
-                onWatch: (scope) => {
-                  follow.start(scope);
-                  showWall();
-                },
-                onGoWatch: showWall,
-              }}
+              follow={liveFollow}
               onWatchChannel={(ch) => void watchChannel(ch)}
-              channelInGrid={(ch) => (slotOrder ?? []).includes(channelTileOf(ch) ?? -1)}
+              channelInGrid={channelInGrid}
               onToggleChannel={toggleChannel}
               onRemoveTile={removeFromScreen}
               onQueuePick={watchTile}
@@ -1882,7 +1917,7 @@ export function MobileApp({
           )}
           {tab === 'news' && backdrop}
           {tab === 'news' && (
-            <News
+            <NewsPage
               bridge={bridge}
               now={snap.now}
               newsRev={snap.newsRev}
@@ -1891,7 +1926,7 @@ export function MobileApp({
               favorites={settings.favoriteTeams}
               clips={snap.clips}
               strip={clipList}
-              wallIds={snap.tiles.flatMap((t) => (t.source && t.gameId ? [t.gameId] : []))}
+              wallIds={newsWall}
               filters={newsFilters}
               onFilters={setNewsFilters}
               onOpen={setStoryId}
@@ -1916,7 +1951,7 @@ export function MobileApp({
           inert={inSettings ? true : undefined}
         >
           {backdrop}
-          <Feeds
+          <FeedsPage
             bridge={bridge}
             settings={settings}
             now={snap.now}
@@ -1987,7 +2022,7 @@ export function MobileApp({
       </p>
       <ErrorLane error={laneError} over={sheetUp} />
       {watching && (
-        <Dock
+        <Controls
           layout={prefs.layouts[orientation]}
           orientation={orientation}
           onLayout={(next) => setLayout(orientation, next)}
@@ -2003,7 +2038,7 @@ export function MobileApp({
           hidden={!dockShown || overlay != null}
         />
       )}
-      {view !== 'pip' && <NavBar tab={tab} onTab={goTab} playing={shown.length} hidden={landscape} />}
+      {view !== 'pip' && <Tabs tab={tab} onTab={goTab} playing={shown.length} hidden={landscape} />}
 
       {overlay?.kind === 'controls' && (
         <ControlsSheet

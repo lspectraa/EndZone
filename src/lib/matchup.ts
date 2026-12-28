@@ -11,7 +11,7 @@ import type {
   Team,
   Weather,
 } from '../types';
-import { kickoffLabel } from './format';
+import { dateText, kickoffLabel } from './format';
 
 /**
  * Words for the pregame matchup (ez-023), shared by the hero and the game page on the desktop and
@@ -219,9 +219,11 @@ export function startWord(sport: Sport | undefined): string {
   }
 }
 
+const SHORT_DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+
 /** "Dec 14", for a past result. */
 export function shortDay(at: number): string {
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(at));
+  return dateText(SHORT_DAY, at);
 }
 
 /** "Win 31-17 vs SDT", for a screen reader. */

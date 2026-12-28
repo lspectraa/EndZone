@@ -41,8 +41,9 @@
 //! Samples that are unreadable are skipped. A miss is reported only after a scorebug has been
 //! learned and then fails these checks.
 
+use crate::breaks::ink::{count_pairs, Mask, Shape, Shapes, Touch};
 use crate::breaks::scorebug::GrayFrame;
-use crate::breaks::text::{self, CropText};
+use crate::breaks::text::{self, CropText, Page};
 #[cfg(test)]
 pub(crate) use crate::breaks::text::{paint_face, Face};
 use crate::breaks::watermark::{self, MarkRead, NetworkMarks};
@@ -463,7 +464,10 @@ impl PictureWatch {
         // once the same edge clock has been seen twice, so one cutaway does not become
         // the new game.
         let region = self.locked;
-        let marks_hold = score_marks(&self.marks, frame) == Some(true);
+        // The same marks on the same frame have the same score, so it is only taken again when
+        // the marks change.
+        let mut marks_up = score_marks(&self.marks, frame);
+        let marks_hold = marks_up == Some(true);
         let relocate = region.is_none() && marks_hold && self.samples.is_multiple_of(30);
         if !marks_hold || relocate {
             if let Some(prev) = &self.prev {
@@ -494,13 +498,14 @@ impl PictureWatch {
                         let same_bug = self
                             .clock
                             .is_some_and(|old| rects_overlap(old.x, old.y, old.w, old.h, clock));
-                        let weak = score_marks(&self.marks, frame) == Some(false);
+                        let weak = marks_up == Some(false);
                         let bottom = has_bottom_scorebug(&fresh, frame.width, frame.height);
                         if !fresh.is_empty()
                             && (self.marks.is_empty()
                                 || (confirmed && weak && (same_bug || bottom)))
                         {
                             self.marks = fresh;
+                            marks_up = score_marks(&self.marks, frame);
                         }
                         self.edge_seen = Some(clock);
                         self.clock = Some(clock);
@@ -515,11 +520,11 @@ impl PictureWatch {
                 .map(|prev| capture_corners(prev, frame))
                 .unwrap_or_default();
             self.admit_corner(candidates, frame);
+            marks_up = score_marks(&self.marks, frame);
         } else {
             self.pending_marks.clear();
         }
         let learned_clock = self.clock.and_then(|clock| self.read_clock(frame, clock));
-        let glyph_score = self.clock.and_then(|clock| self.read_score(frame, clock));
         let (text_hit, parsed, digits) = if let Some(words) = read {
             match read_scorebug(words, frame, self.locked, feed_clock) {
                 Some(found) => {
@@ -529,10 +534,16 @@ impl PictureWatch {
                 None => (None, LineRead::default(), 0),
             }
         } else {
-            let text_hit = find_scorebug_text(frame, self.locked, &self.protos, feed_clock);
+            let windows = match self.locked {
+                Some(_) => Vec::new(),
+                None => edge_windows(frame, &self.protos),
+            };
+            let text_hit =
+                find_scorebug_text(frame, self.locked, &windows, &self.protos, feed_clock);
             let parsed = scorebug_line(
                 frame,
                 text_hit.as_ref().map(|h| h.at).or(self.locked),
+                &windows,
                 &self.protos,
                 feed_clock,
             );
@@ -556,7 +567,7 @@ impl PictureWatch {
         let score = if read.is_some() {
             parsed.score
         } else {
-            parsed.score.or(glyph_score)
+            parsed.score.or_else(|| self.read_score(frame, self.clock?))
         };
         let period_changed = period.is_some_and(|p| self.screen_period.is_some_and(|old| old != p))
             || overtime.is_some_and(|n| self.screen_ot.is_some_and(|old| old != n))
@@ -582,7 +593,7 @@ impl PictureWatch {
         } else {
             score
         };
-        let marks_still = score_marks(&self.marks, frame) == Some(true);
+        let marks_still = marks_up == Some(true);
         let text_still = text_hit.as_ref().is_some_and(|h| {
             self.prev.as_ref().is_some_and(|prev| {
                 box_stable(prev, frame, stable_plate(h.at, frame.width, frame.height))
@@ -681,7 +692,7 @@ impl PictureWatch {
             self.game_on = Some(false);
         }
         let mark = self.read_mark(frame, read, bug_present == Some(true));
-        self.prev = Some(frame.clone());
+        self.keep(frame);
         PictureUpdate {
             bug_present,
             clock_secs,
@@ -693,6 +704,17 @@ impl PictureWatch {
             clock_in_box,
             clock_expected: clocked,
             mark,
+        }
+    }
+
+    /// The next frame is compared with this one. The buffer of the last one is used again.
+    fn keep(&mut self, frame: &GrayFrame) {
+        match &mut self.prev {
+            Some(prev) => {
+                (prev.width, prev.height) = (frame.width, frame.height);
+                prev.pixels.clone_from(&frame.pixels);
+            }
+            None => self.prev = Some(frame.clone()),
         }
     }
 
@@ -1064,37 +1086,50 @@ const B64_VAL: [u8; 256] = {
     t
 };
 
+/// `B64_VAL` where the value belongs in the 24 bits of four characters. The top bit is set for
+/// everything outside the alphabet.
+const fn b64_at(shift: u32) -> [u32; 256] {
+    let mut t = [B64_ODD; 256];
+    let mut i = 0;
+    while i < 256 {
+        if B64_VAL[i] != 0xFF {
+            t[i] = (B64_VAL[i] as u32) << shift;
+        }
+        i += 1;
+    }
+    t
+}
+const B64_ODD: u32 = 1 << 31;
+static B64_BITS: [[u32; 256]; 4] = [b64_at(18), b64_at(12), b64_at(6), b64_at(0)];
+
 fn decode_b64(s: &str) -> Option<Vec<u8>> {
-    let bytes = s.as_bytes();
-    if !bytes.len().is_multiple_of(4) {
+    let (chunks, rest) = s.as_bytes().as_chunks::<4>();
+    if !rest.is_empty() {
         return None;
     }
-    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    let (chunks, _) = bytes.as_chunks::<4>();
-    for chunk in chunks {
-        // Four alphabet characters, from a table (ez-006 PERF-6). A chunk with `=` or any
-        // other byte takes the per-character rules below, so what is accepted is unchanged.
-        let v = [
-            B64_VAL[usize::from(chunk[0])],
-            B64_VAL[usize::from(chunk[1])],
-            B64_VAL[usize::from(chunk[2])],
-            B64_VAL[usize::from(chunk[3])],
-        ];
-        if (v[0] | v[1] | v[2] | v[3]) & 0xC0 == 0 {
-            let n = (u32::from(v[0]) << 18)
-                | (u32::from(v[1]) << 12)
-                | (u32::from(v[2]) << 6)
-                | u32::from(v[3]);
-            out.extend_from_slice(&[(n >> 16) as u8, (n >> 8) as u8, n as u8]);
-            continue;
+    // Four characters of the alphabet are four lookups (ez-006 PERF-6, ez-039). From the first
+    // other one on (the padding, as a rule) every chunk takes the per-character rules.
+    let mut out = vec![0; chunks.len() * 3];
+    let mut plain = 0;
+    let (threes, _) = out.as_chunks_mut::<3>();
+    for (three, four) in threes.iter_mut().zip(chunks) {
+        let [a, b, c, d] = four.map(usize::from);
+        let n = B64_BITS[0][a] | B64_BITS[1][b] | B64_BITS[2][c] | B64_BITS[3][d];
+        if n & B64_ODD != 0 {
+            break;
         }
+        let [_, x, y, z] = n.to_be_bytes();
+        *three = [x, y, z];
+        plain += 1;
+    }
+    out.truncate(plain * 3);
+    for chunk in &chunks[plain..] {
         decode_b64_chunk(chunk, &mut out)?;
     }
     Some(out)
 }
 
-/// One chunk that has padding or a byte outside the alphabet, read the way every chunk was
-/// read before PERF-6.
+/// Four characters, any of which may be padding or a byte outside the alphabet.
 fn decode_b64_chunk(chunk: &[u8], out: &mut Vec<u8>) -> Option<()> {
     let pad = chunk.iter().rev().take_while(|c| **c == b'=').count();
     if pad > 2 {
@@ -1147,11 +1182,22 @@ fn changed_pixels(a: &GrayFrame, b: &GrayFrame) -> usize {
     if a.width != b.width || a.height != b.height {
         return usize::MAX;
     }
-    a.pixels
-        .iter()
-        .zip(&b.pixels)
-        .filter(|(p, q)| p.abs_diff(**q) > 40)
-        .count()
+    count_pairs(&a.pixels, &b.pixels, |p, q| p.abs_diff(q) > 40)
+}
+
+/// The same pixels `x0..x1` of row `y` in two pictures of one size.
+fn row_pair<'a>(
+    prev: &'a GrayFrame,
+    curr: &'a GrayFrame,
+    y: usize,
+    x0: usize,
+    x1: usize,
+) -> (&'a [u8], &'a [u8]) {
+    let row = y * curr.width;
+    (
+        &prev.pixels[row + x0..row + x1],
+        &curr.pixels[row + x0..row + x1],
+    )
 }
 
 fn in_bar(y: usize, h: usize) -> bool {
@@ -1178,13 +1224,6 @@ fn px(frame_w: usize, at_192: usize) -> usize {
 #[cfg(test)]
 fn find_clock(prev: &GrayFrame, curr: &GrayFrame) -> Option<PxBox> {
     find_clock_in(prev, curr, None)
-}
-
-fn in_box(x: usize, y: usize, region: Option<PxBox>) -> bool {
-    match region {
-        None => true,
-        Some(r) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h,
-    }
 }
 
 struct TextHit {
@@ -1247,10 +1286,9 @@ fn glyphs_held(prev: &GrayFrame, curr: &GrayFrame, b: PxBox) -> bool {
     let mut n = 0usize;
     let mut moved_plate = 0usize;
     for y in b.y..y1 {
-        for x in b.x..x1 {
+        let (before, now) = row_pair(prev, curr, y, b.x, x1);
+        for (&p, &c) in before.iter().zip(now) {
             n += 1;
-            let c = curr.get(x, y);
-            let p = prev.get(x, y);
             if c >= 180 {
                 bright += 1;
                 // A ticking digit changes a few strokes. Most of the clock stays.
@@ -1284,16 +1322,13 @@ pub(super) fn box_stable(prev: &GrayFrame, curr: &GrayFrame, b: PxBox) -> bool {
     if x1 <= b.x || y1 <= b.y {
         return false;
     }
-    let mut same = 0usize;
-    let mut n = 0usize;
-    for y in b.y..y1 {
-        for x in b.x..x1 {
-            n += 1;
-            if prev.get(x, y).abs_diff(curr.get(x, y)) <= 18 {
-                same += 1;
-            }
-        }
-    }
+    let n = (x1 - b.x) * (y1 - b.y);
+    let same: usize = (b.y..y1)
+        .map(|y| {
+            let (before, now) = row_pair(prev, curr, y, b.x, x1);
+            count_pairs(before, now, held)
+        })
+        .sum();
     n >= 20 && same * 100 / n >= 70
 }
 
@@ -1610,10 +1645,41 @@ fn union_box(boxes: impl Iterator<Item = PxBox>) -> PxBox {
     })
 }
 
-/// Numbers (and any letters) in the saved box, or along the top and bottom edges.
+/// The windows along the top and bottom edges where a scorebug is looked for until its box is
+/// known, each with what it shows.
+fn edge_windows(frame: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Vec<(PxBox, Page)> {
+    let bands = [
+        (0usize, (frame.height * 3 / 10).max(8)),
+        (frame.height * 3 / 4, frame.height - frame.height * 3 / 4),
+    ];
+    // At least 24 px, never wider than the frame (a frame narrower than 24 px is read whole).
+    let win_w = (frame.width * 2 / 5).max(24).min(frame.width.max(1));
+    let step = (win_w / 2).max(8);
+    let mut out = Vec::new();
+    for (y, h) in bands {
+        if h < 5 || y >= frame.height {
+            continue;
+        }
+        let mut x = 0usize;
+        while x < frame.width {
+            let w = win_w.min(frame.width - x);
+            let page = Page::read(&frame.crop_px(x, y, w, h), learned);
+            out.push((PxBox { x, y, w, h }, page));
+            if x + w >= frame.width {
+                break;
+            }
+            x += step;
+        }
+    }
+    out
+}
+
+/// Numbers (and any letters) in the saved box, or in one of the `windows` along the top and
+/// bottom edges.
 fn find_scorebug_text(
     frame: &GrayFrame,
     region: Option<PxBox>,
+    windows: &[(PxBox, Page)],
     learned: &[Option<Glyph>; 10],
     feed: Option<u32>,
 ) -> Option<TextHit> {
@@ -1624,55 +1690,38 @@ fn find_scorebug_text(
         let crop = frame.crop_px(r.x, r.y, r.w, r.h);
         return hit_from(&text::read_crop(&crop, learned), r.x, r.y, Some(r));
     }
-    let bands = [
-        (0usize, (frame.height * 3 / 10).max(8)),
-        (frame.height * 3 / 4, frame.height - frame.height * 3 / 4),
-    ];
-    // At least 24 px, never wider than the frame (a frame narrower than 24 px is read whole).
-    let win_w = (frame.width * 2 / 5).max(24).min(frame.width.max(1));
-    let step = (win_w / 2).max(8);
     let mut best: Option<(i32, usize, TextHit, LineRead)> = None;
-    for (y, bh) in bands {
-        if bh < 5 || y >= frame.height {
+    for (window, page) in windows {
+        let Some(hit) = hit_from(&page.text(), window.x, window.y, None) else {
+            continue;
+        };
+        let cy = hit.at.y + hit.at.h / 2;
+        if !is_edge(cy, frame.height) {
             continue;
         }
-        let mut x = 0usize;
-        while x < frame.width {
-            let w = win_w.min(frame.width - x);
-            let crop = frame.crop_px(x, y, w, bh);
-            if let Some(hit) = hit_from(&text::read_crop(&crop, learned), x, y, None) {
-                let cy = hit.at.y + hit.at.h / 2;
-                if is_edge(cy, frame.height) {
-                    let line = parse_tokens(&text::tokens(&crop, learned), feed);
-                    let mut score = i32::from(hit.digits) * 10 + i32::from(hit.letters);
-                    // A game clock beats a lower-third full of jersey numbers.
-                    if line.clock.is_some() {
-                        score += 80;
-                    }
-                    if line.score.is_some() {
-                        score += 40;
-                    }
-                    if line.period.is_some() || line.overtime.is_some() || line.halftime {
-                        score += 30;
-                    }
-                    let area = hit.at.w.saturating_mul(hit.at.h);
-                    let better = match &best {
-                        None => true,
-                        Some((s, a, _, prev)) => match (shift_ticker(&line), shift_ticker(prev)) {
-                            (true, false) => false,
-                            (false, true) => true,
-                            _ => score > *s || (score == *s && area < *a),
-                        },
-                    };
-                    if better {
-                        best = Some((score, area, hit, line));
-                    }
-                }
-            }
-            if x + w >= frame.width {
-                break;
-            }
-            x += step;
+        let line = parse_tokens(&page.tokens(), feed);
+        let mut score = i32::from(hit.digits) * 10 + i32::from(hit.letters);
+        // A game clock beats a lower-third full of jersey numbers.
+        if line.clock.is_some() {
+            score += 80;
+        }
+        if line.score.is_some() {
+            score += 40;
+        }
+        if line.period.is_some() || line.overtime.is_some() || line.halftime {
+            score += 30;
+        }
+        let area = hit.at.w.saturating_mul(hit.at.h);
+        let better = match &best {
+            None => true,
+            Some((s, a, _, prev)) => match (shift_ticker(&line), shift_ticker(prev)) {
+                (true, false) => false,
+                (false, true) => true,
+                _ => score > *s || (score == *s && area < *a),
+            },
+        };
+        if better {
+            best = Some((score, area, hit, line));
         }
     }
     best.map(|(_, _, hit, _)| hit)
@@ -1708,77 +1757,50 @@ fn find_clock_in(prev: &GrayFrame, curr: &GrayFrame, region: Option<PxBox>) -> O
         ),
         None => (0, 0, w, h),
     };
-    let mut seen = vec![false; w * h];
+    let mut moved = Mask::new(w, h);
+    let mut flags = vec![0u8; w];
+    if x_from < x_to {
+        for y in y_from..y_to {
+            let (before, now) = row_pair(prev, curr, y, x_from, x_to);
+            for (flag, (p, q)) in flags[x_from..x_to].iter_mut().zip(before.iter().zip(now)) {
+                *flag = u8::from(p.abs_diff(*q) > 40);
+            }
+            moved.set_row(y, &flags);
+        }
+    }
     let mut best: Option<(i32, PxBox)> = None;
-    for y in y_from..y_to {
-        for x in x_from..x_to {
-            let i = y * w + x;
-            if seen[i] || prev.get(x, y).abs_diff(curr.get(x, y)) <= 40 {
-                continue;
-            }
-            let mut stack = vec![i];
-            seen[i] = true;
-            let mut minx = x;
-            let mut miny = y;
-            let mut maxx = x + 1;
-            let mut maxy = y + 1;
-            let mut n = 0usize;
-            while let Some(p) = stack.pop() {
-                n += 1;
-                let px0 = p % w;
-                let py = p / w;
-                minx = minx.min(px0);
-                miny = miny.min(py);
-                maxx = maxx.max(px0 + 1);
-                maxy = maxy.max(py + 1);
-                for (dx, dy) in [(1isize, 0isize), (-1, 0), (0, 1), (0, -1)] {
-                    let nx = px0 as isize + dx;
-                    let ny = py as isize + dy;
-                    if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
-                        continue;
-                    }
-                    let (nx, ny) = (nx as usize, ny as usize);
-                    if !in_box(nx, ny, region) {
-                        continue;
-                    }
-                    let j = ny * w + nx;
-                    if seen[j] {
-                        continue;
-                    }
-                    if prev.get(nx, ny).abs_diff(curr.get(nx, ny)) <= 40 {
-                        continue;
-                    }
-                    seen[j] = true;
-                    stack.push(j);
-                }
-            }
-            let bw = maxx - minx;
-            let bh = maxy - miny;
-            // A full-width strip along the edge stays up through a commercial. A compact
-            // cluster, including one sitting in that strip, can be the game clock.
-            if n < 8 || bw * 5 / 2 > w || bh * 3 > h || bw * bh > n.saturating_mul(12) {
-                continue;
-            }
-            let grown = expand_clock(curr, minx, miny, bw, bh).filter(|b| b.w * 2 <= w);
-            let Some(clock) = grown.or_else(|| {
-                (bw >= 8 && bh >= 5 && bw * 2 <= w).then_some(PxBox {
-                    x: minx,
-                    y: miny,
-                    w: bw,
-                    h: bh,
-                })
-            }) else {
-                continue;
-            };
-            let cy = clock.y + clock.h / 2;
-            let target = ((w / 10).max(16) * (h / 12).max(8)) as i32;
-            let area = (clock.w * clock.h) as i32;
-            // An edge cluster beats anything on the field. Among edge clusters, a
-            // clock-sized box beats a speck and a blob of players.
-            let score = if is_edge(cy, h) { 20_000 } else { 0 } + n as i32 - (area - target).abs();
-            if best.as_ref().is_none_or(|(s, _)| score > *s) {
-                best = Some((score, clock));
-            }
+    for shape in Shapes::of(&moved, Touch::Sides).all {
+        let n = shape.cells;
+        let PxBox {
+            x: minx,
+            y: miny,
+            w: bw,
+            h: bh,
+        } = shape.at;
+        // A full-width strip along the edge stays up through a commercial. A compact
+        // cluster, including one sitting in that strip, can be the game clock.
+        if n < 8 || bw * 5 / 2 > w || bh * 3 > h || bw * bh > n.saturating_mul(12) {
+            continue;
+        }
+        let grown = expand_clock(curr, minx, miny, bw, bh).filter(|b| b.w * 2 <= w);
+        let Some(clock) = grown.or_else(|| {
+            (bw >= 8 && bh >= 5 && bw * 2 <= w).then_some(PxBox {
+                x: minx,
+                y: miny,
+                w: bw,
+                h: bh,
+            })
+        }) else {
+            continue;
+        };
+        let cy = clock.y + clock.h / 2;
+        let target = ((w / 10).max(16) * (h / 12).max(8)) as i32;
+        let area = (clock.w * clock.h) as i32;
+        // An edge cluster beats anything on the field. Among edge clusters, a
+        // clock-sized box beats a speck and a blob of players.
+        let score = if is_edge(cy, h) { 20_000 } else { 0 } + n as i32 - (area - target).abs();
+        if best.as_ref().is_none_or(|(s, _)| score > *s) {
+            best = Some((score, clock));
         }
     }
     best.map(|(_, clock)| clock)
@@ -1881,32 +1903,18 @@ fn capture_bottom_scorebug(prev: &GrayFrame, curr: &GrayFrame) -> Option<Mark> {
     if bh < 4 || w == 0 {
         return None;
     }
-    let mut pix = Vec::with_capacity(w * bh);
-    let mut use_px = vec![false; w * bh];
-    let mut stable = 0usize;
-    for y in y0..h {
-        for x in 0..w {
-            let i = (y - y0) * w + x;
-            let p = curr.get(x, y);
-            pix.push(p);
-            if prev.get(x, y).abs_diff(p) <= 18 {
-                use_px[i] = true;
-                stable += 1;
-            }
-        }
-    }
-    // A scrolling strip changes across its width. A scorebug holds still apart from the clock.
-    if stable < w * bh / 2 {
-        return None;
-    }
-    let mark = Mark {
+    let band = PxBox {
         x: 0,
         y: y0,
         w,
         h: bh,
-        pix,
-        use_px,
     };
+    let mark = still_mark(prev, curr, band);
+    let stable = mark.use_px.iter().filter(|u| **u).count();
+    // A scrolling strip changes across its width. A scorebug holds still apart from the clock.
+    if stable < w * bh / 2 {
+        return None;
+    }
     (stdev_masked(&mark.pix, &mark.use_px) >= 15.0).then_some(mark)
 }
 
@@ -1960,7 +1968,6 @@ fn capture_logos(
     if prev.width != w || prev.height != h || w == 0 || h == 0 {
         return Vec::new();
     }
-    let mut mask = vec![false; w * h];
     let (x_from, y_from, x_to, y_to) = match region {
         Some(r) => (
             r.x.min(w),
@@ -1970,85 +1977,28 @@ fn capture_logos(
         ),
         None => (0, 0, w, h),
     };
-    for y in y_from..y_to {
-        if in_bar(y, h) {
-            continue;
-        }
-        for x in x_from..x_to {
-            if in_rect(x, y, clock) {
-                continue;
-            }
-            // A player or the field moves. A watermark's opaque pixels do not.
-            let stable = prev.get(x, y).abs_diff(frame.get(x, y)) <= 18;
-            mask[y * w + x] = stable && neighbor_contrast(frame, x, y);
+    // A player or the field moves. A watermark's opaque pixels do not.
+    let mut mask = Mask::new(w, h);
+    let mut flags = vec![0u8; w];
+    if x_from < x_to {
+        for y in (y_from..y_to).take_while(|y| !in_bar(*y, h)) {
+            still_edges(prev, frame, y, x_from, x_to, &mut flags);
+            leave_out(&mut flags, y, clock);
+            mask.set_row(y, &flags);
         }
     }
     let mut marks = Vec::new();
-    let mut seen = vec![false; w * h];
-    for i in 0..mask.len() {
-        if !mask[i] || seen[i] {
+    for Shape { cells, at } in Shapes::of(&mask, Touch::Sides).all {
+        if cells < 40 || at.w * 2 > w || at.h * 3 > h {
             continue;
         }
-        let mut stack = vec![i];
-        let mut cells = Vec::new();
-        seen[i] = true;
-        while let Some(n) = stack.pop() {
-            cells.push(n);
-            let x = n % w;
-            let y = n / w;
-            for (dx, dy) in [(1isize, 0isize), (-1, 0), (0, 1), (0, -1)] {
-                let nx = x as isize + dx;
-                let ny = y as isize + dy;
-                if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
-                    continue;
-                }
-                let j = ny as usize * w + nx as usize;
-                if mask[j] && !seen[j] {
-                    seen[j] = true;
-                    stack.push(j);
-                }
-            }
-        }
-        let mut minx = w;
-        let mut miny = h;
-        let mut maxx = 0;
-        let mut maxy = 0;
-        for &c in &cells {
-            let x = c % w;
-            let y = c / w;
-            minx = minx.min(x);
-            miny = miny.min(y);
-            maxx = maxx.max(x + 1);
-            maxy = maxy.max(y + 1);
-        }
-        let bw = maxx - minx;
-        let bh = maxy - miny;
-        if cells.len() < 40 || bw * 2 > w || bh * 3 > h {
+        if rects_overlap(at.x, at.y, at.w, at.h, clock) {
             continue;
         }
-        if rects_overlap(minx, miny, bw, bh, clock) {
-            continue;
+        let mark = still_mark(prev, frame, at);
+        if stdev_masked(&mark.pix, &mark.use_px) >= 20.0 {
+            marks.push(mark);
         }
-        let crop = frame.crop_px(minx, miny, bw, bh);
-        let mut use_px = vec![false; bw * bh];
-        for y in miny..maxy {
-            for x in minx..maxx {
-                if prev.get(x, y).abs_diff(frame.get(x, y)) <= 18 {
-                    use_px[(y - miny) * bw + (x - minx)] = true;
-                }
-            }
-        }
-        if stdev_masked(&crop.pixels, &use_px) < 20.0 {
-            continue;
-        }
-        marks.push(Mark {
-            x: minx,
-            y: miny,
-            w: bw,
-            h: bh,
-            use_px,
-            pix: crop.pixels,
-        });
     }
     marks.sort_by_key(|m| std::cmp::Reverse(m.w * m.h));
     marks.truncate(2);
@@ -2074,7 +2024,14 @@ fn capture_corners(prev: &GrayFrame, curr: &GrayFrame) -> Vec<Mark> {
         (w.saturating_sub(cw), h.saturating_sub(ch), cw, ch.min(h)),
         (mid_x, 0, mid_w.min(w - mid_x), ch),
     ];
-    corner_components(prev, curr, &windows, |_, y| in_bar(y, h), 3, 15.0)
+    let y = (0..h).find(|y| in_bar(*y, h)).unwrap_or(h);
+    let bar = PxBox {
+        x: 0,
+        y,
+        w,
+        h: h - y,
+    };
+    corner_components(prev, curr, &windows, &[bar], 3, 15.0)
 }
 
 /// Still, high-contrast blobs inside `windows` (x, y, w, h) that held since `prev`: at least
@@ -2085,7 +2042,7 @@ pub(super) fn corner_components(
     prev: &GrayFrame,
     curr: &GrayFrame,
     windows: &[(usize, usize, usize, usize)],
-    skip: impl Fn(usize, usize) -> bool,
+    skip: &[PxBox],
     max_div: usize,
     min_stdev: f32,
 ) -> Vec<Mark> {
@@ -2093,120 +2050,110 @@ pub(super) fn corner_components(
     if prev.width != w || prev.height != h || w < 8 || h < 8 {
         return Vec::new();
     }
-    let mut mask = vec![false; w * h];
-    for &(x0, y0, rw, rh) in windows {
-        for y in y0..(y0 + rh).min(h) {
-            for x in x0..(x0 + rw).min(w) {
-                if skip(x, y) {
-                    continue;
-                }
-                if prev.get(x, y).abs_diff(curr.get(x, y)) > 18 {
-                    continue;
-                }
-                if neighbor_contrast(curr, x, y) {
-                    mask[y * w + x] = true;
-                }
+    let mut mask = Mask::new(w, h);
+    let mut flags = vec![0u8; w];
+    for y in 0..h {
+        flags.fill(0);
+        for &(x0, y0, rw, rh) in windows {
+            let x1 = (x0 + rw).min(w);
+            if x0 < x1 && (y0..y0 + rh).contains(&y) {
+                still_edges(prev, curr, y, x0, x1, &mut flags);
             }
         }
-    }
-    for y in 0..h {
-        let n = (0..w).filter(|&x| mask[y * w + x]).count();
-        if n * 2 > w {
-            for x in 0..w {
-                mask[y * w + x] = false;
-            }
+        for b in skip {
+            leave_out(&mut flags, y, *b);
+        }
+        mask.set_row(y, &flags);
+        if mask.count_row(y) * 2 > w {
+            mask.clear_row(y);
         }
     }
     let mut marks = Vec::new();
-    let mut seen = vec![false; w * h];
-    for i in 0..mask.len() {
-        if !mask[i] || seen[i] {
+    for Shape { cells, at } in Shapes::of(&mask, Touch::Sides).all {
+        if cells < 24 || at.w < 4 || at.h < 4 || at.w * max_div > w || at.h * max_div > h {
             continue;
         }
-        let mut stack = vec![i];
-        let mut cells = Vec::new();
-        seen[i] = true;
-        while let Some(p) = stack.pop() {
-            cells.push(p);
-            let x = p % w;
-            let y = p / w;
-            for (dx, dy) in [(1isize, 0isize), (-1, 0), (0, 1), (0, -1)] {
-                let nx = x as isize + dx;
-                let ny = y as isize + dy;
-                if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
-                    continue;
-                }
-                let j = ny as usize * w + nx as usize;
-                if mask[j] && !seen[j] {
-                    seen[j] = true;
-                    stack.push(j);
-                }
-            }
+        let mark = still_mark(prev, curr, at);
+        if stdev_masked(&mark.pix, &mark.use_px) >= min_stdev {
+            marks.push(mark);
         }
-        let mut minx = w;
-        let mut miny = h;
-        let mut maxx = 0usize;
-        let mut maxy = 0usize;
-        for &c in &cells {
-            let x = c % w;
-            let y = c / w;
-            minx = minx.min(x);
-            miny = miny.min(y);
-            maxx = maxx.max(x + 1);
-            maxy = maxy.max(y + 1);
-        }
-        let bw = maxx - minx;
-        let bh = maxy - miny;
-        if cells.len() < 24 || bw < 4 || bh < 4 || bw * max_div > w || bh * max_div > h {
-            continue;
-        }
-        let crop = curr.crop_px(minx, miny, bw, bh);
-        let mut use_px = vec![false; bw * bh];
-        for y in miny..maxy {
-            for x in minx..maxx {
-                if prev.get(x, y).abs_diff(curr.get(x, y)) <= 18 {
-                    use_px[(y - miny) * bw + (x - minx)] = true;
-                }
-            }
-        }
-        if stdev_masked(&crop.pixels, &use_px) < min_stdev {
-            continue;
-        }
-        marks.push(Mark {
-            x: minx,
-            y: miny,
-            w: bw,
-            h: bh,
-            pix: crop.pixels,
-            use_px,
-        });
     }
     marks.sort_by_key(|m| std::cmp::Reverse(m.w * m.h));
     marks.truncate(2);
     marks
 }
 
-fn in_rect(x: usize, y: usize, b: PxBox) -> bool {
-    x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h
-}
-
 pub(super) fn rects_overlap(x: usize, y: usize, w: usize, h: usize, b: PxBox) -> bool {
     x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y
 }
 
-fn neighbor_contrast(frame: &GrayFrame, x: usize, y: usize) -> bool {
-    let p = frame.get(x, y);
-    for (dx, dy) in [(1isize, 0isize), (-1, 0), (0, 1), (0, -1)] {
-        let nx = x as isize + dx;
-        let ny = y as isize + dy;
-        if nx < 0 || ny < 0 || nx >= frame.width as isize || ny >= frame.height as isize {
-            continue;
+/// The difference up to which a pixel counts as the same as in the frame before.
+fn held(p: u8, q: u8) -> bool {
+    p.abs_diff(q) <= 18
+}
+
+/// Flags for pixels `x0..x1` of row `y`: 1 when the pixel held since `prev` and stands out from
+/// one of the four beside it. A row at a time, so the comparisons run in vector lanes.
+fn still_edges(
+    prev: &GrayFrame,
+    curr: &GrayFrame,
+    y: usize,
+    x0: usize,
+    x1: usize,
+    flags: &mut [u8],
+) {
+    let (w, h) = (curr.width, curr.height);
+    let row = &curr.pixels[y * w..][..w];
+    flags[x0..x1].fill(0);
+    let mut contrast = |x0: usize, x1: usize, beside: &[u8]| {
+        for (flag, (p, q)) in flags[x0..x1].iter_mut().zip(row[x0..x1].iter().zip(beside)) {
+            *flag |= u8::from(p.abs_diff(*q) > 48);
         }
-        if p.abs_diff(frame.get(nx as usize, ny as usize)) > 48 {
-            return true;
-        }
+    };
+    if y > 0 {
+        contrast(x0, x1, &curr.pixels[(y - 1) * w + x0..]);
     }
-    false
+    if y + 1 < h {
+        contrast(x0, x1, &curr.pixels[(y + 1) * w + x0..]);
+    }
+    let from = x0.max(1);
+    if from < x1 {
+        contrast(from, x1, &row[from - 1..]);
+    }
+    let to = x1.min(w - 1);
+    if x0 < to {
+        contrast(x0, to, &row[x0 + 1..]);
+    }
+    let (before, now) = row_pair(prev, curr, y, x0, x1);
+    for (flag, (&p, &q)) in flags[x0..x1].iter_mut().zip(before.iter().zip(now)) {
+        *flag &= u8::from(held(p, q));
+    }
+}
+
+/// No flag for the pixels of row `y` that are inside `b`.
+fn leave_out(flags: &mut [u8], y: usize, b: PxBox) {
+    let x1 = (b.x + b.w).min(flags.len());
+    if (b.y..b.y + b.h).contains(&y) && b.x < x1 {
+        flags[b.x..x1].fill(0);
+    }
+}
+
+/// The picture inside `at`, with the pixels that held since `prev` marked for use.
+fn still_mark(prev: &GrayFrame, curr: &GrayFrame, at: PxBox) -> Mark {
+    let PxBox { x, y, w, h } = at;
+    let mut use_px = Vec::with_capacity(w * h);
+    for row in y..y + h {
+        let (before, now) = row_pair(prev, curr, row, x, x + w);
+        use_px.extend(before.iter().zip(now).map(|(&p, &q)| held(p, q)));
+    }
+    Mark {
+        x,
+        y,
+        w,
+        h,
+        pix: curr.crop_px(x, y, w, h).pixels,
+        use_px,
+    }
 }
 
 fn score_marks(marks: &[Mark], frame: &GrayFrame) -> Option<bool> {
@@ -2671,9 +2618,11 @@ struct LineRead {
     score: Option<(u16, u16)>,
 }
 
+/// The scorebug's line: the row of `region`, or the best of the `windows` when nothing was found.
 fn scorebug_line(
     frame: &GrayFrame,
     region: Option<PxBox>,
+    windows: &[(PxBox, Page)],
     learned: &[Option<Glyph>; 10],
     feed: Option<u32>,
 ) -> LineRead {
@@ -2688,29 +2637,11 @@ fn scorebug_line(
         };
         return read_scorebug_line(frame, row, learned, feed);
     }
-    let bands = [
-        (0usize, (frame.height * 3 / 10).max(8)),
-        (frame.height * 3 / 4, frame.height - frame.height * 3 / 4),
-    ];
-    // At least 24 px, never wider than the frame (a frame narrower than 24 px is read whole).
-    let win_w = (frame.width * 2 / 5).max(24).min(frame.width.max(1));
-    let step = (win_w / 2).max(8);
     let mut best = LineRead::default();
-    for (y, bh) in bands {
-        if bh < 5 || y >= frame.height {
-            continue;
-        }
-        let mut x = 0usize;
-        while x < frame.width {
-            let w = win_w.min(frame.width - x);
-            let read = read_scorebug_line(frame, PxBox { x, y, w, h: bh }, learned, feed);
-            if better_line(&read, &best) {
-                best = read;
-            }
-            if x + w >= frame.width {
-                break;
-            }
-            x += step;
+    for (_, page) in windows {
+        let read = parse_tokens(&page.tokens(), feed);
+        if better_line(&read, &best) {
+            best = read;
         }
     }
     best
@@ -3675,8 +3606,128 @@ pub(crate) mod synth {
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pairs of frames in a row: the broadcast script with its cuts, the same frame twice, noise
+    /// that held in places, and frames of odd sizes.
+    fn frame_pairs() -> Vec<(GrayFrame, GrayFrame)> {
+        use crate::perf_tests::script_frame;
+        let mut out: Vec<_> = [0u32, 1, 57, 118, 119, 120, 150, 179, 180, 240]
+            .into_iter()
+            .map(|i| (script_frame(i).0, script_frame(i + 1).0))
+            .collect();
+        out.push((script_frame(5).0, script_frame(5).0));
+        let look = game_look();
+        out.push((synth::frame(300, &look), synth::frame(299, &look)));
+        let mut seed = 0x9e37_79b9u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for (w, h) in [(96, 54), (65, 41), (24, 13), (9, 8), (192, 108)] {
+            for moved in [2, 30, 80] {
+                let (mut a, mut b) = (GrayFrame::filled(w, h, 0), GrayFrame::filled(w, h, 0));
+                for y in 0..h {
+                    for x in 0..w {
+                        // Blocks of light and dark, so there are edges and plain parts.
+                        let i = y * w + x;
+                        let v = if (x / 7 + y / 5) % 3 == 0 { 210 } else { 60 };
+                        a.pixels[i] = v + (next() % 12) as u8;
+                        b.pixels[i] = if next() % 100 < moved {
+                            (next() % 256) as u8
+                        } else {
+                            a.pixels[i]
+                        };
+                    }
+                }
+                out.push((a, b));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_searches_find_what_the_flood_fills_found() {
+        let text = |v: &dyn std::fmt::Debug| format!("{v:?}");
+        let (mut clocks, mut logos, mut corners, mut bottoms) = (0, 0, 0, 0);
+        for (prev, curr) in frame_pairs() {
+            let (w, h) = (curr.width, curr.height);
+            assert_eq!(
+                changed_pixels(&prev, &curr),
+                before::changed_pixels(&prev, &curr)
+            );
+            let at = |x: usize, y: usize, w: usize, h: usize| PxBox { x, y, w, h };
+            let regions = [
+                None,
+                Some(at(w / 2, h * 3 / 4, w / 2, h / 4)),
+                Some(at(1, 1, w / 3, h / 2)),
+                Some(at(w - 2, h - 2, 9, 9)),
+            ];
+            for region in regions {
+                let clock = find_clock_in(&prev, &curr, region);
+                assert_eq!(
+                    text(&clock),
+                    text(&before::find_clock_in(&prev, &curr, region))
+                );
+                clocks += usize::from(clock.is_some());
+                let clock = clock.unwrap_or(at(w / 4, h / 2, 6, 5));
+                let found = capture_logos(&prev, &curr, clock, region);
+                assert_eq!(
+                    text(&found),
+                    text(&before::capture_logos(&prev, &curr, clock, region))
+                );
+                logos += found.len();
+                for b in [region.unwrap_or(clock), clock] {
+                    assert_eq!(
+                        box_stable(&prev, &curr, b),
+                        before::box_stable(&prev, &curr, b)
+                    );
+                    assert_eq!(
+                        glyphs_held(&prev, &curr, b),
+                        before::glyphs_held(&prev, &curr, b)
+                    );
+                }
+            }
+            let bottom = capture_bottom_scorebug(&prev, &curr);
+            assert_eq!(
+                text(&bottom),
+                text(&before::capture_bottom_scorebug(&prev, &curr))
+            );
+            bottoms += usize::from(bottom.is_some());
+            // Windows that overlap, one that sticks out, and boxes that are left out.
+            let windows = [
+                (0, 0, w / 2, h / 2),
+                (w / 3, 0, w / 2, h / 2),
+                (w * 3 / 4, h * 3 / 4, w, h),
+            ];
+            for skip in [
+                vec![],
+                vec![at(0, h / 3, w, h)],
+                vec![at(3, 2, 8, 6), at(w - 4, 0, 40, h)],
+            ] {
+                let inside = |x: usize, y: usize| skip.iter().any(|b| before::in_rect(x, y, *b));
+                let found = corner_components(&prev, &curr, &windows, &skip, 3, 15.0);
+                assert_eq!(
+                    text(&found),
+                    text(&before::corner_components(
+                        &prev, &curr, &windows, inside, 3, 15.0
+                    ))
+                );
+                corners += found.len();
+            }
+        }
+        let found = (clocks, logos, corners, bottoms);
+        assert!(
+            clocks > 5 && logos > 2 && corners > 5 && bottoms > 2,
+            "there was something to find: {found:?}"
+        );
+    }
 
     fn game_look() -> synth::Look {
         synth::Look {
@@ -3779,6 +3830,16 @@ mod tests {
             "", "AB==", "AB=C", "A===", "====", "ABC=DEFG", "AB==AB==", "QUJD", "QU==",
         ] {
             assert_eq!(decode_b64(text), decode_b64_before(text), "{text:?}");
+        }
+        // A longer text with every possible character at each place.
+        let long = encode_gray(&(0..150).map(|i| (i * 7 % 251) as u8).collect::<Vec<u8>>());
+        for at in 0..long.len() {
+            for c in 0..128u8 {
+                let mut text = long.clone().into_bytes();
+                text[at] = c;
+                let text = String::from_utf8(text).unwrap();
+                assert_eq!(decode_b64(&text), decode_b64_before(&text), "{c} at {at}");
+            }
         }
     }
 

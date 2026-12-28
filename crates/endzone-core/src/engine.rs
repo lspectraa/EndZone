@@ -20,7 +20,7 @@ use crate::director::{
     Candidate, Director, DirectorConfig, DirectorOutput, PinError, TileScore, Toast,
 };
 use crate::fight::{Bout, BoutPhase, FightCard};
-use crate::media::Clip;
+use crate::media::{Clip, ClipLinks};
 use crate::model::{
     BaseballState, Board, BreakState, DetectionMode, Game, GameId, GameStatus, LeagueMark, Millis,
     Side, SourceKind, Sport, Team, Tile, WinProbPoint,
@@ -30,6 +30,7 @@ use crate::ranking::feed::{game_input, Shown};
 use crate::ranking::{RankingConfig, SlateKey, TopGames, UserProfile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -303,7 +304,9 @@ pub struct ToastView {
 pub struct UiSnapshot {
     pub now: Millis,
     pub mode: EngineMode,
-    pub games: Vec<GameView>,
+    /// Shared from tick to tick: a game nothing changed about keeps its `Arc`, so a reader can
+    /// tell "the same as last time" by the pointer (ez-039).
+    pub games: Vec<Arc<GameView>>,
     pub tiles: Vec<TileView>,
     pub featured: Option<u8>,
     pub pinned: Option<u8>,
@@ -581,6 +584,9 @@ pub struct Engine {
     details: BTreeMap<GameId, crate::detail::GameDetail>,
     detail_rev: u64,
     clips: VecDeque<Clip>,
+    clip_links: ClipLinks,
+    /// Each game's last view and what it was drawn from, in board order.
+    views: Vec<(ViewOf, Arc<GameView>)>,
     toasts: VecDeque<ToastView>,
     next_toast: u64,
     last: Option<DirectorOutput>,
@@ -609,6 +615,107 @@ pub struct Engine {
     stuck_commercial: BTreeMap<u8, StuckCommercial>,
     /// Successful clock reads in the current 5-minute live span, for the second scorebug reset (ez-046).
     clock_reads: BTreeMap<u8, ClockReadWindow>,
+}
+
+/// What a game's view is drawn from. The same again draws the same view.
+#[derive(Debug, Clone)]
+struct ViewOf {
+    /// The board on screen ([`Engine::shown`]).
+    game: Arc<Game>,
+    status: GameStatus,
+    score_pending: bool,
+    return_confirmed: bool,
+    break_state: BreakState,
+    top_rank: Option<u16>,
+    off_board: bool,
+}
+
+impl ViewOf {
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.game, &other.game)
+            && self.status == other.status
+            && self.score_pending == other.score_pending
+            && self.return_confirmed == other.return_confirmed
+            && self.break_state == other.break_state
+            && self.top_rank == other.top_rank
+            && self.off_board == other.off_board
+    }
+
+    fn view(&self) -> GameView {
+        let (g, score_pending) = (self.game.as_ref(), self.score_pending);
+        let fight_card = g.card().map(|card| {
+            if score_pending {
+                card.unplayed()
+            } else {
+                card.clone()
+            }
+        });
+        GameView {
+            id: g.id.clone(),
+            home: g.home.clone(),
+            away: g.away.clone(),
+            home_score: if score_pending { 0 } else { g.home_score },
+            away_score: if score_pending { 0 } else { g.away_score },
+            status: self.status,
+            period: g.period,
+            clock_secs: if score_pending { 0 } else { g.clock_secs },
+            clock_label: if score_pending {
+                String::new()
+            } else {
+                clock_label(g)
+            },
+            situation_label: if score_pending {
+                String::new()
+            } else {
+                situation_label(g)
+            },
+            possession: if score_pending {
+                None
+            } else {
+                g.situation.possession
+            },
+            home_wp: if score_pending {
+                None
+            } else {
+                g.win_prob.map(|w| (w.home * 1000.0).round() / 1000.0)
+            },
+            red_zone: !score_pending
+                && g.status == GameStatus::InProgress
+                && g.situation.in_red_zone()
+                && g.situation.possession.is_some(),
+            sport: g.sport,
+            scoring_position: !score_pending && scoring_position_now(g),
+            baseball: if score_pending {
+                None
+            } else {
+                g.diamond().cloned()
+            },
+            champ_label: championship::label(g, self.status, fight_card.as_ref()),
+            fight_card,
+            starts_at: g.starts_at,
+            score_pending,
+            return_confirmed: self.return_confirmed,
+            break_state: self.break_state,
+            broadcasts: g.broadcasts.iter().map(|b| b.name.clone()).collect(),
+            detail: if score_pending {
+                None
+            } else {
+                SportDetail::of(g)
+            },
+            team_stats: if score_pending {
+                Vec::new()
+            } else {
+                g.team_stats
+                    .iter()
+                    .map(|s| (s.label.clone(), s.away.clone(), s.home.clone()))
+                    .collect()
+            },
+            league: g.league.clone(),
+            note: g.note.clone(),
+            top_rank: self.top_rank,
+            off_board: self.off_board,
+        }
+    }
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -842,6 +949,8 @@ impl Engine {
             details: BTreeMap::new(),
             detail_rev: 0,
             clips: VecDeque::new(),
+            clip_links: ClipLinks::default(),
+            views: Vec::new(),
             toasts: VecDeque::new(),
             next_toast: 1,
             last: None,
@@ -2217,97 +2326,39 @@ impl Engine {
             }
         }
 
+        let places = self.place_games(now);
         let tile_of_game: BTreeMap<&str, u8> = self
             .tiles
             .iter()
             .filter_map(|t| Some((t.game_id.as_deref()?, t.index)))
             .collect();
-        let live_games: Vec<Game> = self.slate.games().cloned().collect();
-        let mut games: Vec<GameView> = live_games
-            .iter()
-            .map(|live| {
+        let drawn: Vec<(ViewOf, Arc<GameView>)> = self
+            .slate
+            .shared_games()
+            .enumerate()
+            .map(|(at, live)| {
                 let shown = self.shown(live, now);
-                let (g, score_pending) = (shown.game, shown.score_pending);
-                let fight_card = g.card().map(|card| {
-                    if score_pending {
-                        card.unplayed()
-                    } else {
-                        card.clone()
-                    }
-                });
-                GameView {
-                    id: g.id.clone(),
-                    home: g.home.clone(),
-                    away: g.away.clone(),
-                    home_score: if score_pending { 0 } else { g.home_score },
-                    away_score: if score_pending { 0 } else { g.away_score },
+                let tile = tile_of_game.get(live.id.as_str());
+                let of = ViewOf {
+                    game: shown.game.clone(),
                     status: shown.status,
-                    period: g.period,
-                    clock_secs: if score_pending { 0 } else { g.clock_secs },
-                    clock_label: if score_pending {
-                        String::new()
-                    } else {
-                        clock_label(g)
-                    },
-                    situation_label: if score_pending {
-                        String::new()
-                    } else {
-                        situation_label(g)
-                    },
-                    possession: if score_pending {
-                        None
-                    } else {
-                        g.situation.possession
-                    },
-                    home_wp: if score_pending {
-                        None
-                    } else {
-                        g.win_prob.map(|w| (w.home * 1000.0).round() / 1000.0)
-                    },
-                    red_zone: !score_pending
-                        && g.status == GameStatus::InProgress
-                        && g.situation.in_red_zone()
-                        && g.situation.possession.is_some(),
-                    sport: g.sport,
-                    scoring_position: !score_pending && scoring_position_now(g),
-                    baseball: if score_pending {
-                        None
-                    } else {
-                        g.diamond().cloned()
-                    },
-                    champ_label: championship::label(g, shown.status, fight_card.as_ref()),
-                    fight_card,
-                    starts_at: g.starts_at,
-                    score_pending,
-                    return_confirmed: tile_of_game
-                        .get(g.id.as_str())
-                        .is_none_or(|t| self.detector.return_confirmed(*t)),
-                    break_state: tile_of_game
-                        .get(g.id.as_str())
-                        .map(|t| self.detector.state(*t))
-                        .unwrap_or_default(),
-                    broadcasts: g.broadcasts.iter().map(|b| b.name.clone()).collect(),
-                    detail: if score_pending {
-                        None
-                    } else {
-                        SportDetail::of(g)
-                    },
-                    team_stats: if score_pending {
-                        Vec::new()
-                    } else {
-                        g.team_stats
-                            .iter()
-                            .map(|s| (s.label.clone(), s.away.clone(), s.home.clone()))
-                            .collect()
-                    },
-                    league: g.league.clone(),
-                    note: g.note.clone(),
-                    top_rank: None,
-                    off_board: self.slate.off_board(&g.id),
+                    score_pending: shown.score_pending,
+                    return_confirmed: tile.is_none_or(|t| self.detector.return_confirmed(*t)),
+                    break_state: tile.map(|t| self.detector.state(*t)).unwrap_or_default(),
+                    top_rank: places.get(live.id.as_str()).copied(),
+                    off_board: self.slate.off_board(&live.id),
+                };
+                match self.views.get(at).filter(|(was, _)| was.same(&of)) {
+                    Some((_, view)) => (of, view.clone()),
+                    None => {
+                        let view = Arc::new(of.view());
+                        (of, view)
+                    }
                 }
             })
             .collect();
-        self.place_games(now, &mut games);
+        let games: Vec<Arc<GameView>> = drawn.iter().map(|(_, view)| view.clone()).collect();
+        self.views = drawn;
 
         let tiles: Vec<TileView> = self
             .tiles
@@ -2447,8 +2498,8 @@ impl Engine {
             clips: {
                 // Titles meet today's board here: clip polls run without the slate (ez-060).
                 let mut clips: Vec<Clip> = self.clips.iter().cloned().collect();
-                let board: Vec<Game> = self.slate.games().cloned().collect();
-                crate::media::link_clip_games(&mut clips, &board, now);
+                let board: Vec<Arc<Game>> = self.slate.shared_games().cloned().collect();
+                self.clip_links.link(&mut clips, &board, now);
                 clips
             },
             data_status: None,
@@ -2474,7 +2525,7 @@ impl Engine {
     /// What the screen shows of a game. A tile shows the scoreboard from `now - delay`: a poll at
     /// time T is on the stream at T + delay. Until that moment the score and the down stay off
     /// the view.
-    fn shown<'a>(&'a self, live: &'a Game, now: Millis) -> Shown<'a> {
+    fn shown<'a>(&'a self, live: &'a Arc<Game>, now: Millis) -> Shown<'a> {
         let delay = self
             .tiles
             .iter()
@@ -2505,10 +2556,10 @@ impl Engine {
     /// again only when they are due; the user's part runs every time. A game its boards dropped
     /// has no place. It leaves the slate keys too, so the order changes at once.
     /// ADR-017: this tick is the spec's background worker. See docs/adrs/017-top-game-ranking.md.
-    fn place_games(&mut self, now: Millis, games: &mut [GameView]) {
+    fn place_games(&mut self, now: Millis) -> HashMap<GameId, u16> {
         let shown: Vec<Shown<'_>> = self
             .slate
-            .games()
+            .shared_games()
             .filter(|g| !self.slate.off_board(&g.id))
             .map(|g| self.shown(g, now))
             .collect();
@@ -2523,16 +2574,12 @@ impl Engine {
                 .collect();
             self.top_games.score(now, slate, inputs);
         }
-        let places: HashMap<&str, u16> = self
-            .top_games
+        self.top_games
             .rank(now)
             .iter()
             .zip(1..)
-            .map(|(r, place)| (r.game.game_id.as_str(), place))
-            .collect();
-        for g in games {
-            g.top_rank = places.get(g.id.as_str()).copied();
-        }
+            .map(|(r, place)| (r.game.game_id.clone(), place))
+            .collect()
     }
 
     /// Rank the tiles whose picture the engine reads by FeatureScore and give each its sampling
@@ -2666,14 +2713,19 @@ fn picture_left_game(slate: &Slate, pictures: &BTreeMap<u8, PictureWatch>, t: &T
 ///
 /// A poll stored at time T reaches the picture at T + delay. Before the first stored
 /// board has had that long, there is nothing to show: the live board would spoil the score.
-fn board_for_stream<'a>(slate: &'a Slate, id: &str, delay: u64, now: Millis) -> Option<&'a Game> {
+fn board_for_stream<'a>(
+    slate: &'a Slate,
+    id: &str,
+    delay: u64,
+    now: Millis,
+) -> Option<&'a Arc<Game>> {
     if delay == 0 {
-        return slate.game(id);
+        return slate.shared_game(id);
     }
     if now < delay {
         return None;
     }
-    slate.game_as_of(id, now - delay)
+    slate.shared_as_of(id, now - delay)
 }
 
 /// The board the stream is showing. A decoded broadcast that is still on screen keeps the
@@ -3035,8 +3087,9 @@ mod tests {
         text.now += 5_000;
         text.dwell = None;
         text.scores.reverse();
-        text.games[0].clock_label = "Q4 4:55".into();
-        text.games[0].home_score += 7;
+        let game = Arc::make_mut(&mut text.games[0]);
+        game.clock_label = "Q4 4:55".into();
+        game.home_score += 7;
         let t = &mut text.tiles[1];
         t.brk.since += 1;
         t.brk.confidence = 0.4;
@@ -3081,7 +3134,7 @@ mod tests {
             }),
             ("closing final", |s| s.tiles[1].closes_at = Some(300_000)),
             ("game break state", |s| {
-                s.games[1].break_state = BreakState::Break
+                Arc::make_mut(&mut s.games[1]).break_state = BreakState::Break
             }),
             ("phone screens", |s| {
                 if let Some(v) = s.slots.as_mut() {
@@ -6031,7 +6084,52 @@ mod tests {
     }
 
     fn off_board<'a>(s: &'a UiSnapshot, id: &str) -> Option<&'a GameView> {
-        s.games.iter().find(|g| g.id == id && g.off_board)
+        let mut games = s.games.iter().map(Arc::as_ref);
+        games.find(|g| g.id == id && g.off_board)
+    }
+
+    #[test]
+    fn a_game_nothing_changed_about_is_drawn_once() {
+        let boards = |home: u16| {
+            let mut a = tied("a", 4, 120, 0.5);
+            a.home_score = home;
+            vec![a, tied("b", 2, 900, 0.5)]
+        };
+        let kept = |was: &UiSnapshot, is: &UiSnapshot| -> Vec<bool> {
+            let pairs = was.games.iter().zip(&is.games);
+            pairs.map(|(a, b)| Arc::ptr_eq(a, b)).collect()
+        };
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        board(&mut e, 0, boards(14));
+        let first = e.tick(0);
+        // A quiet second, and a poll that says the same.
+        let second = e.tick(1_000);
+        assert_eq!(kept(&first, &second), [true, true]);
+        board(&mut e, 2_000, boards(14));
+        let third = e.tick(2_000);
+        assert_eq!(kept(&second, &third), [true, true]);
+        // A touchdown draws its own game again, not the other.
+        board(&mut e, 3_000, boards(21));
+        let fourth = e.tick(3_000);
+        assert_eq!(kept(&third, &fourth), [false, true]);
+        assert_eq!(
+            (third.games[0].home_score, fourth.games[0].home_score),
+            (14, 21)
+        );
+        // So does its tile's commercial, from start to end.
+        e.set_tiles(vec![tile(0, "b")], BTreeMap::new());
+        let on = e.tick(4_000);
+        e.detector.mark_picture_off(0, 4_500, None);
+        let off = e.tick(5_000);
+        assert_eq!(kept(&on, &off), [true, false]);
+        assert_eq!(off.games[1].break_state, BreakState::Break);
+        assert_eq!(kept(&off, &e.tick(6_000)), [true, true]);
+        e.tiles[0].breaks_off = true;
+        assert_eq!(e.tick(7_000).games[1].break_state, BreakState::Live);
+        // Every view equals the one a new engine draws from the same boards.
+        let mut fresh = Engine::new(EngineMode::Live, EngineConfig::default());
+        board(&mut fresh, 3_000, boards(21));
+        assert_eq!(fresh.tick(3_000).games, fourth.games);
     }
 
     #[test]
@@ -6361,7 +6459,7 @@ mod tests {
         let s2 = view(&snap, "s2");
         assert_eq!(s2.league.as_deref(), Some("Harbor League"));
         assert_eq!(s2.clock_label, "90+3'");
-        let d = s2.detail.unwrap();
+        let d = s2.detail.as_ref().unwrap();
         assert_eq!(d.added, Some(3));
         assert_eq!(d.red, Some([1, 0]));
         assert_eq!(d.yellow, None, "no yellow cards, no field");
@@ -6402,7 +6500,11 @@ mod tests {
             e.set_tiles(vec![tile(0, "card")], BTreeMap::new());
             e.ingest_scoreboard(0, vec![g]);
             let view = e.tick(0).games.remove(0);
-            (view.status, view.clock_label, view.situation_label)
+            (
+                view.status,
+                view.clock_label.clone(),
+                view.situation_label.clone(),
+            )
         };
         let mut judges = card_at(5, BoutPhase::Over, 5, 0);
         {
@@ -6465,10 +6567,13 @@ mod tests {
         let early = e.tick(1_000).games.remove(0);
         assert!(early.score_pending);
         assert_eq!(
-            (early.clock_label, early.situation_label),
+            (early.clock_label.as_str(), early.situation_label.as_str()),
             Default::default()
         );
-        let card = early.fight_card.expect("the card as it was announced");
+        let card = early
+            .fight_card
+            .as_ref()
+            .expect("the card as it was announced");
         assert_eq!(card.bouts.len(), 6);
         assert_eq!(card.at, None);
         for bout in &card.bouts {

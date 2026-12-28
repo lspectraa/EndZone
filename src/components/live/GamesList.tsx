@@ -5,6 +5,7 @@ import { listAttrs } from '../../lib/backdrop';
 import { GAME_LIST_CAP } from '../../lib/liveConfig';
 import { capGroup, groupBy, groupControlLabel, type GameGroup, type GroupMode } from '../../lib/groupGames';
 import { statusOf } from '../../lib/liveFilters';
+import { cardClock } from '../../lib/pageClock';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
 import { rowLooks } from '../../lib/thumb/looks';
 import type { OpenTile } from './bits';
@@ -195,11 +196,11 @@ export function GamesList({
                   <GameRow
                     key={game.id}
                     game={game}
-                    now={now}
+                    now={cardClock(game, now)}
                     tile={tiles.find((t) => t.gameId === game.id)}
                     selected={selected.has(game.id)}
                     pending={pendingId === game.id}
-                    favorites={[...favorites]}
+                    favorites={favorites}
                     onPlay={onPlay}
                     onToggleSelect={onToggleSelect}
                     onGoWatch={onGoWatch}
@@ -241,11 +242,11 @@ export function GamesList({
                     game={game}
                     col={i}
                     look={looks[i]}
-                    now={now}
+                    now={cardClock(game, now)}
                     tile={tiles.find((t) => t.gameId === game.id)}
                     selected={selected.has(game.id)}
                     pending={pendingId === game.id}
-                    favorites={[...favorites]}
+                    favorites={favorites}
                     onPlay={onPlay}
                     onToggleSelect={onToggleSelect}
                     onGoWatch={onGoWatch}

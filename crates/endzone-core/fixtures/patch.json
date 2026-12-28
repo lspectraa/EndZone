@@ -1,0 +1,50 @@
+[
+  {
+    "name": "nothing changed",
+    "old": {"now": 1, "games": [{"id": "a"}]},
+    "new": {"now": 1, "games": [{"id": "a"}]},
+    "patch": {}
+  },
+  {
+    "name": "a second passed",
+    "old": {"now": 1000, "dwell": {"tile": 0, "onAirMs": 41000, "label": "ON AIR 0:41"}, "games": [{"id": "a"}]},
+    "new": {"now": 2000, "dwell": {"tile": 0, "onAirMs": 42000, "label": "ON AIR 0:42"}, "games": [{"id": "a"}]},
+    "patch": {"set": {"now": 2000}, "in": {"dwell": {"set": {"onAirMs": 42000, "label": "ON AIR 0:42"}}}}
+  },
+  {
+    "name": "one game of three scored",
+    "old": {"games": [{"id": "a", "homeScore": 0}, {"id": "b", "homeScore": 7, "homeWp": 0.3}, {"id": "c", "homeScore": 3}]},
+    "new": {"games": [{"id": "a", "homeScore": 0}, {"id": "b", "homeScore": 14, "homeWp": 0.61}, {"id": "c", "homeScore": 3}]},
+    "patch": {"in": {"games": {"in": {"1": {"set": {"homeScore": 14, "homeWp": 0.61}}}}}}
+  },
+  {
+    "name": "another game in the same place is sent whole",
+    "old": {"games": [{"id": "a", "homeScore": 0, "note": "x"}, {"id": "b", "homeScore": 7}]},
+    "new": {"games": [{"id": "b", "homeScore": 7}, {"id": "b2", "homeScore": 7}]},
+    "patch": {"in": {"games": {"set": {"0": {"id": "b", "homeScore": 7}, "1": {"id": "b2", "homeScore": 7}}}}}
+  },
+  {
+    "name": "a list of another length is sent whole",
+    "old": {"toasts": [{"id": 1, "text": "one"}], "autoOn": [0, 1]},
+    "new": {"toasts": [{"id": 1, "text": "one"}, {"id": 2, "text": "two"}], "autoOn": []},
+    "patch": {"set": {"autoOn": [], "toasts": [{"id": 1, "text": "one"}, {"id": 2, "text": "two"}]}}
+  },
+  {
+    "name": "fields come, go, and turn into null",
+    "old": {"caption": {"head": "x"}, "slots": {"order": [1, 2]}, "featured": 1, "pinned": null},
+    "new": {"caption": null, "dataStatus": {"kind": "offline"}, "featured": 1, "pinned": 3},
+    "patch": {"set": {"caption": null, "dataStatus": {"kind": "offline"}, "pinned": 3}, "del": ["slots"]}
+  },
+  {
+    "name": "lists inside lists, and an object where a list was",
+    "old": {"teamStats": [["Yards", "210", "188"], ["Turnovers", "1", "0"]], "detail": [1]},
+    "new": {"teamStats": [["Yards", "223", "188"], ["Turnovers", "1", "0"]], "detail": {"added": 3}},
+    "patch": {"set": {"detail": {"added": 3}}, "in": {"teamStats": {"in": {"0": {"set": {"1": "223"}}}}}}
+  },
+  {
+    "name": "quotes, line breaks and other alphabets",
+    "old": {"tiles": [{"index": 0, "label": "Plain"}]},
+    "new": {"tiles": [{"index": 0, "label": "\"Señal\" \\ línea\n2 🏈"}]},
+    "patch": {"in": {"tiles": {"in": {"0": {"set": {"label": "\"Señal\" \\ línea\n2 🏈"}}}}}}
+  }
+]

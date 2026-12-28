@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Bridge } from '../bridge/types';
 import type { TileView, UiSnapshot } from '../types';
 import { freeTiles, isOpen, startPhase } from './addAtStart';
@@ -27,6 +27,7 @@ import type { GameOpener } from './gameOpener';
 import { loadFollowList, saveFollowList } from './livePrefs';
 import { MAX_DESKTOP_TILES } from './slots';
 import type { StartAdds } from './useAddAtStart';
+import { useStable } from './useStable';
 
 /** How long a game with no stream waits before the list looks for one again. */
 export const RETRY_MS = 5 * 60 * 1000;
@@ -355,26 +356,28 @@ export function useFollowList({
     [write],
   );
 
-  return {
-    followed:
-      follow && snap
-        ? {
-            scope: follow,
-            label: listLabel(follow),
-            status: followStatus(follow, snap, noStream, opening, clock(snap)),
-          }
-        : null,
-    start,
-    stop,
-    takeOff,
-    choices: () => (snap ? listChoices(snap.games, clock(snap), cap, follow) : []),
-    spare: (s, placed) => {
-      const f = followRef.current;
-      if (!f) return free(s, placed);
-      const n = free(s, new Set([...placed, ...input(s, f).landed.values()]));
-      if (n == null) return null;
-      const left = Math.max(0, n - (searching.current ? 1 : 0));
-      return left === 0 && makesRoom(input(s, f)) ? null : left;
-    },
-  };
+  const status = follow && snap ? followStatus(follow, snap, noStream, opening, clock(snap)) : null;
+  const followed = useMemo(
+    () => (follow && status != null ? { scope: follow, label: listLabel(follow), status } : null),
+    [follow, status],
+  );
+  const games = snap?.games;
+  // The parts of the day, which the lists are split by, begin on a full minute.
+  const minute = snap ? Math.floor(clock(snap) / 60_000) * 60_000 : 0;
+  const choices = useCallback(
+    () => (games ? listChoices(games, minute, cap, follow) : []),
+    [games, minute, cap, follow],
+  );
+  const spare = useStable((s: UiSnapshot, placed: ReadonlySet<number>) => {
+    const f = followRef.current;
+    if (!f) return free(s, placed);
+    const n = free(s, new Set([...placed, ...input(s, f).landed.values()]));
+    if (n == null) return null;
+    const left = Math.max(0, n - (searching.current ? 1 : 0));
+    return left === 0 && makesRoom(input(s, f)) ? null : left;
+  });
+  return useMemo(
+    () => ({ followed, start, stop, takeOff, choices, spare }),
+    [followed, start, stop, takeOff, choices, spare],
+  );
 }

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { kickoffLabel, sportLabel } from '../../lib/format';
 import { categoryOf, newsCategory } from '../../lib/newsCategory';
 import { ageFrom } from '../../lib/newsFormat';
@@ -37,9 +38,10 @@ function gameChip(item: NewsView, game: GameView | undefined, now: number): stri
 
 /**
  * One story on the News page. Text only, beside the generated B2 thumbnail (ez-012): the feed
- * picture is not shown on this surface.
+ * picture is not shown on this surface. Drawn again only when its props change: the page passes it a
+ * clock that stands still until the words on the card would change (ez-039).
  */
-export function NewsCard({ item, now, game, onOpen, look }: Props) {
+export const NewsCard = memo(function NewsCard({ item, now, game, onOpen, look }: Props) {
   const age = ageFrom(now, item.at);
   const chip = gameChip(item, game, now);
   const extra = item.alsoIn.length;
@@ -84,4 +86,4 @@ export function NewsCard({ item, now, game, onOpen, look }: Props) {
       </div>
     </article>
   );
-}
+});

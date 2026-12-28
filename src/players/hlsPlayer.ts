@@ -476,9 +476,11 @@ const ascii = new TextDecoder();
 /**
  * Standard padded base64, the same text `btoa` gives for these bytes. Written through a table
  * into a byte buffer: spreading samples into `String.fromCharCode` cost 4 ms per motion sample
- * and 26 ms per OCR band on the webview's main thread (ez-006 PERF-1).
+ * and 26 ms per OCR band on the webview's main thread (ez-006 PERF-1). A webview that has its own
+ * encoder (Chromium 140, Safari 18.2) writes the band in 0.05 ms and not 1.6 (ez-039).
  */
-export function base64Bytes(bytes: Uint8Array): string {
+export function base64Bytes(bytes: Uint8Array & { toBase64?: () => string }): string {
+  if (bytes.toBase64) return bytes.toBase64();
   const n = bytes.length;
   const out = new Uint8Array(Math.ceil(n / 3) * 4);
   let o = 0;

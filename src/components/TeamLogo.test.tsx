@@ -1,11 +1,34 @@
 import { fireEvent, render } from '@testing-library/react';
 import { monogram, monogramInk, safeLogoSrc } from '../lib/teamLogo';
+import type * as TeamLogoModule from '../lib/teamLogo';
 import { TeamLogo } from './TeamLogo';
+
+vi.mock('../lib/teamLogo', async (orig) => {
+  const real = await orig<typeof TeamLogoModule>();
+  return { ...real, monogram: vi.fn(real.monogram) };
+});
 
 const team = { abbr: 'CWT', color: '#36b3a8' };
 const CACHED = `ezlogo://localhost/${'0123456789abcdef'.repeat(2)}`;
 
 describe('TeamLogo', () => {
+  it('is drawn again for a new colour, name or logo, and not for a new score (ez-039)', () => {
+    const { container, rerender } = render(<TeamLogo team={team} size={20} />);
+    /** Drawing it asks for its letters. */
+    const drawn = (t: typeof team & { logo?: string }) => {
+      vi.mocked(monogram).mockClear();
+      rerender(<TeamLogo team={t} size={20} />);
+      return vi.mocked(monogram).mock.calls.length;
+    };
+    expect(drawn({ ...team })).toBe(0);
+    expect(drawn({ ...team, abbr: 'IWS' })).toBe(1);
+    expect(container.querySelector('b')).toHaveTextContent('IWS');
+    expect(drawn({ ...team, abbr: 'IWS', color: '#112233' })).toBe(1);
+    expect((container.querySelector('.lg') as HTMLElement).style.getPropertyValue('--c')).toBe('#112233');
+    expect(drawn({ ...team, logo: CACHED })).toBe(1);
+    expect(container.querySelector('.lg')).toHaveAttribute('data-mark', 'logo');
+  });
+
   it('draws a team-colour monogram with the large-mark class when there is no logo', () => {
     const { container } = render(<TeamLogo team={team} size={104} sticker />);
     const mark = container.querySelector('.lg') as HTMLElement;

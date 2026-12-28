@@ -1,9 +1,11 @@
-import { act, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
 import { game, tile } from '../test/fixtures';
 import type { TileView } from '../types';
+
+const volumes = vi.hoisted(() => [] as number[]);
 
 // A decoded player that hands back a tiny frame on every capture.
 vi.mock('../players', async (orig) => {
@@ -16,7 +18,7 @@ vi.mock('../players', async (orig) => {
       isExternalWindow: false,
       attach: () => undefined,
       setMuted: () => undefined,
-      setVolume: () => undefined,
+      setVolume: (v: number) => void volumes.push(v),
       setQuality: () => undefined,
       onError: () => undefined,
       destroy: () => undefined,
@@ -97,5 +99,18 @@ describe('MobileTile picture samples', () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(onFrame).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the player is told', () => {
+  it('is said again every second, also while the tile is not drawn (ez-039)', () => {
+    vi.useFakeTimers();
+    stream({}, null);
+    volumes.length = 0;
+    act(() => vi.advanceTimersByTime(3000));
+    expect(volumes).toEqual([1, 1, 1]);
+    cleanup();
+    act(() => vi.advanceTimersByTime(3000));
+    expect(volumes).toHaveLength(3);
   });
 });

@@ -9,18 +9,16 @@
 //! the UI draws its monogram.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use endzone_core::engine::GameView;
-use endzone_core::model::{CatalogTeam, LeagueMark, Team};
+use endzone_core::model::{CatalogTeam, LeagueMark};
 
 use crate::imgcache::{self, ImageCache};
 
 // The tests in this module were written against these names. Keep the imports they glob in.
 #[allow(unused_imports)]
 use std::fs;
-#[allow(unused_imports)]
-use std::sync::Mutex;
 
 /// URI scheme the webview loads cached logos from (allowed in the CSP `img-src`).
 pub const SCHEME: &str = "ezlogo";
@@ -39,8 +37,10 @@ pub const TTL_MS: u64 = 7 * 24 * 3600 * 1000;
 pub const RETRY_MS: u64 = 30 * 60 * 1000;
 
 #[cfg(test)]
+pub use imgcache::Fetched;
+pub use imgcache::Fetcher;
+#[cfg(test)]
 pub use imgcache::{key, valid_key, Kind};
-pub use imgcache::{Fetched, Fetcher};
 
 /// The logo limits passed to the shared cache.
 pub fn spec() -> imgcache::CacheSpec {
@@ -69,6 +69,22 @@ pub fn local_url(key: &str) -> String {
 /// The logo cache. Cheap to share (`Arc`); all state sits behind the shared image cache.
 pub struct LogoCache {
     inner: Arc<ImageCache>,
+    drawn: Mutex<Drawn>,
+}
+
+/// The last games [`LogoCache::rewrite`] was given and what it made of them, by place on the board.
+#[derive(Default)]
+struct Drawn {
+    changes: u64,
+    games: Vec<DrawnGame>,
+}
+
+struct DrawnGame {
+    /// As the engine sent it, with the feed's addresses.
+    from: Arc<GameView>,
+    to: Arc<GameView>,
+    /// When a logo on it has to be asked for again.
+    until: u64,
 }
 
 impl LogoCache {
@@ -76,6 +92,7 @@ impl LogoCache {
     pub fn new(dir: PathBuf, fetcher: Arc<dyn Fetcher>) -> LogoCache {
         LogoCache {
             inner: Arc::new(ImageCache::new(dir, spec(), fetcher)),
+            drawn: Mutex::default(),
         }
     }
 
@@ -91,21 +108,53 @@ impl LogoCache {
     }
 
     /// Swap every feed logo in a snapshot for its cached local URL (or none yet), and the flag of
-    /// every fighter on a card.
-    pub fn rewrite(&self, games: &mut [GameView], now: u64) {
-        for g in games {
-            self.rewrite_teams([&mut g.home, &mut g.away], now);
-            let bouts = g.fight_card.iter_mut().flat_map(|card| &mut card.bouts);
-            for f in bouts.flat_map(|bout| &mut bout.fighters) {
-                f.flag = f.flag.as_deref().and_then(|u| self.resolve(u, now));
+    /// every fighter on a card. A game that is the same as last time keeps the same `Arc`, so
+    /// this runs once a second for only the games that changed.
+    pub fn rewrite(&self, games: &mut [Arc<GameView>], now: u64) {
+        let mut drawn = self.drawn.lock().unwrap_or_else(|p| p.into_inner());
+        // Read first: a download that ends while the logos are looked up is seen next time.
+        let changes = self.inner.changes();
+        let same_files = drawn.changes == changes;
+        drawn.changes = changes;
+        drawn.games.truncate(games.len());
+        for (at, g) in games.iter_mut().enumerate() {
+            let was = drawn.games.get(at).filter(|w| Arc::ptr_eq(&w.from, g));
+            if let Some(w) = was.filter(|w| same_files && now < w.until) {
+                *g = w.to.clone();
+                continue;
+            }
+            let (view, until) = self.local(g, now);
+            let to = match was {
+                Some(w) if *w.to == view => w.to.clone(),
+                _ => Arc::new(view),
+            };
+            let from = std::mem::replace(g, to.clone());
+            let row = DrawnGame { from, to, until };
+            match drawn.games.get_mut(at) {
+                Some(old) => *old = row,
+                None => drawn.games.push(row),
             }
         }
     }
 
-    fn rewrite_teams<'a>(&self, teams: impl IntoIterator<Item = &'a mut Team>, now: u64) {
-        for t in teams {
-            t.logo = t.logo.as_deref().and_then(|u| self.resolve(u, now));
+    /// One game with local addresses, and until when they hold.
+    fn local(&self, game: &GameView, now: u64) -> (GameView, u64) {
+        let mut g = game.clone();
+        let mut until = u64::MAX;
+        let mut swap = |url: &mut Option<String>| {
+            if let Some(remote) = url.take() {
+                let (local, at) = self.inner.resolve_until(&remote, now);
+                *url = local;
+                until = until.min(at);
+            }
+        };
+        swap(&mut g.home.logo);
+        swap(&mut g.away.logo);
+        let bouts = g.fight_card.iter_mut().flat_map(|card| &mut card.bouts);
+        for f in bouts.flat_map(|bout| &mut bout.fighters) {
+            swap(&mut f.flag);
         }
+        (g, until)
     }
 
     /// Swap the league marks (ez-012 sport-level news thumbnails) for their cached local URLs.
@@ -155,20 +204,10 @@ impl LogoCache {
     fn queued_len(&self) -> usize {
         self.inner.queued_len()
     }
-}
 
-/// The real downloader, capped at the logo file size.
-pub struct HttpFetcher(imgcache::HttpFetcher);
-
-impl HttpFetcher {
-    pub fn new() -> Result<HttpFetcher, String> {
-        Ok(HttpFetcher(imgcache::HttpFetcher::new(MAX_FILE)?))
-    }
-}
-
-impl Fetcher for HttpFetcher {
-    fn fetch(&self, url: &str) -> Result<Fetched, String> {
-        Fetcher::fetch(&self.0, url)
+    #[cfg(test)]
+    pub(crate) fn idle(&self) -> bool {
+        self.inner.idle()
     }
 }
 
@@ -337,30 +376,69 @@ mod tests {
     fn rewrites_snapshot_logos_to_local_urls_only() {
         let dir = tmp("rewrite");
         let cache = LogoCache::new(dir.clone(), Fake::png());
-        let team = |logo: Option<&str>| Team {
-            id: "1".into(),
-            abbr: "LKS".into(),
-            name: "Lakeshire".into(),
-            color: "#123456".into(),
-            rank: None,
-            short_name: String::new(),
-            aliases: Vec::new(),
-            logo: logo.map(str::to_string),
-            conference: None,
-            alternate_color: None,
-            color_missing: false,
-            location: String::new(),
-            mascot: String::new(),
-        };
-        let mut home = team(Some(URL));
-        let mut away = team(Some("http://cdn.example.org/x.png"));
-        cache.rewrite_teams([&mut home, &mut away], 0);
-        assert_eq!(home.logo, None, "not cached yet");
-        assert_eq!(away.logo, None, "never a remote or http URL");
+        let game = game([Some(URL), Some("http://cdn.example.org/x.png")]);
+        let mut games = vec![game.clone()];
+        cache.rewrite(&mut games, 0);
+        assert_eq!(games[0].home.logo, None, "not cached yet");
+        assert_eq!(games[0].away.logo, None, "never a remote or http URL");
         cache.process_one(1);
-        home.logo = Some(URL.into());
-        cache.rewrite_teams([&mut home], 2);
-        assert_eq!(home.logo.as_deref(), Some(local_url(&key(URL)).as_str()));
+        games = vec![game];
+        cache.rewrite(&mut games, 2);
+        let local = local_url(&key(URL));
+        assert_eq!(games[0].home.logo.as_deref(), Some(local.as_str()));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A game off the demo slate, as the engine sends it, with these logos.
+    fn game([home, away]: [Option<&str>; 2]) -> Arc<GameView> {
+        let slate = endzone_core::demo::export_timeline(1, 1, 1_000);
+        let mut g = GameView::clone(&slate[0].games[0]);
+        g.home.logo = home.map(str::to_string);
+        g.away.logo = away.map(str::to_string);
+        Arc::new(g)
+    }
+
+    #[test]
+    fn a_game_that_did_not_change_is_drawn_once_until_a_logo_does() {
+        const OTHER: &str = "https://cdn.example.org/lks/500-dark/2.png";
+        let dir = tmp("drawn");
+        let fake = Fake::png();
+        let cache = LogoCache::new(dir.clone(), fake.clone());
+        let board = [game([Some(URL), None]), game([None, None])];
+        let draw = |at: u64| {
+            let mut games = board.to_vec();
+            cache.rewrite(&mut games, at);
+            games
+        };
+        let same = |a: &[Arc<GameView>], b: &[Arc<GameView>]| {
+            let at = a.iter().zip(b);
+            at.map(|(a, b)| Arc::ptr_eq(a, b)).collect::<Vec<_>>()
+        };
+
+        let first = draw(0);
+        assert_eq!(first[0].home.logo, None);
+        assert_eq!(same(&first, &draw(1)), [true, true]);
+
+        // The logo arrives. Only the game it is on is drawn again.
+        assert!(cache.process_one(2));
+        let cached = draw(3);
+        assert_eq!(same(&first, &cached), [false, true]);
+        assert_eq!(cached[0].home.logo, Some(local_url(&key(URL))));
+
+        // One for something else arrives: these two stay as they are.
+        cache.resolve(OTHER, 4);
+        assert!(cache.process_one(5));
+        assert_eq!(same(&cached, &draw(6)), [true, true]);
+
+        // A week later it is stale. Still shown, and asked for again.
+        assert_eq!(cache.queued_len(), 0);
+        assert_eq!(same(&cached, &draw(2 + TTL_MS)), [true, true]);
+        assert_eq!(cache.queued_len(), 1);
+
+        // The board loses its first game, so the second one moves up.
+        let mut rest = board[1..].to_vec();
+        cache.rewrite(&mut rest, 3 + TTL_MS);
+        assert_eq!(*rest[0], *board[1]);
         let _ = fs::remove_dir_all(dir);
     }
 

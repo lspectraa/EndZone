@@ -11,7 +11,7 @@ use super::matching;
 use super::{clean_headers, clean_label, url, SourceList, MAX_LABEL};
 use crate::model::{Game, GameId, Millis, Source, SourceKind};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// How long a removed entry can be brought back.
 pub const UNDO_WINDOW_MS: Millis = 10_000;
@@ -409,6 +409,35 @@ pub fn match_reason(source: &Source, game: &Game) -> String {
     "Matched the game's teams or channel".into()
 }
 
+/// Sources and their entries by source id. A playlist has thousands of channels, and
+/// [`SourceList::get`] and [`SourceList::entry_of`] walk them all for one.
+struct ById<'a> {
+    sources: HashMap<&'a str, &'a Source>,
+    entries: HashMap<&'a str, &'a SourceEntry>,
+}
+
+impl<'a> ById<'a> {
+    fn new(list: &'a SourceList) -> Self {
+        let mut sources = HashMap::with_capacity(list.sources.len());
+        for s in list.sources.iter() {
+            sources.entry(s.id.as_str()).or_insert(s);
+        }
+        let mut entries = HashMap::with_capacity(list.sources.len());
+        for e in &list.entries {
+            for id in &e.channels {
+                entries.entry(id.as_str()).or_insert(e);
+            }
+        }
+        Self { sources, entries }
+    }
+
+    /// [`SourceList::usable`].
+    fn usable(&self, source_id: &str) -> bool {
+        let entry = self.entries.get(source_id);
+        entry.is_none_or(|e| e.enabled && !e.channel_off(source_id))
+    }
+}
+
 impl SourceList {
     pub fn entry(&self, id: &str) -> Option<&SourceEntry> {
         self.entries.iter().find(|e| e.id == id)
@@ -475,22 +504,14 @@ impl SourceList {
 
     /// Channels a fallback may use, best-ranked entry first.
     pub fn ranked_usable(&self) -> Vec<&Source> {
-        let mut out: Vec<&Source> = Vec::new();
+        let by_id = ById::new(self);
+        let mut out: Vec<&Source> = Vec::with_capacity(self.sources.len());
         for e in self.entries.iter().filter(|e| e.enabled) {
-            for id in &e.channels {
-                if e.channel_off(id) {
-                    continue;
-                }
-                if let Some(s) = self.get(id) {
-                    out.push(s);
-                }
-            }
+            let on = e.channels.iter().filter(|id| !e.channel_off(id));
+            out.extend(on.filter_map(|id| by_id.sources.get(id.as_str())));
         }
-        for s in &self.sources {
-            if self.entry_of(&s.id).is_none() {
-                out.push(s);
-            }
-        }
+        let own = |s: &&Source| !by_id.entries.contains_key(s.id.as_str());
+        out.extend(self.sources.iter().filter(own));
         out
     }
 
@@ -675,7 +696,8 @@ impl SourceList {
     ) -> Vec<FallbackStep> {
         let mut out = Vec::new();
         let game = game_id.and_then(|id| games.iter().find(|g| g.id == id));
-        let open = |id: &str| id != current && !skip.contains(id) && self.usable(id);
+        let by_id = ById::new(self);
+        let open = |id: &str| id != current && !skip.contains(id) && by_id.usable(id);
         if let Some(pin) = game_id.and_then(|g| self.pin_for(g)) {
             if open(pin) {
                 out.push(FallbackStep::Pinned(pin.to_string()));
@@ -685,6 +707,7 @@ impl SourceList {
         if current_entry.is_none() {
             out.push(FallbackStep::CurrentEntry);
         }
+        let slate = matching::Slate::new(games);
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         for e in self.entries.iter().filter(|e| e.enabled) {
             if current_entry.as_deref() == Some(e.id.as_str()) {
@@ -697,17 +720,16 @@ impl SourceList {
                 if !open(id) || !seen.insert(id.as_str()) {
                     continue;
                 }
-                if let Some(s) = self.get(id) {
-                    if matching::fits_game(s, g, games) {
+                if let Some(s) = by_id.sources.get(id.as_str()) {
+                    if slate.fits(s, g) {
                         out.push(FallbackStep::Source(id.clone()));
                     }
                 }
             }
         }
         if let Some(g) = game {
-            for s in &self.sources {
-                if self.entry_of(&s.id).is_none() && open(&s.id) && matching::fits_game(s, g, games)
-                {
+            for s in self.sources.iter() {
+                if !by_id.entries.contains_key(s.id.as_str()) && open(&s.id) && slate.fits(s, g) {
                     out.push(FallbackStep::Source(s.id.clone()));
                 }
             }
@@ -1056,7 +1078,7 @@ impl SourceList {
                 kept.push(s);
             }
         }
-        self.sources = kept;
+        self.sources = kept.into();
         let mut mirrors = Vec::new();
         for (_, src) in &sources {
             if let Some(m) = self.mirrors.remove(&src.id) {
@@ -1314,10 +1336,11 @@ impl SourceList {
         let Some(e) = self.entry(entry_id) else {
             return vec![];
         };
+        let by_id = ById::new(self);
         e.channels
             .iter()
             .filter_map(|id| {
-                let s = self.get(id)?;
+                let s = by_id.sources.get(id.as_str())?;
                 let group = e.groups.get(id).cloned().unwrap_or_default();
                 let address = match &s.kind {
                     SourceKind::StreamUrl { url, .. } | SourceKind::Tuner { url, .. } => url,
@@ -1348,6 +1371,7 @@ impl SourceList {
         }
         let mut out: Vec<FoundStream> = Vec::new();
         let mut listed: BTreeSet<(String, Option<String>)> = BTreeSet::new();
+        let by_id = &ById::new(self).sources;
         let ordered: Vec<(&SourceEntry, &Source)> = self
             .entries
             .iter()
@@ -1355,14 +1379,15 @@ impl SourceList {
                 e.channels
                     .iter()
                     .filter(|id| !e.channel_off(id))
-                    .filter_map(move |id| self.get(id).map(|s| (e, s)))
+                    .filter_map(move |id| by_id.get(id.as_str()).map(|s| (e, *s)))
             })
             .collect();
+        let slate = matching::Slate::new(games);
         for g in games.iter().filter(|g| query_names_game(&words, g, games)) {
             let pin = self.pin_for(&g.id);
             let mut found: Vec<FoundStream> = ordered
                 .iter()
-                .filter(|(_, s)| matching::fits_game(s, g, games))
+                .filter(|(_, s)| slate.fits(s, g))
                 .map(|(e, s)| FoundStream {
                     source_id: s.id.clone(),
                     entry_id: e.id.clone(),
@@ -1382,8 +1407,9 @@ impl SourceList {
                 out.push(f);
             }
         }
+        let named: BTreeSet<String> = out.iter().map(|f| f.source_id.clone()).collect();
         for (e, s) in &ordered {
-            if out.iter().any(|f| f.source_id == s.id) {
+            if named.contains(&s.id) {
                 continue;
             }
             let text = format!(
@@ -1419,46 +1445,62 @@ impl SourceList {
     }
 }
 
-/// How an add-on catalog title matches a Find streams query.
-pub fn catalog_query_hit(
-    games: &[Game],
-    query: &str,
-    title: &str,
-    description: &str,
-) -> Option<(Option<GameId>, String, String)> {
-    let words = query_words(query);
-    if words.is_empty() {
-        return None;
-    }
-    let blob = format!("{title} {description}");
-    let source = Source {
-        id: String::new(),
-        label: title.to_string(),
-        kind: SourceKind::Demo,
-        broadcast_hint: Some(title.to_string()),
-        match_text: blob.clone(),
-        origin: String::new(),
-        linear: false,
-        breaks_off: false,
-    };
-    for g in games.iter().filter(|g| query_names_game(&words, g, games)) {
-        if matching::fits_game(&source, g, games) {
-            return Some((Some(g.id.clone()), g.title(), match_reason(&source, g)));
+/// A Find streams query, ready to be asked about every title in an add-on's catalogs.
+pub struct CatalogQuery<'a> {
+    query: &'a str,
+    words: Vec<String>,
+    slate: matching::Slate<'a>,
+    /// The games the query names.
+    named: Vec<&'a Game>,
+}
+
+impl<'a> CatalogQuery<'a> {
+    pub fn new(games: &'a [Game], query: &'a str) -> Self {
+        let words = query_words(query);
+        let named = games.iter().filter(|g| query_names_game(&words, g, games));
+        Self {
+            query,
+            named: named.collect(),
+            words,
+            slate: matching::Slate::new(games),
         }
     }
-    let flat: String = blob
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect();
-    if words.iter().all(|w| flat.contains(w.as_str())) {
-        return Some((
-            None,
-            String::new(),
-            format!("Name contains \u{201c}{}\u{201d}", query.trim()),
-        ));
+
+    /// How a catalog title matches the query.
+    pub fn hit(&self, title: &str, description: &str) -> Option<(Option<GameId>, String, String)> {
+        if self.words.is_empty() {
+            return None;
+        }
+        let blob = format!("{title} {description}");
+        let source = Source {
+            id: String::new(),
+            label: title.to_string(),
+            kind: SourceKind::Demo,
+            broadcast_hint: Some(title.to_string()),
+            match_text: blob.clone(),
+            origin: String::new(),
+            linear: false,
+            breaks_off: false,
+        };
+        for g in &self.named {
+            if self.slate.fits(&source, g) {
+                return Some((Some(g.id.clone()), g.title(), match_reason(&source, g)));
+            }
+        }
+        let flat: String = blob
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect();
+        if self.words.iter().all(|w| flat.contains(w.as_str())) {
+            return Some((
+                None,
+                String::new(),
+                format!("Name contains \u{201c}{}\u{201d}", self.query.trim()),
+            ));
+        }
+        None
     }
-    None
 }
 
 #[cfg(test)]
@@ -2197,9 +2239,8 @@ mod tests {
             found.iter().all(|f| f.game_id.as_deref() != Some("mia-gb")),
             "search Miami (FL) should not treat the Dolphins as Miami (FL), got {found:?}"
         );
-        let hit = catalog_query_hit(
-            &[canes_game(), dolphins_game()],
-            "Miami (FL)",
+        let games = [canes_game(), dolphins_game()];
+        let hit = CatalogQuery::new(&games, "Miami (FL)").hit(
             "Miami (FL) vs Texas Tech",
             "Miami (FL) vs Texas Tech\nLIVE NOW",
         );
@@ -2270,7 +2311,7 @@ mod tests {
         let bouts = crate::fight::test_support::six_bouts();
         let card = crate::model::test_support::card_game("card", bouts);
         let games = [dolphins_game(), card];
-        let hit = |title: &str| catalog_query_hit(&games, "UFC 900", title, "");
+        let hit = |title: &str| CatalogQuery::new(&games, "UFC 900").hit(title, "");
         let (id, label, reason) = hit("UFC 900 Main Card").expect("the card's own name");
         assert_eq!(id.as_deref(), Some("card"));
         assert_eq!(label, "UFC 900: Am2 vs. Bm2");

@@ -1,7 +1,7 @@
 /** Lines drawn on and under a marquee card. Numbers come from the scoreboard only. */
 import type { GameView, Sport } from '../../types';
 import { cardProgress, CARD_TEXT } from '../fightCard';
-import { kickoffLabel } from '../format';
+import { dateText, kickoffLabel, sameLocalDay } from '../format';
 import { LEAGUE_FALLBACK_NAMES, LEAGUE_SHORT_NAMES } from '../liveConfig';
 import { gameReason } from '../recommend';
 import { tabFor, type LeagueTab } from '../sportTabs';
@@ -13,17 +13,13 @@ function pausedLine(status: GameView['status']): string | null {
   return null;
 }
 
-function sameLocalDay(ms: number, now: number): boolean {
-  const a = new Date(ms);
-  const b = new Date(now);
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-}
+const WEEKDAY: Intl.DateTimeFormatOptions = { weekday: 'short' };
 
 /** "Tonight", or a short weekday when the start is another day. */
 export function dayPill(startsAt: number | null | undefined, now = Date.now()): string {
   if (startsAt == null) return 'Soon';
   if (sameLocalDay(startsAt, now)) return 'Tonight';
-  return new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(startsAt));
+  return dateText(WEEKDAY, startsAt);
 }
 
 function regulation(sport: Sport | undefined): number {

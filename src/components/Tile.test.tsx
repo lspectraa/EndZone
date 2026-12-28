@@ -14,6 +14,8 @@ const made: { onErr: ((m: string) => void) | null; destroyed: boolean }[] = [];
 let captured: (() => { width: number; height: number; gray: string } | null) | null = null;
 /** What each picture sample asked for (ez-006 PERF-3: `bands`). */
 const captureOpts: ({ bands?: boolean } | undefined)[] = [];
+/** Every volume the player was told. */
+const volumes: number[] = [];
 vi.mock('../players', async (orig) => {
   const real = await orig<typeof import('../players')>();
   return {
@@ -42,7 +44,7 @@ vi.mock('../players', async (orig) => {
           container.prepend(video);
         },
         setMuted: () => undefined,
-        setVolume: () => undefined,
+        setVolume: (v) => void volumes.push(v),
         setQuality: () => undefined,
         loudnessActive: backend === 'hls' ? false : undefined,
         onError: (cb) => (rec.onErr = cb),
@@ -65,6 +67,52 @@ const noop = () => undefined;
 
 afterEach(() => {
   resetFailedSources();
+});
+
+describe('what the player is told', () => {
+  it('is said again every second, also while the tile is not drawn (ez-039)', () => {
+    vi.useFakeTimers();
+    try {
+      const t = tile(0, 'g1', {
+        source: {
+          label: 'HLS',
+          typeLabel: 'HLS stream URL',
+          detail: 'stream.example.org',
+          kind: { kind: 'stream_url', url: 'https://stream.example.org/live/index.m3u8', headers: [] },
+        },
+      });
+      const el = (volume: number) => (
+        <Tile
+          tile={t}
+          game={game('g1')}
+          useMpvForTuners={false}
+          masterVolume={volume}
+          onPin={noop}
+          onFeature={noop}
+          onBack={noop}
+          onNotBreak={noop}
+          onOpenProvider={noop}
+          onFocusTile={noop}
+          onToggleMute={noop}
+          onRemove={noop}
+          onKeep={noop}
+        />
+      );
+      const { rerender } = render(el(80));
+      volumes.length = 0;
+      act(() => vi.advanceTimersByTime(3000));
+      expect(volumes).toEqual([0.8, 0.8, 0.8]);
+      rerender(el(30));
+      act(() => vi.advanceTimersByTime(1000));
+      expect(volumes.slice(3)).toEqual([0.3, 0.3]);
+      cleanup();
+      volumes.length = 0;
+      act(() => vi.advanceTimersByTime(3000));
+      expect(volumes).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('Tile stream errors', () => {
@@ -201,14 +249,26 @@ describe('Tile stream errors', () => {
       n += 1;
       return n < 2 ? Promise.resolve() : Promise.reject(new Error('No other stream for this game'));
     });
-    const { rerender } = render(<Tile {...props} tile={src('src-1', 'https://stream.example.org/a.m3u8')} onPlaybackFailed={fallback} />);
+    const { rerender } = render(
+      <Tile
+        {...props}
+        tile={src('src-1', 'https://stream.example.org/a.m3u8')}
+        onPlaybackFailed={fallback}
+      />,
+    );
     await act(async () => {
       made[0]!.onErr!(message);
     });
     expect(fallback).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Stream won’t play')).toBeNull();
     made.length = 0;
-    rerender(<Tile {...props} tile={src('src-2', 'https://stream.example.org/b.m3u8')} onPlaybackFailed={fallback} />);
+    rerender(
+      <Tile
+        {...props}
+        tile={src('src-2', 'https://stream.example.org/b.m3u8')}
+        onPlaybackFailed={fallback}
+      />,
+    );
     await act(async () => {
       made[0]!.onErr!(message);
     });
@@ -247,7 +307,11 @@ describe('Tile stream errors', () => {
     made.length = 0;
     const fallback = vi.fn(() => Promise.resolve());
     const { rerender } = render(
-      <Tile {...props} tile={src('src-0', 'https://stream.example.org/0.m3u8')} onPlaybackFailed={fallback} />,
+      <Tile
+        {...props}
+        tile={src('src-0', 'https://stream.example.org/0.m3u8')}
+        onPlaybackFailed={fallback}
+      />,
     );
     for (let i = 0; i < STREAM_FALLBACK_CAP; i++) {
       if (i > 0) {
@@ -1388,7 +1452,14 @@ describe('Tile failed-source memory, loudness note, and drag (ez-061, ez-057, ez
   it('does not swallow a later click when the browser omits the click after a drag', () => {
     vi.useFakeTimers();
     const onFeature = vi.fn();
-    render(<Tile {...props} tile={stream('src-1', 'https://stream.example.org/a.m3u8')} onTrade={noop} onFeature={onFeature} />);
+    render(
+      <Tile
+        {...props}
+        tile={stream('src-1', 'https://stream.example.org/a.m3u8')}
+        onTrade={noop}
+        onFeature={onFeature}
+      />,
+    );
     const a = document.querySelector<HTMLElement>('[data-tile="0"]')!;
     const original = document.elementFromPoint;
     document.elementFromPoint = () => a;

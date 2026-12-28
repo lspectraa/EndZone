@@ -8,16 +8,15 @@ import type {
   ReasonId,
   TileScore,
 } from '../types';
+import type { CardMoment } from './preview';
+
+export { CARD_MOMENTS, type CardMoment } from './preview';
 
 /**
  * Two made-up fight cards for the browser preview (`?mma=round`, ez-038): a UFC card in the moment the
  * switch names, and a PFL card later on. The shape and the clock's words are the core's (`fight.rs`,
  * `engine.rs`). Every fighter is fictional. Only the preview uses it. The app reads the feed.
  */
-
-/** `soon`: not started. `hidden`: the stream is behind the feed. `gap`: between two bouts. */
-export const CARD_MOMENTS = ['soon', 'hidden', 'walkouts', 'round', 'gap', 'title', 'final'] as const;
-export type CardMoment = (typeof CARD_MOMENTS)[number];
 
 const HOUR = 60 * 60 * 1000;
 

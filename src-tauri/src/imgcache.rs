@@ -15,8 +15,8 @@ use std::fs;
 use std::io::Read;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use endzone_core::data::parse::https_logo;
@@ -208,6 +208,8 @@ pub struct ImageCache {
     fetcher: Arc<dyn Fetcher>,
     inner: Mutex<Inner>,
     workers: AtomicUsize,
+    /// Moves when a download ends, with a file or without (see [`ImageCache::changes`]).
+    changes: AtomicU64,
 }
 
 impl ImageCache {
@@ -248,6 +250,7 @@ impl ImageCache {
             fetcher,
             inner: Mutex::new(inner),
             workers: AtomicUsize::new(0),
+            changes: AtomicU64::new(0),
         }
     }
 
@@ -257,26 +260,46 @@ impl ImageCache {
 
     /// The local URL when `remote` is cached, else `None`. Missing or stale files are queued.
     pub fn resolve(&self, remote: &str, now: u64) -> Option<String> {
-        let remote = https_logo(Some(remote))?;
+        self.resolve_until(remote, now).0
+    }
+
+    /// Any answer of [`ImageCache::resolve_until`] may be out of date once this has moved.
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Ordering::Acquire)
+    }
+
+    /// [`ImageCache::resolve`], and until when asking again would do nothing: a file goes stale, a
+    /// failed one may be tried again. A finished download ends that sooner
+    /// ([`ImageCache::changes`]).
+    pub fn resolve_until(&self, remote: &str, now: u64) -> (Option<String>, u64) {
+        let Some(remote) = https_logo(Some(remote)) else {
+            return (None, u64::MAX);
+        };
         let k = key(&remote);
         let mut st = self.lock();
-        let hit = st
+        let stale_at = st
             .ready
             .get(&k)
-            .map(|r| now.saturating_sub(r.fetched_at) < self.spec.ttl_ms);
-        let backing_off = st
+            .map(|r| r.fetched_at.saturating_add(self.spec.ttl_ms));
+        let retry_at = st
             .failed
             .get(&k)
-            .is_some_and(|at| now.saturating_sub(*at) < self.spec.retry_ms);
-        if hit != Some(true)
-            && !backing_off
-            && !st.queued.contains(&k)
-            && st.queue.len() < MAX_QUEUE
-        {
+            .map(|at| at.saturating_add(self.spec.retry_ms));
+        let local = stale_at.map(|_| local_url(self.spec.scheme, &k));
+        let until = if let Some(at) = stale_at.filter(|at| now < *at) {
+            at
+        } else if let Some(at) = retry_at.filter(|at| now < *at) {
+            at
+        } else if st.queued.contains(&k) {
+            u64::MAX
+        } else if st.queue.len() < MAX_QUEUE {
             st.queued.insert(k.clone());
-            st.queue.push_back((k.clone(), remote));
-        }
-        hit.map(|_| local_url(self.spec.scheme, &k))
+            st.queue.push_back((k, remote));
+            u64::MAX
+        } else {
+            now
+        };
+        (local, until)
     }
 
     /// The local URL when the file is already on disk. Does not queue a download.
@@ -317,6 +340,7 @@ impl ImageCache {
                 st.failed.insert(k, now);
             }
         }
+        self.changes.fetch_add(1, Ordering::AcqRel);
         true
     }
 
@@ -416,6 +440,12 @@ impl ImageCache {
     #[cfg(test)]
     pub(crate) fn queued_len(&self) -> usize {
         self.lock().queue.len()
+    }
+
+    /// Nothing is waiting or downloading (the timing harness starts from here).
+    #[cfg(test)]
+    pub(crate) fn idle(&self) -> bool {
+        self.lock().queued.is_empty()
     }
 }
 
@@ -603,6 +633,32 @@ pub struct HttpFetcher {
     proxied: Option<Arc<PublicDns>>,
 }
 
+/// An [`HttpFetcher`] that is made for the first picture and not before (ez-039). Making one reads
+/// the trusted certificates, and the caches are opened while the window waits.
+pub struct LazyFetcher {
+    max_file: usize,
+    made: OnceLock<Result<HttpFetcher, String>>,
+}
+
+impl LazyFetcher {
+    pub fn new(max_file: usize) -> Self {
+        Self {
+            max_file,
+            made: OnceLock::new(),
+        }
+    }
+}
+
+impl Fetcher for LazyFetcher {
+    fn fetch(&self, url: &str) -> Result<Fetched, String> {
+        self.made
+            .get_or_init(|| HttpFetcher::new(self.max_file))
+            .as_ref()
+            .map_err(Clone::clone)?
+            .fetch(url)
+    }
+}
+
 impl HttpFetcher {
     pub fn new(max_file: usize) -> Result<HttpFetcher, String> {
         let dns = PublicDns::new(Arc::new(system_lookup), env_proxy_hosts());
@@ -765,6 +821,17 @@ pub fn respond(cache: Option<&ImageCache>, path: &str) -> tauri::http::Response<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_client_is_made_for_the_first_picture() {
+        let lazy = LazyFetcher::new(1_000);
+        assert!(lazy.made.get().is_none(), "opening a cache makes none");
+        // The same rules as the client itself: this one is refused before anything is sent.
+        let refused = lazy.fetch("http://cdn.example.org/a.png").err().unwrap();
+        assert_eq!(refused, "not an https image URL");
+        assert!(lazy.made.get().is_some_and(Result::is_ok));
+        assert!(lazy.fetch("http://cdn.example.org/a.png").is_err());
+    }
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
     const URL: &str = "https://cdn.example.org/news/story.png";

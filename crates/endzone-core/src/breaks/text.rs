@@ -5,7 +5,8 @@
 //! ink blobs and each blob is matched against a small pixel face and a taller condensed
 //! face. A scorebug has to show a number. Letters may be there and are not required.
 
-use super::picture::{self, Glyph};
+use super::ink::{count_where, Mask, Shape, Shapes, Touch};
+use super::picture::{Glyph, PxBox};
 use super::scorebug::GrayFrame;
 use std::sync::OnceLock;
 
@@ -17,6 +18,8 @@ enum Kind {
 
 struct Proto {
     bits: Glyph,
+    /// Pixels set in `bits`.
+    ones: u32,
     kind: Kind,
 }
 
@@ -371,7 +374,7 @@ fn prototypes() -> &'static [Proto] {
                 } else {
                     paint_face(&mut frame, 2, 2, &ch.to_string(), face);
                 }
-                let blobs = blobs_in(&frame);
+                let (blobs, _) = blobs_in(&frame);
                 let Some(blob) = blobs.first() else {
                     continue;
                 };
@@ -382,6 +385,7 @@ fn prototypes() -> &'static [Proto] {
                 };
                 out.push(Proto {
                     bits: blob.bits,
+                    ones: blob.bits.count_ones(),
                     kind,
                 });
             }
@@ -412,16 +416,19 @@ fn classify(g: Glyph, learned: &[Option<Glyph>; 10]) -> Option<Kind> {
     }
     let mut best_digit: Option<(Kind, u32)> = None;
     let mut best_letter: Option<(Kind, u32)> = None;
+    let ones = g.count_ones();
     for proto in prototypes() {
-        let d = dist(proto.bits, g);
-        if d > MAX_DIST {
-            continue;
-        }
         let slot = match proto.kind {
             Kind::Digit(_) => &mut best_digit,
             Kind::Letter(_) => &mut best_letter,
         };
-        if slot.is_none_or(|(_, bd)| d < bd) {
+        // Two shapes differ in at least as many pixels as one has more than the other.
+        let to_beat = slot.map_or(MAX_DIST + 1, |(_, bd)| bd);
+        if proto.ones.abs_diff(ones) >= to_beat {
+            continue;
+        }
+        let d = dist(proto.bits, g);
+        if d < to_beat {
             *slot = Some((proto.kind, d));
         }
     }
@@ -443,30 +450,31 @@ fn classify(g: Glyph, learned: &[Option<Glyph>; 10]) -> Option<Kind> {
 /// Bright and dark strokes on a plainer plate. Each horizontal strip has its own cutoff,
 /// so a dark row and a light row in the same bug are both read. A tight clock crop is
 /// mostly digits, so the clock reader's ratio mask does not work on a wider window.
-fn ink_masks(crop: &GrayFrame) -> Vec<Vec<bool>> {
+fn ink_masks(crop: &GrayFrame) -> Vec<Mask> {
     let n = crop.pixels.len();
     let (w, h) = (crop.width, crop.height);
     if n == 0 || w == 0 || h == 0 {
         return Vec::new();
     }
-    let mut bright = vec![false; n];
-    let mut dark = vec![false; n];
+    // Strips overlap by half, so most rows have two cutoffs. A pixel that passes either is ink:
+    // the lower one for bright strokes, the higher one for dark strokes.
+    let mut bright_from = vec![None::<u8>; h];
+    let mut dark_to = vec![None::<u8>; h];
     let strip = 16.min(h).max(1);
     let step = (strip / 2).max(1);
     let mut y0 = 0usize;
     while y0 < h {
         let y1 = (y0 + strip).min(h);
         let median = strip_median(&crop.pixels[y0 * w..y1 * w]);
-        for y in y0..y1 {
-            for x in 0..w {
-                let p = crop.pixels[y * w + x];
-                let i = y * w + x;
-                if p >= 170 && u16::from(p) >= u16::from(median) + 40 {
-                    bright[i] = true;
-                }
-                if p <= 70 && u16::from(median) >= u16::from(p) + 40 {
-                    dark[i] = true;
-                }
+        // At least 40 from the plate, and light or dark in itself.
+        if let Some(cut) = median.checked_add(40).map(|v| v.max(170)) {
+            for from in &mut bright_from[y0..y1] {
+                *from = Some(from.map_or(cut, |v| v.min(cut)));
+            }
+        }
+        if let Some(cut) = median.checked_sub(40).map(|v| v.min(70)) {
+            for to in &mut dark_to[y0..y1] {
+                *to = Some(to.map_or(cut, |v| v.max(cut)));
             }
         }
         if y1 == h {
@@ -474,59 +482,94 @@ fn ink_masks(crop: &GrayFrame) -> Vec<Vec<bool>> {
         }
         y0 += step;
     }
-    let usable = |mask: &[bool]| {
-        let c = mask.iter().filter(|b| **b).count();
+    let mut bright = Mask::new(w, h);
+    let mut dark = Mask::new(w, h);
+    for (y, row) in crop.pixels.chunks(w).enumerate() {
+        if let Some(from) = bright_from[y] {
+            bright.set_row_where(y, row, |p| p >= from);
+        }
+        if let Some(to) = dark_to[y] {
+            dark.set_row_where(y, row, |p| p <= to);
+        }
+    }
+    let usable = |mask: &Mask| {
+        let c = mask.count();
         c >= 6 && c * 5 < n * 2
     };
-    let mut out = Vec::new();
-    if usable(&bright) {
-        out.push(bright);
-    }
-    if usable(&dark) {
-        out.push(dark);
-    }
-    out
+    [bright, dark].into_iter().filter(usable).collect()
 }
 
 /// The value at index `len / 2` of the strip once sorted (the median `ink_masks` has always
-/// used), counted in a 256-bin histogram instead of sorting a copy. The sort was most of the
-/// built-in reader's time per frame (ez-006 PERF-2). Same value, so the same masks.
+/// used): the lowest value that more than `len / 2` pixels do not exceed. Found by halving the
+/// range and counting, which looks at 16 pixels at a time; the sort and then a histogram were
+/// most of the built-in reader's time per frame (ez-006 PERF-2, ez-039).
 fn strip_median(rows: &[u8]) -> u8 {
-    let mut hist = [0u32; 256];
-    for &p in rows {
-        hist[usize::from(p)] += 1;
-    }
     let rank = rows.len() / 2;
-    let mut below = 0usize;
-    for (v, &c) in hist.iter().enumerate() {
-        below += c as usize;
-        if below > rank {
-            return v as u8;
+    let (mut lo, mut hi) = (0u8, u8::MAX);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if count_where(rows, |p| p <= mid) > rank {
+            hi = mid;
+        } else {
+            lo = mid + 1;
         }
     }
-    u8::MAX
+    lo
 }
 
-fn blobs_in(crop: &GrayFrame) -> Vec<Blob> {
-    blobs_of(crop, &ink_masks(crop))
+/// A character, from one shape of a mask. `h` is the crop's height.
+fn character(shapes: &Shapes, i: usize, h: usize) -> Option<Blob> {
+    let Shape { cells, at } = shapes.all[i];
+    let (gw, gh) = (at.w, at.h);
+    let fill = cells * 100 / (gw * gh).max(1);
+    // A rule, a border, or a stripe is wider than a character. A colon dot is smaller.
+    // A character is taller than it is wide, and not a solid block or a speck. One column is a
+    // stick or a goal line, not a digit.
+    if cells < 6 || gh < 4 || gw < 2 || gw * 2 > gh * 3 || !(15..=75).contains(&fill) {
+        return None;
+    }
+    // A border through a tall search window is not a character. A digit in that
+    // window is a fraction of the window's height.
+    if h > 24 && gh * 3 > h {
+        return None;
+    }
+    Some(Blob {
+        bits: shapes.glyph(i),
+        x: at.x,
+        y: at.y,
+        w: gw,
+        h: gh,
+    })
 }
 
-/// Character blobs from masks `ink_masks` already made for this crop.
-fn blobs_of(crop: &GrayFrame, masks: &[Vec<bool>]) -> Vec<Blob> {
-    let mut out = Vec::new();
-    for mask in masks {
-        for blob in blobs_from_mask(crop, mask) {
-            let overlaps = out.iter().any(|kept: &Blob| {
+/// One dot of a colon. A character is larger.
+fn speck(shape: &Shape) -> Option<Speck> {
+    let PxBox { x, y, w, h } = shape.at;
+    (shape.cells <= 16 && w <= 5 && h <= 5).then_some(Speck { x, y, w, h })
+}
+
+/// Character blobs in `crop`, and the dots that may be a colon.
+fn blobs_in(crop: &GrayFrame) -> (Vec<Blob>, Vec<Speck>) {
+    let mut chars: Vec<Blob> = Vec::new();
+    let mut dots = Vec::new();
+    for mask in ink_masks(crop) {
+        let shapes = Shapes::of(&mask, Touch::Corners);
+        for (i, shape) in shapes.all.iter().enumerate() {
+            dots.extend(speck(shape));
+            let Some(blob) = character(&shapes, i, crop.height) else {
+                continue;
+            };
+            let overlaps = chars.iter().any(|kept| {
                 rects_overlap(
                     kept.x, kept.y, kept.w, kept.h, blob.x, blob.y, blob.w, blob.h,
                 )
             });
             if !overlaps {
-                out.push(blob);
+                chars.push(blob);
             }
         }
     }
-    out
+    (chars, dots)
 }
 
 fn rects_overlap(
@@ -542,98 +585,6 @@ fn rects_overlap(
     ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
 }
 
-fn blobs_from_mask(crop: &GrayFrame, mask: &[bool]) -> Vec<Blob> {
-    let (w, h) = (crop.width, crop.height);
-    if w == 0 || h == 0 || mask.len() != w * h {
-        return Vec::new();
-    }
-    let mut seen = vec![false; mask.len()];
-    let mut out = Vec::new();
-    for i in 0..mask.len() {
-        if !mask[i] || seen[i] {
-            continue;
-        }
-        let mut stack = vec![i];
-        let mut cells = Vec::new();
-        seen[i] = true;
-        while let Some(n) = stack.pop() {
-            cells.push(n);
-            let x = n % w;
-            let y = n / w;
-            for dy in -1isize..=1 {
-                for dx in -1isize..=1 {
-                    if dx == 0 && dy == 0 {
-                        continue;
-                    }
-                    let nx = x as isize + dx;
-                    let ny = y as isize + dy;
-                    if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
-                        continue;
-                    }
-                    let j = ny as usize * w + nx as usize;
-                    if mask[j] && !seen[j] {
-                        seen[j] = true;
-                        stack.push(j);
-                    }
-                }
-            }
-        }
-        let mut minx = w;
-        let mut miny = h;
-        let mut maxx = 0usize;
-        let mut maxy = 0usize;
-        for &c in &cells {
-            let x = c % w;
-            let y = c / w;
-            minx = minx.min(x);
-            miny = miny.min(y);
-            maxx = maxx.max(x + 1);
-            maxy = maxy.max(y + 1);
-        }
-        let gw = maxx - minx;
-        let gh = maxy - miny;
-        // A rule, a border, or a stripe is wider than a character. A colon dot is smaller.
-        let fill = cells.len() * 100 / (gw * gh).max(1);
-        // A character is taller than it is wide, and not a solid block or a speck.
-        if cells.len() < 6 || gh < 4 || gw < 2 || gw * 2 > gh * 3 || !(15..=75).contains(&fill) {
-            continue;
-        }
-        // A border through a tall search window is not a character. A digit in that
-        // window is a fraction of the window's height.
-        if h > 24 && gh * 3 > h {
-            continue;
-        }
-        let mut tight = vec![false; gw * gh];
-        let mut columns = 0usize;
-        for col in 0..gw {
-            let used = (0..gh).any(|row| {
-                let src = (miny + row) * w + (minx + col);
-                mask[src]
-            });
-            if used {
-                columns += 1;
-            }
-        }
-        // One column is a stick or a goal line, not a digit.
-        if columns < 2 {
-            continue;
-        }
-        for &c in &cells {
-            let x = c % w;
-            let y = c / w;
-            tight[(y - miny) * gw + (x - minx)] = true;
-        }
-        out.push(Blob {
-            bits: picture::pack(&tight, gw, gh),
-            x: minx,
-            y: miny,
-            w: gw,
-            h: gh,
-        });
-    }
-    out
-}
-
 /// One recognized character, in crop coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Token {
@@ -644,35 +595,7 @@ pub(crate) struct Token {
     pub h: usize,
 }
 
-/// Characters in `crop`, left to right. Learned clock digits count as numbers.
-pub(crate) fn tokens(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Vec<Token> {
-    // One pass over the crop: the colon finder reuses these masks and blobs.
-    let masks = ink_masks(crop);
-    let blobs = blobs_of(crop, &masks);
-    let mut out = Vec::new();
-    for blob in &blobs {
-        let Some(kind) = classify(blob.bits, learned) else {
-            continue;
-        };
-        let ch = match kind {
-            Kind::Digit(d) => char::from(b'0' + d),
-            Kind::Letter(c) => c,
-        };
-        out.push(Token {
-            ch,
-            x: blob.x,
-            y: blob.y,
-            w: blob.w,
-            h: blob.h,
-        });
-    }
-    // A colon is two small dots, too small to be a character. The clock keeps it,
-    // so a time is read as `11:04` and two scores with no colon stay scores.
-    out.extend(colons_in(crop, &masks, &blobs));
-    out.sort_by_key(|t| (t.x, t.y));
-    out
-}
-
+#[derive(Clone, Copy)]
 struct Speck {
     x: usize,
     y: usize,
@@ -680,62 +603,15 @@ struct Speck {
     h: usize,
 }
 
-/// Colons in `crop`: a stacked pair of dots that is not part of a character. `masks` and
-/// `chars` are the crop's `ink_masks` and the blobs read from them.
-fn colons_in(crop: &GrayFrame, masks: &[Vec<bool>], chars: &[Blob]) -> Vec<Token> {
-    let mut dots = Vec::new();
-    for mask in masks {
-        dots.extend(specks(crop, mask));
-    }
-    dots.sort_by_key(|d| (d.x, d.y));
-    let mut used = vec![false; dots.len()];
-    let mut out = Vec::new();
-    for i in 0..dots.len() {
-        if used[i] {
-            continue;
-        }
-        let mut partner = None;
-        for j in (i + 1)..dots.len() {
-            if used[j] || !stacked(&dots[i], &dots[j]) {
-                continue;
-            }
-            partner = Some(j);
-            break;
-        }
-        let Some(j) = partner else {
-            continue;
-        };
-        let a = &dots[i];
-        let b = &dots[j];
-        let x = a.x.min(b.x);
-        let y = a.y.min(b.y);
-        let w = (a.x + a.w).max(b.x + b.w).saturating_sub(x).max(1);
-        let h = (a.y + a.h).max(b.y + b.h).saturating_sub(y).max(1);
-        let inside = chars
-            .iter()
-            .any(|c| rects_overlap(c.x, c.y, c.w, c.h, x, y, w, h));
-        if inside {
-            continue;
-        }
-        used[i] = true;
-        used[j] = true;
-        out.push(Token {
-            ch: ':',
-            x,
-            y,
-            w,
-            h,
-        });
-    }
-    out
-}
+/// How far beside each other the two dots of a colon may be.
+const DOT_SLACK: usize = 2;
 
 fn stacked(a: &Speck, b: &Speck) -> bool {
     let (top, bot) = if a.y <= b.y { (a, b) } else { (b, a) };
     if bot.y <= top.y {
         return false;
     }
-    let aligned = top.x < bot.x + bot.w + 2 && bot.x < top.x + top.w + 2;
+    let aligned = top.x < bot.x + bot.w + DOT_SLACK && bot.x < top.x + top.w + DOT_SLACK;
     if !aligned {
         return false;
     }
@@ -743,133 +619,171 @@ fn stacked(a: &Speck, b: &Speck) -> bool {
     gap <= 8 && bot.y + bot.h > top.y + top.h
 }
 
-fn specks(crop: &GrayFrame, mask: &[bool]) -> Vec<Speck> {
-    let (w, h) = (crop.width, crop.height);
-    if w == 0 || h == 0 || mask.len() != w * h {
-        return Vec::new();
-    }
-    let mut seen = vec![false; mask.len()];
-    let mut out = Vec::new();
-    for i in 0..mask.len() {
-        if !mask[i] || seen[i] {
-            continue;
-        }
-        let mut stack = vec![i];
-        let mut cells = Vec::new();
-        seen[i] = true;
-        while let Some(n) = stack.pop() {
-            cells.push(n);
-            let x = n % w;
-            let y = n / w;
-            for dy in -1isize..=1 {
-                for dx in -1isize..=1 {
-                    if dx == 0 && dy == 0 {
-                        continue;
-                    }
-                    let nx = x as isize + dx;
-                    let ny = y as isize + dy;
-                    if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
-                        continue;
-                    }
-                    let j = ny as usize * w + nx as usize;
-                    if mask[j] && !seen[j] {
-                        seen[j] = true;
-                        stack.push(j);
-                    }
-                }
-            }
-        }
-        let mut minx = w;
-        let mut miny = h;
-        let mut maxx = 0usize;
-        let mut maxy = 0usize;
-        for &c in &cells {
-            let x = c % w;
-            let y = c / w;
-            minx = minx.min(x);
-            miny = miny.min(y);
-            maxx = maxx.max(x + 1);
-            maxy = maxy.max(y + 1);
-        }
-        let gw = maxx - minx;
-        let gh = maxy - miny;
-        // A character is larger than one dot of a colon.
-        if cells.is_empty() || cells.len() > 16 || gw > 5 || gh > 5 || gw == 0 || gh == 0 {
-            continue;
-        }
-        out.push(Speck {
-            x: minx,
-            y: miny,
-            w: gw,
-            h: gh,
-        });
-    }
-    out
+/// Characters in `crop`, left to right. Learned clock digits count as numbers.
+pub(crate) fn tokens(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Vec<Token> {
+    Page::read(crop, learned).tokens()
 }
 
 /// Read letters and numbers in `crop`. Learned clock digits count as numbers too.
 pub(crate) fn read_crop(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> CropText {
-    let mut digits = 0u16;
-    let mut letters = 0u16;
-    let mut counts = [0u16; 36];
-    let mut minx = usize::MAX;
-    let mut miny = usize::MAX;
-    let mut maxx = 0usize;
-    let mut maxy = 0usize;
-    let mut glyphs = 0u16;
-    for blob in blobs_in(crop) {
-        let Some(kind) = classify(blob.bits, learned) else {
-            continue;
-        };
-        let key = match kind {
-            Kind::Digit(d) => usize::from(d),
-            Kind::Letter(ch) => 10 + (ch as usize - 'A' as usize),
-        };
-        if key < counts.len() {
-            counts[key] = counts[key].saturating_add(1);
-        }
-        match kind {
-            Kind::Digit(_) => digits = digits.saturating_add(1),
-            Kind::Letter(_) => letters = letters.saturating_add(1),
-        }
-        glyphs = glyphs.saturating_add(1);
-        minx = minx.min(blob.x);
-        miny = miny.min(blob.y);
-        maxx = maxx.max(blob.x + blob.w);
-        maxy = maxy.max(blob.y + blob.h);
+    Page::read(crop, learned).text()
+}
+
+/// What one crop shows. Found once: the numbers, the words and the colons all come from it.
+pub(crate) struct Page {
+    chars: Vec<(Blob, Option<Kind>)>,
+    dots: Vec<Speck>,
+}
+
+impl Page {
+    /// Read `crop`. Learned clock digits count as numbers.
+    pub(crate) fn read(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Self {
+        let (blobs, mut dots) = blobs_in(crop);
+        dots.sort_by_key(|d| (d.x, d.y));
+        let chars = blobs
+            .into_iter()
+            .map(|b| {
+                let kind = classify(b.bits, learned);
+                (b, kind)
+            })
+            .collect();
+        Self { chars, dots }
     }
-    let dominant = if glyphs == 0 {
-        0.0
-    } else {
-        f32::from(counts.iter().copied().max().unwrap_or(0)) / f32::from(glyphs)
-    };
-    // A long run of the same shape is a stripe or a border, not a line of text.
-    if glyphs > 6 && dominant >= 0.75 {
-        return CropText {
-            digits: 0,
-            letters: 0,
-            glyphs: 0,
-            dominant: 0.0,
-            x: 0,
-            y: 0,
-            w: 0,
-            h: 0,
-            found: false,
-        };
+
+    fn known(&self) -> impl Iterator<Item = (&Blob, Kind)> {
+        self.chars
+            .iter()
+            .filter_map(|(b, kind)| kind.map(|kind| (b, kind)))
     }
-    let found = glyphs > 0 && maxx > minx && maxy > miny;
-    CropText {
-        digits,
-        letters,
-        glyphs,
-        dominant,
-        x: if found { minx } else { 0 },
-        y: if found { miny } else { 0 },
-        w: if found { maxx - minx } else { 0 },
-        h: if found { maxy - miny } else { 0 },
-        found,
+
+    /// Characters, left to right.
+    pub(crate) fn tokens(&self) -> Vec<Token> {
+        let mut out: Vec<Token> = self
+            .known()
+            .map(|(b, kind)| Token {
+                ch: match kind {
+                    Kind::Digit(d) => char::from(b'0' + d),
+                    Kind::Letter(c) => c,
+                },
+                x: b.x,
+                y: b.y,
+                w: b.w,
+                h: b.h,
+            })
+            .collect();
+        // A colon is two small dots, too small to be a character. The clock keeps it,
+        // so a time is read as `11:04` and two scores with no colon stay scores.
+        out.extend(self.colons());
+        out.sort_by_key(|t| (t.x, t.y));
+        out
+    }
+
+    /// Colons: a stacked pair of dots that is not part of a character.
+    fn colons(&self) -> Vec<Token> {
+        let dots = &self.dots;
+        let mut used = vec![false; dots.len()];
+        let mut out = Vec::new();
+        for i in 0..dots.len() {
+            if used[i] {
+                continue;
+            }
+            let a = &dots[i];
+            // The dots are in order of x: past this one's reach none is above or below it.
+            let Some(j) = (i + 1..dots.len())
+                .take_while(|&j| dots[j].x < a.x + a.w + DOT_SLACK)
+                .find(|&j| !used[j] && stacked(a, &dots[j]))
+            else {
+                continue;
+            };
+            let b = &dots[j];
+            let x = a.x.min(b.x);
+            let y = a.y.min(b.y);
+            let w = (a.x + a.w).max(b.x + b.w).saturating_sub(x).max(1);
+            let h = (a.y + a.h).max(b.y + b.h).saturating_sub(y).max(1);
+            let inside = self
+                .chars
+                .iter()
+                .any(|(c, _)| rects_overlap(c.x, c.y, c.w, c.h, x, y, w, h));
+            if inside {
+                continue;
+            }
+            used[i] = true;
+            used[j] = true;
+            out.push(Token {
+                ch: ':',
+                x,
+                y,
+                w,
+                h,
+            });
+        }
+        out
+    }
+
+    /// How many letters and numbers there are, and where.
+    pub(crate) fn text(&self) -> CropText {
+        let mut digits = 0u16;
+        let mut letters = 0u16;
+        let mut counts = [0u16; 36];
+        let mut minx = usize::MAX;
+        let mut miny = usize::MAX;
+        let mut maxx = 0usize;
+        let mut maxy = 0usize;
+        let mut glyphs = 0u16;
+        for (blob, kind) in self.known() {
+            let key = match kind {
+                Kind::Digit(d) => usize::from(d),
+                Kind::Letter(ch) => 10 + (ch as usize - 'A' as usize),
+            };
+            if key < counts.len() {
+                counts[key] = counts[key].saturating_add(1);
+            }
+            match kind {
+                Kind::Digit(_) => digits = digits.saturating_add(1),
+                Kind::Letter(_) => letters = letters.saturating_add(1),
+            }
+            glyphs = glyphs.saturating_add(1);
+            minx = minx.min(blob.x);
+            miny = miny.min(blob.y);
+            maxx = maxx.max(blob.x + blob.w);
+            maxy = maxy.max(blob.y + blob.h);
+        }
+        let dominant = if glyphs == 0 {
+            0.0
+        } else {
+            f32::from(counts.iter().copied().max().unwrap_or(0)) / f32::from(glyphs)
+        };
+        // A long run of the same shape is a stripe or a border, not a line of text.
+        if glyphs > 6 && dominant >= 0.75 {
+            return CropText {
+                digits: 0,
+                letters: 0,
+                glyphs: 0,
+                dominant: 0.0,
+                x: 0,
+                y: 0,
+                w: 0,
+                h: 0,
+                found: false,
+            };
+        }
+        let found = glyphs > 0 && maxx > minx && maxy > miny;
+        CropText {
+            digits,
+            letters,
+            glyphs,
+            dominant,
+            x: if found { minx } else { 0 },
+            y: if found { miny } else { 0 },
+            w: if found { maxx - minx } else { 0 },
+            h: if found { maxy - miny } else { 0 },
+            found,
+        }
     }
 }
+
+#[cfg(test)]
+mod before;
 
 #[cfg(test)]
 mod tests {
@@ -910,63 +824,17 @@ mod tests {
         }
     }
 
-    /// `tokens` as it was before ez-006 PERF-2: masks by sorting, and the colon finder making
-    /// its own masks and blobs again.
-    fn tokens_before(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Vec<Token> {
-        let masks = |crop: &GrayFrame| {
-            let (w, h) = (crop.width, crop.height);
-            let n = crop.pixels.len();
-            let mut bright = vec![false; n];
-            let mut dark = vec![false; n];
-            let strip = 16.min(h).max(1);
-            let step = (strip / 2).max(1);
-            let mut y0 = 0usize;
-            while y0 < h {
-                let y1 = (y0 + strip).min(h);
-                let median = sorted_median(&crop.pixels[y0 * w..y1 * w]);
-                for i in y0 * w..y1 * w {
-                    let p = crop.pixels[i];
-                    bright[i] |= p >= 170 && u16::from(p) >= u16::from(median) + 40;
-                    dark[i] |= p <= 70 && u16::from(median) >= u16::from(p) + 40;
-                }
-                if y1 == h {
-                    break;
-                }
-                y0 += step;
-            }
-            let usable = |m: &[bool]| {
-                let c = m.iter().filter(|b| **b).count();
-                c >= 6 && c * 5 < n * 2
-            };
-            [bright, dark]
-                .into_iter()
-                .filter(|m| usable(m))
-                .collect::<Vec<_>>()
-        };
-        let mut out: Vec<Token> = blobs_of(crop, &masks(crop))
-            .iter()
-            .filter_map(|b| {
-                let ch = match classify(b.bits, learned)? {
-                    Kind::Digit(d) => char::from(b'0' + d),
-                    Kind::Letter(c) => c,
-                };
-                Some(Token {
-                    ch,
-                    x: b.x,
-                    y: b.y,
-                    w: b.w,
-                    h: b.h,
-                })
-            })
-            .collect();
-        let again = masks(crop);
-        out.extend(colons_in(crop, &again, &blobs_of(crop, &masks(crop))));
-        out.sort_by_key(|t| (t.x, t.y));
-        out
+    /// A clock font learned from the crop itself: its first characters are 0, 1, 2 …
+    fn learned_from(crop: &GrayFrame) -> [Option<Glyph>; 10] {
+        let mut learned = [None; 10];
+        for (slot, blob) in learned.iter_mut().zip(blobs_in(crop).0) {
+            *slot = Some(blob.bits);
+        }
+        learned
     }
 
     #[test]
-    fn tokens_read_the_same_as_before_the_single_pass() {
+    fn a_crop_reads_the_same_as_with_the_flood_fills() {
         let mut crops = Vec::new();
         for (i, text) in ["CWT 9  LKS 6", "1ST 12:04", "ER 7", "Q4 0:59", "REPLAY"]
             .iter()
@@ -994,13 +862,27 @@ mod tests {
                 256,
             ));
         }
-        let mut read = 0;
+        // Specks, so there are many dots to pair into colons.
+        for seed in 1..20u32 {
+            let mut f = noise(120, 40, seed, 0, 256);
+            for p in &mut f.pixels {
+                *p = if *p > 236 { 240 } else { 60 + *p / 8 };
+            }
+            crops.push(f);
+        }
+        let (mut read, mut colons) = (0, 0);
         for crop in &crops {
-            let now = tokens(crop, &[None; 10]);
-            assert_eq!(now, tokens_before(crop, &[None; 10]));
-            read += now.len();
+            for learned in [[None; 10], learned_from(crop)] {
+                let page = Page::read(crop, &learned);
+                let now = page.tokens();
+                assert_eq!(now, before::tokens(crop, &learned));
+                assert_eq!(page.text(), before::read_crop(crop, &learned));
+                read += now.len();
+                colons += now.iter().filter(|t| t.ch == ':').count();
+            }
         }
         assert!(read > 50, "the crops have characters to read ({read})");
+        assert!(colons > 50, "and colons ({colons})");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { GameView } from '../types';
 import { cardSlot, sidesNow } from '../lib/fightCard';
 import { inningMark, matchup, wpPercents } from '../lib/format';
@@ -51,7 +51,7 @@ function Inning({ g }: { g: GameView }) {
   );
 }
 
-function Item({ g, on }: { g: GameView; on: boolean }) {
+const Item = memo(function Item({ g, on }: { g: GameView; on: boolean }) {
   const off = g.breakState !== 'live' || g.status !== 'in_progress';
   const diamond = g.baseball != null && g.status === 'in_progress';
   const { away, home } = sidesNow(g);
@@ -88,10 +88,13 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
       </div>
     </div>
   );
-}
+});
 
-/** Score ticker. The row sits still when every game fits; it cycles only when they overflow. */
-export function Ticker({
+/**
+ * Score ticker. The row sits still when every game fits; it cycles only when they overflow. It is
+ * measured when a score changes, so the app keeps `games` the same list while none does (ez-039).
+ */
+export const Ticker = memo(function Ticker({
   games,
   featuredGame,
   reducedMotion = false,
@@ -145,4 +148,4 @@ export function Ticker({
       </div>
     </div>
   );
-}
+});

@@ -3,13 +3,16 @@
 //! Headlines live in `news`.
 
 use crate::http::{CallKind, Header, HttpRequest};
-use crate::model::{Game, GameId, Millis};
+use crate::model::{Game, GameId, Millis, Team};
 use crate::news::date;
-use crate::news::relevance::game_for_title;
+use crate::news::relevance::{Matcher, TeamDirectory, TitleNames};
 use crate::secret::Secret;
 use crate::sources::addon::video_id_ok;
 use crate::sources::url::parse_http_url;
 use serde::{Deserialize, Serialize};
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -129,16 +132,79 @@ pub fn uploads_playlist_id(channel_id: &str) -> Option<String> {
 /// still on the board keeps that id when the title does not match, so the demo slate's
 /// seeded links stay. See `news::relevance::game_for_title`.
 pub fn link_clip_games(clips: &mut [Clip], games: &[Game], now: Millis) {
-    for clip in clips {
-        if clip
-            .game_id
-            .as_ref()
-            .is_some_and(|id| games.iter().any(|g| g.id == *id))
-        {
-            continue;
-        }
-        clip.game_id = game_for_title(&clip.title, games, now);
+    let matcher = OnceCell::new();
+    for clip in clips.iter_mut().filter(|c| !is_linked(c, games)) {
+        let matcher = matcher.get_or_init(|| Matcher::new(games, &[], &TeamDirectory::new()));
+        clip.game_id = matcher.title(&clip.title).game(games, now).cloned();
     }
+}
+
+fn is_linked<'g>(clip: &Clip, games: impl IntoIterator<Item = &'g Game>) -> bool {
+    let on_board = |id: &GameId| games.into_iter().any(|g| g.id == *id);
+    clip.game_id.as_ref().is_some_and(on_board)
+}
+
+/// [`link_clip_games`] for a caller that asks on every tick (ez-039): what each title names is
+/// remembered until the board's names change. Scores, states and the time are applied each time.
+#[derive(Debug, Clone, Default)]
+pub struct ClipLinks {
+    board: Vec<Arc<Game>>,
+    titles: HashMap<String, TitleNames>,
+}
+
+impl ClipLinks {
+    pub fn link(&mut self, clips: &mut [Clip], games: &[Arc<Game>], now: Millis) {
+        let all = |same: fn(&Arc<Game>, &Arc<Game>) -> bool| {
+            self.board.len() == games.len() && self.board.iter().zip(games).all(|(a, b)| same(a, b))
+        };
+        if !all(Arc::ptr_eq) {
+            if !all(|a, b| Arc::ptr_eq(a, b) || same_names(a, b)) {
+                self.titles.clear();
+            }
+            self.board = games.to_vec();
+        }
+        if self.titles.len() > clips.len() {
+            self.titles
+                .retain(|t, _| clips.iter().any(|c| c.title == *t));
+        }
+        let board = games.iter().map(Arc::as_ref);
+        let matcher = OnceCell::new();
+        for clip in clips.iter_mut().filter(|c| !is_linked(c, board.clone())) {
+            if !self.titles.contains_key(&clip.title) {
+                let matcher =
+                    matcher.get_or_init(|| Matcher::new(board.clone(), &[], &TeamDirectory::new()));
+                let names = matcher.title(&clip.title);
+                self.titles.insert(clip.title.clone(), names);
+            }
+            let names = &self.titles[&clip.title];
+            clip.game_id = names.game(board.clone(), now).cloned();
+        }
+    }
+}
+
+/// Everything [`Matcher::title`] reads from a game.
+fn same_names(a: &Game, b: &Game) -> bool {
+    fn side(t: &Team) -> [&str; 6] {
+        [
+            &t.id,
+            &t.name,
+            &t.short_name,
+            &t.abbr,
+            &t.location,
+            &t.mascot,
+        ]
+        .map(String::as_str)
+    }
+    let card = |g: &Game| {
+        let card = g.fight_card.as_deref();
+        card.map(|c| [c.short_name.clone(), c.name.clone()])
+    };
+    a.id == b.id
+        && a.sport == b.sport
+        && [(&a.home, &b.home), (&a.away, &b.away)]
+            .iter()
+            .all(|(x, y)| side(x) == side(y) && x.aliases == y.aliases)
+        && card(a) == card(b)
 }
 
 /// Parse a video-platform `playlistItems` response into clips (embed + link-out only).
@@ -207,6 +273,98 @@ mod tests {
         g.starts_at = Some(0);
         link_clip_games(&mut clips, &[g], 1_000);
         assert_eq!(clips[0].game_id.as_deref(), Some("g1"));
+    }
+
+    fn clip(id: &str, title: &str) -> Clip {
+        let row = format!(r#"{{"title":"{title}","resourceId":{{"videoId":"{id}"}}}}"#);
+        one(&row).remove(0)
+    }
+
+    fn links(clips: &[Clip]) -> Vec<Option<&str>> {
+        clips.iter().map(|c| c.game_id.as_deref()).collect()
+    }
+
+    #[test]
+    fn remembered_links_say_what_a_fresh_read_says() {
+        use crate::model::test_support::{cbb_game, game};
+        use crate::model::GameStatus;
+        const HOUR: Millis = 60 * 60 * 1000;
+        let clips = vec![
+            clip("a", "Coldwater Tech highlights"),
+            clip("b", "Ember Ridge at Lakeshire: the last minute"),
+            clip("c", "Nobody you know"),
+            Clip {
+                game_id: Some("cbb".into()),
+                ..clip("d", "Coldwater Tech, seeded with another game")
+            },
+        ];
+        let mut football = game("cfb");
+        football.starts_at = Some(HOUR);
+        let mut games = vec![football, cbb_game("cbb")];
+        let mut kept = ClipLinks::default();
+        let mut asked = 0;
+        let mut same = |clips: &[Clip], games: &[Game], now: Millis| {
+            let (mut fresh, mut again) = (clips.to_vec(), clips.to_vec());
+            link_clip_games(&mut fresh, games, now);
+            let shared: Vec<Arc<Game>> = games.iter().cloned().map(Arc::new).collect();
+            kept.link(&mut again, &shared, now);
+            assert_eq!(again, fresh, "question {asked}");
+            asked += 1;
+            links(&again)
+                .into_iter()
+                .map(|l| l.map(str::to_string))
+                .collect::<Vec<_>>()
+        };
+        let says = |l: [Option<&str>; 4]| l.map(|x| x.map(str::to_string)).to_vec();
+
+        let all = says([Some("cfb"), Some("cbb"), None, Some("cbb")]);
+        assert_eq!(same(&clips, &games, HOUR), all);
+        // A score changes nothing. A final leaves the window after six hours, with no new board.
+        games[0].home_score = 7;
+        assert_eq!(same(&clips, &games, 2 * HOUR), all);
+        games[0].status = GameStatus::Final;
+        assert_eq!(same(&clips, &games, 3 * HOUR), all);
+        let late = says([None, Some("cbb"), None, Some("cbb")]);
+        assert_eq!(same(&clips, &games, 9 * HOUR), late);
+        // A board with other names, another order, and one game less.
+        games[1].away = crate::model::test_support::team("CWT", "Coldwater Tech");
+        let moved = says([Some("cbb"), Some("cbb"), None, Some("cbb")]);
+        assert_eq!(same(&clips, &games, 9 * HOUR), moved);
+        games.reverse();
+        assert_eq!(same(&clips, &games, 9 * HOUR), moved);
+        games.remove(0);
+        games[0].status = GameStatus::InProgress;
+        let seed_gone = says([Some("cfb"), None, None, Some("cfb")]);
+        assert_eq!(same(&clips, &games, 9 * HOUR), seed_gone);
+        // Other clips, and none.
+        assert_eq!(same(&clips[1..2], &games, 9 * HOUR), [None]);
+        assert!(same(&[], &games, 9 * HOUR).is_empty());
+        assert_eq!(same(&clips, &[], 9 * HOUR), says([None; 4]));
+    }
+
+    #[test]
+    fn a_title_is_read_again_only_when_the_boards_names_change() {
+        let mut kept = ClipLinks::default();
+        let mut game = Arc::new(crate::model::test_support::game("g1"));
+        let title = "Coldwater Tech highlights";
+        let ask = |kept: &mut ClipLinks, game: &Arc<Game>| {
+            let mut clips = [clip("a", title)];
+            kept.link(&mut clips, std::slice::from_ref(game), 0);
+            clips[0].game_id.clone()
+        };
+        assert_eq!(ask(&mut kept, &game).as_deref(), Some("g1"));
+        // A wrong answer in its place shows whether the title was read again.
+        kept.titles.insert(title.into(), TitleNames::default());
+        Arc::make_mut(&mut game).home_score = 7;
+        assert_eq!(ask(&mut kept, &game), None);
+        Arc::make_mut(&mut game)
+            .home
+            .aliases
+            .push("The Woods".into());
+        assert_eq!(ask(&mut kept, &game).as_deref(), Some("g1"));
+        // A title that left the shelf is forgotten.
+        kept.link(&mut [], std::slice::from_ref(&game), 0);
+        assert!(kept.titles.is_empty());
     }
 
     const POLLED_AT: Millis = 1_794_679_200_000;

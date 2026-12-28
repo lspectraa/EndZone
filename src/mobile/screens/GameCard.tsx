@@ -1,15 +1,16 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { MarqueeArt, MarqueeMeta } from '../../components/live/MarqueeArt';
 import { matchName, sportIdOf, starred, statusWord } from '../../components/live/bits';
 import { TeamLogo } from '../../components/TeamLogo';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { sidesNow, winnerSide } from '../../lib/fightCard';
 import { kickoffLabel, matchup } from '../../lib/format';
+import { cardClock } from '../../lib/pageClock';
 import { isTagged, paintGame } from '../../lib/thumb/paint';
 import { PHONE_ART } from '../../lib/thumb/sizes';
 import type { StartOption } from '../../lib/useAddAtStart';
 import type { GameView, UiSnapshot } from '../../types';
-import { selectable, statusLine } from '../lib/view';
+import { isCommercial, selectable, statusLine } from '../lib/view';
 import { tileOf, watchOff, watchState, watchWords, type WatchState } from '../lib/watch';
 import { Icon, Sheet, type IconName } from '../parts';
 
@@ -123,8 +124,46 @@ function Name({ team }: { team: GameView['home'] }) {
   );
 }
 
+interface CardProps {
+  g: GameView;
+  c: LiveCtx;
+  look?: number;
+}
+
+/**
+ * The page is drawn again for a change to any game. A card is not, while what it takes from the
+ * page's context is the same for its own game (ez-039). `c` holds more than that, so it is not compared.
+ */
+function sameCard(a: CardProps, b: CardProps): boolean {
+  if (a.g !== b.g || a.look !== b.look || a.c.a !== b.c.a || a.c.favorites !== b.c.favorites) return false;
+  const { id } = b.g;
+  const tile = tileOf(b.c.snap.tiles, b.g);
+  return (
+    tileOf(a.c.snap.tiles, a.g) === tile &&
+    (!tile || a.c.shown.includes(tile.index) === b.c.shown.includes(tile.index)) &&
+    a.c.selected.has(id) === b.c.selected.has(id) &&
+    a.c.finding.has(id) === b.c.finding.has(id) &&
+    (a.c.atStart === b.c.atStart || (!a.c.atStart?.(a.g) && !b.c.atStart?.(b.g))) &&
+    cardClock(a.g, a.c.snap.now) === cardClock(b.g, b.c.snap.now)
+  );
+}
+
+/** A row also has the time in the commercial. */
+function sameRow(a: CardProps, b: CardProps): boolean {
+  const tile = tileOf(b.c.snap.tiles, b.g);
+  return sameCard(a, b) && (!tile || !isCommercial(tile) || a.c.snap.now === b.c.snap.now);
+}
+
 /** Half-width card: the artwork, both names, one button and `…`. */
-export function PhoneGameCard({ g, c, look }: { g: GameView; c: LiveCtx; look: number }) {
+export const PhoneGameCard = memo(function PhoneGameCard({
+  g,
+  c,
+  look,
+}: {
+  g: GameView;
+  c: LiveCtx;
+  look: number;
+}) {
   const paint = paintGame(g, PHONE_ART, { look, favorites: c.favorites });
   return (
     <li
@@ -149,10 +188,10 @@ export function PhoneGameCard({ g, c, look }: { g: GameView; c: LiveCtx; look: n
       </div>
     </li>
   );
-}
+}, sameCard);
 
 /** The same game on one line, for the Rows view of All games. */
-export function PhoneGameRow({ g, c }: { g: GameView; c: LiveCtx }) {
+export const PhoneGameRow = memo(function PhoneGameRow({ g, c }: { g: GameView; c: LiveCtx }) {
   const tile = tileOf(c.snap.tiles, g);
   const hide = g.status === 'scheduled' || !!g.scorePending;
   const { away, home } = sidesNow(g);
@@ -192,7 +231,7 @@ export function PhoneGameRow({ g, c }: { g: GameView; c: LiveCtx }) {
       <MoreButton g={g} c={c} />
     </li>
   );
-}
+}, sameRow);
 
 interface MoreItem {
   id: string;

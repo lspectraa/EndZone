@@ -41,6 +41,8 @@ export interface Bridge {
   /** "Retry now" on the data status line: poll the data adapter on the next tick. */
   retryData(): Promise<void>;
   listSources(): Promise<SourcesState>;
+  /** How many streams are saved, without the list. Asked every few seconds (`countSources`). */
+  sourceCount?(): Promise<number>;
   /** What an add-on lists (its manage view shows these, and can save one). */
   readManifest(url: string): Promise<ManifestRead>;
   /** Save one stream from an add-on channel. Adding only saves; nothing goes on a tile. */

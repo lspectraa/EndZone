@@ -20,18 +20,20 @@ function Page({
   top = football,
   locked = false,
   still,
+  whole,
   sections = SECTIONS,
 }: {
   top?: BackdropScene;
   locked?: boolean;
   still?: boolean;
+  whole?: boolean;
   sections?: BackdropScene[];
 }) {
   const page = useRef<HTMLDivElement>(null);
   return (
     <div className="m-page">
       <div ref={page}>
-        <Backdrop page={page} top={top} locked={locked} still={still} />
+        <Backdrop page={page} top={top} locked={locked} still={still} whole={whole} />
         {sections.map((scene, i) => (
           <section key={i} data-at={i} {...sceneAttrs(scene)} />
         ))}
@@ -137,6 +139,44 @@ describe('Backdrop', () => {
       rerender(<Page sections={[over, ...SECTIONS.slice(1)]} />);
       expect(layers()).toEqual(['hoops', 'hoops*']);
       expect(document.querySelector('.bgd-layer[data-on]')).toHaveAttribute('data-state', 'quiet');
+    });
+
+    it('waits for the whole page, so its first part does not win a tie (ez-039)', () => {
+      // Two sections that are nearly level in the band: the second one has a little more of it.
+      scrolled = 555;
+      const { unmount } = render(<Page />);
+      const both = layers();
+      unmount();
+      const { rerender } = render(<Page whole={false} sections={SECTIONS.slice(0, 1)} />);
+      expect(layers()).toEqual(['football*']);
+      rerender(<Page whole />);
+      expect(layers()).toEqual(both);
+      expect(both).toEqual(['football', 'hockey*']);
+    });
+
+    it('looks again when a section grows (ez-039)', () => {
+      let grew = () => {};
+      const sized = new Set<Element>();
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(cb: () => void) {
+            grew = cb;
+          }
+          observe = (el: Element) => sized.add(el);
+          unobserve = (el: Element) => sized.delete(el);
+          disconnect = () => sized.clear();
+        },
+      );
+      const { rerender, unmount } = render(<Page />);
+      expect(sized.size).toBe(3);
+      scrolled = 700;
+      act(() => grew());
+      expect(layers()).toEqual(['football', 'hockey*']);
+      rerender(<Page sections={SECTIONS.slice(0, 1)} />);
+      expect(sized.size).toBe(1);
+      unmount();
+      expect(sized.size).toBe(0);
     });
 
     it('follows the sections the filters leave', () => {

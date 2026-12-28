@@ -42,6 +42,7 @@ import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
 import { BACK, useBackLayer } from '../lib/backStack';
 import { isPadEvent } from '../lib/input/focusNav';
+import { useStable } from '../lib/useStable';
 import {
   CheckIcon,
   CloseIcon,
@@ -109,9 +110,10 @@ export interface TileActions {
 interface Props extends TileActions {
   tile: TileView;
   game: GameView | undefined;
-  caption: CaptionT | null;
-  dwell: DwellView | null;
-  captionDelayed: boolean;
+  /** For the "Why we're here" card, which is off: nothing is drawn from these three. */
+  caption?: CaptionT | null;
+  dwell?: DwellView | null;
+  captionDelayed?: boolean;
   style?: CSSProperties;
   useMpvForTuners: boolean;
   /** How often to sample the picture for the commercial check (ms; Settings → Timing). */
@@ -136,7 +138,7 @@ interface Props extends TileActions {
   systemText?: boolean;
   /** Slot 0 of a 1 + N layout: the large main tile. */
   isMain?: boolean;
-  /** Engine clock, for time in break. */
+  /** Engine clock, for time in break. Left out while the game is on. */
   now?: number;
   audioTile?: number | null;
   /** One volume for every stream, 0–100. */
@@ -259,6 +261,7 @@ function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string |
   );
 }
 
+const TELL_PLAYER_MS = 1000;
 const QUALITY_CAP: Record<Quality, number | null> = { auto: null, '1080': 1080, '720': 720, '480': 480 };
 
 /** One multiview tile: player surface + chrome (bug, actions) + overlays. */
@@ -333,7 +336,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     setSwitching(false);
     const pl = createPlayer(t.source.kind, t.index, { useMpvForTuners: p.useMpvForTuners });
     const sourceId = t.source.id;
-    const address = t.source.kind.kind === 'stream_url' || t.source.kind.kind === 'tuner' ? t.source.kind.url : '';
+    const address =
+      t.source.kind.kind === 'stream_url' || t.source.kind.kind === 'tuner' ? t.source.kind.url : '';
     const kind = t.source.kind.kind;
     let giveUp = 0;
     let cancel = false;
@@ -446,8 +450,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     // Reopening a game later in the slate: try other sources first. Do not bump the TTL.
     // Failed sources stay in the candidate list and play last if nothing else is left.
     const noted = gameId ? notedSourcesForGame(gameId) : [];
-    const alreadyTried =
-      !!sourceId && (tried.current.has(sourceId) || fallbackWasTried(t.index, sourceId));
+    const alreadyTried = !!sourceId && (tried.current.has(sourceId) || fallbackWasTried(t.index, sourceId));
     const skipKnownFail =
       !retrying.current &&
       !!gameId &&
@@ -598,7 +601,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const masterMuted = p.masterMuted ?? false;
   const volume = (p.masterVolume ?? 100) / 100;
   const quality = p.quality ?? 'auto';
-  useEffect(() => {
+  const tellPlayer = useStable(() => {
     const pl = player.current;
     if (!pl) return;
     // R1 (engine `audible`) decides who is heard; the master mute/volume is a client gain on
@@ -614,6 +617,13 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     // A pinned game keeps its picture through a commercial. The lower-third still says it's off.
     if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, st === 'break' && !t.brk.halftime && !t.pinned);
   });
+  useEffect(tellPlayer);
+  // A stream has its quality levels, captions and sound graph some time after it starts, and the player
+  // only applies what it has. So it is told again every second, also while nothing here is drawn (ez-039).
+  useEffect(() => {
+    const id = window.setInterval(tellPlayer, TELL_PLAYER_MS);
+    return () => window.clearInterval(id);
+  }, [tellPlayer]);
 
   const off = gameOff(st);
   const kept = st === 'final' && !!t.kept;

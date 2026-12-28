@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { Bridge } from '../bridge';
 import { applyCards } from '../lib/cards';
 import { MobileApp } from './MobileApp';
 import { applyInsets } from './lib/useNativeMedia';
@@ -7,7 +8,7 @@ import '../theme/mobile.css';
 import '../styles/mobile.css';
 
 /** Boots the phone UI into #root (the desktop CSS is already loaded by main.tsx). */
-export function mountMobile(root: HTMLElement): void {
+export function mount(root: HTMLElement, bridge: Bridge): void {
   document.documentElement.dataset.ui = 'mobile';
   document.documentElement.dataset.theme = 'floodlight';
   applyCards();
@@ -20,7 +21,7 @@ export function mountMobile(root: HTMLElement): void {
   vp?.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
   createRoot(root).render(
     <StrictMode>
-      <MobileApp />
+      <MobileApp bridge={bridge} />
     </StrictMode>,
   );
 }

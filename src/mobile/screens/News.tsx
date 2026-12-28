@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Bridge } from '../../bridge';
 import { FillNewsThumb, NewsThumb } from '../../components/news/NewsThumb';
 import { BACK, useBackLayer } from '../../lib/backStack';
-import { clipFilterEmpty, filterClips, type ClipFilter } from '../../lib/clipFilters';
+import { clipFilterEmpty, filterClips, gameOfClip, type ClipFilter } from '../../lib/clipFilters';
 import { CLIP_TEXT, type ClipStrip } from '../../lib/clips';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { sportLabel } from '../../lib/format';
@@ -10,7 +10,9 @@ import { SPORT_TAB_LABELS, SPORT_TAB_SHORT } from '../../lib/liveConfig';
 import { teamText, useNewsArt } from '../../lib/newsArtStore';
 import { categoryOf, newsCategory } from '../../lib/newsCategory';
 import { ageFrom } from '../../lib/newsFormat';
+import { ageClock } from '../../lib/pageClock';
 import type { SportTab } from '../../lib/sportTabs';
+import { steady } from '../../lib/steady';
 import { listLooks, rowLooks } from '../../lib/thumb/looks';
 import { PHONE_CARD_THUMB, PHONE_LEAD_CRESTS, PHONE_LEAD_THUMB } from '../../lib/thumb/newsSizes';
 import { PHONE_CLIP } from '../../lib/thumb/sizes';
@@ -45,11 +47,17 @@ import { NewsRail } from './NewsRail';
 
 const TABS = Object.keys(SPORT_TAB_LABELS) as SportTab[];
 const PUBLISHERS = Object.keys(NEWS_PUBLISHERS) as NewsPublisher[];
+const Rail = steady(NewsRail);
+const Clips = steady(PhoneClips);
+const AllClips = steady(ClipList);
 
 /**
  * Phone News (ez-033): one rail picks the list. Top stories and My teams open on a big story, then
  * rows with the 140 px thumbnail, the clips, and the older stories by day. Sport, publisher and
  * team are in the Filters sheet; the counts and the feeds' health close the page.
+ *
+ * It is drawn every second for the ages. The stories and the clips get the time their own age last
+ * changed, so they are not (ez-039).
  */
 export function News({
   bridge,
@@ -126,23 +134,39 @@ export function News({
     newsRev,
     publisher,
   );
-  const items = all.filter((item) => onNewsPage(item, filters));
-  const { lead, days } = newsLayout(items, now, list === 'top' && strip === 'list');
-  // One list in reading order (ez-012 §8): no card shares a look with the card above it.
-  const order = [...lead, ...days.flatMap((day) => day.items)];
-  const picks = listLooks(order.map((item) => item.id));
-  const looks = new Map(order.map((item, i) => [item.id, picks[i]]));
+  const items = useMemo(
+    () => all.filter((item) => onNewsPage(item, { list, sport, publisher, team })),
+    [all, list, sport, publisher, team],
+  );
+  /** When this day began. The days of the page need no more of the time. */
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const parted = list === 'top' && strip === 'list';
+  const { lead, days, looks } = useMemo(() => {
+    const layout = newsLayout(items, today, parted);
+    // One list in reading order (ez-012 §8): no card shares a look with the card above it.
+    const order = [...layout.lead, ...layout.days.flatMap((day) => day.items)];
+    const picks = listLooks(order.map((item) => item.id));
+    return { ...layout, looks: new Map(order.map((item, i) => [item.id, picks[i]])) };
+  }, [items, today, parted]);
 
-  // Team id → its name. A team the app can't name is left out: with live scores its id is a number.
   const art = useNewsArt();
   const favs = favorites.slice(0, 4);
-  const named = new Map<string, string>();
-  for (const item of all) {
-    for (const id of item.teams) {
-      const name = named.has(id) ? null : teamText(art, id, item.sport);
-      if (name) named.set(id, name);
+  const { named, teamsOf } = useMemo(() => {
+    /** Team id → its name. A team the app can't name is left out: with live scores its id is a number. */
+    const names = new Map<string, string>();
+    for (const item of all) {
+      for (const id of item.teams) {
+        const name = names.has(id) ? null : teamText(art, id, item.sport);
+        if (name) names.set(id, name);
+      }
     }
-  }
+    return {
+      named: names,
+      teamsOf: new Map(
+        all.map((item) => [item.id, item.teams.flatMap((id) => teamText(art, id, item.sport) ?? [])]),
+      ),
+    };
+  }, [all, art]);
   const teams = [...named].slice(0, 40);
   const teamName = (id: string) =>
     favs.find((t) => t.id === id)?.abbr ?? named.get(id) ?? teamText(art, id, null) ?? id;
@@ -205,12 +229,13 @@ export function News({
 
   const story = (item: NewsView): StoryProps => ({
     item,
-    now,
+    now: ageClock([item], now),
     game: games.find((g) => g.id === item.gameId),
     look: looks.get(item.id),
-    teams: item.teams.flatMap((id) => teamText(art, id, item.sport) ?? []),
+    teams: teamsOf.get(item.id) ?? NO_NAMES,
     onOpen,
   });
+  const clipsAt = ageClock(clips, now);
   return (
     <div ref={root} className="m-page-in m-news">
       <PageChrome>
@@ -221,7 +246,7 @@ export function News({
         <h1 className="m-landtitle" id="m-news-t">
           News
         </h1>
-        <NewsRail
+        <Rail
           list={list}
           clips={strip !== 'hidden'}
           onList={(next) => setFilters({ list: next })}
@@ -229,11 +254,11 @@ export function News({
         />
       </PageChrome>
       {list === 'clips' ? (
-        <ClipList
+        <AllClips
           strip={strip}
           clips={clips}
           games={games}
-          now={now}
+          now={clipsAt}
           favorites={favorites}
           wallIds={wallIds}
           onPlay={(id) => onPlayClip?.(id)}
@@ -290,11 +315,11 @@ export function News({
             )
           )}
           {list === 'top' && strip === 'list' && (
-            <PhoneClips
+            <Clips
               strip={strip}
               clips={clips}
               games={games}
-              now={now}
+              now={clipsAt}
               favorites={favorites}
               wallIds={wallIds}
               onPlay={(id) => onPlayClip?.(id)}
@@ -408,8 +433,8 @@ function ClipList({
             <ClipCard
               key={clip.id}
               clip={clip}
-              games={games}
-              now={now}
+              game={gameOfClip(clip, games)}
+              now={ageClock([clip], now)}
               look={looks[i]}
               width={PHONE_CLIP.grid}
               onPlay={onPlay}
@@ -502,18 +527,28 @@ function NewsFilterSheet({
   );
 }
 
+const NO_NAMES: readonly string[] = [];
+
 interface StoryProps {
   item: NewsView;
   now: number;
   game?: GameView;
   look?: number;
   /** The names of the story's teams. */
-  teams: string[];
+  teams: readonly string[];
   onOpen: (id: string) => void;
 }
 
 /** The newest story, on its own art: the crests over the picture, the words under them. */
-function LeadStory({ item, now, game, look, teams, top, onOpen }: StoryProps & { top: boolean }) {
+const LeadStory = memo(function LeadStory({
+  item,
+  now,
+  game,
+  look,
+  teams,
+  top,
+  onOpen,
+}: StoryProps & { top: boolean }) {
   const category = newsCategory(categoryOf(item.headline, item.sport));
   return (
     <button type="button" className="m-nlead" onClick={() => onOpen(item.id)}>
@@ -545,9 +580,9 @@ function LeadStory({ item, now, game, look, teams, top, onOpen }: StoryProps & {
       </span>
     </button>
   );
-}
+});
 
-function StoryRow({ item, now, game, look, teams, onOpen }: StoryProps) {
+const StoryRow = memo(function StoryRow({ item, now, game, look, teams, onOpen }: StoryProps) {
   return (
     <button type="button" className="m-ncard" onClick={() => onOpen(item.id)}>
       <NewsThumb story={item} width={PHONE_CARD_THUMB} look={look} className="m-ncard-t" />
@@ -561,7 +596,7 @@ function StoryRow({ item, now, game, look, teams, onOpen }: StoryProps) {
       </span>
     </button>
   );
-}
+});
 
 /** "ESPN College Football · 12 min ago". A long publisher gives way to the time. */
 function StoryMeta({ item, now }: Pick<StoryProps, 'item' | 'now'>) {

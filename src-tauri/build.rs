@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "set_secret",
     "retry_data",
     "list_sources",
+    "source_count",
     "read_manifest",
     "add_addon_stream",
     "remove_source",

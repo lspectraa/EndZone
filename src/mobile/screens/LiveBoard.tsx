@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { memo, useRef, useState, type ReactNode } from 'react';
 import { ChannelCard } from '../../components/live/ChannelCard';
 import { sportIdOf } from '../../components/live/bits';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
@@ -20,6 +20,7 @@ import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/
 import { GAME_LIST_CAP, RECOMMENDED_TODAY, SPORT_TAB_LABELS, SPORT_TAB_SHORT } from '../../lib/liveConfig';
 import type { LiveFilters } from '../../lib/liveFilters';
 import type { Density } from '../../lib/livePrefs';
+import { ageClock } from '../../lib/pageClock';
 import { rowLooks } from '../../lib/thumb/looks';
 import { PHONE_CLIP } from '../../lib/thumb/sizes';
 import type { ListFollow } from '../../lib/useFollowList';
@@ -531,16 +532,17 @@ export function PhoneSomeGames({
 }
 
 /** One clip: its art, its title and its line. The same card on Live and on News. */
-export function ClipCard({
+export const ClipCard = memo(function ClipCard({
   clip,
-  games,
+  game,
   now,
   look,
   width = PHONE_CLIP.w,
   onPlay,
 }: {
   clip: Clip;
-  games: readonly GameView[];
+  /** The game it is from (`gameOfClip`). */
+  game?: GameView;
   now: number;
   look?: number;
   /** The width its art is drawn for. */
@@ -550,13 +552,13 @@ export function ClipCard({
   return (
     <li className="m-clipcard">
       <button type="button" className="m-clip" aria-label={clipName(clip)} onClick={() => onPlay(clip.id)}>
-        <ClipArt clip={clip} game={gameOfClip(clip, games)} width={width} look={look} />
+        <ClipArt clip={clip} game={game} width={width} look={look} />
         <span className="clip-title">{clip.title}</span>
         <small className="clip-sub">{clipLine(clip, now)}</small>
       </button>
     </li>
   );
-}
+});
 
 /** All / My teams / On the wall, shared by the Live row and the News clips list. */
 export function PhoneClipFilters({
@@ -631,7 +633,14 @@ export function PhoneClips({
           ) : (
             <CardRow>
               {shown.map((clip, i) => (
-                <ClipCard key={clip.id} clip={clip} games={games} now={now} look={looks[i]} onPlay={onPlay} />
+                <ClipCard
+                  key={clip.id}
+                  clip={clip}
+                  game={gameOfClip(clip, games)}
+                  now={ageClock([clip], now)}
+                  look={looks[i]}
+                  onPlay={onPlay}
+                />
               ))}
             </CardRow>
           )}
