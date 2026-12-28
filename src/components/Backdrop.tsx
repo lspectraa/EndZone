@@ -79,6 +79,7 @@ export function Backdrop({
   top,
   locked = false,
   still: saving = false,
+  whole = true,
 }: {
   /** The page's content. It scrolls, or is in the phone's `.m-page` or `.m-stage`, which does. */
   page: RefObject<HTMLElement | null>;
@@ -88,6 +89,11 @@ export function Backdrop({
   locked?: boolean;
   /** Keep still, whatever the system's motion setting says. */
   still?: boolean;
+  /**
+   * False while the page has only its first part (`useLater`). The background stays on `top` until the
+   * rest is there: a section picked before that would win a tie it should not be in.
+   */
+  whole?: boolean;
 }) {
   /** The sport layers. It carries `--scroll`, which the veil must not see (backdrop.css). */
   const root = useRef<HTMLDivElement>(null);
@@ -98,14 +104,18 @@ export function Backdrop({
   const section = useRef<Element | null>(null);
   /** Looks at the page as it is now and turns the right scene on. */
   const look = useRef(() => {});
-  const watch = useRef<{ io: IntersectionObserver; seen: Set<Element> } | null>(null);
+  const watch = useRef<{ by: (IntersectionObserver | ResizeObserver)[]; seen: Set<Element> } | null>(null);
 
   useEffect(() => {
     if (locked || !canObserve()) return;
-    const io = new IntersectionObserver(() => look.current(), { rootMargin: BAND_MARGIN, threshold: STEPS });
-    watch.current = { io, seen: new Set() };
+    const by: (IntersectionObserver | ResizeObserver)[] = [
+      new IntersectionObserver(() => look.current(), { rootMargin: BAND_MARGIN, threshold: STEPS }),
+    ];
+    // A section that grows moves the ones under it, maybe by less than a step.
+    if (typeof ResizeObserver !== 'undefined') by.push(new ResizeObserver(() => look.current()));
+    watch.current = { by, seen: new Set() };
     return () => {
-      io.disconnect();
+      for (const o of by) o.disconnect();
       watch.current = null;
       section.current = null;
     };
@@ -114,6 +124,7 @@ export function Backdrop({
   // After every render of the page: its sections come and go with the filters, and what each one
   // shows changes with its games.
   useEffect(() => {
+    if (!whole) return;
     const sections = () =>
       watch.current ? [...(page.current?.querySelectorAll<HTMLElement>('[data-bg-sport]') ?? [])] : [];
     look.current = () => {
@@ -137,10 +148,12 @@ export function Backdrop({
       setView(next);
     };
     if (watch.current) {
-      const { io, seen } = watch.current;
+      const { by, seen } = watch.current;
       const now = new Set<Element>(sections());
-      for (const el of seen) if (!now.has(el)) io.unobserve(el);
-      for (const el of now) if (!seen.has(el)) io.observe(el);
+      for (const o of by) {
+        for (const el of seen) if (!now.has(el)) o.unobserve(el);
+        for (const el of now) if (!seen.has(el)) o.observe(el);
+      }
       watch.current.seen = now;
     }
     look.current();

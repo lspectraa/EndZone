@@ -303,6 +303,7 @@ export function Home({
           top={pageScene(allGames ? null : hero, allGames ? listed : sportBoard, sport !== 'all', playing)}
           locked={sport !== 'all'}
           still={still}
+          whole={later}
         />
       )}
       <PageChrome>

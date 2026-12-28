@@ -681,6 +681,7 @@ export function Home({
           page={mainRef}
           top={pageScene(hero?.game, sportBoard, sport !== 'all', playing)}
           locked={sport !== 'all'}
+          whole={later}
         />
       )}
       <ItemMenuHost>{page}</ItemMenuHost>
