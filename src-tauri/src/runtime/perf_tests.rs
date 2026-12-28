@@ -288,3 +288,37 @@ fn perf_news_ingest() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The page asks for the channel list every four seconds, so that marks show once they are
+/// downloaded. 200 channels, the most the app lists, with every mark cached.
+#[test]
+#[ignore = "timing harness; run in release with --ignored --nocapture"]
+fn perf_channel_poll() {
+    let (mut r, dir) = saturday_app("channels", 0);
+    let urls = vec!["https://addon.example.com/manifest.json".to_string()];
+    let channels = (0..200)
+        .map(|i| CachedChannel {
+            id: format!("network:{i}"),
+            kind: "tv".into(),
+            name: format!("Harbor Sports {i}"),
+            description: "Live games and studio shows, all day.".into(),
+            manifest_url: urls[0].clone(),
+            logo: saturday::team(i % 80).logo,
+        })
+        .collect();
+    r.store_channels(urls.clone(), channels);
+    let state = crate::AppState::new(r);
+    let mut cost = Cost::default();
+    let answer = |known| {
+        let stored = state.lock().cached_channels(&urls).unwrap();
+        crate::ChannelAnswer::new(crate::channels_for_ui(&stored, &state), known)
+    };
+    let known = Some(answer(None).rev);
+    let mut bytes = 0;
+    for _ in 0..50 {
+        bytes = cost.run(|| serde_json::to_string(&answer(known)).unwrap().len());
+    }
+    println!("\n{bytes} bytes for a poll with nothing new");
+    cost.line("list_linear_channels + JSON");
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -54,6 +54,25 @@ describe('snapshots (ez-039)', () => {
   });
 });
 
+describe('the channel list (ez-039)', () => {
+  it('says which list it has and keeps that one until a new one comes', async () => {
+    const bridge = new TauriBridge();
+    const [first, second] = [[{ id: 'a' }], [{ id: 'a' }, { id: 'b' }]];
+    tauri.invoke.mockClear();
+    tauri.invoke.mockResolvedValueOnce({ rev: 7, channels: first });
+    expect(await bridge.listLinearChannels()).toBe(first);
+    tauri.invoke.mockResolvedValueOnce({ rev: 7 });
+    expect(await bridge.listLinearChannels()).toBe(first);
+    tauri.invoke.mockResolvedValueOnce({ rev: 9, channels: second });
+    expect(await bridge.listLinearChannels()).toBe(second);
+    expect(tauri.invoke.mock.calls).toEqual([
+      ['list_linear_channels', { known: null }],
+      ['list_linear_channels', { known: 7 }],
+      ['list_linear_channels', { known: 7 }],
+    ]);
+  });
+});
+
 describe('window away (ez-006)', () => {
   it('passes the shell window-away event on, true only while away', () => {
     const seen: boolean[] = [];

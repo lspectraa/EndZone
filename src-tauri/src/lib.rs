@@ -37,6 +37,7 @@ use runtime::Runtime;
 use serde::Serialize;
 use settings::{SecretKind, SettingsView};
 use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -898,7 +899,7 @@ fn with_catalogs_off(state: &AppState, urls: &[String]) -> Vec<(String, BTreeSet
         .collect()
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LinearChannel {
     id: String,
@@ -910,19 +911,6 @@ struct LinearChannel {
     /// Local cache URL once the mark has been downloaded. Never a remote address.
     #[serde(skip_serializing_if = "Option::is_none")]
     logo: Option<String>,
-}
-
-impl From<runtime::CachedChannel> for LinearChannel {
-    fn from(c: runtime::CachedChannel) -> Self {
-        Self {
-            id: c.id,
-            kind: c.kind,
-            name: c.name,
-            description: c.description,
-            manifest_url: c.manifest_url,
-            logo: c.logo,
-        }
-    }
 }
 
 impl From<&LinearChannel> for runtime::CachedChannel {
@@ -940,20 +928,45 @@ impl From<&LinearChannel> for runtime::CachedChannel {
 
 /// The list the webview may render. A remote mark stays in the session cache and is
 /// replaced here with the local URL, or omitted until that download has landed.
-fn channels_for_ui(channels: Vec<runtime::CachedChannel>, state: &AppState) -> Vec<LinearChannel> {
+fn channels_for_ui(channels: &[runtime::CachedChannel], state: &AppState) -> Vec<LinearChannel> {
     let now = now_ms();
     let cache = state.lock().logo_cache();
     channels
-        .into_iter()
-        .map(|c| {
-            let remote = c.logo.clone();
-            let mut channel = LinearChannel::from(c);
-            channel.logo = cache
+        .iter()
+        .map(|c| LinearChannel {
+            id: c.id.clone(),
+            kind: c.kind.clone(),
+            name: c.name.clone(),
+            description: c.description.clone(),
+            manifest_url: c.manifest_url.clone(),
+            logo: cache
                 .as_ref()
-                .and_then(|cache| remote.as_deref().and_then(|url| cache.resolve(url, now)));
-            channel
+                .and_then(|cache| c.logo.as_deref().and_then(|url| cache.resolve(url, now))),
         })
         .collect()
+}
+
+/// The channel list for the page. The page asks every few seconds and nearly always has the list
+/// already: then only its number goes back (ez-039).
+#[derive(Serialize)]
+struct ChannelAnswer {
+    /// Made from the list, so the same list has the same number.
+    rev: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channels: Option<Vec<LinearChannel>>,
+}
+
+impl ChannelAnswer {
+    fn new(channels: Vec<LinearChannel>, known: Option<u64>) -> Self {
+        let mut hash = DefaultHasher::new();
+        channels.hash(&mut hash);
+        // A number in the page holds 53 bits.
+        let rev = hash.finish() >> 11;
+        Self {
+            rev,
+            channels: (known != Some(rev)).then_some(channels),
+        }
+    }
 }
 
 fn sort_channels(channels: &mut [LinearChannel]) {
@@ -1068,8 +1081,12 @@ fn prefetch_streams(state: AppState, channels: Vec<LinearChannel>) {
 /// Network listings from the user's saved add-ons, at most `addon::MAX_LINEAR_CHANNELS`
 /// from a bounded number of catalog pages. Matchup titles are left out; those stay on the
 /// game path. The list stays in memory until the add-ons change or the app exits.
+/// `known`: the number of the list the page has.
 #[tauri::command]
-async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearChannel>, String> {
+async fn list_linear_channels(
+    state: State<'_, AppState>,
+    known: Option<u64>,
+) -> Result<ChannelAnswer, String> {
     let urls = state.lock().addon_manifest_urls();
     let cached = state.lock().cached_channels(&urls);
     let (stored, fresh) = if let Some(cached) = cached {
@@ -1089,14 +1106,14 @@ async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearCh
                 found.extend(linear_from_manifest(url, off, &mut budget));
             }
             sort_channels(&mut found);
-            let stored: Vec<runtime::CachedChannel> =
+            let stored: Arc<[runtime::CachedChannel]> =
                 found.iter().map(runtime::CachedChannel::from).collect();
             st.lock().store_channels(urls, stored.clone());
             Ok((stored, true))
         })
         .await?
     };
-    let listed = channels_for_ui(stored, state.inner());
+    let listed = channels_for_ui(&stored, state.inner());
     // Only the first few (featured networks first) are read ahead, once, when the catalog is.
     // The rest are read on Watch. Later calls only refresh marks that have finished downloading.
     if fresh {
@@ -1107,7 +1124,7 @@ async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearCh
             .collect();
         prefetch_streams(state.inner().clone(), ahead);
     }
-    Ok(listed)
+    Ok(ChannelAnswer::new(listed, known))
 }
 
 /// Open one linear network on a tile. Commercial detection stays off for it.
@@ -2356,6 +2373,34 @@ pub fn run() {
 #[cfg(test)]
 mod clip_lookup_tests {
     use super::*;
+
+    #[test]
+    fn a_known_channel_list_is_not_sent_again() {
+        let channel = |id: &str, logo: Option<&str>| LinearChannel {
+            id: id.into(),
+            kind: "tv".into(),
+            name: "Harbor Sports".into(),
+            description: String::new(),
+            manifest_url: "https://addon.example.com/manifest.json".into(),
+            logo: logo.map(Into::into),
+        };
+        let first = ChannelAnswer::new(vec![channel("a", None)], None);
+        assert_eq!(first.channels.as_ref().unwrap().len(), 1);
+        assert!(first.rev < 1 << 53, "a number in the page is exact to here");
+        let again = ChannelAnswer::new(vec![channel("a", None)], Some(first.rev));
+        assert_eq!(again.rev, first.rev);
+        assert_eq!(
+            serde_json::to_value(&again).unwrap(),
+            serde_json::json!({ "rev": first.rev })
+        );
+        // A mark that finished downloading is a new list.
+        let marked = vec![channel("a", Some("ezlogo://localhost/a"))];
+        let marked = ChannelAnswer::new(marked, Some(first.rev));
+        assert_ne!(marked.rev, first.rev);
+        assert!(marked.channels.is_some());
+        // An empty list is also a list the page has to be told about once.
+        assert!(ChannelAnswer::new(Vec::new(), None).channels.is_some());
+    }
     use std::cell::RefCell;
 
     const FEED: &str = include_str!("../../crates/endzone-core/fixtures/clips/channel.xml");

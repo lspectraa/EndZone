@@ -185,8 +185,15 @@ export class TauriBridge implements Bridge {
   watchGame(gameId: string): Promise<number> {
     return call('watch_game', { gameId });
   }
-  listLinearChannels(): Promise<LinearChannel[]> {
-    return call('list_linear_channels');
+  /** The last channel list and its number. The shell sends the list again only when it changed. */
+  private channels: { rev: number | null; list: LinearChannel[] } = { rev: null, list: [] };
+
+  async listLinearChannels(): Promise<LinearChannel[]> {
+    const answer = await call<{ rev: number; channels?: LinearChannel[] }>('list_linear_channels', {
+      known: this.channels.rev,
+    });
+    if (answer.channels) this.channels = { rev: answer.rev, list: answer.channels };
+    return this.channels.list;
   }
   watchChannel(manifestUrl: string, channelId: string, contentType: string, name: string): Promise<number> {
     return call('watch_channel', { manifestUrl, channelId, contentType, name });

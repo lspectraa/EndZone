@@ -91,7 +91,7 @@ const SHELL = `(() => {
     get_snapshot: () => text('start.json'), get_settings: () => text('settings.json'),
     save_settings: () => text('settings.json'), list_sources: () => text('sources.json'),
     get_news: () => text('news.json'), engine_command: () => '{"ok":true,"message":null}',
-    get_feeds: () => '[]', get_clip_sources: () => '[]', list_linear_channels: () => '[]', team_catalog: () => '[]',
+    get_feeds: () => '[]', get_clip_sources: () => '[]', list_linear_channels: () => '${start.snapshot ? '{"rev":1,"channels":[]}' : '[]'}', team_catalog: () => '[]',
     game_detail: () => 'null', source_count: async () => String(JSON.parse(await text('sources.json')).sources.length),
     get_display_mode: () => '{"gameMode":{"detected":false,"reason":null},"width":1440,"height":900}',
   };

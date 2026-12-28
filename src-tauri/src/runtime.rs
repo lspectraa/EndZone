@@ -180,7 +180,7 @@ pub struct Runtime {
     /// Not written to the settings file.
     stream_cache: BTreeMap<(String, String, String), (Millis, StreamTriage)>,
     /// Channel cards from the last catalog read, for this set of manifest URLs.
-    channel_list: Option<(Vec<String>, Vec<CachedChannel>)>,
+    channel_list: Option<(Vec<String>, Arc<[CachedChannel]>)>,
     /// Clip sources: when each is read, and the clips it gave. Kept across a rebuild.
     clip_book: ClipBook,
     last_error_toast: Millis,
@@ -1781,12 +1781,12 @@ impl Runtime {
     }
 
     /// The channel cards already read for these manifests, in list order.
-    pub fn cached_channels(&self, urls: &[String]) -> Option<Vec<CachedChannel>> {
+    pub fn cached_channels(&self, urls: &[String]) -> Option<Arc<[CachedChannel]>> {
         let (cached_urls, channels) = self.channel_list.as_ref()?;
         (cached_urls == urls).then(|| channels.clone())
     }
 
-    pub fn store_channels(&mut self, urls: Vec<String>, channels: Vec<CachedChannel>) {
+    pub fn store_channels(&mut self, urls: Vec<String>, channels: Arc<[CachedChannel]>) {
         self.channel_list = Some((urls, channels));
     }
 

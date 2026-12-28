@@ -3,6 +3,7 @@ import type { Bridge } from '../bridge';
 import type { LinearChannel } from '../types';
 
 function sameChannels(a: LinearChannel[], b: LinearChannel[]): boolean {
+  if (a === b) return true;
   if (a.length !== b.length) return false;
   return a.every((ch, i) => {
     const other = b[i];
@@ -18,7 +19,8 @@ function sameChannels(a: LinearChannel[], b: LinearChannel[]): boolean {
 
 /**
  * Linear networks from the user's saved add-ons. Empty until they save one. The catalog is
- * cached in the shell; later pulls only pick up marks once they have been downloaded.
+ * cached in the shell; later pulls only pick up marks once they have been downloaded, and get the
+ * same array back while there is nothing new.
  * `enabled`: pull only while the list can be seen. The phone passes false off Live and in the
  * background, so no catalog walk or 4 s wake-up runs there (2026-12-12 audit E5); the last list
  * is kept. The desktop passes true.
