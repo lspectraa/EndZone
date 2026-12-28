@@ -61,6 +61,12 @@ describe('base64Bytes', () => {
     expect(base64Bytes(Uint8Array.of(255, 254))).toBe('//4=');
     expect(base64Bytes(new Uint8Array(0))).toBe('');
   });
+
+  it("leaves the work to the webview's own encoder when it has one (ez-039)", () => {
+    const bytes: Uint8Array & { toBase64?: () => string } = Uint8Array.of(1, 2, 3);
+    bytes.toBase64 = () => 'its own';
+    expect(base64Bytes(bytes)).toBe('its own');
+  });
 });
 
 describe('grayBytes', () => {

@@ -548,12 +548,7 @@ fn corner_candidates(prev: &GrayFrame, curr: &GrayFrame, exclude: &[PxBox]) -> V
         (0, h - ch, cw, ch),
         (w - cw, h - ch, cw, ch),
     ];
-    let skip = |x: usize, y: usize| {
-        exclude
-            .iter()
-            .any(|b| x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h)
-    };
-    super::picture::corner_components(prev, curr, &windows, skip, 4, 15.0)
+    super::picture::corner_components(prev, curr, &windows, exclude, 4, 15.0)
         .into_iter()
         .filter(|m| {
             !exclude
