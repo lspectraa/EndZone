@@ -9,8 +9,8 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from 'react';
-import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
-import { previewParams } from '../bridge/browser';
+import { DEFAULT_SETTINGS, type Bridge } from '../bridge';
+import { previewParams } from '../bridge/preview';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { useNoGamesCause } from '../lib/useNoGamesCause';
@@ -261,14 +261,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   };
 }
 
-export function MobileApp({
-  bridge: injected,
-  media: injectedMedia,
-}: {
-  bridge?: Bridge;
-  media?: NativeMedia;
-}) {
-  const bridge = useMemo(() => injected ?? createBridge(), [injected]);
+export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; media?: NativeMedia }) {
   const media = useMemo(() => injectedMedia ?? createNativeMedia(), [injectedMedia]);
   const browser = bridge.kind === 'browser';
   const preview = useMemo(

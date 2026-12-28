@@ -532,7 +532,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 ADR-012; build and run steps in [`android.md`](android.md).
 
 - **Boot.** `src/main.tsx` loads `src/mobile` when `src/mobile/boot.ts` picks the phone UI (the
-  Android app, or `?mobile=1` / `localStorage` `endzone.ui` in a browser). Same bridge, engine and
+  Android app, or `?mobile=1` / `localStorage` `endzone.ui` in a browser), and `src/mount.tsx`
+  (`App`) otherwise. Neither loads the other, and the preview's bridge with its demo games is only
+  loaded in a browser (`loadBridge`; `src/boot.test.ts` keeps it so). Same bridge, engine and
   snapshot as the desktop.
 - **Four tiles.** The core's slot layer (`crates/endzone-core/src/director/slots.rs`, pure,
   engine clock, Rust tests incl. real-director scenarios) chooses the ≤ 4 playing tiles inside

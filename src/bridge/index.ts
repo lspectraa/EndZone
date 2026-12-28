@@ -1,4 +1,3 @@
-import { BrowserBridge } from './browser';
 import { TauriBridge } from './tauri';
 import type { Bridge } from './types';
 
@@ -9,6 +8,9 @@ export function inTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-export function createBridge(): Bridge {
-  return inTauri() ? new TauriBridge() : new BrowserBridge();
+/** The shell's commands in the app. In a plain browser, the preview and its demo data (ez-039). */
+export async function loadBridge(): Promise<Bridge> {
+  if (inTauri()) return new TauriBridge();
+  const { BrowserBridge } = await import('./browser');
+  return new BrowserBridge();
 }

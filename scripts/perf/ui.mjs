@@ -4,6 +4,8 @@
 //   npm run build
 //   node scripts/perf/ui.mjs --dist dist --data /tmp/ez-perf --ui desktop [--json out.json] [--shots DIR]
 //
+// `--start-only` stops after the cold starts (`--loads N`).
+//
 // `--profile` also prints the functions that take the most time in the quiet seconds. Build with
 // `npx vite build --minify false --outDir <dir>` first, so they have their names.
 //
@@ -161,6 +163,8 @@ let id = 0;
 const pending = new Map();
 const errors = [];
 let received = [];
+let cancelled = [];
+const asked = new Map();
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if (m.id) {
@@ -170,6 +174,10 @@ ws.onmessage = (e) => {
     else p.ok(m.result);
   } else if (m.method === 'Runtime.exceptionThrown') {
     errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+  } else if (m.method === 'Network.requestWillBeSent') {
+    asked.set(m.params.requestId, m.params.request.url);
+  } else if (m.method === 'Network.loadingFailed') {
+    if (asked.get(m.params.requestId)?.startsWith(base)) cancelled.push(asked.get(m.params.requestId));
   } else if (m.method === 'Network.responseReceived') {
     received.push({ id: m.params.requestId, url: m.params.response.url, bytes: 0 });
   } else if (m.method === 'Network.dataReceived') {
@@ -206,7 +214,7 @@ const profileTimes = ({ nodes, samples, timeDeltas }) => {
 };
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
 
-try {
+measure: try {
   const raw = (method, params = {}, sessionId) =>
     new Promise(
       (ok, fail) => (
@@ -254,12 +262,22 @@ try {
 
   // ---- cold start ----
   const loads = [];
-  for (let i = 0; i < LOADS; i++) {
+  let again = 0;
+  while (loads.length < LOADS) {
     await send('Page.navigate', { url: 'about:blank' });
     received = [];
+    cancelled = [];
     const m0 = await metrics();
     await send('Page.navigate', { url });
-    await waitFor('window.__perf?.ready > 0');
+    try {
+      await waitFor('window.__perf?.ready > 0', 4000);
+    } catch (e) {
+      // Now and then a Chrome that just started cancels all requests of a page, also before any of its
+      // scripts ran. Such a load is done again.
+      if (!cancelled.length || ++again > 2) throw e;
+      console.log(`Chrome cancelled ${cancelled.length} requests of this load, loading again`);
+      continue;
+    }
     const got = received.filter((r) => r.url.startsWith(base) && !r.url.includes('/__perf/'));
     const m = await metrics();
     const kind = (ext) =>
@@ -280,6 +298,8 @@ try {
   console.log(
     `first paint ${start.paint} ms, board on screen ${start.ready} ms, script ${start.script} ms, JS ${start.js} KB, CSS ${start.css} KB`,
   );
+
+  if (args.includes('--start-only')) break measure;
 
   // ---- one second of live updates, screen by screen ----
   await run('__perf.load()');

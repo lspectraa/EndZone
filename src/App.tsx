@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
-import { previewParams } from './bridge/browser';
+import { DEFAULT_SETTINGS, type Bridge } from './bridge';
+import { previewParams } from './bridge/preview';
 import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
 import { FeedStatus } from './components/FeedStatus';
 import { FollowPanel } from './components/FollowPanel';
@@ -143,8 +143,7 @@ function dockFullscreenButton(): HTMLElement | null {
   return btn;
 }
 
-export function App({ bridge: injected }: { bridge?: Bridge }) {
-  const bridge = useMemo(() => injected ?? createBridge(), [injected]);
+export function App({ bridge }: { bridge: Bridge }) {
   const [snap, setSnap] = useState<UiSnapshot | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [sourceCount, setSourceCount] = useState(0);
@@ -156,7 +155,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // Settings opens on Data from the gear, and on Sources from the Sources button, `S` or a tile.
   const [settingsTab, setSettingsTab] = useState<SectionId>('data');
   const [screen, setScreen] = useState<AppScreen>(() => {
-    const browser = (injected?.kind ?? 'browser') === 'browser';
+    const browser = bridge.kind === 'browser';
     const opened = browser && typeof location !== 'undefined' ? previewParams(location.search).screen : null;
     if (opened === 'news') return 'news';
     if (opened === 'feeds') return 'feeds';
@@ -269,10 +268,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   }, []);
   const frozen = useMemo(
     () =>
-      (injected?.kind ?? 'browser') === 'browser' &&
+      bridge.kind === 'browser' &&
       typeof location !== 'undefined' &&
       previewParams(location.search).freeze,
-    [injected],
+    [bridge],
   );
   const {
     appFullscreen,

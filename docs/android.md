@@ -220,7 +220,7 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   stories show; off by default). With the app in the background, news and clip
   polling pause. Game numbers for basketball and hockey load only while the stats panel is open.
 - **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says
-  so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is untouched.
+  so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is not loaded then.
 - **State before the page.** Everything a command needs is managed in a plugin's setup hook
   (`src-tauri/src/startup.rs`), which runs before the WebView exists. The app's own `.setup()` runs after
   it, so the page could ask for its settings too early and stay on the defaults (ez-040). The page also asks
