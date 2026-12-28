@@ -132,7 +132,7 @@ export function SettingsList({
   );
   return (
     <>
-      <section data-card-tone="primary" aria-labelledby="m-set-src">
+      <section className="m-setsec" data-card-tone="primary" aria-labelledby="m-set-src">
         <SectionHead id="m-set-src" title="Sources" />
         <button type="button" className="m-srccard" data-page="sources" onClick={() => onOpen('sources')}>
           <span className="ad" aria-hidden="true">
@@ -144,7 +144,7 @@ export function SettingsList({
           <span className="m-slant">Manage</span>
         </button>
       </section>
-      <section aria-labelledby="m-set-pref">
+      <section className="m-setsec" aria-labelledby="m-set-pref">
         <SectionHead id="m-set-pref" title="Preferences" />
         <ul className="m-setlist">{SETTINGS_GROUPS.map(row)}</ul>
       </section>

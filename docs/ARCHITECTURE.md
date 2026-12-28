@@ -408,16 +408,19 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   saver (`NativeState.powerSave`) keeps it still, as reduced motion does. `Settings.dynamicBackground`
   (core `Prefs::dynamic_background`, on by default) turns it off, and then nothing of it is rendered.
 - **Cards over the background (ez-041, Hybrid CB).** Nothing is read straight off the dynamic background.
-  A section's name and the words at its right are opaque slanted nameplates, and what they stand over is
-  a frosted slab. The locked values are the `--ez-*` tokens in `src/theme/cards.css`; `src/styles/cards.css`
-  draws with them, for both UIs. `applyCards` (`src/lib/cards.ts`) puts `data-cards="hybrid-cb"` on
+  A section's name and the words at its right are opaque slanted nameplates. Each section's content
+  (game rails, grids, lists, empty states) sits on a frosted, mostly opaque panel (`--ez-panel-bg`,
+  about 87%), and the cards on that panel use a lighter lift so their rim still reads. The locked
+  values are the `--ez-*` tokens in `src/theme/cards.css`; `src/styles/cards.css` draws with them, for
+  both UIs. `applyCards` (`src/lib/cards.ts`) puts `data-cards="hybrid-cb"` on
   `<html>`, and only there: `.app` and `.m-app` have `data-theme` too, and the tokens set again on them
   would undo the fallback. It is not a choice in Settings. A section is slate unless its markup says
   `data-card-tone="primary"`, which is amber: Your teams, Sources, Box score, Channels, On the grid, On the
-  multiview and the featured game. The slabs are 92% solid with no blur while the phone saves battery
-  (`useCardsBatterySaver`, `html[data-battery-saver]`), when the system asks for reduced transparency, or
-  with the class `reduced-transparency` on `<html>`. Nothing in the app sets that class yet, and the desktop has no
-  battery signal. A game's page has its own scene behind its cards (the game page's `dynamicBackground`).
+  multiview and the featured game. The slabs and panels are at least 92% solid with no blur while the
+  phone saves battery (`useCardsBatterySaver`, `html[data-battery-saver]`), when the system asks for
+  reduced transparency, or with the class `reduced-transparency` on `<html>`. Nothing in the app sets
+  that class yet, and the desktop has no battery signal. A game's page has its own scene behind its
+  cards (the game page's `dynamicBackground`).
 - **Championship foil and starred teams on the thumbnails (ez-053, Direction A).** `championship.rs` in the
   core decides which game is for a title, and `GameView.champ_label` (TS `champLabel`) is its tag, at most
   16 characters: a postseason game whose board headline (`Game.note`) names a title round, or the fight card's

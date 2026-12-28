@@ -20,6 +20,14 @@
   --ez-card-shadow: 0 8px 24px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.15);
   --ez-card-blur: blur(14px) saturate(125%);
 
+  /* Section panels: frosted, mostly opaque floors for rails, grids and lists. */
+  --ez-panel-bg: rgba(9, 12, 18, 0.87);
+  --ez-panel-border: rgba(255, 255, 255, 0.2);
+  --ez-panel-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --ez-panel-blur: blur(18px) saturate(130%);
+  /* A card on a panel: a lighter, more opaque step so its rim and hover still read. */
+  --ez-card-lift: rgba(20, 26, 36, 0.94);
+
   /* ez-053 (locked): a starred team's card, mark and pill, and a championship game's gold tag. The
      gold and amber inside the art are in lib/thumb/foil.ts. */
   --ez-fav: #ffb547;
@@ -37,6 +45,9 @@
   --ez-card-bg: rgba(13, 16, 22, 0.92);
   --ez-card-well: rgba(17, 22, 31, 0.94);
   --ez-card-blur: none;
+  --ez-panel-bg: rgba(13, 16, 22, 0.94);
+  --ez-panel-blur: none;
+  --ez-card-lift: rgba(18, 22, 31, 0.98);
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -44,6 +55,9 @@
     --ez-card-bg: rgba(13, 16, 22, 0.92);
     --ez-card-well: rgba(17, 22, 31, 0.94);
     --ez-card-blur: none;
+    --ez-panel-bg: rgba(13, 16, 22, 0.94);
+    --ez-panel-blur: none;
+    --ez-card-lift: rgba(18, 22, 31, 0.98);
   }
 }
 
