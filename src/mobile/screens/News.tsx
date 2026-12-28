@@ -299,7 +299,7 @@ export function News({
             </p>
           ) : (
             lead.length > 0 && (
-              <section aria-label={NEWS_LISTS[list]}>
+              <section className="m-daysec" aria-label={NEWS_LISTS[list]}>
                 <ul className="m-news-list lead">
                   {lead.map((item, i) => (
                     <li key={item.id}>
@@ -329,7 +329,7 @@ export function News({
           )}
           {!empty &&
             days.map((day) => (
-              <section key={day.name} aria-label={day.name}>
+              <section key={day.name} className="m-daysec" aria-label={day.name}>
                 <SectionHead title={day.name} />
                 <ul className="m-news-list">
                   {day.items.map((item) => (

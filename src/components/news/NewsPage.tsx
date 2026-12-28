@@ -196,7 +196,7 @@ export function NewsPage({
           </p>
         ) : (
           grouped.map((group) => (
-            <section key={group.name} aria-labelledby={`day-${group.name}`}>
+            <section key={group.name} className="news-daysec" aria-labelledby={`day-${group.name}`}>
               <h2 id={`day-${group.name}`} className="news-day">
                 {group.name}
                 <span className="news-day-n" aria-hidden="true">

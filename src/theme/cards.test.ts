@@ -22,18 +22,28 @@ const EDGES = {
   '--ez-card-shadow': '0 8px 24px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.15)',
 };
 const FROSTED = {
-  '--ez-card-bg': 'rgba(11, 15, 22, 0.74)',
-  '--ez-card-well': 'rgba(17, 22, 31, 0.72)',
+  '--ez-card-bg': 'rgba(11, 15, 22, 0.68)',
+  '--ez-card-well': 'rgba(17, 22, 31, 0.68)',
   '--ez-card-blur': 'blur(14px) saturate(125%)',
+  '--ez-panel-bg': 'rgba(9, 12, 18, 0.68)',
+  '--ez-panel-blur': 'blur(18px) saturate(130%)',
+  '--ez-card-lift': 'rgba(20, 26, 36, 0.68)',
 };
 const SOLID = {
   '--ez-card-bg': 'rgba(13, 16, 22, 0.92)',
   '--ez-card-well': 'rgba(17, 22, 31, 0.94)',
   '--ez-card-blur': 'none',
+  '--ez-panel-bg': 'rgba(13, 16, 22, 0.94)',
+  '--ez-panel-blur': 'none',
+  '--ez-card-lift': 'rgba(18, 22, 31, 0.98)',
+};
+const PANEL_EDGES = {
+  '--ez-panel-border': 'rgba(255, 255, 255, 0.2)',
+  '--ez-panel-shadow': '0 12px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12)',
 };
 
 const root = document.documentElement;
-const names = Object.keys({ ...PLATES, ...EDGES, ...FROSTED });
+const names = Object.keys({ ...PLATES, ...EDGES, ...PANEL_EDGES, ...FROSTED });
 const read = () => {
   const now = getComputedStyle(root);
   return Object.fromEntries(names.map((n) => [n, now.getPropertyValue(n).trim()]));
@@ -56,7 +66,10 @@ afterEach(() => {
 describe('the card tokens (ez-041)', () => {
   it('are the locked values once the cards are on', () => {
     expect(root).toHaveAttribute('data-cards', CARDS);
-    expect(read()).toEqual({ ...PLATES, ...EDGES, ...FROSTED });
+    expect(read()).toEqual({ ...PLATES, ...EDGES, ...PANEL_EDGES, ...FROSTED });
+    const alpha = (value: string) => Number((value.match(/[\d.]+/g) ?? []).at(-1));
+    expect(alpha(FROSTED['--ez-panel-bg'])).toBe(alpha(FROSTED['--ez-card-bg']));
+    expect(alpha(FROSTED['--ez-card-lift'])).toBe(alpha(FROSTED['--ez-panel-bg']));
   });
 
   it('are not there without the attribute', () => {
@@ -80,14 +93,14 @@ describe('the card tokens (ez-041)', () => {
 
   it('are 92% solid with no blur in battery saver, and the plates and edges stay', () => {
     root.dataset.batterySaver = 'true';
-    expect(read()).toEqual({ ...PLATES, ...EDGES, ...SOLID });
+    expect(read()).toEqual({ ...PLATES, ...EDGES, ...PANEL_EDGES, ...SOLID });
     delete root.dataset.batterySaver;
     expect(read()).toMatchObject(FROSTED);
   });
 
   it('are the same with reduced transparency switched on', () => {
     root.classList.add('reduced-transparency');
-    expect(read()).toEqual({ ...PLATES, ...EDGES, ...SOLID });
+    expect(read()).toEqual({ ...PLATES, ...EDGES, ...PANEL_EDGES, ...SOLID });
   });
 
   it('are the same when the system asks for reduced transparency', () => {
@@ -141,7 +154,7 @@ describe('the contrast on them', () => {
     for (const saver of [false, true]) {
       if (saver) root.dataset.batterySaver = 'true';
       const now = read();
-      for (const surface of ['--ez-card-bg', '--ez-plate-bg']) {
+      for (const surface of ['--ez-card-bg', '--ez-plate-bg', '--ez-panel-bg', '--ez-card-lift']) {
         for (const name of ['--ink', '--ink-2', '--mut', '--amber']) {
           expect(ink(name), name).not.toBe('');
           expect(
