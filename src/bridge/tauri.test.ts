@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { bridgeErrorText, TauriBridge } from './tauri';
+import type { UiSnapshot } from '../types';
 import { BridgeError } from './types';
 
 const tauri = vi.hoisted(() => ({
@@ -32,6 +33,24 @@ describe('tauri bridge', () => {
       'refresh_news',
       'open_news',
     ]);
+  });
+});
+
+describe('snapshots (ez-039)', () => {
+  it('reads the whole one, then follows the events until it is closed', async () => {
+    tauri.invoke.mockResolvedValue({ seq: 1, snapshot: { now: 1, games: [{ id: 'a' }] } });
+    const seen: UiSnapshot[] = [];
+    const off = new TauriBridge().subscribe((s) => seen.push(s));
+    const [event, send] = tauri.listen.mock.calls.at(-1)!;
+    expect(event).toBe('snapshot');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    send({ payload: { seq: 2, base: 1, patch: { set: { now: 2 } } } });
+    expect(seen[1]?.now).toBe(2);
+    expect(seen[1]?.games).toBe(seen[0]?.games);
+    off();
+    send({ payload: { seq: 3, base: 2, patch: { set: { now: 3 } } } });
+    expect(seen).toHaveLength(2);
+    expect(tauri.invoke).toHaveBeenCalledExactlyOnceWith('get_snapshot', undefined);
   });
 });
 

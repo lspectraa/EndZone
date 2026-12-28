@@ -170,7 +170,7 @@ pub struct Runtime {
     store: Store,
     pub stored: Stored,
     mode: Mode,
-    last: Option<UiSnapshot>,
+    last: Option<Arc<UiSnapshot>>,
     /// Ticks run so far, so the shell can tell whether a command ticked (ez-006 PERF-4).
     ticks: u64,
     /// The last tick changed something the viewer acts on ([`UiSnapshot::decisions_differ`]).
@@ -1404,7 +1404,7 @@ impl Runtime {
         changed
     }
 
-    pub fn tick(&mut self, now: Millis) -> UiSnapshot {
+    pub fn tick(&mut self, now: Millis) -> Arc<UiSnapshot> {
         if self.reconcile_board(now) {
             self.refresh_tiles();
         }
@@ -1469,7 +1469,8 @@ impl Runtime {
             .last
             .as_ref()
             .is_none_or(|old| old.decisions_differ(&snap));
-        self.last = Some(snap.clone());
+        let snap = Arc::new(snap);
+        self.last = Some(Arc::clone(&snap));
         snap
     }
 
@@ -1494,9 +1495,9 @@ impl Runtime {
         self.logos.clone()
     }
 
-    pub fn snapshot(&mut self, now: Millis) -> UiSnapshot {
+    pub fn snapshot(&mut self, now: Millis) -> Arc<UiSnapshot> {
         match &self.last {
-            Some(s) => s.clone(),
+            Some(s) => Arc::clone(s),
             None => self.tick(now),
         }
     }
@@ -3279,7 +3280,7 @@ mod tests {
         espn_on(&mut r);
         let old = r.due_jobs(NOW)[0].clone();
         r.rebuild(NOW + 1);
-        let before = r.tick(NOW + 2).data_status.map(|s| s.kind);
+        let before = r.tick(NOW + 2).data_status.as_ref().map(|s| s.kind);
         r.ingest(
             NOW + 3,
             &old,
@@ -3288,7 +3289,8 @@ mod tests {
                 why: "down".into(),
             }),
         );
-        assert_eq!(r.tick(NOW + 4).data_status.map(|s| s.kind), before);
+        let after = r.tick(NOW + 4).data_status.as_ref().map(|s| s.kind);
+        assert_eq!(after, before);
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -3663,7 +3665,7 @@ mod tests {
     }
 
     /// Ticks until `done`, since downloads run on their own threads.
-    fn tick_until(r: &mut Runtime, done: impl Fn(&UiSnapshot) -> bool) -> UiSnapshot {
+    fn tick_until(r: &mut Runtime, done: impl Fn(&UiSnapshot) -> bool) -> Arc<UiSnapshot> {
         for _ in 0..1_000 {
             let snap = r.tick(NOW + 2_000);
             if done(&snap) {
@@ -5954,7 +5956,7 @@ mod tests {
         on_board(&mut r, vec![fight_card(NOW, ON, SOON)]);
         let cache = LogoCache::new(d.join("logos"), Arc::new(Png));
         let flags = |r: &mut Runtime, at: Millis| -> Vec<Option<String>> {
-            let mut snap = r.tick(at);
+            let mut snap = Arc::unwrap_or_clone(r.tick(at));
             cache.rewrite(&mut snap.games, at);
             let game = snap.games.remove(0);
             let bouts = game.fight_card.iter().flat_map(|card| &card.bouts);

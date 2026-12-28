@@ -27,6 +27,7 @@ import type {
   UiSnapshot,
 } from '../types';
 import type { PadSnapshot } from '../lib/input/gamepad';
+import { SnapshotFeed, type Update, type Whole } from './patch';
 import { BridgeError, type Bridge } from './types';
 
 /** What to say when this platform's capability doesn't grant a command (desktop-only, phone-only). */
@@ -74,22 +75,22 @@ export function windowMode(args: Record<string, unknown>): Promise<unknown> {
   return call('window_mode', args);
 }
 
-/** Desktop bridge: the Rust engine runs in the shell and emits `snapshot` events. */
+/** Desktop bridge: the Rust engine runs in the shell and emits `snapshot` events (`patch.ts`). */
 export class TauriBridge implements Bridge {
   readonly kind = 'tauri' as const;
 
   subscribe(onSnapshot: (s: UiSnapshot) => void): () => void {
     let unlisten: (() => void) | null = null;
     let closed = false;
-    void listen<UiSnapshot>('snapshot', (e) => onSnapshot(e.payload)).then((u) => {
+    const feed = new SnapshotFeed(
+      () => call<Whole>('get_snapshot'),
+      (s) => !closed && onSnapshot(s),
+    );
+    void listen<Update>('snapshot', (e) => feed.take(e.payload)).then((u) => {
       if (closed) u();
       else unlisten = u;
     });
-    // The poll loop sends the next one within a second, so a failed first read needs no retry.
-    void call<UiSnapshot>('get_snapshot').then(
-      (s) => !closed && onSnapshot(s),
-      () => undefined,
-    );
+    void feed.start();
     return () => {
       closed = true;
       unlisten?.();

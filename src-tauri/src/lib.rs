@@ -12,6 +12,7 @@ mod meter;
 mod mobile;
 mod net;
 mod ocr;
+mod outbox;
 mod runtime;
 mod settings;
 mod startup;
@@ -31,6 +32,7 @@ use endzone_core::sources::entries::{ChannelView, EntryKind, FoundStream};
 use endzone_core::sources::lineup::{self, Channel};
 use endzone_core::sources::url::{parse_http_url, MAX_URL_LEN};
 use fullscreen_win::window_mode;
+use outbox::{Outbox, Whole};
 use runtime::Runtime;
 use serde::Serialize;
 use settings::{SecretKind, SettingsView};
@@ -68,6 +70,8 @@ struct AppState {
     /// Held while the add-on catalogs are walked for the channel list, so a second read
     /// waits and takes the stored list instead of walking them again.
     listing: Arc<Mutex<()>>,
+    /// The snapshot the page has. Never locked together with `runtime`.
+    outbox: Arc<Mutex<Outbox>>,
 }
 
 impl AppState {
@@ -78,7 +82,12 @@ impl AppState {
             prefetching: Arc::new(AtomicBool::new(false)),
             prefetch_next: Arc::new(Mutex::new(None)),
             listing: Arc::new(Mutex::new(())),
+            outbox: Arc::default(),
         }
+    }
+
+    fn outbox(&self) -> MutexGuard<'_, Outbox> {
+        self.outbox.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn lock(&self) -> MutexGuard<'_, Runtime> {
@@ -142,9 +151,16 @@ async fn blocking<T: Send + 'static>(
 static UI_SNAPSHOT_CALLS: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command]
-fn get_snapshot(state: State<'_, AppState>) -> UiSnapshot {
+fn get_snapshot(state: State<'_, AppState>) -> Whole {
     UI_SNAPSHOT_CALLS.fetch_add(1, Ordering::Relaxed);
-    state.lock().snapshot(now_ms())
+    let snap = state.lock().snapshot(now_ms());
+    state.outbox().whole(snap)
+}
+
+/// Tell the page what changed since the last snapshot it was sent. The runtime must be unlocked.
+fn send_snapshot(app: &AppHandle, state: &AppState, snap: Arc<UiSnapshot>) {
+    let update = state.outbox().next(snap);
+    let _ = app.emit("snapshot", &update);
 }
 
 #[tauri::command]
@@ -182,7 +198,7 @@ async fn engine_command(
             let snap = frame_snapshot(&mut rt, None);
             drop(rt);
             if let Some(snap) = snap {
-                let _ = app.emit("snapshot", snap);
+                send_snapshot(&app, &state, snap);
             }
             return Ok(CommandResult {
                 ok: true,
@@ -201,7 +217,7 @@ async fn engine_command(
     };
     drop(rt);
     if let Some(snap) = snap {
-        let _ = app.emit("snapshot", snap);
+        send_snapshot(&app, &state, snap);
     }
     Ok(res)
 }
@@ -210,7 +226,7 @@ async fn engine_command(
 /// early (no tick since `ticks_before`) sends nothing, and neither does one whose tick changed
 /// nothing the viewer acts on: the polling loop sends the next snapshot within one pass (at
 /// most 1 s). A break call, a mute, a cut or a toast from the sample goes out at once.
-fn frame_snapshot(rt: &mut Runtime, ticks_before: Option<u64>) -> Option<UiSnapshot> {
+fn frame_snapshot(rt: &mut Runtime, ticks_before: Option<u64>) -> Option<Arc<UiSnapshot>> {
     let ticked = ticks_before.is_none_or(|n| rt.tick_count() != n);
     (ticked && rt.last_tick_decided()).then(|| rt.snapshot(now_ms()))
 }
@@ -1187,8 +1203,10 @@ fn try_mirror(
 ) -> Result<SourcesState, String> {
     let mut rt = state.lock();
     let res = rt.try_mirror(now_ms(), tile);
-    if res.is_ok() {
-        let _ = app.emit("snapshot", rt.snapshot(now_ms()));
+    let snap = res.is_ok().then(|| rt.snapshot(now_ms()));
+    drop(rt);
+    if let Some(snap) = snap {
+        send_snapshot(&app, &state, snap);
     }
     res
 }
@@ -2161,7 +2179,7 @@ fn spawn_loop(app: AppHandle, state: AppState) {
                     });
             }
             let snap = state.lock().tick(now_ms());
-            let _ = app.emit("snapshot", &snap);
+            send_snapshot(&app, &state, snap);
             // Loop cadence follows Settings → Commercial check (never slower than 1 s); read
             // each pass so a change applies at once. Bound first: the lock must not be held
             // across the sleep.

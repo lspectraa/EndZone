@@ -48,7 +48,9 @@ const served = {
   'settings.json': data('settings.json'),
   'news.json': data('news.json'),
 };
-const NOW = JSON.parse(served['start.json']).now;
+const start = JSON.parse(served['start.json']);
+// Recordings from before the shell sent patches hold the bare snapshot.
+const NOW = (start.snapshot ?? start).now;
 const server = createServer((req, res) => {
   const host = req.headers.host ?? '';
   if (host.startsWith('ezlogo.') || host.startsWith('ezimg.')) {

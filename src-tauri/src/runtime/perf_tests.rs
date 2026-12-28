@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::imgcache::{Fetched, Fetcher};
+use crate::outbox::Outbox;
 use endzone_core::model::Board;
 use std::path::PathBuf;
 
@@ -139,8 +140,9 @@ fn settle(logos: &LogoCache, images: &NewsImageCache) {
 }
 
 /// The events the polling loop sends for one tick: name and JSON.
-fn events(_r: &mut Runtime, snap: &UiSnapshot) -> Vec<(&'static str, String)> {
-    vec![("snapshot", serde_json::to_string(snap).unwrap())]
+fn events(out: &mut Outbox, snap: &Arc<UiSnapshot>) -> Vec<(&'static str, String)> {
+    let update = out.next(Arc::clone(snap));
+    vec![("snapshot", serde_json::to_string(&update).unwrap())]
 }
 
 /// One run of the loop. `phone` sends what the phone UI sends first (four screens). Results are
@@ -157,7 +159,8 @@ fn shell_loop(channels: usize, secs: u32, phone: bool, record: Option<&str>) {
         assert!(r.command(NOW + 5, set).ok);
         r.tick(NOW + 6);
     }
-    let start = serde_json::to_string(&r.snapshot(NOW + 7)).unwrap();
+    let mut page = Outbox::default();
+    let start = serde_json::to_string(&page.whole(r.snapshot(NOW + 7))).unwrap();
     let (mut jobs, mut tick, mut quiet, mut send, mut ingest) =
         <(Cost, Cost, Cost, Cost, Cost)>::default();
     let mut bytes = 0usize;
@@ -172,7 +175,7 @@ fn shell_loop(channels: usize, secs: u32, phone: bool, record: Option<&str>) {
             ingest.run(|| r.remap_if_needed(now));
         }
         let snap = if fresh { &mut tick } else { &mut quiet }.run(|| r.tick(now));
-        let sent = send.run(|| events(&mut r, &snap));
+        let sent = send.run(|| events(&mut page, &snap));
         sum = digest(sum, &serde_json::to_string(&snap).unwrap());
         for (name, body) in sent {
             bytes += body.len();
