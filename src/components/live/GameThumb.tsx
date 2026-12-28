@@ -5,6 +5,7 @@ import { FIELD_BASE, type ResolvedSide } from '../../lib/thumb/colors';
 import { BLOOM, FRAME, HAIRLINE, RAYS, RIBBON } from '../../lib/thumb/foil';
 import { placeTransform, seamEnds } from '../../lib/thumb/looks';
 import type { ThumbPaint } from '../../lib/thumb/paint';
+import type { MarkPlace } from '../../lib/thumb/sizes';
 
 /**
  * Generated 16:9 art. Stripes are drawn after the motif so the seam stays crisp
@@ -14,18 +15,13 @@ import type { ThumbPaint } from '../../lib/thumb/paint';
  * A championship game (ez-053) has floodlight rays, its sport's trophy and a gold foil ribbon where the
  * two stripes are. A starred team has an amber bloom behind its half and an amber ring on its mark.
  *
- * `corners`: the marks are smaller and stand at the two sides, clear of the badges over them on the
- * phone's half-width card (ez-033). Otherwise each is in the middle of its half.
+ * The art keeps its shape and is cropped to the box it is in (ez-067: 100px high on a card). `marks`:
+ * where the two marks stand on a card or the hero strip and how big they are, whatever the look says,
+ * so a score can stand right under each. Otherwise each is in the middle of its half.
  *
  * `paintGame` gives the same `paint` until the picture changes, so a new score does not draw it (ez-039).
  */
-export const GameThumb = memo(function GameThumb({
-  paint,
-  corners = false,
-}: {
-  paint: ThumbPaint;
-  corners?: boolean;
-}) {
+export const GameThumb = memo(function GameThumb({ paint, marks }: { paint: ThumbPaint; marks?: MarkPlace }) {
   const uid = useId().replace(/:/g, '');
   const { width: w, height: h, look, away, home, champ, fav } = paint;
   const { top, bottom } = seamEnds(look, w, h);
@@ -42,7 +38,7 @@ export const GameThumb = memo(function GameThumb({
   const band = (a: number, b: number) => `${top + a},0 ${top + b},0 ${bottom + b},${h} ${bottom + a},${h}`;
   return (
     <div className={`thumb-art thumb is-${paint.state}`} data-look={paint.lookIndex} data-thumb={paint.key}>
-      <svg className="tsvg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      <svg className="tsvg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
           {away.hatch ? <Hatch id={`${uid}ha`} color={away.field} /> : null}
           {home.hatch ? <Hatch id={`${uid}hh`} color={home.field} /> : null}
@@ -177,9 +173,9 @@ export const GameThumb = memo(function GameThumb({
       <Mark
         side={away}
         starred={starred.away}
-        x={corners ? CORNER.x : ((w * look.seam) / 2 / w) * 100}
-        y={corners ? CORNER.y : 40}
-        share={corners ? CORNER.share : undefined}
+        x={marks?.x[0] ?? ((w * look.seam) / 2 / w) * 100}
+        y={marks?.y ?? 40}
+        px={marks?.size}
         box={w}
         height={h}
       />
@@ -187,9 +183,9 @@ export const GameThumb = memo(function GameThumb({
         <Mark
           side={home}
           starred={starred.home}
-          x={corners ? 100 - CORNER.x : ((w * look.seam + w) / 2 / w) * 100}
-          y={corners ? CORNER.y : 40}
-          share={corners ? CORNER.share : undefined}
+          x={marks?.x[1] ?? ((w * look.seam + w) / 2 / w) * 100}
+          y={marks?.y ?? 40}
+          px={marks?.size}
           box={w}
           height={h}
         />
@@ -218,12 +214,6 @@ function Bloom({ id, color }: { id: string; color: string }) {
   );
 }
 
-/**
- * Where the marks stand with `corners`, in % of the art, and how wide they are: 30px on the 164px card,
- * logo or letters, low enough that the badges at the top are clear of them (ez-053).
- */
-const CORNER = { x: 14, y: 61, share: 30 / 164 } as const;
-
 /** Unknown sport: diagonal beams and the amber accent, no kit file. */
 function Beams({ w, h }: { w: number; h: number }) {
   const lines = [];
@@ -249,7 +239,7 @@ function Mark({
   starred,
   x,
   y,
-  share,
+  px,
   box,
   height,
 }: {
@@ -258,18 +248,18 @@ function Mark({
   starred: boolean;
   x: number;
   y: number;
-  /** Its width as a part of the art's. Omitted: from the art's own size, a logo a little wider. */
-  share?: number;
+  /** Its width. Omitted: from the art's own size, a logo a little wider. */
+  px?: number;
   box: number;
   height: number;
 }) {
   const r = Math.min(height * 0.21, box * 0.12);
-  const size = share != null ? share * box : side.logo ? r * 2.25 : r * 2;
+  const size = side.logo ? r * 2.25 : r * 2;
   // Both axes share one length: the disc grows with the banner's width and
   // stays round, stopping before it leaves the art.
   const span = Math.round((size / box) * 100 * 1000) / 1000;
   const cap = 2 * Math.min(y, 100 - y) - 8;
-  const extent = `min(${span}cqw, ${cap}cqh)`;
+  const extent = px != null ? `${px}px` : `min(${span}cqw, ${cap}cqh)`;
   const url = safeLogoSrc(side.tbd ? null : side.logo);
   const [broken, setBroken] = useState<string | null>(null);
   const show = url != null && broken !== url && !side.tbd;

@@ -1,7 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Backdrop } from '../components/Backdrop';
 import type { BackdropScene } from '../lib/backdrop';
+import { useGlide } from '../lib/useGlide';
 import { useRowScroll } from '../lib/useRowScroll';
+import { Glider } from '../components/Glider';
 import { Icon } from './parts';
 
 /**
@@ -15,7 +17,7 @@ export function PageBackdrop({ scene, still }: { scene: BackdropScene; still?: b
   const at = useRef<HTMLDivElement>(null);
   return (
     <div ref={at} className="m-steady">
-      <Backdrop page={at} top={scene} locked still={still} />
+      <Backdrop page={at} top={scene} still={still} />
     </div>
   );
 }
@@ -105,7 +107,28 @@ export function ChipRail({
   );
 }
 
-/** A chip on the rail. `tone`: paper is the picked sport, amber the picked list or an active filter. */
+/** Chips of which one is picked, over a shared glider (ez-067). `on` is what is picked. */
+export function ChipGroup({
+  label,
+  on,
+  tone = 'amber',
+  children,
+}: {
+  label: string;
+  on: string;
+  tone?: 'paper' | 'amber';
+  children: ReactNode;
+}) {
+  const ref = useGlide<HTMLSpanElement>(on);
+  return (
+    <span role="group" aria-label={label} className={tone} ref={ref}>
+      <Glider />
+      {children}
+    </span>
+  );
+}
+
+/** A chip on the rail. `tone`: the colour of the picked one, amber or paper. */
 export function RailChip({
   on,
   tone = 'paper',
@@ -214,7 +237,7 @@ export function OnScreenBar({
   );
 }
 
-/** A section's title row: small amber words, and one link at the right. */
+/** A section's title row: its nameplate, a note beside it, and one link at the right. */
 export function SectionHead({
   id,
   title,
@@ -228,14 +251,21 @@ export function SectionHead({
   note?: ReactNode;
   /** "4 games", at the right. */
   count?: ReactNode;
-  action?: { label: string; name?: string; onClick: () => void } | null;
+  /** `open`: it shows and hides `controls` instead of going somewhere. */
+  action?: {
+    label: string;
+    name?: string;
+    open?: boolean;
+    controls?: string;
+    onClick: () => void;
+  } | null;
   /** Recommended today uses a real button; other sections keep the small link. */
   actionButton?: boolean;
 }) {
   return (
     <div className="m-shead">
       <h2 id={id}>
-        {title}
+        <span className="m-shead-t">{title}</span>
         {note ? <small> {note}</small> : null}
       </h2>
       {count ? <span className="m-shead-n">{count}</span> : null}
@@ -244,10 +274,16 @@ export function SectionHead({
           type="button"
           className={actionButton ? 'm-btn xs ghost' : 'm-shead-a'}
           aria-label={action.name}
+          aria-expanded={action.open}
+          aria-controls={action.open ? action.controls : undefined}
           onClick={action.onClick}
         >
           {action.label}
-          {actionButton ? null : <span aria-hidden="true"> ›</span>}
+          {action.open != null ? (
+            <span aria-hidden="true"> {action.open ? '▴' : '▾'}</span>
+          ) : actionButton ? null : (
+            <span aria-hidden="true"> ›</span>
+          )}
         </button>
       ) : null}
     </div>

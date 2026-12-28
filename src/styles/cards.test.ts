@@ -155,8 +155,8 @@ describe('the cards’ stylesheet', () => {
   it('lets the entrance animations go, or the slabs in them would have nothing to blur', () => {
     const rule = cardRules.find((r) => r.css['animation-fill-mode']);
     expect(rule?.css['animation-fill-mode']).toBe('backwards');
-    // The featured card on Live, and a Settings section (on the phone it is over the background).
-    for (const entrance of ['.feat-wrap.rise', '.set-panel.in']) expect(rule?.selector).toContain(entrance);
+    // A Settings section (on the phone it is over the background). Live's own are in slash.css.
+    expect(rule?.selector).toContain('.set-panel.in');
   });
 
   it('draws a starred card with the amber rim and glow, under the focus ring’s weight (ez-053)', () => {

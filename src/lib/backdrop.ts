@@ -5,8 +5,8 @@ import { inRankOrder, topGame } from './recommend';
 import { hexBytes, luminance, toHex } from './thumb/colors';
 
 /**
- * The Live page's dynamic background (ez-026, AB-2 "Multi-plane architectural depth"): what it
- * shows, which part of the page decides that, and how one picture hands over to the next. No DOM
+ * The dynamic background (ez-026, AB-2 "Multi-plane architectural depth"): what it shows, and how one
+ * picture hands over to the next. Live has its own since ez-067 (`components/Floodlights.tsx`). No DOM
  * here. `components/Backdrop.tsx` runs it, `components/BackdropArt.tsx` draws it, and its colours
  * are the `--bgd-*` tokens.
  */
@@ -14,9 +14,9 @@ import { hexBytes, luminance, toHex } from './thumb/colors';
 /** The switch: Settings › Breaks & display, on the phone Settings › General › Appearance. */
 export const BACKDROP_TEXT = {
   setting: 'Dynamic background',
-  settingNote: 'Live page · follows the sport and the teams as you scroll',
+  settingNote: 'Floodlight beams on Live · the sport and the teams behind a game page',
   /** The phone has it behind its other pages too (ez-033). */
-  phoneNote: 'Behind the board, News and Settings · on the board it follows the games as you scroll',
+  phoneNote: 'Floodlight beams on Live · the sport and the teams behind News, Settings and a game page',
 };
 
 /**
@@ -118,79 +118,8 @@ export function featuredGame(games: readonly GameView[], tiles: readonly HeroTil
   return pick?.game ?? board[0] ?? null;
 }
 
-/**
- * The picture for the top of the page: its top event, or the best of today's games (`board`) once
- * they are all over. With one league `picked`, `board` is that league's, and the page keeps its
- * picture wherever it is scrolled.
- */
-export function pageScene(
-  hero: GameView | null | undefined,
-  board: readonly GameView[],
-  picked: boolean,
-  tiles: readonly HeroTile[],
-): BackdropScene {
-  return sceneOf(hero && (!picked || board.includes(hero)) ? hero : featuredGame(board, tiles));
-}
-
 function sameScene(a: BackdropScene, b: BackdropScene): boolean {
   return a.sport === b.sport && a.state === b.state && a.away === b.away && a.home === b.home;
-}
-
-// ---- the page's sections ----
-
-/** What a section of the page puts on its element, for `readScene`. */
-export function sceneAttrs(scene: BackdropScene): Record<`data-bg-${string}`, string | undefined> {
-  return {
-    'data-bg-sport': scene.sport,
-    'data-bg-state': scene.state,
-    'data-bg-away': scene.away ?? undefined,
-    'data-bg-home': scene.home ?? undefined,
-  };
-}
-
-/** `sceneAttrs` for a list of games. */
-export function listAttrs(games: readonly GameView[], tiles: readonly HeroTile[]) {
-  return sceneAttrs(sceneOf(featuredGame(games, tiles)));
-}
-
-export function readScene(section: HTMLElement): BackdropScene {
-  const { bgSport, bgState, bgAway, bgHome } = section.dataset;
-  return {
-    sport: bgSport as BackdropSport,
-    state: bgState as SlateState,
-    away: bgAway ?? null,
-    home: bgHome ?? null,
-  };
-}
-
-/** The band across the middle of the window that decides the section, cut from its top and bottom. */
-const BAND_FROM_TOP = 0.35;
-const BAND_FROM_BOTTOM = 0.45;
-export const BAND_MARGIN = `-${BAND_FROM_TOP * 100}% 0px -${BAND_FROM_BOTTOM * 100}% 0px`;
-
-/** Two sections within this much of the band are level, and the current one stays. */
-const TIE = 0.1;
-
-/**
- * Which section the background follows: the one that fills most of the band. A tie keeps the
- * current one, so a page resting on a boundary does not flicker. With none in the band it is the
- * last one above it; -1 (the top of the page) when there is none above it either.
- */
-export function sectionInBand(
-  sections: readonly { top: number; bottom: number }[],
-  windowHeight: number,
-  current: number,
-): number {
-  const from = windowHeight * BAND_FROM_TOP;
-  const to = windowHeight * (1 - BAND_FROM_BOTTOM);
-  const shares = sections.map((s) => (Math.min(s.bottom, to) - Math.max(s.top, from)) / (to - from));
-  const most = Math.max(0, ...shares);
-  if (most > 0) {
-    const mine = shares[current] ?? 0;
-    return mine > 0 && most - mine <= TIE ? current : shares.indexOf(most);
-  }
-  // A section that is not laid out (collapsed) has no height and is nowhere.
-  return sections.map((s) => s.bottom > s.top && s.bottom <= from).lastIndexOf(true);
 }
 
 // ---- one picture into the next ----

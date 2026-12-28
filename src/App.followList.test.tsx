@@ -122,6 +122,7 @@ class Shell {
 }
 
 const today = () => screen.getByRole('region', { name: /^Recommended today/ });
+/** One part of the day. With only one, its button is in the section's header (ez-067). */
 const row = (name: string) => within(today()).getByRole('region', { name: new RegExp(`^${name}`) });
 /** The followed list in the desktop's side panel. */
 const followed = () => screen.queryByRole('region', { name: 'Recommended list' });
@@ -195,7 +196,8 @@ describe('Watch a list on the desktop', () => {
     localStorage.setItem('endzone.live.view', JSON.stringify({ sport: 'pbb' }));
     const shell = new Shell(DAY);
     const { user } = await desktop(shell);
-    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    expect(row('On now')).toHaveTextContent('1 game');
+    await user.click(within(today()).getByRole('button', { name: /^Watch in multiview/ }));
     await shell.push();
     expect(shell.on()).toEqual(['nba']);
     expect(words(followed())).toContain('On now · NBA');
@@ -321,7 +323,7 @@ describe('Watch a list on the desktop', () => {
     view.unmount();
     const again = new Shell([live('a', 1), live('b', 2), live('c', 3), DAY[3]!], { on: shell.on() });
     await desktop(again);
-    expect(within(row('On now')).getByRole('button', { name: /^Watching On now/ })).toBeInTheDocument();
+    expect(within(today()).getByRole('button', { name: /^Watching On now/ })).toBeInTheDocument();
     await again.push();
     expect(again.on()).toEqual(['a', 'b', 'nba', 'c']);
   });

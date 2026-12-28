@@ -986,12 +986,6 @@ sup {
   border-bottom: 1px solid var(--line);
   font-size: 12px;
 }
-.rtile-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-}
 .rtile-name {
   min-width: 0;
   overflow: hidden;

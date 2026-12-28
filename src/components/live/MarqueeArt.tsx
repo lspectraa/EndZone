@@ -1,9 +1,9 @@
 import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { kickoffLabel } from '../../lib/format';
-import { clockParts, dayPill, finalExtra, leagueTag, OVERTIME, statusShort } from '../../lib/thumb/copy';
+import { dayPill, finalExtra, leagueTag, OVERTIME, statusShort } from '../../lib/thumb/copy';
 import { isTagged, paintGame, type ThumbPaint } from '../../lib/thumb/paint';
-import type { ArtBox } from '../../lib/thumb/sizes';
+import { CARD_MARKS, PHONE_MARKS, type ArtBox, type MarkPlace } from '../../lib/thumb/sizes';
 import { statusClass, statusWord } from './bits';
 import { CardSlot } from './FightCard';
 import { ChampTag, FavTag } from './GameTags';
@@ -12,11 +12,10 @@ import { GameThumb } from './GameThumb';
 type MarqueeArtProps = {
   game: GameView;
   chrome?: boolean;
-  /**
-   * The phone's half-width card (ez-033): the marks stand at the sides with the scores beside them, the
-   * period is beside the status and the running clock is on its own under the scores.
-   */
+  /** The phone's half-width card (ez-033): shorter words, and the clock is always under the art's middle. */
   phone?: boolean;
+  /** Where the marks stand, on the billboards. A card has its own (`CARD_MARKS`). */
+  marks?: MarkPlace;
   /** The page clock (the day pill, the start time). Omitted: the wall clock. */
   now?: number;
 } & (
@@ -55,8 +54,8 @@ function Clock({ game, words }: { game: GameView; words: string }) {
 }
 
 /**
- * The line under a tagged card's art (ez-053): the league, the pill when the championship tag has its
- * corner, and the clock. The phone's clock stays on the art.
+ * The line under a championship card's art (ez-053): the league and the pill, whose places on the art
+ * the gold tag has. Every other card has both on the art (ez-067).
  */
 export function MarqueeMeta({
   game,
@@ -67,11 +66,11 @@ export function MarqueeMeta({
   paint: ThumbPaint;
   phone?: boolean;
 }) {
+  if (!paint.champ) return null;
   return (
     <span className="mq-meta">
-      <span className="mq-lg">{leagueTag(game, phone)}</span>
-      {paint.champ ? <FavTag sides={paint.fav} short={phone} /> : null}
-      {phone ? null : <Clock game={game} words={clockWords(game)} />}
+      <span className="mq-lg">{leagueTag(game, true)}</span>
+      <FavTag sides={paint.fav} short={phone} />
     </span>
   );
 }
@@ -81,7 +80,7 @@ export function MarqueeMeta({
  * `chrome` is off on the billboard, where the scores are set in type beside the art.
  */
 export function MarqueeArt(props: MarqueeArtProps) {
-  const { game, chrome = true, phone = false, now = Date.now() } = props;
+  const { game, chrome = true, phone = false, marks, now = Date.now() } = props;
   const paint =
     'paint' in props
       ? props.paint
@@ -94,23 +93,21 @@ export function MarqueeArt(props: MarqueeArtProps) {
   const label = clockWords(game);
   // On the phone a paused game's status says it all, and a long game wears one pill ("Final / OT").
   const quiet = phone && game.status !== 'in_progress';
-  const { period: clock, time } = quiet
-    ? { period: '', time: null }
-    : phone
-      ? clockParts(label)
-      : { period: label, time: null };
-  // Beside a tag there is only room for the status, so all of the clock is under the scores.
+  // The clock has the corner until a tag does. Then it is under the art's middle, between the scores.
   const dh = game.baseball?.doubleheaderGame;
-  const under = tagged
-    ? [dh != null ? `Game ${dh}` : '', quiet ? extra && OVERTIME : label].filter(Boolean).join(' · ')
-    : time;
+  const under =
+    tagged || phone
+      ? [dh != null ? `Game ${dh}` : '', quiet ? tagged && extra && OVERTIME : label]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
   return (
     <div className="mq-frame">
-      <GameThumb paint={paint} corners={phone} />
+      <GameThumb paint={paint} marks={marks ?? (chrome ? (phone ? PHONE_MARKS : CARD_MARKS) : undefined)} />
       {chrome ? (
         <div className="mq-ov">
           <div className="mq-top">
-            {tagged ? null : <span className="mq-lg">{leagueTag(game, phone)}</span>}
+            {paint.champ ? null : <span className="mq-lg">{leagueTag(game, true)}</span>}
             {upcoming ? (
               <span className="mq-pill is-soon">{dayPill(game.startsAt, now)}</span>
             ) : (
@@ -126,8 +123,8 @@ export function MarqueeArt(props: MarqueeArtProps) {
               <ChampTag label={paint.champ.label} />
             ) : tagged ? (
               <FavTag sides={paint.fav} short={phone} />
-            ) : (
-              <Clock game={game} words={clock} />
+            ) : phone ? null : (
+              <Clock game={game} words={label} />
             )}
           </div>
           {upcoming ? (
@@ -143,7 +140,7 @@ export function MarqueeArt(props: MarqueeArtProps) {
             <>
               <Score side="l" n={game.awayScore} other={game.homeScore} hide={hide} lose={over && !hide} />
               <Score side="r" n={game.homeScore} other={game.awayScore} hide={hide} lose={over && !hide} />
-              {phone && under ? <span className="mq-time">{under}</span> : null}
+              {under ? <span className="mq-time">{under}</span> : null}
             </>
           )}
         </div>
@@ -177,6 +174,8 @@ function Score({
   hide: boolean;
   lose: boolean;
 }) {
-  const trail = lose && n < other;
-  return <span className={`mq-sc ${side}${trail ? ' lose' : ''}`}>{hide ? '–' : n}</span>;
+  const behind = !hide && n < other;
+  return (
+    <span className={`mq-sc ${side}${behind ? (lose ? ' lose' : ' trail') : ''}`}>{hide ? '–' : n}</span>
+  );
 }

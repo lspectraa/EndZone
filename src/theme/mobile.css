@@ -10,7 +10,7 @@
   --m-left: max(env(safe-area-inset-left, 0px), var(--m-native-left, 0px));
   --m-right: max(env(safe-area-inset-right, 0px), var(--m-native-right, 0px));
   /* chrome */
-  --m-pad: 14px;
+  --m-pad: 12px;
   --m-nav-h: 62px;
   --m-dock-h: 64px;
   --m-lane-h: 64px;

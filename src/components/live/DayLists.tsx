@@ -11,7 +11,11 @@ import { CardRow } from './CardRow';
 import { FollowActions } from './FollowActions';
 import { GameCard } from './GameCard';
 
-/** Recommended today (ez-021): one row of cards for each part of the day. */
+/**
+ * Recommended today (ez-021): one row of cards for each part of the day. With one part, its name is for
+ * a screen reader and its button is in the section's header (`dayActions`), as the page has room for
+ * one header there (ez-067).
+ */
 export function DayLists({
   lists,
   favorites,
@@ -49,17 +53,18 @@ export function DayLists({
   conf?: ListScope['conf'];
   onFollow?: (scope: ListScope) => void;
 }) {
+  const alone = lists.length === 1;
   return (
     <div className="glist">
       {lists.map((list) => {
         const looks = rowLooks(list.games.map((g) => g.id));
         return (
           <section key={list.id} className="home-league" aria-labelledby={`day-${list.id}`}>
-            <div className="day-h">
+            <div className={alone ? 'day-h sr-only' : 'day-h'}>
               <h3 id={`day-${list.id}`} className="lg-h">
                 <b className="lg-slab">{list.title}</b> <span>{dayListCount(list)}</span>
               </h3>
-              {follow && onFollow && (
+              {!alone && follow && onFollow && (
                 <FollowActions
                   scope={{ list: list.id, sport, conf }}
                   title={list.title}

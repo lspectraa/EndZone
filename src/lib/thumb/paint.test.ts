@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { game, ufcCard } from '../../test/fixtures';
 import type { Sport } from '../../types';
 import { MOTIFS } from './assets';
+import { lookAt } from './looks';
 import { isTagged, paintGame, paintThumb, thumbSportOf } from './paint';
 import { BOARD_ART, DESK_ART, PHONE_ART, PHONE_BOARD } from './sizes';
 
@@ -49,11 +50,22 @@ describe('a game’s art', () => {
       expect(paintGame(g, art).champ!.ribbon).toEqual({ half: 16, gap: 1, hair: 2 });
   });
 
-  it('puts the desktop billboard’s seam at 0.41 whatever its look, and leaves a card’s alone', () => {
+  it('puts each billboard’s seam in its own place whatever its look, and leaves a card’s alone', () => {
     for (let look = 0; look < 6; look++) {
-      expect(paintGame(game('g1'), BOARD_ART, { look }).look.seam).toBe(0.41);
-      expect(paintGame(game('g1'), DESK_ART, { look }).look.seam).not.toBe(0.41);
+      expect(paintGame(game('g1'), BOARD_ART, { look }).look.seam).toBe(0.5);
+      expect(paintGame(game('g1'), PHONE_BOARD, { look }).look.seam).toBe(0.64);
+      expect(paintGame(game('g1'), DESK_ART, { look }).look.seam).toBe(lookAt(look).seam);
     }
+  });
+
+  it('leans every game’s seam with the page’s slash, as steep as its look says (ez-067)', () => {
+    const looks = [0, 1, 2, 3, 4, 5];
+    for (const art of [DESK_ART, PHONE_ART, BOARD_ART, PHONE_BOARD]) {
+      const angles = looks.map((look) => paintGame(game('g1'), art, { look }).look.angle);
+      expect(angles).toEqual(looks.map((look) => Math.abs(lookAt(look).angle)));
+    }
+    // Some looks lean the other way without it, as a news picture still does.
+    expect(looks.some((look) => lookAt(look).angle < 0)).toBe(true);
   });
 
   it('is painted again when a team is starred or the round is known, and not otherwise', () => {
@@ -65,8 +77,8 @@ describe('a game’s art', () => {
     const next = paintGame({ ...g, champLabel: 'FINALS - GM 7' }, DESK_ART);
     expect(new Set([plain, starred, title, next].map((p) => p.key)).size).toBe(4);
     expect(starred.fav).toBe('away');
-    // A regular game's key is the one it always had.
-    expect(plain.key).toMatch(/^thumb:v1:football:g1:[^:]+:[^:]+:live:\d:258x145:[0-9a-z]+$/);
+    // A regular game's key says no more than its look and its colours.
+    expect(plain.key).toMatch(/^thumb:v1:football:g1:[^:]+:[^:]+:live:\d:258x145:[0-9a-z]+:slash$/);
   });
 
   it('never has foil or a bloom on a news picture', () => {

@@ -4,6 +4,7 @@ import { isMobileUi } from './mobile/boot';
 import './styles/fonts.css';
 import './theme/tokens.css';
 import './theme/cards.css';
+import './theme/slash.css';
 import './styles/backdrop.css';
 import './styles/app.css';
 import './styles/floodlight.css';
@@ -18,6 +19,7 @@ import './styles/controller.css';
 import './styles/titlebar.css';
 import './styles/hover.css';
 import './styles/cards.css';
+import './styles/slash.css';
 
 blockNativeContextMenu();
 

@@ -381,7 +381,9 @@ describe('SettingsPanel', () => {
     await user.click(tab('Breaks & display'));
     const sw = screen.getByRole('switch', { name: 'Dynamic background' });
     expect(sw).toBeChecked();
-    expect(sw).toHaveAccessibleDescription('Live page · follows the sport and the teams as you scroll');
+    expect(sw).toHaveAccessibleDescription(
+      'Floodlight beams on Live · the sport and the teams behind a game page',
+    );
     await user.click(sw);
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ dynamicBackground: false });
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ dynamicBackground: false }));

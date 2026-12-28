@@ -6,7 +6,7 @@ import type { FavoriteTeam } from '../../lib/favorites';
 import { sidesNow, winnerSide } from '../../lib/fightCard';
 import { kickoffLabel, matchup } from '../../lib/format';
 import { cardClock } from '../../lib/pageClock';
-import { isTagged, paintGame } from '../../lib/thumb/paint';
+import { paintGame } from '../../lib/thumb/paint';
 import { PHONE_ART } from '../../lib/thumb/sizes';
 import type { StartOption } from '../../lib/useAddAtStart';
 import type { GameView, UiSnapshot } from '../../types';
@@ -181,7 +181,7 @@ export const PhoneGameCard = memo(function PhoneGameCard({
           </>
         )}
       </OpenGame>
-      {isTagged(paint) ? <MarqueeMeta phone game={g} paint={paint} /> : null}
+      <MarqueeMeta phone game={g} paint={paint} />
       <div className="m-tv-f">
         <WatchButton g={g} c={c} />
         <MoreButton g={g} c={c} />

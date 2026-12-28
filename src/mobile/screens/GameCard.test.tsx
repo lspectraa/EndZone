@@ -121,9 +121,9 @@ describe('a game card on the phone (ez-033)', () => {
       under: seen(li, '.mq-meta'),
     });
 
-    it('leaves a regular card its league, status and period, and the clock on its own', () => {
+    it('leaves a regular card its league and status, and the clock under them', () => {
       const li = card({}, ctx());
-      expect(face(li)).toEqual({ top: ['NCAAF', 'Live', 'Q3'], time: '11:02', under: [] });
+      expect(face(li)).toEqual({ top: ['NCAAF', 'Live'], time: 'Q3 11:02', under: [] });
       expect(li).not.toHaveClass('is-fav');
     });
 
@@ -134,7 +134,7 @@ describe('a game card on the phone (ez-033)', () => {
 
     it('says FAV and 2 FAVS, with the whole words for a screen reader', () => {
       const li = card({}, ctx([], { favorites: [star('cwt')] }));
-      expect(face(li)).toMatchObject({ top: ['Live', 'Fav'], under: ['NCAAF'] });
+      expect(face(li)).toMatchObject({ top: ['NCAAF', 'Live', 'Fav'], under: [] });
       expect(li).toHaveClass('is-fav');
       expect(li.querySelector('.gt-fav .sr-only')).toHaveTextContent('Your team');
       expect(li.querySelector('.gt-fav > span:first-of-type')).toHaveAttribute('aria-hidden', 'true');
@@ -206,17 +206,17 @@ describe('a game card on the phone (ez-033)', () => {
 describe('the artwork on a phone card (ez-033)', () => {
   const top = (li: HTMLElement) => [...li.querySelectorAll('.mq-top > *')].map((el) => el.textContent);
 
-  it('has the league, LIVE and the quarter on top, and the clock between the scores', () => {
+  it('has the league and LIVE on top, and the quarter and clock between the scores', () => {
     const li = card({ sport: 'college_football' }, ctx());
-    expect(top(li)).toEqual(['NCAAF', 'Live', 'Q3']);
-    expect(li.querySelector('.mq-time')).toHaveTextContent('11:02');
+    expect(top(li)).toEqual(['NCAAF', 'Live']);
+    expect(li.querySelector('.mq-time')).toHaveTextContent('Q3 11:02');
     expect([...li.querySelectorAll('.mq-sc')].map((el) => el.textContent)).toEqual(['17', '20']);
   });
 
   it('keeps the NFL quarter and clock on the card too', () => {
     const li = card({ sport: 'pro_football', clockLabel: 'Q2 1:17' }, ctx());
-    expect(top(li)).toEqual(['NFL', 'Live', 'Q2']);
-    expect(li.querySelector('.mq-time')).toHaveTextContent('1:17');
+    expect(top(li)).toEqual(['NFL', 'Live']);
+    expect(li.querySelector('.mq-time')).toHaveTextContent('Q2 1:17');
   });
 
   it('says a final once, overtime included', () => {

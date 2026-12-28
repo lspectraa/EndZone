@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge/types';
 import type { Clip, EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
-import { pageScene, sceneAttrs, sceneOf } from '../lib/backdrop';
 import { beforeStart } from '../lib/beforeStart';
 import { channelKey } from '../lib/channels';
 import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
-import { dayLists } from '../lib/dayLists';
+import { dayListCount, dayLists } from '../lib/dayLists';
 import {
   DAY_LIST_CAP,
   LIVE_SECTION_ORDER,
@@ -35,7 +34,7 @@ import {
   saveLiveView,
   savePinned,
 } from '../lib/livePrefs';
-import { phaseOf, stadiumPlace } from '../lib/matchup';
+import { phaseOf } from '../lib/matchup';
 import { inRankOrder, topGame } from '../lib/recommend';
 import { matchup } from '../lib/format';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
@@ -46,21 +45,23 @@ import { steady } from '../lib/steady';
 import { useGameDetail } from '../lib/useGameDetail';
 import { useLater } from '../lib/useLater';
 import { shallowEqual, useSameList, useStable } from '../lib/useStable';
-import { Backdrop } from './Backdrop';
 import { ClipCards } from './clips/ClipCards';
+import { Floodlights } from './Floodlights';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
 import { ItemMenuHost } from './ItemMenu';
-import { StatsPanel } from './live/StatsPanel';
 import { TeamLogo } from './TeamLogo';
 import { ChannelGrid, channelRows } from './live/ChannelGrid';
 import { DayLists } from './live/DayLists';
 import { FilterBar } from './live/FilterBar';
+import { FollowActions } from './live/FollowActions';
 import { GameSheet, type PageBar } from './live/GameSheet';
 import { GamesList, type GamesView } from './live/GamesList';
+import { HeroNumbers } from './live/HeroNumbers';
 import { LiveHead } from './live/LiveHead';
 import { LiveSearch } from './live/LiveSearch';
 import { OnMultiview } from './live/OnMultiview';
+import { enterAt } from '../lib/enterAt';
 import { Section } from './live/Section';
 import { YourTeams } from './live/YourTeams';
 import { matchName, type OpenTile } from './live/bits';
@@ -68,6 +69,10 @@ import { PAD_TRIGGER, padSkip } from '../lib/input/focusNav';
 
 export type { OpenTile };
 
+/** The hero's numbers, among the saved collapse choices. */
+const NUMBERS = 'numbers';
+/** Cards in a row of the board, at the window it is drawn for (ez-067). */
+const TODAY_ROW = 4;
 const NO_TILES: readonly OpenTile[] = [];
 const NO_TEAMS: readonly FavoriteTeam[] = [];
 const Channels = steady(ChannelGrid);
@@ -101,14 +106,12 @@ export function Home({
   favorites = NO_TEAMS,
   pendingId = null,
   channels = [],
-  animateTitle = false,
   onPlay,
   onWatch,
   onWatchChannel,
   channelInGrid,
   onToggleChannel,
   onToggleTeam,
-  onTitlePlayed,
   onSheetChange,
   pageBar,
   scores = [],
@@ -140,8 +143,6 @@ export function Home({
   pendingId?: string | null;
   /** Linear networks from a saved add-on. */
   channels?: LinearChannel[];
-  /** Roll the LIVE title in (first Home render of the session only). */
-  animateTitle?: boolean;
   onPlay: (games: GameView[]) => void;
   onWatch: () => void;
   onWatchChannel?: (channel: LinearChannel) => void;
@@ -150,8 +151,6 @@ export function Home({
   /** Add a channel to the multiview without leaving Live, or take it off. */
   onToggleChannel?: (channel: LinearChannel) => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
-  /** Told once Home has mounted, so the title entrance never replays. */
-  onTitlePlayed?: () => void;
   /** True while the game sheet is open, so the shell can ignore shortcut keys. */
   onSheetChange?: (open: boolean) => void;
   /** The app's top bar, for the game page, which covers the one above Live. */
@@ -184,14 +183,9 @@ export function Home({
   /** Watch a Recommended today list in the multiview (ez-027). */
   follow?: ListFollow | null;
   onFollow?: (scope: ListScope) => void;
-  /** Settings › Dynamic background (ez-026). Off leaves the app's still one. */
+  /** Settings › Dynamic background: the floodlight beams (ez-067). Off leaves the app's plain one. */
   dynamicBackground?: boolean;
 }) {
-  useEffect(() => {
-    onTitlePlayed?.();
-    // Mount only: the entrance belongs to the first render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const [view, setView] = useState(loadLiveView);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const [pinned, setPinned] = useState(loadPinned);
@@ -255,8 +249,17 @@ export function Home({
   // With nothing on, the best game coming up leads with its matchup (ez-023).
   const hero =
     pickHero(inRankOrder(liveGames), playing, top ? [top] : []) ?? upcomingHero(inRankOrder(pool), playing);
-  // The sheet is a game page with a summary of its own; the hero stops asking while it is open.
-  const detail = useGameDetail(bridge, heroAsks(hero?.game) ?? null, detailRev, sheet != null);
+  // The strip has the score; the numbers are a press away. Before the start the matchup leads (ez-023),
+  // so it is open then. A saved choice wins.
+  const numbersOpen = hero != null && !(collapsed[NUMBERS] ?? hero.game.status !== 'scheduled');
+  const toggleNumbers = () => {
+    setCollapsed((cur) => ({ ...cur, [NUMBERS]: numbersOpen }));
+    saveCollapsed(NUMBERS, numbersOpen);
+  };
+  // Only the numbers read the summary, so a closed tray asks for none. The sheet is a game page with a
+  // summary of its own; the hero stops asking while it is open.
+  const asks = numbersOpen ? heroAsks(hero.game) : undefined;
+  const detail = useGameDetail(bridge, asks ?? null, detailRev, sheet != null);
   const todayLists = dayLists(listed, now, DAY_LIST_CAP.desktop);
   const summary = liveSummary(base);
   const soon = base.filter((g) => g.status === 'scheduled').length;
@@ -307,6 +310,16 @@ export function Home({
   const sheetOpen = sheet != null && playing.some((t) => t.gameId === sheet.id);
 
   const sportBoard = slate(games, { ...active, conf: 'all', status: 'all' }, favorites, now);
+  const order = later ? LIVE_SECTION_ORDER : LIVE_SECTION_ORDER.slice(0, LIVE_SECTIONS_FIRST);
+  /** After the hero, each section comes in a little after the one before. */
+  const turn = (id: LiveSectionId) => order.indexOf(id) + 1;
+  // One part of the day: its button is in the section's header (`DayLists`).
+  const oneList = todayLists.length === 1 ? todayLists[0] : undefined;
+  // Its count is said here too, once there are more cards than the row has room for.
+  const todayNote =
+    oneList && oneList.games.length > TODAY_ROW
+      ? `${RECOMMENDED_TODAY.note} ${dayListCount(oneList)}`
+      : RECOMMENDED_TODAY.note;
   const sections: Record<LiveSectionId, ReactNode> = {
     multiview:
       playing.length === 0 ? null : (
@@ -318,6 +331,7 @@ export function Home({
           tone="primary"
           collapsed={isCollapsed('multiview')}
           onToggle={() => toggleSection('multiview')}
+          index={turn('multiview')}
         >
           <OnMultiview games={games} playing={playing} onWatch={onWatch} />
         </Section>
@@ -336,6 +350,7 @@ export function Home({
         }
         collapsed={isCollapsed('channels')}
         onToggle={() => toggleSection('channels')}
+        index={turn('channels')}
       >
         {channels.length === 0 ? (
           <p className="card-note">Save an add-on in Settings › Sources. Its channels are listed here.</p>
@@ -364,14 +379,24 @@ export function Home({
     ),
     headlines:
       hero && newsOnLive ? (
-        <section key="headlines" className="live-sec" aria-labelledby="home-hl-t">
+        <section
+          key="headlines"
+          className="live-sec"
+          aria-labelledby="home-hl-t"
+          style={enterAt(turn('headlines'))}
+        >
           <div className="live-sec-h">
             <div className="live-sec-t">
               <h2 id="home-hl-t">Headlines</h2>
             </div>
-            <button type="button" className="hl-all" onClick={() => onAllNews?.()}>
-              All news <span aria-hidden="true">›</span>
-            </button>
+            <div className="live-sec-a">
+              <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
+                Catch me up
+              </button>
+              <button type="button" className="fbtn sm" onClick={() => onAllNews?.()}>
+                All news <span aria-hidden="true">›</span>
+              </button>
+            </div>
           </div>
           <Headlines
             cards={news}
@@ -382,9 +407,6 @@ export function Home({
             onOpen={(id) => onOpenNews?.(id)}
             onAll={() => onAllNews?.()}
           />
-          <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
-            Catch me up
-          </button>
         </section>
       ) : null,
     teams:
@@ -398,6 +420,7 @@ export function Home({
           note="starred"
           collapsed={isCollapsed('teams')}
           onToggle={() => toggleSection('teams')}
+          index={turn('teams')}
         >
           <YourTeams
             favorites={favorites}
@@ -422,9 +445,21 @@ export function Home({
           id="sec-today"
           headingId="home-today-t"
           title={RECOMMENDED_TODAY.title}
-          note={RECOMMENDED_TODAY.note}
+          note={todayNote}
+          actions={
+            oneList && follow && onFollow ? (
+              <FollowActions
+                scope={{ list: oneList.id, sport: active.sport, conf: active.conf }}
+                title={oneList.title}
+                follow={follow}
+                onWatch={onFollow}
+                onGoWatch={onWatch}
+              />
+            ) : null
+          }
           collapsed={isCollapsed('today')}
           onToggle={() => toggleSection('today')}
+          index={turn('today')}
         >
           <DayLists
             lists={todayLists}
@@ -456,6 +491,7 @@ export function Home({
           note={clipStrip === 'list' ? CLIP_TEXT.note : undefined}
           collapsed={isCollapsed('clips')}
           onToggle={() => toggleSection('clips')}
+          index={turn('clips')}
         >
           <Clips
             strip={clipStrip}
@@ -478,6 +514,7 @@ export function Home({
         title="All games"
         collapsed={isCollapsed('games')}
         onToggle={() => toggleSection('games')}
+        index={turn('games')}
       >
         <GamesList
           games={listed}
@@ -523,9 +560,7 @@ export function Home({
         onMultiview={playing.length}
         extra={extra}
         mode={mode}
-        animate={animateTitle}
       />
-      <LiveSearch query={query} onQuery={setQuery} />
       <FilterBar
         barRef={barRef}
         stuck={barStuck}
@@ -536,6 +571,8 @@ export function Home({
         today={todayLists.length > 0}
         clips={clipStrip !== 'hidden'}
         teams={sections.teams != null}
+        whole={later}
+        search={<LiveSearch query={query} onQuery={setQuery} />}
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />
@@ -548,32 +585,32 @@ export function Home({
         </p>
       ) : null}
       {hero ? (
-        <div className="st-top" {...sceneAttrs(sceneOf(hero.game))}>
-          <div className="feat-wrap rise d1">
-            <div className="hero-card" data-card-tone="primary">
-              <Hero
-                pick={hero}
-                pending={pendingId === hero.game.id}
-                selected={selected.has(hero.game.id)}
-                onPlay={play1}
-                onWatch={onWatch}
-                onToggleSelect={toggle}
-                favorites={favorites}
-                onToggleTeam={onToggleTeam}
-                onOpen={setSheet}
-                venue={stadiumPlace(detail)}
-                records={detail?.matchup?.records}
-                atStart={startAdds?.option(hero.game, hero.tile != null) ?? null}
-                now={now}
-              />
-              <StatsPanel
-                game={hero.game}
-                detail={detail}
-                headlines={news}
-                onOpen={() => setSheet(hero.game)}
-              />
-            </div>
+        <div className="st-top" data-card-tone="primary" style={enterAt(0)}>
+          <div className="hero-card">
+            <Hero
+              pick={hero}
+              pending={pendingId === hero.game.id}
+              selected={selected.has(hero.game.id)}
+              onPlay={play1}
+              onWatch={onWatch}
+              onToggleSelect={toggle}
+              favorites={favorites}
+              onToggleTeam={onToggleTeam}
+              onOpen={setSheet}
+              records={detail?.matchup?.records}
+              atStart={startAdds?.option(hero.game, hero.tile != null) ?? null}
+              now={now}
+              numbers={{ open: numbersOpen, toggle: toggleNumbers }}
+            />
           </div>
+          {numbersOpen ? (
+            <HeroNumbers
+              game={hero.game}
+              detail={detail}
+              headlines={news}
+              onOpen={() => setSheet(hero.game)}
+            />
+          ) : null}
         </div>
       ) : (
         newsOnLive && (
@@ -588,9 +625,7 @@ export function Home({
           />
         )
       )}
-      {(later ? LIVE_SECTION_ORDER : LIVE_SECTION_ORDER.slice(0, LIVE_SECTIONS_FIRST)).map(
-        (id) => sections[id],
-      )}
+      {order.map((id) => sections[id])}
       {chosen.length > 0 && (
         // A controller presses it with the triggers, never with the D-pad (`padSkip`).
         <div className="tray home-pick" role="region" aria-label="Selected games" {...padSkip}>
@@ -676,14 +711,7 @@ export function Home({
   );
   return (
     <>
-      {dynamicBackground && (
-        <Backdrop
-          page={mainRef}
-          top={pageScene(hero?.game, sportBoard, sport !== 'all', playing)}
-          locked={sport !== 'all'}
-          whole={later}
-        />
-      )}
+      {dynamicBackground && <Floodlights />}
       <ItemMenuHost>{page}</ItemMenuHost>
     </>
   );

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { publishNewsArt } from '../../lib/newsArtStore';
 import { game } from '../../test/fixtures';
@@ -28,7 +28,7 @@ const thumbs = () => [...document.querySelectorAll<HTMLElement>('.nthumb')];
 const LOGO = `ezlogo://localhost/${'ab12'.repeat(8)}`;
 
 describe('HeadlineRows', () => {
-  it('draws the generated B2 thumbnail on every row, never the feed picture', () => {
+  it('draws the generated B2 thumbnail on the side panel’s rows, never the feed picture', () => {
     render(
       <HeadlineRows
         cards={[
@@ -41,7 +41,7 @@ describe('HeadlineRows', () => {
           }),
         ]}
         count={2}
-        variant="lane"
+        variant="rail"
         now={0}
         onOpen={vi.fn()}
         onAll={vi.fn()}
@@ -49,7 +49,7 @@ describe('HeadlineRows', () => {
     );
     expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
     const [first, second] = thumbs();
-    expect(first?.dataset.w).toBe('128');
+    expect(first?.dataset.w).toBe('104');
     expect(first?.querySelector('.nsport')).toHaveTextContent('NCAAF');
     expect(first?.querySelector('.nword')).toHaveTextContent('NEWS');
     expect(second?.querySelector('.nsport')).toHaveTextContent('NHL');
@@ -88,7 +88,7 @@ describe('HeadlineRows', () => {
           card({ id: 'unsure', teams: ['iws'], teamsConfident: [] }),
         ]}
         count={2}
-        variant="lane"
+        variant="rail"
         now={0}
         onOpen={vi.fn()}
         onAll={vi.fn()}
@@ -122,7 +122,7 @@ describe('HeadlineRows', () => {
       <HeadlineRows
         cards={[card({ teams: ['iws'], teamsConfident: ['iws'] })]}
         count={1}
-        variant="lane"
+        variant="rail"
         now={0}
         onOpen={vi.fn()}
         onAll={vi.fn()}
@@ -137,30 +137,55 @@ describe('HeadlineRows', () => {
     expect(document.querySelector('.nthumb [data-mark="monogram"]')).toHaveTextContent('IWS');
   });
 
-  it('sizes the thumbnail by surface and keeps grid neighbours on different looks', () => {
+  it('keeps the side panel’s neighbours on different looks', () => {
     const cards = Array.from({ length: 6 }, (_, i) => card({ id: `s${i}`, headline: `Story ${i}` }));
-    const { unmount } = render(
-      <HeadlineRows
-        cards={cards}
-        count={6}
-        variant="lane"
-        layout="grid"
-        now={0}
-        onOpen={vi.fn()}
-        onAll={vi.fn()}
-      />,
-    );
-    const looks = thumbs().map((t) => Number(t.dataset.look));
-    expect(thumbs().every((t) => t.dataset.w === '150')).toBe(true);
-    for (let i = 0; i < looks.length; i++) {
-      if (i % 3 > 0) expect(looks[i]).not.toBe(looks[i - 1]);
-      if (i >= 3) expect(looks[i]).not.toBe(looks[i - 3]);
-    }
-    unmount();
     render(<HeadlineRows cards={cards} count={3} variant="rail" now={0} onOpen={vi.fn()} onAll={vi.fn()} />);
     expect(thumbs().map((t) => t.dataset.w)).toEqual(['104', '104', '104']);
     const rail = thumbs().map((t) => Number(t.dataset.look));
     expect(rail[1]).not.toBe(rail[0]);
     expect(rail[2]).not.toBe(rail[1]);
   });
+
+  it.each(['lane', 'phone'] as const)(
+    'Live’s cards (%s) have a round mark and no picture (ez-067)',
+    (variant) => {
+      const home = {
+        id: 'iws',
+        abbr: 'IWS',
+        name: 'Ironwood State',
+        color: '#c9473f',
+        rank: null,
+        logo: LOGO,
+      };
+      act(() => publishNewsArt({ games: [game('g1', { sport: 'college_football', home })] }));
+      const onOpen = vi.fn();
+      render(
+        <HeadlineRows
+          cards={[
+            card({ id: 'sure', teams: ['iws'], teamsConfident: ['iws'] }),
+            card({ id: 'unsure', teams: ['iws'], teamsConfident: [], image: 'ezimg://localhost/abc' }),
+            card({ id: 'nhl', sport: 'hockey', headline: 'Rangers top Devils 4-2' }),
+          ]}
+          count={3}
+          variant={variant}
+          now={0}
+          onOpen={onOpen}
+          onAll={vi.fn()}
+        />,
+      );
+      expect(thumbs()).toHaveLength(0);
+      expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
+      const [sure, unsure, nhl] = [...document.querySelectorAll('.hl-mark')];
+      // The team's logo only for a story that is surely about it, else its league.
+      expect(sure!.querySelector('img')).toHaveAttribute('src', LOGO);
+      expect(unsure).toHaveTextContent('NCAAF');
+      expect(nhl).toHaveTextContent('NHL');
+      fireEvent.error(sure!.querySelector('img')!);
+      expect(sure).toHaveTextContent('IWS');
+      expect(document.querySelectorAll('.hl-meta')[2]).toHaveTextContent('NHL · RECAP');
+      const [first] = screen.getAllByRole('button', { name: /^ESPN, .*Opens summary$/ });
+      fireEvent.click(first!);
+      expect(onOpen).toHaveBeenCalledWith('sure');
+    },
+  );
 });

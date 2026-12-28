@@ -7,6 +7,9 @@ import { describe, expect, it } from 'vitest';
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string) => readFileSync(join(here, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const phone = read('mobile.css');
+/** Live's look (ez-067). It loads after mobile.css. */
+const slash = read('slashPhone.css');
+const LOOK = "html:root[data-theme][data-cards='hybrid-cb']";
 const theme = read('../theme/mobile.css');
 const news = read('news.css');
 const floodlight = read('floodlight.css');
@@ -296,7 +299,7 @@ describe('phone stylesheet: Live (ez-025)', () => {
     expect(rule(phone, `${RAIL} :is(.m-stage, .m-page)`)['padding-left']).toBe('0');
     // The rail covered the start of a message.
     expect(rule(phone, `${RAIL} .m-lane`).left).toBe('calc(var(--m-left) + var(--m-rail-w))');
-    expect(rule(phone, `${RAIL} .m-lead:has(> .m-today)`)).toMatchObject({
+    expect(rule(slash, `${LOOK} ${RAIL} .m-lead:has(> .m-herosec)`)).toMatchObject({
       display: 'grid',
       'grid-template-columns': '330px minmax(0, 1fr)',
     });
@@ -390,15 +393,15 @@ describe('phone stylesheet: the redesign (ez-033)', () => {
 
   it('sideways the featured game’s buttons always come into view beside the cards', () => {
     const RAIL = ".m-app[data-rail='1']";
-    const hero = rule(phone, `${RAIL} .m-lead:has(> .m-today) > .m-hero`);
+    const hero = rule(slash, `${LOOK} ${RAIL} .m-lead:has(> .m-herosec) > .m-herosec`);
     // Held by its lower edge. By its upper one, the buttons of a tall card stayed under the screen.
     expect(hero).toMatchObject({ position: 'sticky', 'align-self': 'end' });
     expect(hero.top).toBeUndefined();
-    expect(hero.bottom).toBe('calc(max(0px, var(--hero-room) - 300px) - 4px)');
+    expect(hero.bottom).toBe('calc(max(0px, var(--hero-room) - 300px) + var(--hero-dock) - 4px)');
     // The room it fills is what the bar at the top leaves.
     const px = (value = '') => value.split(' ').map((n) => parseFloat(n) || 0);
     const chrome = parseFloat(rule(phone, `${RAIL} .m-chrome`).height ?? '');
-    const gap = px(rule(phone, `${RAIL} .m-lead:has(> .m-today)`).padding)[0] ?? 0;
+    const gap = px(rule(slash, `${LOOK} ${RAIL} .m-lead:has(> .m-herosec)`).padding)[0] ?? 0;
     const room = rule(phone, `${RAIL} .m-home`)['--hero-room'];
     expect(room).toContain('var(--m-top)');
     expect(room).toContain(`- ${chrome + 2 * gap}px)`);

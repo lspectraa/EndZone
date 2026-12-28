@@ -42,6 +42,9 @@ export function LiveSearch({
   return (
     <label className={className ?? 'live-search'}>
       <span className="sr-only">{LIVE_SEARCH.label}</span>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M7 2.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6zM10.6 10.6l3.2 3.2" />
+      </svg>
       <input
         ref={ref}
         type="search"

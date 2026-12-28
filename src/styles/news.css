@@ -747,7 +747,7 @@
   gap: 4px;
 }
 
-/* Home with no hero (H2): three columns of compact cards; HEADLINE_GRID_COLS in HeadlineRows. */
+/* Home with no hero (H2): three columns of compact cards. */
 .hl-grid .hl-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

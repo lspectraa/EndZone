@@ -2,12 +2,15 @@
 export type LiveSectionId =
   'multiview' | 'channels' | 'headlines' | 'teams' | 'today' | 'clips' | 'missed' | 'games';
 
-/** Order under the hero. Channels sit last. Swap entries to flip. */
+/**
+ * Order under the hero. The first three are the locked board's (ez-067). What is on the multiview comes
+ * after them, since the side panel's On the grid already says it. Channels sit last. Swap entries to flip.
+ */
 export const LIVE_SECTION_ORDER: readonly LiveSectionId[] = [
-  'multiview',
-  'headlines',
   'teams',
   'today',
+  'headlines',
+  'multiview',
   'clips',
   'missed',
   'games',

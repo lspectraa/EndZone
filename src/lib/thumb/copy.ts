@@ -94,13 +94,6 @@ export function leagueTag(game: GameView, short = false): string {
   return (short ? LEAGUE_SHORT_NAMES : LEAGUE_FALLBACK_NAMES)[tab];
 }
 
-/** "Q3 4:21" as its two halves. A label with no running clock ("Bot 8th", "PENS", "67'") stays whole. */
-export function clockParts(label: string): { period: string; time: string | null } {
-  const text = label.trim();
-  const m = /^(\S.*?)\s+(\d{1,2}:\d{2}(?:\.\d)?)$/.exec(text);
-  return m ? { period: m[1] ?? '', time: m[2] ?? null } : { period: text, time: null };
-}
-
 export interface CardLine {
   /** Reason chip, tally-coloured. Empty when the rest of the line stands alone. */
   reason: string;

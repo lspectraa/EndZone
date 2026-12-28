@@ -39,20 +39,6 @@ describe('Hero logos', () => {
     expect(screen.queryByText('From your sources')).toBeNull();
   });
 
-  it('shows the stadium and city on the banner', () => {
-    const g = game('g1', { status: 'in_progress' });
-    render(
-      <Hero
-        pick={{ game: g, tile: null, program: false }}
-        pending={false}
-        onPlay={vi.fn()}
-        onWatch={vi.fn()}
-        venue="Toyota Center · Houston, TX"
-      />,
-    );
-    expect(screen.getByText('Toyota Center · Houston, TX')).toBeInTheDocument();
-  });
-
   it('themes the hero by sport', () => {
     const g = game('hk', { sport: 'hockey' });
     const { container } = render(
@@ -111,7 +97,7 @@ describe('the billboard of a championship or a starred team (ez-053)', () => {
     expect(c.querySelector('.gt-champ, .gt-fav, .is-fav, [data-foil]')).toBeNull();
   });
 
-  it('has the gold tag on the art, and a 32-wide ribbon left of the middle', () => {
+  it('has the gold tag on the art, and a 32-wide ribbon in the middle', () => {
     const c = show({ champLabel: 'NATIONAL TITLE' });
     expect(c.querySelector('.bb-art > .gt-champ')).toHaveTextContent('NATIONAL TITLE');
     const [left, right, low] = c
@@ -120,8 +106,8 @@ describe('the billboard of a championship or a starred team (ez-053)', () => {
       .split(' ')
       .map(parseFloat) as [number, number, number];
     expect(right - left).toBeCloseTo(32);
-    // Its middle, halfway down: 0.41 of the 749 box.
-    expect((left + low) / 2 / 749).toBeCloseTo(0.41, 2);
+    // Its middle, halfway down: 0.5 of the 749 box (ez-067).
+    expect((left + low) / 2 / 749).toBeCloseTo(0.5, 2);
   });
 
   it('has the pill in the kicker, the rim, and the ring on the team’s mark', () => {

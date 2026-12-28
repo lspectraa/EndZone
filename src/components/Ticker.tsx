@@ -55,8 +55,10 @@ const Item = memo(function Item({ g, on }: { g: GameView; on: boolean }) {
   const off = g.breakState !== 'live' || g.status !== 'in_progress';
   const diamond = g.baseball != null && g.status === 'in_progress';
   const { away, home } = sidesNow(g);
-  const side = (team: GameView['away'], score: number) => (
-    <span className="tk-t">
+  // The side that is ahead comes first (ez-067). A card has no score, so its two names stay as they are.
+  const homeFirst = !g.fightCard && !g.scorePending && g.homeScore > g.awayScore;
+  const side = (team: GameView['away'], score: number, ahead: boolean) => (
+    <span className={ahead ? 'tk-t is-ahead' : 'tk-t'} key={team.id || team.abbr}>
       {safeLogoSrc(team.logo) ? <img src={safeLogoSrc(team.logo) ?? undefined} alt="" /> : null}
       {team.rank ? <sup>{team.rank}</sup> : null}
       {team.abbr} {g.fightCard ? null : <b>{g.scorePending ? '–' : score}</b>}
@@ -65,8 +67,9 @@ const Item = memo(function Item({ g, on }: { g: GameView; on: boolean }) {
   return (
     <div className={`tk${on ? ' on' : ''}${off ? ' off' : ''}`}>
       <div className="tk-s">
-        {side(away, g.awayScore)}
-        {side(home, g.homeScore)}
+        {homeFirst
+          ? [side(home, g.homeScore, true), side(away, g.awayScore, false)]
+          : [side(away, g.awayScore, g.awayScore > g.homeScore), side(home, g.homeScore, false)]}
       </div>
       <div className="tk-m">
         {/* A finished card says who won: it has no score that would. */}

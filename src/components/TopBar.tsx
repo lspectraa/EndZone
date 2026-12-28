@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { KEY } from '../lib/keyShortcuts';
+import { useGlide } from '../lib/useGlide';
 import type { TitlebarPlatform } from '../lib/titlebar';
 import type { EngineMode } from '../types';
-import { GearIcon, PlugIcon } from './icons';
+import { Glider } from './Glider';
+import { GearIcon } from './icons';
 import { WindowControls } from './WindowControls';
 
 /** The multiview score banner's plate. The mark is the visible word; the others name the toggle. */
@@ -46,6 +48,7 @@ export function TopBar(p: Props) {
   // buttons). Double-click maximize is that same script; this bar does not
   // add a second toggle.
   const drag = titlebar === 'windows' || titlebar === 'macos';
+  const tabs = useGlide<HTMLElement>(p.screen === 'feeds' ? 'news' : p.screen);
   return (
     <header
       className="top"
@@ -89,7 +92,8 @@ export function TopBar(p: Props) {
           Demo
         </span>
       )}
-      <nav className="nav" aria-label="Screens">
+      <nav className="nav" aria-label="Screens" ref={tabs}>
+        <Glider />
         <button type="button" aria-current={p.screen === 'home' ? 'page' : undefined} onClick={p.onHome}>
           Live
         </button>
@@ -112,7 +116,6 @@ export function TopBar(p: Props) {
               Panel
             </button>
             <button className="btn ib" aria-haspopup="dialog" onClick={p.onSources}>
-              <PlugIcon />
               Sources{' '}
               <span className="count" aria-label={`${p.sourceCount} sources`}>
                 {p.sourceCount}

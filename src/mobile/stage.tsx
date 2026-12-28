@@ -5,8 +5,10 @@ import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { SectionHead } from './chrome';
 import { Icon, Marks } from './parts';
 import { NAV, type Tab } from './lib/nav';
+import { Glider } from '../components/Glider';
 import { breakKind } from '../lib/multiview';
 import { steady } from '../lib/steady';
+import { useGlide } from '../lib/useGlide';
 import { choiceText, nextChoice, type LayoutChoice, type Orientation } from './lib/tileSlots';
 import { gameFor, reasonFor, scoreLine, statusLine } from './lib/view';
 
@@ -293,13 +295,16 @@ export function NavBar({
   playing: number;
   hidden: boolean;
 }) {
+  const ref = useGlide<HTMLElement>(tab);
   return (
     <nav
+      ref={ref}
       className="m-nav"
       aria-label="Main"
       data-hidden={hidden ? '1' : undefined}
       inert={hidden ? true : undefined}
     >
+      <Glider />
       {NAV.map((n) => (
         <button
           key={n.id}

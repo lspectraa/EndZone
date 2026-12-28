@@ -11,12 +11,12 @@ import {
 } from './liveConfig';
 
 describe('live page flags', () => {
-  it('defaults match the v8 mockup', () => {
+  it('defaults match the locked ez-067 board', () => {
     expect(LIVE_SECTION_ORDER).toEqual([
-      'multiview',
-      'headlines',
       'teams',
       'today',
+      'headlines',
+      'multiview',
       'clips',
       'missed',
       'games',

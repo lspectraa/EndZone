@@ -3,7 +3,6 @@ import { ChannelCard } from '../../components/live/ChannelCard';
 import { sportIdOf } from '../../components/live/bits';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
 import { ClipArt } from '../../components/clips/ClipArt';
-import { listAttrs } from '../../lib/backdrop';
 import {
   CLIP_FILTERS,
   clipFilterEmpty,
@@ -28,7 +27,7 @@ import { useFitNames } from '../../lib/useFitNames';
 import { useRowScroll } from '../../lib/useRowScroll';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
 import type { Clip, GameView, LinearChannel } from '../../types';
-import { ChipRail, Choices, RailChip, RemoveChip, SectionHead } from '../chrome';
+import { ChipGroup, ChipRail, Choices, RailChip, RemoveChip, SectionHead } from '../chrome';
 import { Icon, Sheet, Switch } from '../parts';
 import { PhoneGameCard, PhoneGameRow, type LiveCtx } from './GameCard';
 
@@ -74,17 +73,18 @@ export function SportRail({
   return (
     <ChipRail label="Filters for this page">
       {tabs.length > 1 && (
-        <span role="group" aria-label="Sport">
+        <ChipGroup label="Sport" on={`${filters.sport} ${tabs.join(' ')}`}>
           {tabs.map((tab) => (
             <RailChip
               key={tab}
+              tone="amber"
               on={filters.sport === tab}
               onClick={() => onChange({ ...filters, sport: tab, conf: 'all' })}
             >
               {SPORT_TAB_SHORT[tab]}
             </RailChip>
           ))}
-        </span>
+        </ChipGroup>
       )}
       <PickedConf filters={filters} onChange={onChange} />
       <FiltersChip onClick={onFilters} />
@@ -110,18 +110,13 @@ export function GamesRail({
       <RailChip name="Back to Live" onClick={onBack}>
         <span aria-hidden="true">‹</span> Live
       </RailChip>
-      <span role="group" aria-label="Status">
+      <ChipGroup label="Status" on={`${filters.status} ${lists.length}`} tone="paper">
         {[...lists, 'final' as const, 'later' as const].map((id) => (
-          <RailChip
-            key={id}
-            tone="amber"
-            on={filters.status === id}
-            onClick={() => onChange({ ...filters, status: id })}
-          >
+          <RailChip key={id} on={filters.status === id} onClick={() => onChange({ ...filters, status: id })}>
             {RAIL_LISTS[id]}
           </RailChip>
         ))}
-      </span>
+      </ChipGroup>
       {filters.sport !== 'all' && (
         <RemoveChip
           label={SPORT_TAB_SHORT[filters.sport]}
@@ -474,7 +469,6 @@ export function PhoneDayLists({
   onAllGames?: () => void;
 }) {
   if (lists.length === 0) return null;
-  const playing = c.snap.tiles.filter((t) => t.source);
   return (
     <section className="m-lsec m-today" id="m-sec-today" aria-labelledby="m-today-h">
       <SectionHead
@@ -485,7 +479,7 @@ export function PhoneDayLists({
         actionButton
       />
       {lists.map((list) => (
-        <section key={list.id} className="m-gsec" aria-label={list.title} {...listAttrs(list.games, playing)}>
+        <section key={list.id} className="m-gsec" aria-label={list.title}>
           <div className="m-gsec-h">
             <h3>
               {list.title} <small>{dayListCount(list)}</small>
@@ -511,15 +505,7 @@ export function PhoneSomeGames({
 }) {
   if (games.length === 0) return null;
   return (
-    <section
-      className="m-lsec m-today"
-      id="m-sec-games"
-      aria-labelledby="m-some-h"
-      {...listAttrs(
-        games,
-        c.snap.tiles.filter((t) => t.source),
-      )}
-    >
+    <section className="m-lsec m-today" id="m-sec-games" aria-labelledby="m-some-h">
       <SectionHead
         id="m-some-h"
         title="All games"
@@ -690,7 +676,6 @@ export function PhoneAllGames({
     now: c.snap.now,
     offSeason,
   });
-  const playing = c.snap.tiles.filter((t) => t.source);
   const cards = view.density === 'cards';
   const cap = cards ? GAME_LIST_CAP.phoneCards : GAME_LIST_CAP.phoneRows;
   return (
@@ -728,7 +713,7 @@ export function PhoneAllGames({
           : { shown: grp.games, rest: 0 };
         const more = rest > 0 ? `Show ${rest} more` : open && grp.games.length > cap ? 'Show fewer' : null;
         return (
-          <section key={grp.key} className="m-gsec" aria-label={grp.title} {...listAttrs(grp.games, playing)}>
+          <section key={grp.key} className="m-gsec" aria-label={grp.title}>
             <div className="m-gsec-h">
               <h2>{grp.title}</h2>
               <span className="m-gsec-a">

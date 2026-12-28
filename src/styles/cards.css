@@ -20,7 +20,6 @@ html:root[data-theme][data-cards='hybrid-cb']
   :where(
     .m-shead h2,
     .m-gsec-h :is(h2, h3),
-    .m-kick:not(.in),
     .m-feedhead h2,
     .m-feedwhere h2,
     .hl-phone .hl-k,
@@ -296,13 +295,6 @@ html:root[data-theme][data-cards='hybrid-cb'] :where(.mk.is-dashed.is-fav) {
   border-color: var(--ez-fav);
   box-shadow: var(--ez-fav-mark);
 }
-/* The phone's hero sets its marks beside the score, with no disc to ring. */
-html:root[data-theme][data-cards='hybrid-cb'] :where(.m-hero-mid .lg.is-fav) {
-  border-radius: 50%;
-  outline: 1.5px solid var(--ez-fav);
-  outline-offset: 3px;
-  box-shadow: var(--ez-fav-mark);
-}
 html:root[data-theme][data-cards='hybrid-cb'] :where(.gt-champ, .gt-fav) {
   display: inline-flex;
   flex: none;
@@ -382,16 +374,10 @@ html:root[data-theme][data-cards='hybrid-cb'] .m-tv .mq-meta .mq-lg {
   padding: 2px 5px;
   font-size: 9px;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .m-hero-marks {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin: 0;
-}
 
 /* An entrance that holds its last frame (opacity, clip-path) hides the background from the blur of
    every slab in it, for good. That frame is the page at rest, so it lets go. */
-html:root[data-theme][data-cards='hybrid-cb'] :where(.feat-wrap.rise, .set-panel.in) {
+html:root[data-theme][data-cards='hybrid-cb'] :where(.set-panel.in) {
   animation-fill-mode: backwards;
 }
 
@@ -437,14 +423,6 @@ html:root[data-theme][data-cards='hybrid-cb'] .m-shead {
 }
 html:root[data-theme][data-cards='hybrid-cb'] :is(.m-gsec-h, .m-feedhead) {
   align-items: center;
-}
-/* The kicker's arrow and dashes were its decoration; the slash is the plate's. */
-html:root[data-theme][data-cards='hybrid-cb'] .m-kick:not(.in) {
-  margin: 12px var(--m-pad) 8px;
-}
-html:root[data-theme][data-cards='hybrid-cb'] .m-kick:not(.in)::before,
-html:root[data-theme][data-cards='hybrid-cb'] .m-kick:not(.in)::after {
-  content: none;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .m-empty {
   margin-block: 8px;

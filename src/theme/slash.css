@@ -1,0 +1,186 @@
+/*
+ * ez-067 P1 · Broadcast Slash (T1+T3 hybrid) · the locked look of the Live page on the desktop and
+ * the phone, and of the chrome around it. Locked values: FINAL-P1/SPEC.md. `src/styles/slash.css` and
+ * `src/styles/slashPhone.css` draw with these. They sit on <html> beside the card tokens (cards.css).
+ */
+[data-theme='floodlight'][data-cards='hybrid-cb'] {
+  /* geometry: everything leans -8deg, and a tray or card has two 10px cut corners */
+  --sl-shear: -8deg;
+  --sl-cut: 10px;
+  --sl-clip: polygon(
+    0 0,
+    calc(100% - var(--sl-cut)) 0,
+    100% var(--sl-cut),
+    100% 100%,
+    var(--sl-cut) 100%,
+    0 calc(100% - var(--sl-cut))
+  );
+  /* what the cut takes off a box inside a rim of --sl-rw */
+  --sl-in: calc(var(--sl-cut) - 0.586 * var(--sl-rw, 1px));
+
+  /* surfaces */
+  --sl-obsidian: #07090d;
+  --sl-tray: rgba(10, 14, 21, 0.34);
+  --sl-tray-blur: blur(8px);
+  --sl-tray-rim: rgba(255, 255, 255, 0.06);
+  --sl-card: rgba(13, 18, 27, 0.68);
+  --sl-card-blur: blur(14px) saturate(125%);
+  --sl-card-rim: rgba(255, 255, 255, 0.11);
+  --sl-card-rim-hot: rgba(255, 214, 150, 0.35);
+  --sl-chrome: rgba(11, 15, 22, 0.68);
+  --sl-chrome-line: rgba(255, 255, 255, 0.08);
+  --sl-ticker: rgba(5, 7, 11, 0.72);
+  --sl-ticker-line: rgba(255, 255, 255, 0.06);
+  --sl-ticker-sep: rgba(255, 255, 255, 0.16);
+  --sl-plate: #151b27;
+  --sl-plate-line: rgba(255, 255, 255, 0.08);
+  /* always opaque: the phone's dock and tabs */
+  --sl-dock: #0d1119;
+  --sl-dock-line: rgba(255, 255, 255, 0.12);
+  --sl-tabs: #090c12;
+
+  /* controls */
+  --sl-btn: #1b2436;
+  --sl-btn-hot: #243049;
+  --sl-btn-rim: rgba(226, 236, 250, 0.18);
+  --sl-btn-rim-hot: rgba(226, 236, 250, 0.28);
+  --sl-btn-top: rgba(255, 255, 255, 0.06);
+  --sl-btn-ink: #e8eef6;
+  --sl-btn-n: #a9b7ca;
+  --sl-track: rgba(10, 14, 21, 0.55);
+  --sl-track-rim: rgba(255, 255, 255, 0.06);
+  --sl-well: rgba(4, 6, 10, 0.78);
+  --sl-well-rim: rgba(255, 255, 255, 0.12);
+  --sl-well-shade: rgba(0, 0, 0, 0.45);
+  --sl-well-ink: #98a6b9;
+  --sl-demo: rgba(10, 14, 21, 0.5);
+  --sl-demo-rim: rgba(255, 255, 255, 0.14);
+  --sl-on: #ffb547;
+  --sl-on-hot: #ffc46a;
+  --sl-on-2: #e8eef6;
+  --sl-on-ink: #090c12;
+  --sl-on-n: rgba(9, 12, 18, 0.72);
+  --sl-shard: #eef3fa;
+  --sl-slate: #7c93b2;
+  --sl-star-rim: rgba(255, 181, 71, 0.45);
+  --sl-star-rim-hot: rgba(255, 181, 71, 0.55);
+  --sl-star-hot: #ffe2b0;
+
+  /* words */
+  --sl-ink: #f2f5fa;
+  --sl-ink-2: #b4c0d1;
+  --sl-ink-3: #9aa8bb;
+  --sl-link: #c3cddb;
+  --sl-why: #f0a35e;
+  --sl-rank: #7e8da3;
+  --sl-tick: #8c9aae;
+
+  /* scores and status */
+  --sl-lead: #ffffff;
+  --sl-trail: #b4c2d6;
+  --sl-trail-art: #d5dde8;
+  --sl-dash: #6f7d92;
+  --sl-live: #e53935;
+  --sl-live-ink: #ffffff;
+  --sl-live-soft: rgba(229, 57, 53, 0.16);
+  --sl-live-rim: rgba(229, 57, 53, 0.35);
+  --sl-live-word: #ff8a84;
+  --sl-live-dot: #ff5a52;
+  --sl-brk-soft: rgba(255, 181, 71, 0.13);
+  --sl-brk-rim: rgba(255, 181, 71, 0.32);
+  --sl-brk-word: #ffc872;
+  --sl-badge: rgba(7, 9, 13, 0.82);
+  --sl-pill: #0b0e14;
+  --sl-pill-rim: rgba(255, 181, 71, 0.7);
+  --sl-tag: rgba(255, 255, 255, 0.06);
+  --sl-tag-rim: rgba(255, 255, 255, 0.1);
+  --sl-crest: rgba(10, 13, 20, 0.78);
+  --sl-crest-rim: rgba(255, 255, 255, 0.75);
+  --sl-crest-fav: 0 0 0 2px var(--sl-on), 0 0 12px rgba(255, 181, 71, 0.55);
+  --sl-art-shade: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.18),
+    transparent 30%,
+    transparent 60%,
+    rgba(0, 0, 0, 0.28)
+  );
+  --sl-art-ink: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --sl-row-line: rgba(255, 255, 255, 0.07);
+  --sl-divide: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.08));
+  --sl-seam: linear-gradient(180deg, #ffb547 0%, rgba(255, 181, 71, 0.55) 100%);
+  --sl-hero-shade: linear-gradient(90deg, rgba(7, 9, 13, 0.55), rgba(7, 9, 13, 0.1) 70%, transparent);
+  /* the Director's scores, best first; the last step is for every row after it */
+  --sl-dir-1: #ff6b57;
+  --sl-dir-2: #e8685a;
+  --sl-dir-3: #cf675e;
+  --sl-dir-4: #b86a64;
+
+  /* T1+T3 surface layer: plain pictures and gradients, never a filter */
+  --sl-twill: url('../assets/slash/twill.svg');
+  --sl-twill-hot: url('../assets/slash/twill-hover.svg');
+  --sl-twill-track: url('../assets/slash/twill-track.svg');
+  --sl-twill-size: 8px 8px;
+  --sl-grain: url('../assets/slash/grain.png');
+  --sl-grain-size: 96px 96px;
+  --sl-beams: url('../assets/slash/beams.webp');
+  --sl-scan: repeating-linear-gradient(180deg, rgba(214, 228, 248, 0.05) 0 1px, transparent 1px 2px);
+  --sl-band: rgba(10, 14, 21, 0.28);
+  --sl-rule: inset 0 -1px 0 rgba(200, 210, 225, 0.14);
+  --sl-spec: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --sl-satin: linear-gradient(
+    118deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.1) 32%,
+    rgba(255, 255, 255, 0) 52%,
+    rgba(120, 60, 0, 0.1) 100%
+  );
+  --sl-satin-2: linear-gradient(
+    118deg,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(255, 255, 255, 0.2) 34%,
+    rgba(255, 255, 255, 0) 54%,
+    rgba(60, 80, 110, 0.12) 100%
+  );
+  --sl-dots: radial-gradient(circle, rgba(226, 236, 250, 0.06) 0.8px, transparent 1.1px);
+  --sl-dots-warm: radial-gradient(circle, rgba(255, 226, 180, 0.06) 0.9px, transparent 1.2px);
+  --sl-dots-size: 6px 6px;
+  --sl-sweep: linear-gradient(90deg, #ffb547 0%, #ffe2b0 70%, #ffffff 100%);
+
+  /* motion */
+  --sl-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --sl-t-glide: 180ms;
+  --sl-t-hover: 140ms;
+  --sl-t-hero: 260ms;
+  --sl-t-enter: 220ms;
+  --sl-t-stagger: 35ms;
+  --sl-t-still: 120ms;
+  /* 10px along -8deg */
+  --sl-enter-x: -9.9px;
+  --sl-enter-y: 1.4px;
+}
+
+/* The solid fallback: at least 92% and no blur. Every texture stays, because none of them is a filter. */
+[data-theme='floodlight'][data-cards='hybrid-cb'][data-battery-saver='true'],
+[data-theme='floodlight'][data-cards='hybrid-cb'].reduced-transparency {
+  --sl-tray: rgba(10, 13, 19, 0.94);
+  --sl-tray-blur: none;
+  --sl-tray-rim: rgba(255, 255, 255, 0.08);
+  --sl-card: rgba(18, 23, 33, 0.96);
+  --sl-card-blur: none;
+  --sl-card-rim: rgba(255, 255, 255, 0.13);
+  --sl-chrome: rgba(13, 16, 22, 0.92);
+  --sl-ticker: #080a0f;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-theme='floodlight'][data-cards='hybrid-cb'] {
+    --sl-tray: rgba(10, 13, 19, 0.94);
+    --sl-tray-blur: none;
+    --sl-tray-rim: rgba(255, 255, 255, 0.08);
+    --sl-card: rgba(18, 23, 33, 0.96);
+    --sl-card-blur: none;
+    --sl-card-rim: rgba(255, 255, 255, 0.13);
+    --sl-chrome: rgba(13, 16, 22, 0.92);
+    --sl-ticker: #080a0f;
+  }
+}
