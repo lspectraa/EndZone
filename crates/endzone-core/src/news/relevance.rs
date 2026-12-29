@@ -144,8 +144,9 @@ pub fn game_for_title(title: &str, games: &[Game], now: Millis) -> Option<String
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TitleNames {
     /// Only a confident team may name the game: a common-word abbreviation ("MORE") or a
-    /// nickname two teams share is not enough (ez-012, ez-060).
-    teams: Vec<String>,
+    /// nickname two teams share is not enough (ez-012, ez-060). With its sport, because the
+    /// feed's team ids repeat from one sport to the next (ez-068).
+    teams: Vec<(Sport, String)>,
     /// Fight cards named by their event title.
     cards: Vec<GameId>,
 }
@@ -157,17 +158,16 @@ impl TitleNames {
         games: impl IntoIterator<Item = &'g Game> + Clone,
         now: Millis,
     ) -> Option<&'g GameId> {
-        let first = |ids: &[String], named: &dyn Fn(&Game, &String) -> bool| {
-            if ids.is_empty() {
+        let first = |none: bool, named: &dyn Fn(&Game) -> bool| {
+            if none {
                 return None;
             }
             let mut games = games.clone().into_iter();
-            games
-                .find(|g| ids.iter().any(|id| named(g, id)) && in_window(g, now))
-                .map(|g| &g.id)
+            games.find(|g| named(g) && in_window(g, now)).map(|g| &g.id)
         };
-        first(&self.teams, &|g, id| *id == g.home.id || *id == g.away.id)
-            .or_else(|| first(&self.cards, &|g, id| *id == g.id))
+        let has_side = |g: &Game| self.teams.iter().any(|(s, id)| has_team(g, *s, id));
+        first(self.teams.is_empty(), &has_side)
+            .or_else(|| first(self.cards.is_empty(), &|g| self.cards.contains(&g.id)))
     }
 }
 
@@ -243,7 +243,7 @@ struct Listed<'a> {
     team: &'a Team,
     /// None for a favourite: only the mention counts.
     sport: Option<Sport>,
-    /// The team's id as a number.
+    /// The team's id as a number. Two teams in different sports can have the same one.
     no: u32,
     names: Vec<Name>,
 }
@@ -436,32 +436,30 @@ impl<'a> Matcher<'a> {
         let tagged = item.sport;
         let found = self.found(&Text::of(item, &self.words), tagged);
         let confident = self.confident(&item.headline, item.teaser.as_deref(), &found, tagged);
-        let teams: Vec<String> = found.iter().map(|f| f.listed.team.id.clone()).collect();
         if item.sport.is_none() {
             // Only a confident match may name the story's sport.
-            let mut sports = confident.iter().filter_map(|id| {
-                let on = |g: &&&Game| g.home.id == *id || g.away.id == *id;
-                self.games.iter().find(on).map(|g| g.sport)
-            });
+            let mut sports = confident.iter().filter_map(|f| f.listed.sport);
             let first = sports.next();
             if sports.all(|s| Some(s) == first) {
                 item.sport = first;
             }
         }
-        item.game_id = if teams.is_empty() {
+        // A favourite has no sport of its own: it links in the story's sport, and to no game when
+        // the story has none, because its id can be another team's in another sport (ez-068).
+        let named: Vec<(Sport, &str)> = found
+            .iter()
+            .filter_map(|f| Some((f.listed.sport.or(tagged)?, f.listed.team.id.as_str())))
+            .collect();
+        item.game_id = if named.is_empty() {
             None
         } else {
             self.games
                 .iter()
-                .find(|g| {
-                    tagged.is_none_or(|s| s == g.sport)
-                        && teams.iter().any(|id| *id == g.home.id || *id == g.away.id)
-                        && in_window(g, now)
-                })
+                .find(|g| named.iter().any(|(s, id)| has_team(g, *s, id)) && in_window(g, now))
                 .map(|g| g.id.clone())
         };
-        item.teams = teams;
-        item.teams_confident = confident;
+        item.teams = ids_once(&found);
+        item.teams_confident = ids_once(confident);
     }
 
     /// What a clip title names: the same rules as a headline with no teaser, categories or tag.
@@ -474,7 +472,12 @@ impl<'a> Matcher<'a> {
         };
         let found = self.found(&text, None);
         TitleNames {
-            teams: self.confident(title, None, &found, None),
+            // Only the board's teams: a favourite has no sport to look for a game in.
+            teams: self
+                .confident(title, None, &found, None)
+                .into_iter()
+                .filter_map(|f| Some((f.listed.sport?, f.listed.team.id.clone())))
+                .collect(),
             cards: self
                 .games
                 .iter()
@@ -485,7 +488,9 @@ impl<'a> Matcher<'a> {
     }
 
     /// The first [`MAX_TEAMS`] teams with a name in the text: the board's in its order, then the
-    /// favourites. A tag leaves out the other sports.
+    /// favourites. A tag leaves out the other sports. Teams in two sports that share an id are
+    /// both kept and count once towards the limit (a school often has one id for all its sports).
+    /// A favourite, which has no sport, is left out when a team with its id was found.
     fn found(&self, text: &Text, tagged: Option<Sport>) -> Vec<Found<'_, 'a>> {
         // Every name in the text has its first word in the text.
         let mut near: Vec<usize> = text
@@ -499,31 +504,35 @@ impl<'a> Matcher<'a> {
         near.sort_unstable();
         near.dedup();
         let mut found: Vec<Found<'_, 'a>> = Vec::new();
+        let mut distinct = 0;
         for listed in near.into_iter().map(|at| &self.teams[at]) {
-            if found.len() >= MAX_TEAMS {
-                break;
+            if tagged.zip(listed.sport).is_some_and(|(tag, s)| tag != s) {
+                continue;
             }
-            if tagged.zip(listed.sport).is_some_and(|(tag, s)| tag != s)
-                || found.iter().any(|f| f.listed.no == listed.no)
+            let mut same_id = found.iter().filter(|f| f.listed.no == listed.no).peekable();
+            let new_id = same_id.peek().is_none();
+            if (new_id && distinct >= MAX_TEAMS)
+                || same_id.any(|f| listed.sport.is_none_or(|s| f.listed.sport == Some(s)))
             {
                 continue;
             }
             let hits: Vec<&Name> = listed.names.iter().filter(|n| n.is_in(text)).collect();
             if !hits.is_empty() {
+                distinct += usize::from(new_id);
                 found.push(Found { listed, hits });
             }
         }
         found
     }
 
-    /// The ids of the found teams that pass the confidence rule.
-    fn confident(
+    /// The found teams that pass the confidence rule.
+    fn confident<'f, 'm>(
         &self,
         headline: &str,
         teaser: Option<&str>,
-        found: &[Found<'_, 'a>],
+        found: &'f [Found<'m, 'a>],
         tagged: Option<Sport>,
-    ) -> Vec<String> {
+    ) -> Vec<&'f Found<'m, 'a>> {
         if found.is_empty() {
             return Vec::new();
         }
@@ -531,7 +540,6 @@ impl<'a> Matcher<'a> {
         found
             .iter()
             .filter(|f| self.is_confident(&fields, f, tagged))
-            .map(|f| f.listed.team.id.clone())
             .collect()
     }
 
@@ -592,6 +600,22 @@ impl<'a> Listed<'a> {
                 .collect(),
         }
     }
+}
+
+/// The team plays in this game. Ids repeat between sports, so the sport has to agree (ez-068).
+fn has_team(g: &Game, sport: Sport, id: &str) -> bool {
+    g.sport == sport && (g.home.id == id || g.away.id == id)
+}
+
+/// The teams' ids in order, each one once.
+fn ids_once<'f, 'm: 'f, 'a: 'm>(found: impl IntoIterator<Item = &'f Found<'m, 'a>>) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for f in found {
+        if !ids.contains(&f.listed.team.id) {
+            ids.push(f.listed.team.id.clone());
+        }
+    }
+    ids
 }
 
 /// A headline can be about one of this game's sides. Not for MMA: no feed covers it, and a fighter
@@ -1608,5 +1632,120 @@ mod tests {
         );
         assert!(game_for_title("UFC highlights", &[card.clone()], 1_000).is_none());
         assert!(game_for_title("Allen throws four touchdowns", &[card], 1_000).is_none());
+    }
+
+    // ---- ez-068: team ids repeat from one sport to the next ----
+
+    fn patriots() -> Team {
+        espn(
+            "17",
+            "NE",
+            "New England Patriots",
+            "Patriots",
+            "Patriots",
+            "New England",
+        )
+    }
+    /// A basketball team with the Patriots' id.
+    fn nets() -> Team {
+        espn("17", "BKN", "Brooklyn Nets", "Nets", "Nets", "Brooklyn")
+    }
+
+    /// A live game in each sport, both with home id "17", under the given event ids and in
+    /// event id order like the board.
+    fn same_id_board(basketball: &str, football: &str) -> Vec<Game> {
+        let mut hoops = board(Sport::Basketball, &[nets()]).remove(0);
+        hoops.id = basketball.into();
+        let mut foot = board(Sport::ProFootball, &[patriots()]).remove(0);
+        foot.id = football.into();
+        let mut games = vec![hoops, foot];
+        games.sort_by(|a, b| a.id.cmp(&b.id));
+        games
+    }
+
+    #[test]
+    fn a_clip_links_to_the_game_of_the_named_teams_sport() {
+        let title = "New England Patriots highlights";
+        for (basketball, football) in [("1", "2"), ("2", "1")] {
+            let games = same_id_board(basketball, football);
+            assert_eq!(
+                game_for_title(title, &games, 1_000).as_deref(),
+                Some(football)
+            );
+            assert_eq!(
+                game_for_title("Brooklyn Nets highlights", &games, 1_000).as_deref(),
+                Some(basketball)
+            );
+        }
+        let mut games = same_id_board("1", "2");
+        games.retain(|g| g.sport == Sport::Basketball);
+        assert_eq!(game_for_title(title, &games, 1_000), None);
+        // Names read from a board with both keep the sport on a board without the football game.
+        let both = same_id_board("1", "2");
+        let names = Matcher::new(&both, &[], &TeamDirectory::new()).title(title);
+        assert_eq!(names.game(&games, 1_000), None);
+    }
+
+    #[test]
+    fn a_title_keeps_two_teams_that_share_an_id_in_two_sports() {
+        let games = same_id_board("1", "2");
+        let matcher = Matcher::new(&games, &[], &TeamDirectory::new());
+        let names = matcher.title("Brooklyn Nets and New England Patriots: the best of the night");
+        assert_eq!(
+            names.teams,
+            [
+                (Sport::Basketball, "17".to_string()),
+                (Sport::ProFootball, "17".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn an_untagged_story_links_and_takes_its_sport_from_the_named_team() {
+        for (basketball, football) in [("1", "2"), ("2", "1")] {
+            let games = same_id_board(basketball, football);
+            let mut item = headline("New England Patriots add a receiver");
+            annotate(&mut item, &games, &[], 1_000);
+            assert_eq!(item.game_id.as_deref(), Some(football));
+            assert_eq!(item.sport, Some(Sport::ProFootball));
+            assert_eq!(item.teams, ids(&["17"]));
+        }
+    }
+
+    #[test]
+    fn an_untagged_story_about_both_lists_the_shared_id_once_and_names_no_sport() {
+        let games = same_id_board("1", "2");
+        let mut item = headline("New England Patriots players watch the Brooklyn Nets");
+        annotate(&mut item, &games, &[], 1_000);
+        assert_eq!(item.teams, ids(&["17"]));
+        assert_eq!(item.teams_confident, ids(&["17"]));
+        assert_eq!(item.sport, None);
+        assert_eq!(item.game_id.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn a_favourite_links_only_in_the_storys_sport() {
+        // The starred team does not play today. A basketball team with its id does.
+        let games = board(Sport::Basketball, &[nets()]);
+        let favs = [patriots()];
+        for tag in [None, Some(Sport::ProFootball)] {
+            let mut item = headline("New England Patriots add a receiver");
+            item.sport = tag;
+            annotate(&mut item, &games, &favs, 1_000);
+            assert_eq!(item.teams, ids(&["17"]), "{tag:?}");
+            assert_eq!(item.teams_confident, ids(&["17"]), "{tag:?}");
+            assert_eq!(item.game_id, None, "{tag:?}");
+            assert_eq!(item.sport, tag, "{tag:?}");
+        }
+    }
+
+    #[test]
+    fn a_school_with_one_id_in_two_sports_counts_once_towards_the_limit() {
+        let schools = [clemson(), utah(), ohio(), lsu()];
+        let mut games = board(Sport::CollegeBasketball, &schools);
+        games.extend(board(Sport::CollegeFootball, &schools));
+        let mut item = headline("Clemson, Utah, Ohio and LSU all win");
+        annotate(&mut item, &games, &[], 1_000);
+        assert_eq!(item.teams, ids(&["228", "254", "195", "99"]));
     }
 }

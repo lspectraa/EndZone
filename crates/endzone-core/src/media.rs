@@ -342,6 +342,38 @@ mod tests {
         assert_eq!(same(&clips, &[], 9 * HOUR), says([None; 4]));
     }
 
+    /// Team ids repeat from one sport to the next (ez-068).
+    #[test]
+    fn a_clip_links_to_the_named_teams_sport_when_two_teams_share_an_id() {
+        use crate::model::test_support::{game, team};
+        use crate::model::Sport;
+        let side = |sport: Sport, event: &str, name: &str| {
+            let mut g = game(event);
+            g.sport = sport;
+            g.home = team("17", name);
+            g.away = team("99", "Nowhere");
+            g
+        };
+        let link = |games: &[Game]| {
+            let clips = [clip("a", "New England Patriots highlights")];
+            let (mut fresh, mut kept) = (clips.clone(), clips);
+            link_clip_games(&mut fresh, games, 1_000);
+            let shared: Vec<Arc<Game>> = games.iter().cloned().map(Arc::new).collect();
+            ClipLinks::default().link(&mut kept, &shared, 1_000);
+            assert_eq!(kept, fresh);
+            fresh[0].game_id.clone()
+        };
+        for (basketball, football) in [("1", "2"), ("2", "1")] {
+            let hoops = side(Sport::Basketball, basketball, "Brooklyn Nets");
+            let foot = side(Sport::ProFootball, football, "New England Patriots");
+            let mut games = vec![hoops.clone(), foot];
+            games.sort_by(|a, b| a.id.cmp(&b.id));
+            assert_eq!(games[0].home.id, games[1].home.id);
+            assert_eq!(link(&games).as_deref(), Some(football));
+            assert_eq!(link(&[hoops]), None);
+        }
+    }
+
     #[test]
     fn a_title_is_read_again_only_when_the_boards_names_change() {
         let mut kept = ClipLinks::default();
