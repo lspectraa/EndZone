@@ -130,9 +130,15 @@ describe('groupBy', () => {
     });
 
     it('puts games with no start time under Time TBD, after the dated days ahead', () => {
-      const groups = byDay([next('tbd', null), next('tomorrow', at(30, 19)), next('tonight', at(29, 20))]);
+      const groups = byDay([
+        next('tbd', null),
+        next('tomorrow', at(30, 19)),
+        game('over', { status: 'final', startsAt: null }),
+        next('tonight', at(29, 20)),
+      ]);
+      // A final has been played, so it is not "TBD": it is on today's board.
       expect(groups).toEqual([
-        ['Today', ['tonight']],
+        ['Today', ['tonight', 'over']],
         ['Tomorrow', ['tomorrow']],
         [kickoffLabel(null), ['tbd']],
       ]);

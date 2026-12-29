@@ -43,11 +43,14 @@ export function groupControlLabel(games: readonly GameView[]): 'Conference' | 'L
 
 /**
  * The local day a game belongs to (`localDay`). A game that is on belongs to today, also when it started
- * before midnight. Null when the feed has no start time.
+ * before midnight. With no start time in the feed, a final is today's, as on the board (`showsOnBoard`), and
+ * a game still to come has no day: null.
  */
 function dayOf(g: GameView, now: number): number | null {
-  if (statusOf(g) === 'live') return localDay(Math.max(g.startsAt ?? now, now));
-  return g.startsAt == null ? null : localDay(g.startsAt);
+  const status = statusOf(g);
+  if (status === 'live') return localDay(Math.max(g.startsAt ?? now, now));
+  if (g.startsAt != null) return localDay(g.startsAt);
+  return status === 'final' ? localDay(now) : null;
 }
 
 /** The board has games on more than one local day, so grouping by day says something (ez-070). */
