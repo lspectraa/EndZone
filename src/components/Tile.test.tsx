@@ -1373,6 +1373,49 @@ describe('Tile failed-source memory, loudness note, and drag (ez-061, ez-057, ez
     expect(failedAt('g1', 'src-1', url)).not.toBeNull();
   });
 
+  // ez-069: the player of a source played as the last resort starts after the sampler does.
+  describe('the commercial check on a source that already failed for this game', () => {
+    const url = 'https://stream.example.org/a.m3u8';
+    const open = (fallback: () => Promise<void>) => {
+      rememberFailedSource('g1', 'src-1', url);
+      captureOpts.length = 0;
+      const onFrame = vi.fn();
+      const view = render(
+        <Tile
+          {...props}
+          tile={{ ...stream('src-1', url), detection: 'data_and_scorebug' }}
+          breakCheckMs={1_000}
+          onFrame={onFrame}
+          onPlaybackFailed={fallback}
+        />,
+      );
+      return { onFrame, view };
+    };
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it('runs when that source is played because nothing else is left', async () => {
+      const fallback = vi.fn(() => Promise.reject(new Error('none')));
+      const { onFrame, view } = open(fallback);
+      await act(async () => undefined);
+      expect(fallback).toHaveBeenCalledTimes(1);
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(captureOpts).toHaveLength(3);
+      expect(onFrame).toHaveBeenCalledTimes(3);
+      view.unmount();
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(captureOpts).toHaveLength(3);
+    });
+
+    it('reads no picture while the search for another source is still running', async () => {
+      const { onFrame } = open(() => new Promise<void>(() => undefined));
+      await act(async () => undefined);
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(captureOpts).toHaveLength(0);
+      expect(onFrame).not.toHaveBeenCalled();
+    });
+  });
+
   it('starts with a clean tried-source set after the tile unmounts and remounts', async () => {
     const url = 'https://stream.example.org/a.m3u8';
     rememberFailedSource('g1', 'src-1', url);
