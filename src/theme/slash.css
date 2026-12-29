@@ -66,6 +66,9 @@
   --sl-star-rim: rgba(255, 181, 71, 0.45);
   --sl-star-rim-hot: rgba(255, 181, 71, 0.55);
   --sl-star-hot: #ffe2b0;
+  /* sideways scrollbars */
+  --sl-scroll: #4d5d78;
+  --sl-scroll-track: rgba(255, 255, 255, 0.06);
 
   /* words */
   --sl-ink: #f2f5fa;

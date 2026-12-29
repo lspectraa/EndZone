@@ -116,7 +116,7 @@ export function SectionHead({
   );
 }
 
-/** Small boxed group with a diamond-bullet title. */
+/** A group with a diamond-bullet title: open on the desktop page, boxed on the phone. */
 export function Box({
   title,
   aside,

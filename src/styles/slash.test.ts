@@ -205,3 +205,28 @@ describe('the locked tokens (ez-067)', () => {
     },
   );
 });
+
+describe('a picked card on the desktop', () => {
+  const desk = rules(sheets[0]![1]);
+  const body = (sel: string) =>
+    desk.filter((r) => split(r.selector).includes(`${PREFIX} ${sel}`)).map((r) => r.body);
+
+  it('puts no label over the card', () => {
+    expect(read('floodlight.css')).not.toContain('.is-picked::after');
+    expect(read('cards.css')).not.toMatch(/\.is-picked[^{]*::after/);
+  });
+
+  it('tilts while the pointer or the focus is on it, also with reduced motion', () => {
+    const held = '.fl-home .gc.marquee.is-picked:is(:hover, :focus-within)';
+    expect(body('.fl-home .gc.marquee.is-picked')).toEqual(['transform: rotate(-1deg);']);
+    expect(body(held)).toEqual(['transform: translateY(-2px) rotate(-1deg);', 'transform: rotate(-1deg);']);
+    expect(body(`.rm ${held}`)).toEqual(['transform: rotate(-1deg);']);
+  });
+
+  it('has room under the cards of a row for the tilted corner', () => {
+    const padding = /padding: ([^;]+);/.exec(body('.fl-home .home-row')[0] ?? '')?.[1] ?? '';
+    const bottom = parseFloat(padding.split(' ')[2] ?? '0');
+    // Half of a 600px card turned 1deg, and the 4px outline of a picked favourite.
+    expect(bottom).toBeGreaterThan(300 * Math.sin(Math.PI / 180) + 4);
+  });
+});

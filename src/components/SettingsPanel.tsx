@@ -623,7 +623,7 @@ function useSections({
               </p>
             )}
           </Box>
-          <Box title="Personal-use adapter">
+          <Box span title="Personal-use adapter">
             <div className="warn">
               <BigSwitch
                 label="ESPN site API adapter: personal use only"

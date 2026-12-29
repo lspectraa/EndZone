@@ -31,9 +31,9 @@ html:root[data-theme][data-cards='hybrid-cb']
     .mu-top .mu-h,
     .news-day,
     .feeds-h2 h2,
-    .src-listhead h4,
-    .src-manage .src-h,
-    .src-find .src-h
+    .set-screen:not(:has(> .set-stage)) .src-listhead h4,
+    .set-screen:not(:has(> .set-stage)) .src-manage .src-h,
+    .set-screen:not(:has(> .set-stage)) .src-find .src-h
   ) {
   box-sizing: border-box;
   display: block;
@@ -63,9 +63,9 @@ html:root[data-theme][data-cards='hybrid-cb']
     .live-sec-note,
     .glist h3 > span,
     .news-day-n,
-    .src-listhead h4 span,
-    .src-manage .src-h span,
-    .src-find .src-h span
+    .set-screen:not(:has(> .set-stage)) .src-listhead h4 span,
+    .set-screen:not(:has(> .set-stage)) .src-manage .src-h span,
+    .set-screen:not(:has(> .set-stage)) .src-find .src-h span
   ) {
   color: var(--mut);
   font: 500 12px/1.3 var(--f-ui);
@@ -128,7 +128,7 @@ html:root[data-theme][data-cards='hybrid-cb'] :where(.m-shead-a, .m-gsec-a .m-li
   inset: -10px -4px;
 }
 
-/* ---------- frosted slabs ---------- */
+/* ---------- frosted slabs (desktop Settings, `.set-stage`, has none) ---------- */
 html:root[data-theme][data-cards='hybrid-cb']
   :where(
     .m-empty,
@@ -162,12 +162,12 @@ html:root[data-theme][data-cards='hybrid-cb']
     .fl-home > .title,
     .hero-card,
     .gc.marquee,
-    .set-screen .box,
-    .set-screen .src-banner,
-    .set-screen .src-row,
-    .set-screen .src-results li,
-    .set-screen .src-bar,
-    .set-screen .src-foot,
+    .set-screen:not(:has(> .set-stage)) .box,
+    .set-screen:not(:has(> .set-stage)) .src-banner,
+    .set-screen:not(:has(> .set-stage)) .src-row,
+    .set-screen:not(:has(> .set-stage)) .src-results li,
+    .set-screen:not(:has(> .set-stage)) .src-bar,
+    .set-screen:not(:has(> .set-stage)) .src-foot,
     .m-setbody :is(.ph-head, .src-add, .src-loading, .set-err),
     .gp-hero,
     .mu-head.mob,
@@ -221,7 +221,7 @@ html:root[data-theme][data-cards='hybrid-cb']
     .m-feeds .m-feedlist,
     .m-feedwhere,
     .mu-sec:not(.mu-story),
-    .set-panel,
+    .set-screen:not(:has(> .set-stage)) .set-panel,
     .m-gsheet-page
   ) {
   box-sizing: border-box;
@@ -250,12 +250,12 @@ html:root[data-theme][data-cards='hybrid-cb']
     .hl-phone .hl-row,
     .m-queue li button,
     .mu-sec .mu-body,
-    .set-panel .box,
-    .set-panel .src-row,
-    .set-panel .src-results li,
-    .set-panel .src-banner,
-    .set-panel .src-bar,
-    .set-panel .src-foot,
+    .set-screen:not(:has(> .set-stage)) .set-panel .box,
+    .set-screen:not(:has(> .set-stage)) .set-panel .src-row,
+    .set-screen:not(:has(> .set-stage)) .set-panel .src-results li,
+    .set-screen:not(:has(> .set-stage)) .set-panel .src-banner,
+    .set-screen:not(:has(> .set-stage)) .set-panel .src-bar,
+    .set-screen:not(:has(> .set-stage)) .set-panel .src-foot,
     .m-gsheet-page .mu-body,
     .m-setbody .m-srccard,
     .m-setbody .m-setlist,
@@ -280,11 +280,6 @@ html:root[data-theme][data-cards='hybrid-cb']
 html:root[data-theme][data-cards='hybrid-cb'] :where(.gc.marquee.is-fav.is-picked, .m-tv.is-fav.picked) {
   outline: 2px solid var(--ez-fav);
   outline-offset: 2px;
-}
-/* The tag has the corner of a picked card's "PICKED", so that is at the foot of the card. */
-html:root[data-theme][data-cards='hybrid-cb'] :where(.gc.marquee.is-picked:has(.mq-meta))::after {
-  top: auto;
-  bottom: 0;
 }
 html:root[data-theme][data-cards='hybrid-cb'] :where(.mk.is-fav) {
   box-shadow: none;
@@ -410,7 +405,8 @@ html:root[data-theme][data-cards='hybrid-cb']
   ) {
   border-top: 1px solid var(--ez-card-border-inner);
 }
-html:root[data-theme][data-cards='hybrid-cb'] :where(.set-screen .box .list li, .mu-body .dscore li) {
+html:root[data-theme][data-cards='hybrid-cb']
+  :where(.set-screen:not(:has(> .set-stage)) .box .list li, .mu-body .dscore li) {
   background: var(--ez-card-well);
   border-color: var(--ez-card-border-inner);
 }
@@ -519,7 +515,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .feeds-page .feed-list {
 html:root[data-theme][data-cards='hybrid-cb'] .mu-sec:not(.mu-story) {
   padding: 10px 12px 12px;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .set-panel {
+html:root[data-theme][data-cards='hybrid-cb'] .set-screen:not(:has(> .set-stage)) .set-panel {
   padding: 16px 18px 20px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .m-gsheet-page {
@@ -779,10 +775,12 @@ html:root[data-theme][data-cards='hybrid-cb'] .feeds-h2 small {
 html:root[data-theme][data-cards='hybrid-cb'] .src-listhead h4 {
   margin-right: auto;
 }
-html:root[data-theme][data-cards='hybrid-cb'] :is(.src-listhead h4, .src-h)::before {
+html:root[data-theme][data-cards='hybrid-cb']
+  .set-screen:not(:has(> .set-stage))
+  :is(.src-listhead h4, .src-h)::before {
   content: none;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .src-foot {
+html:root[data-theme][data-cards='hybrid-cb'] .set-screen:not(:has(> .set-stage)) .src-foot {
   padding: 10px 14px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .src-foot p {

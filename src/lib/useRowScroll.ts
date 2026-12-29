@@ -43,6 +43,13 @@ export function useRowScroll(ref: RefObject<HTMLElement | null>): void {
       if (e.pointerType === 'touch' || e.button !== 0) return;
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest(OWN_PRESS)) return;
+      // A press on the row's own scrollbar, under its content box, belongs to the scrollbar.
+      if (
+        target === el &&
+        el.offsetHeight > el.clientHeight &&
+        e.clientY - el.getBoundingClientRect().top >= el.clientTop + el.clientHeight
+      )
+        return;
       endPress?.();
       const id = e.pointerId;
       const originX = e.clientX;

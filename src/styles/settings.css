@@ -103,7 +103,13 @@
 .set-menu {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  /* Clears the 6px the selected tab's amber plate hangs below it. */
+  gap: 10px;
+}
+/* Without the entrance animation the selected tab is turned, and its plate reaches about 12px down. */
+.set-menu:not(:has(> .rise)),
+.rm .set-menu {
+  gap: 14px;
 }
 .set-menu button {
   position: relative;
@@ -187,7 +193,8 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: 30px 48px 40px 64px;
+  /* The amber line leans into this side toward the bottom. */
+  padding: 36px 48px 48px calc(24px + 6vh);
   scrollbar-width: thin;
 }
 .set-panel {
@@ -933,7 +940,7 @@
     grid-template-columns: repeat(4, 1fr);
   }
   .set-stage {
-    padding: 26px 32px 36px 48px;
+    padding: 32px 32px 44px calc(8px + 6vh);
   }
 }
 
@@ -1831,4 +1838,76 @@
 }
 .set-screen .diag-panel .inrow {
   margin-top: 12px;
+}
+
+/* ---------- desktop: the contents sit on the page, with no cards around them ---------- */
+/* The line after a long title ends at the page's edge and adds no sideways scroll. */
+.set-stage .ph-head {
+  overflow-x: clip;
+}
+.set-stage .ph-head > div:last-child {
+  flex: 1;
+  min-width: 0;
+}
+/* Nothing covers the numeral now, so it stays inside the head. */
+.set-stage .ph-head .big {
+  font-size: 150px;
+}
+.set-stage .box h4 {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.set-stage .box h4::before {
+  flex: none;
+}
+.set-stage .grid2 {
+  gap: 36px 40px;
+  margin-top: 36px;
+}
+.set-stage :is(.box, .src-foot, .src-cards li) {
+  padding: 0;
+  background: none;
+  border: 0;
+  clip-path: none;
+}
+.set-stage .src-sec {
+  gap: 20px;
+  margin-top: 28px;
+}
+.set-stage .src-cards {
+  gap: 20px 28px;
+}
+.set-stage :is(.src-list, .src-results) {
+  gap: 0;
+}
+.set-stage :is(.list li, .src-row, .src-results li) {
+  margin: 0;
+  padding: 10px 0;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.set-stage :is(.list, .src-list, .src-results) > li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.set-stage .src-bar {
+  padding: 12px 0;
+  background: none;
+  border: 0;
+  border-block: 1px solid var(--line);
+}
+.set-stage .src-bar + .src-bar {
+  margin-top: -13px;
+}
+/* A warning keeps its coloured edge. */
+.set-stage .warn {
+  padding: 0 0 0 14px;
+  background: none;
+  border: 0;
+  border-left: 3px solid var(--amber);
+}
+.set-stage :is(.src-banner, .src-problem, .src-verdict) {
+  padding-block: 4px;
+  background: none;
+  border-width: 0 0 0 3px;
 }

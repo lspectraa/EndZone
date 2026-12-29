@@ -992,8 +992,9 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home .day-h:not(.sr-only) {
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .day-h h3 {
   margin: 0;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-league + .home-league {
-  margin-top: 14px;
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-league + .home-league,
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .glist [role='rowgroup'] + [role='rowgroup'] {
+  margin-top: 28px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gtool {
   gap: 10px;
@@ -1311,7 +1312,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .hero-more-clip > .hero-more {
 }
 html:root[data-theme][data-cards='hybrid-cb'] .hero-more.feat {
   display: grid;
-  gap: 10px;
+  gap: 22px;
   height: auto;
   min-height: 0;
   margin: 0;
@@ -1357,6 +1358,26 @@ html:root[data-theme][data-cards='hybrid-cb'] .hero-more.feat > :last-child {
 html:root[data-theme][data-cards='hybrid-cb'] .hero-more .field-ind {
   max-width: 720px;
 }
+/* Room between the parts of the numbers. */
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more .gn-h {
+  margin-bottom: 14px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more .gn-cols {
+  gap: 24px 40px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more .gn h4 {
+  margin-bottom: 10px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more .gn-story {
+  margin-top: 22px;
+  padding-top: 16px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more .mu-sum {
+  gap: 24px 44px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more .mu-col:has(> .mu-fact) {
+  gap: 18px;
+}
 /* A narrow window (the app's smallest is 1180px): more room for the words. */
 @container hero (max-width: 1000px) {
   html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy {
@@ -1370,13 +1391,65 @@ html:root[data-theme][data-cards='hybrid-cb'] .hero-more .field-ind {
   }
 }
 
+/* ---------- sideways scrollbars ---------- */
+html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile']) :is(.home-row, .ch-grid, .mu-box) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sl-scroll) var(--sl-scroll-track);
+}
+/* WebKit and Chromium draw these parts only while the standard properties are `auto`. */
+@supports selector(::-webkit-scrollbar) {
+  html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile']) :is(.home-row, .ch-grid, .mu-box) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile'])
+    :is(.home-row, .ch-grid, .mu-box)::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile'])
+    :is(.home-row, .ch-grid, .mu-box)::-webkit-scrollbar-track {
+    border-radius: 2px;
+    background: var(--sl-scroll-track);
+  }
+  html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile'])
+    :is(.home-row, .ch-grid, .mu-box)::-webkit-scrollbar-thumb {
+    min-width: 40px;
+    border-radius: 2px;
+    background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-scroll);
+    box-shadow: inset 0 0 0 1px var(--sl-btn-rim);
+  }
+  html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile'])
+    :is(.home-row, .ch-grid, .mu-box)::-webkit-scrollbar-thumb:hover,
+  html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile'])
+    :is(.home-row, .ch-grid, .mu-box)::-webkit-scrollbar-thumb:active {
+    background: var(--sl-on);
+    box-shadow: none;
+  }
+  html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile'])
+    :is(.home-row, .ch-grid, .mu-box)::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  /* The track starts and ends with the cards. */
+  html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile']) .home-row::-webkit-scrollbar-track {
+    margin-inline: 12px;
+  }
+  html:root[data-theme][data-cards='hybrid-cb']:not([data-ui='mobile']) .ch-grid::-webkit-scrollbar-track {
+    margin-inline: 10px;
+  }
+}
+
 /* ---------- a row of cards ---------- */
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-row {
   gap: 12px;
-  /* The next card starts right where the row ends, 12px past the last whole one. */
-  margin: -8px -12px;
-  padding: 8px 12px;
+  /* The next card starts right where the row ends, 12px past the last whole one. The room under the
+     cards keeps a picked card's tilted corner and its outline clear of the scrollbar. */
+  margin: -12px -12px 0;
+  padding: 12px 12px 20px;
   scroll-padding-inline: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .ch-grid {
+  padding-bottom: 20px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee {
   flex: 0 0 max(300px, calc((100% - 24px) / 3));
@@ -1397,6 +1470,13 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-row:not([data-drawn
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:is(:hover, :focus-within) {
   transform: translateY(-2px);
+}
+/* A picked card tilts at once, also while the pointer or the focus is still on it. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.is-picked {
+  transform: rotate(-1deg);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.is-picked:is(:hover, :focus-within) {
+  transform: translateY(-2px) rotate(-1deg);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:hover:not(.is-fav, .is-picked) {
   --sl-rim: var(--sl-card-rim-hot);
@@ -2383,6 +2463,9 @@ html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard[data-swept] .bb-sc
   html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-card:hover {
     transform: none;
   }
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.is-picked:is(:hover, :focus-within) {
+    transform: rotate(-1deg);
+  }
 }
 html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home > :is(.fbar, .st-top, .live-sec, .hl-grid),
 html:root[data-theme][data-cards='hybrid-cb'] .rm .feat.billboard[data-swept],
@@ -2394,4 +2477,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .gc.marquee:hover .th
 html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .fbtn.pri:hover,
 html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .hl-card:hover {
   transform: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .gc.marquee.is-picked:is(:hover, :focus-within) {
+  transform: rotate(-1deg);
 }

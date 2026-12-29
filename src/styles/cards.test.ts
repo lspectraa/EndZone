@@ -115,6 +115,16 @@ describe('the cards’ stylesheet', () => {
     expect(painted).toEqual([]);
   });
 
+  it('draws no panel or card around desktop Settings', () => {
+    const settings = cardRules
+      .filter((r) => r.css.background)
+      .flatMap((r) => r.selector.split(','))
+      .map((s) => s.trim())
+      .filter((s) => /\.set-(screen|panel)/.test(s) && !s.includes('.m-app'));
+    expect(settings.length).toBeGreaterThan(0);
+    for (const s of settings) expect(s).toContain('.set-screen:not(:has(> .set-stage))');
+  });
+
   it('keeps phone Settings boxes on the lifted surface', () => {
     const box = cardRules.filter((r) => r.selector.includes('.set-screen .box') && r.css.background);
     expect(box.length).toBeGreaterThan(0);
@@ -170,13 +180,6 @@ describe('the cards’ stylesheet', () => {
     expect(rim[0]!.selector.slice(PREFIX.length).trim()).toMatch(/^:where\(.*\)$/);
     // After the slab, or the slab's own rim would win.
     expect(cardRules.indexOf(rim[0]!)).toBeGreaterThan(cardRules.indexOf(SLAB_RULES[0]!));
-  });
-
-  it('moves PICKED out of the corner the tag has', () => {
-    const rule = cardRules.find((r) =>
-      r.selector.endsWith(':where(.gc.marquee.is-picked:has(.mq-meta))::after'),
-    );
-    expect(rule?.css).toEqual({ top: 'auto', bottom: '0' });
   });
 
   it('never shrinks or wraps the tag and the pill', () => {

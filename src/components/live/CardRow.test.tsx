@@ -117,6 +117,22 @@ describe('CardRow drag', () => {
     expect(el.scrollLeft).toBe(0);
   });
 
+  it("leaves a press on the row's scrollbar to the scrollbar", () => {
+    const { el } = row();
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: 200 });
+    Object.defineProperty(el, 'offsetHeight', { configurable: true, value: 208 });
+    fireEvent.pointerDown(el, { ...mouse, clientX: 200, clientY: 204 });
+    fireEvent.pointerMove(window, { ...mouse, clientX: 100, clientY: 204 });
+    expect(el.scrollLeft).toBe(0);
+    expect(el).not.toHaveClass('is-dragging');
+    fireEvent.pointerUp(window, { ...mouse, clientX: 100, clientY: 204 });
+    // The row's own padding above the scrollbar still drags.
+    fireEvent.pointerDown(el, { ...mouse, clientX: 200, clientY: 190 });
+    fireEvent.pointerMove(window, { ...mouse, clientX: 100, clientY: 190 });
+    expect(el.scrollLeft).toBe(100);
+    fireEvent.pointerUp(window, { ...mouse, clientX: 100, clientY: 190 });
+  });
+
   it('leaves presses on the card controls, touch and other buttons alone', () => {
     const { el, container } = row();
     const open = container.querySelector<HTMLElement>('.mq-open')!;

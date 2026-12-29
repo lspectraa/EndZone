@@ -429,7 +429,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   about 68%), and the cards on that panel use the same transparency with a lighter tint
   (`--ez-card-lift`) so their rim still reads. The top nav, and the Live filters once they stick,
   use that same card frost (`--ez-card-bg`, `--ez-card-blur`). The Multiview side panel is chrome: its groups sit
-  on the drawer, with no frosted card around them. The locked values are the `--ez-*` tokens in `src/theme/cards.css`;
+  on the drawer, with no frosted card around them. Desktop Settings (`.set-stage`) has no panel or cards
+  either: its groups sit on the page and its lists are rows between thin lines. The locked values are the `--ez-*` tokens in `src/theme/cards.css`;
   `src/styles/cards.css` draws with them, for
   both UIs. `applyCards` (`src/lib/cards.ts`) puts `data-cards="hybrid-cb"` on
   `<html>`, and only there: `.app` and `.m-app` have `data-theme` too, and the tokens set again on them
