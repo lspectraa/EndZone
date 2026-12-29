@@ -128,8 +128,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     that has stood still for 3 s, 8 to 24 s after a football snap, or a board whose last play is a
     whistle. Where nothing says, as in soccer, the cut goes at once. Big moments, breaks, a
     degraded picture, a fight that starts again and a target already in its final two minutes
-    never wait, and a wait ends early when the reason for the cut is about to air. The dwell
-    line says "switching when play stops".
+    never wait, and a wait ends early when the reason for the cut is about to air. The
+    snapshot's dwell label says "switching when play stops"; no screen draws that label today.
   - Safeguards: a tile in BREAK is never featured, and the director never cuts to a tile in
     LIKELY break. A featured tile in LIKELY break is left once its stream delay has passed. The
     hold-slate policy sits through a break but leaves a game that is over. A

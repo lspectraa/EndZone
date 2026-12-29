@@ -30,8 +30,7 @@ All notable changes to EndZone. Dates are UTC.
 
 - **The director no longer leaves in the middle of a play.** When another game becomes the better one to watch,
   the switch now waits until play stops on the game you are watching: between downs, at a whistle, a timeout
-  or a stopped clock, after a score. It waits 25 seconds at most. On desktop the featured tile's caption
-  says "switching when play stops" meanwhile.
+  or a stopped clock, after a score. It waits 25 seconds at most.
 - **Big moments, commercials and close finishes do not wait.** Nor does a switch away from a replay, a lost
   picture or a finished game. Soccer never waits, because its play has no regular stops.
 
@@ -39,7 +38,7 @@ All notable changes to EndZone. Dates are UTC.
 
 - **The director now sees a power play, a 5-on-3 and an empty net.** In a one-goal or tied game a power play lifts a
   game's rating and a 5-on-3 lifts it more. A team that is one goal down in the last six minutes and has pulled
-  its goalie counts as one of the biggest moments there are. The caption and the lists say which it is.
+  its goalie counts as one of the biggest moments there are. The Director list and the game's page say which it is.
   Before, none of these moved a hockey game up.
 
 ## [Unreleased] — All games by day (ez-070, 2026-12-29)
