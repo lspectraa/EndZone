@@ -195,6 +195,8 @@ pub struct Prefs {
     pub use_mpv_for_tuners: bool,
     /// The Live page's background follows the games on it (ez-026). Off is the still one.
     pub dynamic_background: bool,
+    /// The display stays on while a stream plays on the multiview (ez-055), on desktop and phone.
+    pub keep_awake: bool,
     /// Manifests the user saved in Settings › Sources (kept in step with the add-on entries).
     /// Never shipped with the app.
     pub saved_addons: Vec<SavedAddon>,
@@ -299,6 +301,7 @@ impl Default for Prefs {
             old_clip_playlists: vec![],
             use_mpv_for_tuners: false,
             dynamic_background: true,
+            keep_awake: true,
             saved_addons: vec![],
             favorite_sports: vec![],
             favorite_teams: vec![],
@@ -1759,6 +1762,7 @@ mod tests {
         assert!(v.get("breakPresentation").is_none());
         assert_eq!(v["masterVolume"], 100);
         assert_eq!(v["masterMuted"], false);
+        assert_eq!(v["keepAwake"], true);
         assert_eq!(v["featuredBreakPolicy"], "swap_to_next_best");
         assert_eq!(v["pinMode"], "pause_for_tile");
         assert_eq!(v["directorMargin"], 12.0);
@@ -1772,6 +1776,19 @@ mod tests {
         }
         assert_eq!(v["espnPersonalUseAck"], false);
         assert!(v.get("cfbdKey").is_none());
+    }
+
+    #[test]
+    fn keep_awake_is_on_until_it_is_turned_off() {
+        // A settings file from before ez-055 has no key.
+        let old: Prefs = serde_json::from_value(serde_json::json!({ "masterVolume": 40 })).unwrap();
+        assert!(old.keep_awake);
+        let off = old
+            .patched(&serde_json::json!({ "keepAwake": false }))
+            .unwrap();
+        assert!(!off.keep_awake);
+        let back: Prefs = serde_json::from_value(serde_json::to_value(&off).unwrap()).unwrap();
+        assert!(!back.keep_awake && back.master_volume == 40);
     }
 
     #[test]

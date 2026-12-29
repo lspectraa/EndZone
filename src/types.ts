@@ -955,6 +955,8 @@ export interface Settings {
   useMpvForTuners: boolean;
   /** The Live page's background follows the games on it (ez-026). Off is the still one. */
   dynamicBackground: boolean;
+  /** The display stays on while a stream plays on the multiview (ez-055), on desktop and phone. */
+  keepAwake: boolean;
   /** Add-on manifests the user saved. Empty until they save one. */
   savedAddons: { name: string; url: string }[];
   /** Favorite-sport ids, first pick first. The director gives the first a UserSportBonus. */

@@ -18,6 +18,14 @@ All notable changes to EndZone. Dates are UTC.
   went to another game right away. On desktop and phone.
 - If no other game can take the tile either, the stream is reloaded about every 30 seconds.
 
+## [Unreleased] — The screen stays on while games play (ez-055, 2026-12-29)
+
+- **Your display no longer dims, sleeps or locks during a game.** While a stream plays on Multiview, EndZone asks
+  Windows, macOS or Linux to keep the display on, and the Android app does the same. It lets go 30 seconds
+  after the last stream stops, and at once when you leave Multiview or hide the window.
+- **Keep the screen on** turns it off: Settings › Breaks & display on desktop, Settings › Playback on the
+  phone. It is on by default.
+
 ## [Unreleased] — All games by day (ez-070, 2026-12-29)
 
 - **All games can be grouped by day.** When the board has games on more than one day, as in a week of bowls,

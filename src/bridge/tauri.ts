@@ -36,6 +36,7 @@ const NOT_HERE: Record<string, string> = {
   save_state_now: 'Desktop updates are only in the desktop app.',
   get_display_mode: 'Game Mode detection is in the desktop app.',
   window_mode: 'Fullscreen isn’t available here',
+  keep_awake: 'The phone keeps its own screen on.',
   mobile_media: 'Phone features are only in the Android app.',
 };
 
@@ -239,6 +240,9 @@ export class TauriBridge implements Bridge {
   }
   displayMode(): Promise<DisplayMode> {
     return call('get_display_mode');
+  }
+  keepAwake(on: boolean): Promise<void> {
+    return call('keep_awake', { on });
   }
   /** Minimized or hidden desktop window (the shell's `window-away` event; ez-006). */
   onWindowAway(cb: (away: boolean) => void): () => void {

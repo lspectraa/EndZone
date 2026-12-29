@@ -265,7 +265,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   ez-039; the rules are in [`PERFORMANCE.md`](PERFORMANCE.md)).
   Errors become rate-limited toasts (`ToastKind::Error`) with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` and the phone bridge (49, the `COMMANDS` list in
+- **Commands** mirror `src/bridge/types.ts` and the phone bridge (50, the `COMMANDS` list in
   `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
@@ -288,6 +288,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - `window_mode` (desktop only; app fullscreen: read the frame, enter or leave OS
     fullscreen, restore the previous frame. Game fullscreen enters with the layout and
     leaves only a window this session fullscreened. Not a general window API)
+  - `keep_awake` (desktop only; keep the display on or let it go, see "The screen stays on" below)
   - `mobile_media` (Android only)
   - `android_check_app_update`, `android_download_app_update`, `android_install_app_update`,
     `android_can_install_packages`, `android_open_install_permission_settings` (Android only;
@@ -305,7 +306,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Five
   capabilities, all for `main` only: `default.json` (every platform) grants the shared commands
   plus event listen/unlisten; `desktop.json` adds `open_provider_window`, `save_state_now`,
-  `get_display_mode`, `window_mode` (app fullscreen) and the desktop updater's
+  `get_display_mode`, `window_mode` (app fullscreen), `keep_awake` and the desktop updater's
   `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
   adds `mobile_media` and the five Android update commands on Android;
   `titlebar-windows.json` and `titlebar-macos.json` grant only the caption-button and
@@ -515,6 +516,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   one step at a time: reload the stream at the live edge (`Player.reloadAtLiveEdge`), put another stream of the
   same game on the tile (`fallbackFailedStream`), and only when none is left hand the tile to another game
   (`freezeSwitch.ts`, `freezeReplace.ts`, 30-second cooldown). Two quiet minutes start it over.
+- **The screen stays on (ez-055).** `src/lib/keepAwake.ts`, shared by the desktop and the phone, looks every
+  5 seconds whether a stream the app decodes is playing on a tile while Multiview is on screen (not frozen, not
+  behind another page or a hidden window). It asks the shell's `keep_awake` or the phone's `set_keep_awake`, and
+  takes that back 30 seconds after the last stream stops, or at once when the page or the setting
+  (`Settings.keepAwake`, on by default) says so. Provider windows, video embeds and mpv do this themselves.
 - **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
   the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move
   up / Move down, a switch to pause, Check now / Check all, Manage and Remove (10-second Undo). One

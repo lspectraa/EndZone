@@ -23,6 +23,7 @@ import {
 } from '../lib/favorites';
 import { Dialog } from './Dialog';
 import { BACKDROP_TEXT } from '../lib/backdrop';
+import { KEEP_AWAKE_TEXT } from '../lib/keepAwake';
 import { BACK } from '../lib/backStack';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
@@ -883,6 +884,12 @@ function useSections({
               description={BACKDROP_TEXT.settingNote}
               checked={s.dynamicBackground}
               onChange={(on) => void save({ dynamicBackground: on })}
+            />
+            <BigSwitch
+              label={KEEP_AWAKE_TEXT.setting}
+              description={KEEP_AWAKE_TEXT.note}
+              checked={s.keepAwake}
+              onChange={(on) => void save({ keepAwake: on })}
             />
           </Box>
         </div>

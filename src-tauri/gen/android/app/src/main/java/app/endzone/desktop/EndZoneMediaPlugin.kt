@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -55,6 +56,11 @@ class ImmersiveArgs {
 }
 
 @InvokeArg
+class KeepAwakeArgs {
+  var on: Boolean = false
+}
+
+@InvokeArg
 class VolumeArgs {
   var level: Int = 0
 }
@@ -65,7 +71,7 @@ internal fun powerSave(ctx: Context): Boolean =
 
 /**
  * The phone side of `mobile_media` (src-tauri/src/mobile.rs): background audio session,
- * picture-in-picture, immersive mode, system-bar insets and the phone's media volume
+ * picture-in-picture, immersive mode, keeping the screen on, system-bar insets and the phone's media volume
  * (STREAM_MUSIC — the side keys and Bluetooth change the same level, as in any media app).
  */
 @TauriPlugin
@@ -230,6 +236,19 @@ class EndZoneMediaPlugin(private val activity: Activity) : Plugin(activity) {
         c.hide(WindowInsetsCompat.Type.systemBars())
       } else {
         c.show(WindowInsetsCompat.Type.systemBars())
+      }
+    }
+  }
+
+  /** The screen stays on while this window shows a game. Android ignores the flag once it is hidden. */
+  @Command
+  fun setKeepAwake(invoke: Invoke) {
+    val a = invoke.parseArgs(KeepAwakeArgs::class.java)
+    onMain(invoke) {
+      if (a.on) {
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      } else {
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       }
     }
   }

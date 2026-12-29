@@ -64,6 +64,10 @@ App fullscreen and game fullscreen are linked.
   in Game Mode, which brings it back to the live edge (`src/lib/usePlaybackLife.ts`, `src/lib/deck.ts`). How a
   non-Steam Flatpak is suspended and resumed is **[Unverified]**.
 
+**The screen stays on** while a stream plays on Multiview (ez-055; Settings › Breaks & display). In Desktop Mode the
+Flatpak asks through the desktop portal, which needs no extra permission in the manifest. Whether Game Mode
+answers that request is **[Unverified]**; if it doesn't, Steam's own display timeout applies.
+
 WebKitGTK 2.54 already stops the pipelines of muted, invisible videos. The pause above doesn't
 depend on that.
 

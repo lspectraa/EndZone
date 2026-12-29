@@ -12,6 +12,7 @@ export type MediaCommand =
   | { type: 'set_pip'; allowed: boolean }
   | { type: 'enter_pip' }
   | { type: 'set_immersive'; on: boolean }
+  | { type: 'set_keep_awake'; on: boolean }
   | { type: 'get_state' }
   | { type: 'set_system_volume'; level: number }
   | { type: 'release_focus' }

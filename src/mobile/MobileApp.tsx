@@ -26,6 +26,7 @@ import { loadSettings } from '../lib/loadSettings';
 import { gameOpener } from '../lib/gameOpener';
 import { replaceFrozenOnMobile } from '../lib/freezeReplace';
 import { pickFreezeReplacement } from '../lib/freezeSwitch';
+import { useKeepAwake } from '../lib/keepAwake';
 import { countSources } from '../lib/countSources';
 import {
   PICTURE_TEXT,
@@ -646,6 +647,13 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   const view: 'mv' | 'pip' = pip ? 'pip' : 'mv';
   /** The Multiview tab with a game on screen. */
   const watching = view === 'mv' && tab === 'multiview' && shownCount > 0;
+  useKeepAwake({
+    enabled: settings.keepAwake,
+    visible: (watching || pip) && !native.background,
+    tiles: snap?.tiles ?? NO_TILES,
+    ready: native.available,
+    hold: native.setKeepAwake,
+  });
   /** Sideways it is the games only, over the whole screen: no tabs, no Live, and nothing scrolls. */
   const landscapeWatch = landscape && watching;
   /** Live is the game board, on its own tab. */
@@ -2191,6 +2199,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
                     (e: unknown) => fail(e instanceof Error ? e.message : String(e)),
                   )
                 }
+                onKeepAwake={(on) => saveSetting('keepAwake', on)}
                 onVolume={setVolume}
                 onMute={toggleMute}
               />

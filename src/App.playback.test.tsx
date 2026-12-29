@@ -1,5 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS } from './bridge';
+import { resetDiagStore } from './lib/diagnosticsStore';
 import { resetFailedSources } from './lib/streamFallback';
 import type { Player } from './players';
 import { mockBridge, snapshot } from './test/fixtures';
@@ -93,5 +95,54 @@ describe('a frozen stream on the desktop multiview (ez-054)', () => {
     await settle(22_000);
     expect(bridge.findAnother).toHaveBeenCalledWith(0);
     expect(screen.queryByText('No other stream for this game')).toBeNull();
+  });
+});
+
+describe('the display while a stream plays (ez-055)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.clear();
+    resetDiagStore();
+    state.frozen = null;
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  /** The desktop shell's extras on the mock bridge. */
+  const shell = (settings = DEFAULT_SETTINGS) => {
+    const awake: boolean[] = [];
+    let setAway: (on: boolean) => void = () => undefined;
+    const bridge = Object.assign(mockBridge(wall(), settings), {
+      keepAwake: async (on: boolean) => void awake.push(on),
+      onWindowAway: (cb: (on: boolean) => void) => {
+        setAway = cb;
+        return () => undefined;
+      },
+    });
+    return { bridge, awake, away: (on: boolean) => act(() => setAway(on)) };
+  };
+
+  it('stays on over the multiview, and may sleep while the window is minimized or on another page', async () => {
+    const { bridge, awake, away } = shell();
+    render(<App bridge={bridge} />);
+    await screen.findByRole('slider', { name: 'Volume, all streams' });
+    await settle(6_000);
+    expect(awake).toEqual([false, true]);
+    away(true);
+    expect(awake.at(-1)).toBe(false);
+    away(false);
+    expect(awake.at(-1)).toBe(true);
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true })));
+    expect(awake.at(-1)).toBe(false);
+  });
+
+  it('is left alone when the setting is off', async () => {
+    const { bridge, awake } = shell({ ...DEFAULT_SETTINGS, keepAwake: false });
+    render(<App bridge={bridge} />);
+    await screen.findByRole('slider', { name: 'Volume, all streams' });
+    await settle(20_000);
+    expect(awake).not.toContain(true);
   });
 });

@@ -45,6 +45,8 @@ export interface NativeView {
   /** Hide or show the system bars (the phone's full screen). */
   immersive: boolean;
   setImmersive: (on: boolean) => void;
+  /** Keep the screen on, or let it time out again (ez-055). */
+  setKeepAwake: (on: boolean) => void;
 }
 
 /** Writes the phone's system-bar and cutout insets into CSS (env() is unreliable in the WebView). */
@@ -153,6 +155,10 @@ export function useNativeMedia(o: Options): NativeView {
         setImmersiveState(on);
         void media.command({ type: 'set_immersive', on }).then(take);
       },
+      [media, take],
+    ),
+    setKeepAwake: useCallback(
+      (on: boolean) => void media.command({ type: 'set_keep_awake', on }).then(take),
       [media, take],
     ),
     requestNotifications: useCallback(
