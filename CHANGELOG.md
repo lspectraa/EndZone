@@ -35,6 +35,13 @@ All notable changes to EndZone. Dates are UTC.
 - **Big moments, commercials and close finishes do not wait.** Nor does a switch away from a replay, a lost
   picture or a finished game. Soccer never waits, because its play has no regular stops.
 
+## [Unreleased] — Power plays and empty nets in hockey (ez-059, 2026-12-29)
+
+- **The director now sees a power play, a 5-on-3 and an empty net.** In a one-goal or tied game a power play lifts a
+  game's rating and a 5-on-3 lifts it more. A team that is one goal down in the last six minutes and has pulled
+  its goalie counts as one of the biggest moments there are. The caption and the lists say which it is.
+  Before, none of these moved a hockey game up.
+
 ## [Unreleased] — All games by day (ez-070, 2026-12-29)
 
 - **All games can be grouped by day.** When the board has games on more than one day, as in a week of bowls,

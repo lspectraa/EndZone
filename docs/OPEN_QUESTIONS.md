@@ -117,7 +117,7 @@ falls back to the old scorer.
 | Leverage index (`LeverageConfig::approximate_when_missing`) | Approximated from the expected win-probability swing of the next score; baseball from the run value and the base/out state | An adapter that ingests a feed LI. The approximation drives baseball's P3 and high-leverage triggers, so check it against real LI |
 | Win probability when the feed has none (`WinProbConfig::estimate_when_missing`) | Logistic estimate from margin and time left, used for tension and LI only; never printed, never used for garbage time | Nothing, if every board carries WP. Turning it off makes tension 0 for those games |
 | Series stakes and "high implication" (`inputs::stakes`) | Postseason from the feed's season type (pro football postseason = elimination); no clinch / decider multiplier, no +15 flat bonus | Series state and seeding / rivalry data on the game |
-| Hockey strength and empty net (`inputs::hockey_strength`) | Power play, 5-on-3 and empty-net triggers never fire | Strength and empty-net fields from a hockey board |
+| ~~Hockey strength and empty net~~ | **Done 2026-12-29 (ez-059).** Board flags and penalties counted from the play list (ADR-010 update) | Which side has the power play: the caption does not say, because the board does not |
 | Onside kick (`inputs::onside_kick`) | Never fires | A kickoff type on the play feed |
 
 College basketball and soccer are scored since 2026-12-06 (`Sport::CollegeBasketball`,
@@ -180,7 +180,7 @@ What they still lack:
   games, animated marks and restreams with a mark of their own.
   The network mark alone now counts as a highlight on streams where it has been seen to leave
   for commercials, for up to 30 s (ADR-011, 2026-12-05); the 3-sample trust rule and the 30 s
-  limit need checking on real broadcasts. Hockey strength is still a stub, so the power-play imminent bonus never fires.
+  limit need checking on real broadcasts.
 
 ## Live page (2026-12-06)
 

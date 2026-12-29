@@ -96,7 +96,7 @@ instead of being dropped.
 
 A scoring chance adds a small FeatureScore bonus and leaves the barrier alone: goal to go +10,
 red zone or 4th down in range +5, baseball runner in scoring position +6, close and late +4,
-hockey power play +8 (stub input: no feed reports strength yet). A half-barrier variant was
+hockey power play +8 (its input is read since ez-059). A half-barrier variant was
 tried and dropped: it raised churn more than it raised red-zone coverage.
 
 ### 4. Tunable intervals (Settings → Timing)

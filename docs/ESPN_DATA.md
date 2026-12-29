@@ -96,6 +96,7 @@ these and ignores the rest.
 | `leagues[0].abbreviation` | Present on every board. | Every board: the game's `league`, the name on Home's league chips and sections (a name in code is only the fallback when a feed sends none). Soccer also: both teams' conference becomes that abbreviation ("Premier League", "MLS", "Ligue 1", "English FA Cup", "Eredivisie"), so the conference chip can filter a typed soccer board. |
 | `broadcasts[].names` | e.g. `["CBS"]`, `["SEC Network"]` | Broadcast labels. `geoBroadcasts` is a parallel list and is not read. |
 | `situation.lastPlay.type.text` | Basketball ("JumpShot", "Full Timeout", "Personal Foul"; live boards 2026-12-29) and hockey ("Stoppage", "Face Off", "Shot"; play lists of 2026-12-27 and 28, not yet a live board). | Whether the last play stopped play, so an ordinary cut can wait for a whistle (ez-058, `parse::play_stopped`). Football's down and baseball's count say it on their own. |
+| `situation.powerPlay`, `situation.emptyNet` | Hockey. See [Hockey](#hockey). | The director's power-play and empty-net triggers (ez-059, `inputs::hockey_strength`). |
 | `situation` | See each sport. | Down, distance, yards to go, red zone, possession team id, and `lastPlay.probability.homeWinPercentage` (0–1) when those keys exist. |
 | `competitions[].odds` | Often present: provider name, `details`, `spread`, `overUnder`, moneylines. Sometimes `[null]`. | The first usable row fills `Game.pregame` for the Upset alert. `spread` is the home point spread (negative = home favoured) and is kept for football and basketball captions. A moneyline (structured, or a `details` token with \|n\| ≥ 100) sets the win probability and is devigged when both sides have one. A null or unreadable row leaves no favorite. |
 | `season.type` | US sports: number 2 regular, 3 postseason. Soccer: a season id such as 14308, not 2 or 3. | 2 and 3, plus 1 for preseason (ez-019; no recorded board has one yet). Soccer stays unset, so playoff stakes do not apply to a cup. |
@@ -202,9 +203,19 @@ the scheduled pro games. Odds fill the pregame favorite.
 
 Sunday's board was all scheduled. Saturday was 10 finals (period 3) and 2 finals in overtime
 (period 4). Statistics mix a game line with a season line (`saves`, `savePct`, `goals`,
-`ytdGoals`, `assists`, `points`). There was no power play, empty net or shots-on-goal count.
-Those rows are not shown. Strength stays the stub in `docs/OPEN_QUESTIONS.md`, so the
-power-play trigger does not fire.
+`ytdGoals`, `assists`, `points`). There was no shots-on-goal count. Those rows are not shown.
+
+**Who is on the ice (ez-059, 2026-12-29).** Read from 41 finished games and compared with the league's own on-ice
+codes. The app does not read those.
+
+- The game's situation resource has `powerPlay` and `emptyNet`, both true or false, beside `lastPlay`. Neither
+  names a side. Not seen on a live board yet: no game was on.
+- Every play in a summary's `plays[]` has a `strength`: 701 even, 702 power play, 703 shorthanded, seen from the
+  play's own `team`. 903 (empty net) is only on a goal into one. An extra attacker is "even strength".
+- Nothing says 5-on-3. Penalties are plays with the infraction as their type and a type id under 500 (all 205 in 25
+  games, at the league's second and for the right team). Their length is not given. A double minor is two plays.
+- The clock on these plays counts up. A summary is about 490 KB.
+- No play text says that a goalie was pulled (0 of 12,706). "Goalie Stopped" and "Puck Frozen - Goalie" are whistles.
 
 ### Baseball
 
@@ -279,7 +290,8 @@ Not used, and why:
 
 ## Summaries
 
-`GET {root}/{path}/summary?event={id}` is polled for football with the plays, and the same body
+`GET {root}/{path}/summary?event={id}` is polled for football with the plays, and for hockey while a
+power play is possible (ez-059). The same body
 now also fills `GameDetail` (box score, leaders, scoring plays, venue, matchup). For any other game
 it is fetched only while that game's page or stats panel is open (`game_detail` lease: 10 minutes
 before the start, then 60 s desktop, 120 s phone on Wi-Fi, 180 s on mobile data in the foreground).

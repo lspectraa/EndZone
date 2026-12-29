@@ -204,10 +204,56 @@ pub struct HockeyStrength {
     pub empty_net_side: Option<Side>,
 }
 
-/// STUB: no hockey adapter reports strength or an empty net, so the power-play, 5-on-3 and
-/// empty-net triggers never fire. Completing it needs a strength / empty-net field on the game.
-pub fn hockey_strength(_g: &Game) -> Option<HockeyStrength> {
-    None
+/// How a last-play text would say that a goalie is off for an extra skater. "Goalie Stopped" and
+/// "Puck Frozen - Goalie" are ordinary whistles, so "goalie" alone says nothing.
+const PULLED_GOALIE: [&str; 8] = [
+    "pulled goalie",
+    "goalie pulled",
+    "pulled the goalie",
+    "goaltender pulled",
+    "extra attacker",
+    "empty net",
+    "6-on-5",
+    "6 on 5",
+];
+
+/// Hockey strength from the feed (ez-059). `None` when nothing says who is on the ice.
+///
+/// - **Power play:** the board's flag, else the strength of the last play in the play list.
+/// - **5-on-3:** no feed has a field for it. It is counted from the penalties in the play list, and
+///   only stands while there is a power play.
+/// - **Empty net:** the board's flag, or a last play that says the goalie is off. The feed names no
+///   side, so it is the one that trails, late in the 3rd: earlier, and in a tied game, a goalie
+///   leaves for a few seconds on a delayed penalty. In 41 games of December 2026 the trailing side
+///   was the one with the empty net on all 112 late one-goal events. The wording is only believed
+///   in a one-goal game: a goal into the empty net has it too.
+pub fn hockey_strength(g: &Game, cfg: &DirectorConfig) -> Option<HockeyStrength> {
+    if g.sport != Sport::Hockey {
+        return None;
+    }
+    let s = &g.situation;
+    let power_play = s.power_play.or(s.skaters.map(|k| k.power_play));
+    let late = g.period == g.sport.periods() && g.clock_secs <= cfg.rules.hockey.late_secs;
+    let trailing = match g.margin(Side::Home) {
+        0 => None,
+        m if m < 0 => Some(Side::Home),
+        _ => Some(Side::Away),
+    };
+    let note = || {
+        let text = g.last_play_text.as_deref().unwrap_or("");
+        let text = text.to_ascii_lowercase();
+        g.margin(Side::Home).abs() == 1 && PULLED_GOALIE.iter().any(|w| text.contains(w))
+    };
+    let empty_net_side = trailing.filter(|_| late && (s.empty_net == Some(true) || note()));
+    if power_play.is_none() && s.empty_net.is_none() && empty_net_side.is_none() {
+        return None;
+    }
+    let power_play = power_play.unwrap_or(false);
+    Some(HockeyStrength {
+        power_play,
+        five_on_three: power_play && s.skaters.is_some_and(|k| k.five_on_three),
+        empty_net_side,
+    })
 }
 
 /// STUB: no football feed marks a kickoff as onside, so the onside-kick trigger never fires.
@@ -316,7 +362,7 @@ pub fn hitless_side(g: &Game, slate: &Slate, cfg: &DirectorConfig) -> Option<(Si
 mod tests {
     use super::*;
     use crate::model::test_support::{baseball_game, game};
-    use crate::model::{Pregame, WinProb};
+    use crate::model::{Pregame, Skaters, WinProb};
 
     #[test]
     fn feed_win_probability_wins_and_the_estimate_is_a_flagged_stub() {
@@ -383,6 +429,88 @@ mod tests {
         // Between halves there is no batter.
         mid.baseball.as_mut().unwrap().half = InningHalf::Middle;
         assert_eq!(leverage_index(&mid, &cfg), None);
+    }
+
+    fn ice(period: u8, clock_secs: u32, home: u16, away: u16) -> Game {
+        let mut g = game("h");
+        g.sport = Sport::Hockey;
+        (g.period, g.clock_secs) = (period, clock_secs);
+        (g.home_score, g.away_score) = (home, away);
+        g
+    }
+
+    #[test]
+    fn hockey_strength_takes_the_boards_flag_before_the_play_list() {
+        let cfg = DirectorConfig::default();
+        let mut g = ice(2, 600, 1, 1);
+        assert_eq!(hockey_strength(&g, &cfg), None, "nothing says who is on");
+        let list = |power_play, five_on_three| {
+            Some(Skaters {
+                power_play,
+                five_on_three,
+            })
+        };
+        let read = |g: &Game| {
+            let s = hockey_strength(g, &cfg).unwrap();
+            assert_eq!(s.empty_net_side, None);
+            (s.power_play, s.five_on_three)
+        };
+        g.situation.skaters = list(true, false);
+        assert_eq!(read(&g), (true, false));
+        g.situation.skaters = list(true, true);
+        assert_eq!(read(&g), (true, true));
+        g.situation.power_play = Some(true);
+        assert_eq!(read(&g), (true, true));
+        // The board has moved on, and the list has not been read since.
+        g.situation.power_play = Some(false);
+        assert_eq!(read(&g), (false, false));
+        g.sport = Sport::ProFootball;
+        assert_eq!(hockey_strength(&g, &cfg), None);
+    }
+
+    #[test]
+    fn an_empty_net_is_the_trailing_sides_and_only_late() {
+        let cfg = DirectorConfig::default();
+        let side = |mut g: Game| {
+            g.situation.empty_net = Some(true);
+            hockey_strength(&g, &cfg).unwrap().empty_net_side
+        };
+        assert_eq!(side(ice(3, 120, 2, 3)), Some(Side::Home));
+        assert_eq!(side(ice(3, 360, 3, 1)), Some(Side::Away));
+        // A delayed penalty: the goalie is off for a few seconds.
+        assert_eq!(side(ice(3, 361, 2, 3)), None);
+        assert_eq!(side(ice(2, 120, 2, 3)), None);
+        assert_eq!(side(ice(3, 120, 2, 2)), None);
+        assert_eq!(side(ice(4, 120, 2, 2)), None);
+    }
+
+    #[test]
+    fn a_pulled_goalie_in_the_last_play_counts_in_a_late_one_goal_game() {
+        let cfg = DirectorConfig::default();
+        let side = |mut g: Game, text: &str| {
+            g.last_play_text = Some(text.into());
+            hockey_strength(&g, &cfg).and_then(|s| s.empty_net_side)
+        };
+        for text in [
+            "Coldwater goalie pulled for an extra skater",
+            "Extra Attacker on for Coldwater",
+            "Empty net: Coldwater",
+        ] {
+            assert_eq!(side(ice(3, 90, 3, 2), text), Some(Side::Away), "{text}");
+        }
+        for text in [
+            "Goalie Stopped",
+            "Puck Frozen - Goalie",
+            "Net Dislodged by Goaltender",
+            "",
+        ] {
+            assert_eq!(side(ice(3, 90, 3, 2), text), None, "{text}");
+        }
+        // Two up after a goal into the empty net, too early, or level.
+        let goal = "R. Vale Empty Net Goal";
+        assert_eq!(side(ice(3, 60, 4, 2), goal), None);
+        assert_eq!(side(ice(3, 400, 3, 2), "Goalie pulled"), None);
+        assert_eq!(side(ice(3, 60, 2, 2), "Goalie pulled"), None);
     }
 
     #[test]

@@ -2711,7 +2711,9 @@ impl Engine {
                 crate::data::budget::GamePriority {
                     game_id: g.id.clone(),
                     score,
-                    in_red_zone: g.situation.in_red_zone() || scoring_position_now(g),
+                    in_red_zone: g.situation.in_red_zone()
+                        || scoring_position_now(g)
+                        || eval.has(crate::director::Reason::PowerPlay),
                     close_and_late: eval.close_late,
                     just_scored: self.slate.last_score_as_of(&g.id, now).is_some_and(|ls| {
                         now.saturating_sub(ls.at) <= crate::data::budget::JUST_SCORED_WINDOW_MS

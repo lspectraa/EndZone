@@ -10,7 +10,7 @@ pub mod slate;
 
 use crate::detail::GameDetail;
 use crate::http::HttpRequest;
-use crate::model::{Board, CatalogTeam, Game, Pregame, Situation, Sport, WinProbPoint};
+use crate::model::{Board, CatalogTeam, Game, Pregame, Situation, Skaters, Sport, WinProbPoint};
 use serde::{Deserialize, Serialize};
 
 pub use crate::model::Play;
@@ -77,6 +77,8 @@ pub struct PlaysUpdate {
     pub win_probs: Vec<WinProbPoint>,
     /// Current situation if the play feed carries it (fresher than the scoreboard).
     pub situation: Option<Situation>,
+    /// Hockey: who is on the ice after the last play.
+    pub skaters: Option<Skaters>,
     /// Richer summary stats. The director does not read this.
     pub detail: Option<GameDetail>,
 }

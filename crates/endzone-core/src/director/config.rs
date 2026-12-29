@@ -631,7 +631,8 @@ pub struct HockeyRules {
     /// Blowout: lead of 3 or more. Convention.
     pub blowout_margin: i32,
     /// Pull-the-goalie window used by the proactive anticipation bonus: down one with this much
-    /// of the 3rd left or less. Suggested default. (Empty net itself is not in any feed.)
+    /// of the 3rd left or less. Suggested default. The empty net itself is
+    /// `inputs::hockey_strength`.
     pub pull_window_secs: u32,
 }
 
@@ -898,8 +899,7 @@ pub struct ImminentConfig {
     pub goal_to_go: f32,
     /// Football red zone (inside the 20) or 4th down in range. Suggested default.
     pub red_zone: f32,
-    /// Hockey power play or 5-on-3. STUB input: no feed reports strength yet
-    /// (`inputs::hockey_strength`), so this never fires today.
+    /// Hockey power play or 5-on-3 in a close game (`inputs::hockey_strength`). Suggested default.
     pub power_play: f32,
     /// Baseball: a runner on third with fewer than two outs, or the bases loaded, in a close
     /// game. Suggested default.

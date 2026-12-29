@@ -141,7 +141,7 @@ documented default; nothing falls back to the old scorer.
 | Win probability when the feed has none | `WinProbConfig::estimate_when_missing = true`, `inputs::estimate_home_wp` | A logistic estimate from margin and time left feeds tension only. Captions and the garbage rules never use it. |
 | Leverage index | `LeverageConfig::approximate_when_missing = true`, `inputs::leverage_index` | No adapter ingests LI. It is approximated as the expected win-probability swing of the next score over an average one (SPEC §7); in baseball, the value of a run times the chance a run scores from the base/out state. |
 | Series stakes and high implication | `inputs::stakes` | Postseason comes from the feed's season type (pro football's postseason is elimination by rule). Elimination / clinch / deciding games in a series and the +15 high-implication bonus never apply. |
-| Hockey strength and empty net | `inputs::hockey_strength` → `None` | The power-play, 5-on-3 and empty-net triggers never fire. |
+| ~~Hockey strength and empty net~~ | **Done 2026-12-29** (`inputs::hockey_strength`, ez-059) | Board flags, and penalties counted from the play list. See the update below. |
 | Onside kick | `inputs::onside_kick` → `None` | The onside-kick trigger never fires. |
 | ~~Soccer, college basketball~~ | **Done 2026-12-06** (`CollegeBasketballRules`, `SoccerRules`) | Scored from the scoreboard: halves, clock, stoppage and extra time, close / late, garbage (college safe lead; soccer three up, or two up late). The live college basketball board has no possession, so the last-shot trigger and the ball half of the safe lead do not fire from it (`docs/ESPN_DATA.md`). No red-card, aggregate or format input (docs/OPEN_QUESTIONS.md). |
 | ~~MMA~~ | **Done 2026-12-25** (`FightRules`) | Scored by the bout that is on: its round, its place on the card, a title and a knockdown. A card between two bouts is left, and comes back at Round Start without the switch barrier ([ADR-018](../adrs/018-fight-cards.md)). |
@@ -234,3 +234,30 @@ gate's baseline did not need a refresh. The sweep is synthetic, so the numbers s
 (`docs/OPEN_QUESTIONS.md`).
 
 Code anchors: `crates/endzone-core/src/director/stoppage.rs` (`on_stream`), `director/mod.rs` (`wait_for_stoppage`), `director/config.rs` (`StoppageConfig`), `data/parse.rs` (`play_stopped`), `engine.rs` (`note_clock`).
+
+## Update (2026-12-29): hockey strength is read (ez-059)
+
+`inputs::hockey_strength` was a stub, so the power-play (35), 5-on-3 (45) and empty-net (70) triggers and the
+power-play imminent bonus (+8) never fired. The priorities and conditions are unchanged: a power play and a 5-on-3
+count in a tied or one-goal game, an empty net when the side that trails by one pulled its goalie.
+
+| Input | Source | Fallback |
+|---|---|---|
+| Power play | The board's `situation.powerPlay` | The strength on the last play of the play list |
+| 5-on-3 | Counted from the penalties in the play list. No feed has a field for it | None |
+| Empty net | The board's `situation.emptyNet`. The feed names no side, so it is the one that trails, in the last 6:00 of the 3rd (`HockeyRules::late_secs`) | A last play that says the goalie is off ("goalie pulled", "extra attacker", "empty net"), in a late one-goal game |
+
+- **Counting penalties** (`data/espn/hockey.rs`): a minor is two minutes of game clock, a goal by the side with more
+  skaters ends the oldest one, a third penalty waits, and fights and misconducts leave nobody short. It is only believed
+  while there is a power play.
+- **Checked against the league's own on-ice codes**, which the app does not read, for 41 games in December 2026
+  (9,810 events): the power play was wrong once, and the 5-on-3 was found on 93 of its 94 events with no false one.
+- **Why only late, and only the trailing side:** in those games the trailing side was the one without a goalie on all 112
+  events of late one-goal games. Earlier, goalies left for a few seconds on delayed penalties, often in a tied game or on the side that was ahead.
+- **The wording has not been seen.** None of the 12,706 ESPN plays in those games mentions a pulled goalie, so the
+  fallback is there for a board that starts to say it.
+- **Polling:** a play list is asked for as before (the three games that matter most, at the play-by-play setting), and
+  for hockey only while the board does not rule out a power play. A game on a power play ranks with football's red zone
+  there. A list older than two minutes is not used.
+
+Code anchors: `crates/endzone-core/src/director/inputs.rs` (`hockey_strength`), `data/espn/hockey.rs` (`skaters`), `data/slate.rs` (`SKATERS_FRESH_MS`), `session.rs` (`due`).

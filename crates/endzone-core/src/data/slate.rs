@@ -131,7 +131,13 @@ struct GameTrack {
     media_due: Option<(u8, u32)>,
     /// MMA: when each knockdown was first on the board, oldest first. The feed gives them no time.
     knockdowns: Vec<Millis>,
+    /// Hockey: when the play list last said who is on the ice.
+    skaters_at: Option<Millis>,
 }
+
+/// Hockey: a play list older than this says nothing about who is on the ice now. It is a minor
+/// penalty's length, and as long as the slowest play-by-play setting.
+const SKATERS_FRESH_MS: Millis = 120_000;
 
 #[derive(Debug, Clone)]
 struct GameSample {
@@ -553,6 +559,13 @@ impl Slate {
                 if g.starts_at.is_none() {
                     g.starts_at = prev.starts_at;
                 }
+                // The board has no 5-on-3. It ends with the power play.
+                let list_at = self.tracks.get(&id).and_then(|t| t.skaters_at);
+                if g.situation.power_play != Some(false)
+                    && list_at.is_some_and(|at| now.saturating_sub(at) <= SKATERS_FRESH_MS)
+                {
+                    g.situation.skaters = prev.situation.skaters;
+                }
                 if let Some(old) = &prev.matchup_info {
                     let started = g.status != GameStatus::Scheduled;
                     let now = g.matchup_info.take().unwrap_or_default();
@@ -734,6 +747,12 @@ impl Slate {
         }
         if let (Some(sit), Some(g)) = (up.situation, self.games.get_mut(game_id)) {
             Arc::make_mut(g).situation = sit;
+        }
+        if let (Some(skaters), Some(g)) = (up.skaters, self.games.get_mut(game_id)) {
+            t.skaters_at = Some(now);
+            if g.situation.skaters != Some(skaters) {
+                Arc::make_mut(g).situation.skaters = Some(skaters);
+            }
         }
         if !up.win_probs.is_empty() {
             self.apply_win_probs(game_id, &up.win_probs);
@@ -1570,5 +1589,48 @@ mod tests {
         g.status = GameStatus::Halftime;
         s.apply_scoreboard(90_000, vec![g]);
         assert!(s.bout_just_ended("g1", 90_000).is_none());
+    }
+
+    #[test]
+    fn a_five_on_three_from_the_play_list_lasts_until_the_board_says_even_or_it_is_old() {
+        use crate::model::Skaters;
+        let board = |flag: Option<bool>| {
+            let mut g = game("h");
+            g.sport = Sport::Hockey;
+            g.situation.power_play = flag;
+            g
+        };
+        let five = Skaters {
+            power_play: true,
+            five_on_three: true,
+        };
+        let list = |skaters| PlaysUpdate {
+            skaters,
+            ..Default::default()
+        };
+        let on_ice = |s: &Slate| s.game("h").unwrap().situation.skaters;
+        for flag in [Some(true), None] {
+            let mut s = Slate::new();
+            s.apply_scoreboard(0, vec![board(flag)]);
+            s.apply_plays(1_000, "h", list(Some(five)));
+            assert_eq!(on_ice(&s), Some(five));
+            // A list that says nothing changes nothing.
+            s.apply_plays(2_000, "h", list(None));
+            s.apply_scoreboard(121_000, vec![board(flag)]);
+            assert_eq!(on_ice(&s), Some(five), "{flag:?}");
+            s.apply_scoreboard(121_001, vec![board(flag)]);
+            assert_eq!(on_ice(&s), None, "{flag:?}");
+        }
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![board(Some(true))]);
+        s.apply_plays(1_000, "h", list(Some(five)));
+        s.apply_scoreboard(15_000, vec![board(Some(false))]);
+        assert_eq!(on_ice(&s), None);
+        // The next power play starts without it.
+        s.apply_scoreboard(30_000, vec![board(Some(true))]);
+        assert_eq!(on_ice(&s), None);
+        // A delayed stream still has the 5-on-3 it is showing.
+        let then = s.game_as_of("h", 14_000).unwrap();
+        assert_eq!(then.situation.skaters, Some(five));
     }
 }

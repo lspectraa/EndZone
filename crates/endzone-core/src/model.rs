@@ -439,6 +439,23 @@ pub struct Situation {
     /// (ez-058). `None` when the board has no last play, and for every other sport.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub play_stopped: Option<bool>,
+    /// Hockey: the board's own power-play and empty-net flags (ez-059). `None` when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_play: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty_net: Option<bool>,
+    /// Hockey: who is on the ice as the play list has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skaters: Option<Skaters>,
+}
+
+/// Hockey: on-ice strength from a play list (ez-059).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skaters {
+    pub power_play: bool,
+    /// Two men up. Only ever with `power_play`.
+    pub five_on_three: bool,
 }
 
 impl Situation {

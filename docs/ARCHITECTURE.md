@@ -51,8 +51,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and `Display`, so they can't leak through logs or panics.
 - **Polling cadence** (`data::budget::PollPlanner`): one scoreboard call per board on the user's
   interval covers its games. Play-by-play and win probability are fetched only for high-leverage games (featured, red
-  zone, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
-  at 3 games. ESPN does not charge for calls, so the intervals do not stretch. Both intervals are Settings →
+  zone, a power play in a close game, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
+  at 3 games. Football has play-by-play; hockey has it while the board does not rule out a power
+  play. ESPN does not charge for calls, so the intervals do not stretch. Both intervals are Settings →
   Timing values (5–120 s, `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`), applied to
   the running poller. A 401, 403 or 429 still backs off and retries. From local midnight to 06:00
   the one-day boards (all but football and MMA) are also read for the previous date, and after that
@@ -137,8 +138,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     are deterministic, print numbers from data only (win probability only from the feed) and
     keep the headline to 70 characters or fewer.
   - Missing inputs are named stubs (ADR-010): leverage index (approximated), win probability
-    when the feed has none (estimated, tension only), series stakes, hockey strength and empty
-    net, onside kicks. The watermark detector is no longer a stub (ADR-011).
+    when the feed has none (estimated, tension only), series stakes, onside kicks. The
+    watermark detector (ADR-011) and hockey strength (ez-059) are no longer stubs: a power play and
+    an empty net are the board's flags, and a 5-on-3 is counted from the penalties in the play
+    list (`data/espn/hockey.rs`).
 - **Top-game ranking** (`ranking/`, ADR-017): which games Home shows first, with every sport on
   one 0 to 1 scale. The director picks the featured tile; this orders the day's games.
   - Global score, kept for 15 s: excitement (how close, how late, the sport's special moments),

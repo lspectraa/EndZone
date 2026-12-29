@@ -1346,7 +1346,15 @@ impl LivePoller {
             self.pregame_due = false;
         }
         for g in plan.plays {
-            let sport = engine.slate.game(&g).map(|gm| gm.sport).unwrap_or_default();
+            let game = engine.slate.game(&g);
+            let sport = game.map(|gm| gm.sport).unwrap_or_default();
+            // Hockey's play list only tells who is on the ice. There is nothing to ask when the
+            // board has said that it is even.
+            if sport == Sport::Hockey
+                && game.is_some_and(|gm| gm.situation.power_play == Some(false))
+            {
+                continue;
+            }
             if let Some(r) = self.adapter.plays_request_for(&g, sport) {
                 jobs.push(PollJob {
                     target: PollTarget::Plays(g),
@@ -2816,7 +2824,7 @@ mod tests {
             p.health.status(1_000).map(|s| s.kind),
             Some(DataStatusKind::NoGames)
         );
-        assert!(p.adapter.plays_request_for("h1", Sport::Hockey).is_none());
+        assert!(p.adapter.plays_request_for("h1", Sport::Hockey).is_some());
         assert!(p
             .adapter
             .plays_request_for("p1", Sport::Basketball)
@@ -2825,6 +2833,50 @@ mod tests {
             .adapter
             .plays_request_for("p1", Sport::ProFootball)
             .is_some());
+    }
+
+    #[test]
+    fn a_hockey_play_list_is_asked_for_only_while_a_power_play_is_possible() {
+        use crate::model::{Side, Skaters};
+        let asked = |flag: Option<bool>| {
+            let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+            let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
+            let mut g = crate::model::test_support::game("h1");
+            g.sport = Sport::Hockey;
+            (g.period, g.clock_secs) = (3, 200);
+            (g.home_score, g.away_score) = (2, 1);
+            g.situation.power_play = flag;
+            engine.ingest_scoreboard(0, vec![g]);
+            let jobs = p.due(0, &engine);
+            let list = jobs
+                .iter()
+                .find(|j| j.target == PollTarget::Plays("h1".into()));
+            let job = list?;
+            assert!(job.request.url.contains("/hockey/nhl/summary?event=h1"));
+            let play = |id: u8, strength: u16| {
+                format!(
+                    r#"{{"type":{{"id":"{id}","text":"Hooking"}},"team":{{"id":"7"}},"period":{{"number":3}},"clock":{{"displayValue":"16:00"}},"strength":{{"id":"{strength}"}}}}"#
+                )
+            };
+            let body = format!(
+                r#"{{"header":{{"competitions":[{{"competitors":[{{"id":"7","homeAway":"away"}}]}}]}},"plays":[{},{}]}}"#,
+                play(33, 701),
+                play(33, 703)
+            );
+            p.ingest_response(&mut engine, 0, &job.target, "site.example.org", Ok(&body))
+                .unwrap();
+            let g = engine.slate.game("h1").unwrap();
+            assert_eq!(g.margin(Side::Home), 1);
+            g.situation.skaters
+        };
+        let five = Skaters {
+            power_play: true,
+            five_on_three: true,
+        };
+        assert_eq!(asked(Some(true)), Some(five));
+        // A board that says nothing: the list is the only source.
+        assert_eq!(asked(None), Some(five));
+        assert_eq!(asked(Some(false)), None);
     }
 
     #[test]
