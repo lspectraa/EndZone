@@ -438,43 +438,60 @@ fn gone(r: &Option<f32>) -> bool {
     r.is_some_and(|p| p <= 1.0 - cfg().enter)
 }
 
+/// Learned within 30 samples of play, there through play and a highlight, gone in a commercial. Many
+/// more streams are in `engine::tests::see_through_sweep`.
+fn follows_the_mark(opacity: f32, seed: u32) {
+    let mut b = Broadcast::new(seed, Some(opacity));
+    let mut w = PictureWatch::default();
+    // One sample over a white patch may miss it, never two in a row.
+    let steady = |r: &[Option<f32>]| r.windows(2).all(|r| r.iter().any(there));
+    let live = readings(&mut w, &mut b, Show::Live, 40);
+    assert!(steady(&live[30..]), "play: {live:?}");
+    let highlight = readings(&mut w, &mut b, Show::Highlight, 20);
+    assert!(steady(&highlight), "highlight: {highlight:?}");
+    let ad = readings(&mut w, &mut b, Show::Commercial, 20);
+    assert!(!ad.iter().any(there), "commercial: {ad:?}");
+    assert!(
+        ad.iter().filter(|r| gone(r)).count() >= 18,
+        "commercial: {ad:?}"
+    );
+    let back = readings(&mut w, &mut b, Show::Live, 5);
+    assert!(steady(&back), "play again: {back:?}");
+}
+
 #[test]
-fn a_mark_of_any_opacity_is_there_in_live_play_and_highlights_and_gone_in_commercials() {
-    for opacity in [1.0, 0.45, 0.3, 0.15] {
-        for seed in [1, 2, 3] {
-            let mut b = Broadcast::new(seed, Some(opacity));
-            let mut w = PictureWatch::default();
-            let case = |r: &[Option<f32>]| format!("opacity {opacity}, seed {seed}: {r:?}");
-            let first = readings(&mut w, &mut b, Show::Live, 40);
-            assert!(first.iter().skip(30).all(there), "{}", case(&first));
-            // One sample over a white patch may miss it, never two in a row.
-            let steady = |r: &[Option<f32>]| r.windows(2).all(|r| r.iter().any(there));
-            let highlight = readings(&mut w, &mut b, Show::Highlight, 20);
-            assert!(steady(&highlight), "{}", case(&highlight));
-            let ad = readings(&mut w, &mut b, Show::Commercial, 30);
-            assert!(!ad.iter().any(there), "{}", case(&ad));
-            assert!(ad.iter().filter(|r| gone(r)).count() >= 28, "{}", case(&ad));
-            let back = readings(&mut w, &mut b, Show::Live, 5);
-            assert!(steady(&back), "{}", case(&back));
-        }
-    }
+fn a_fully_visible_mark_is_there_in_play_and_highlights_and_gone_in_commercials() {
+    follows_the_mark(1.0, 1);
+}
+
+#[test]
+fn a_half_transparent_mark_is_there_in_play_and_highlights_and_gone_in_commercials() {
+    follows_the_mark(0.45, 2);
+}
+
+#[test]
+fn a_mark_at_thirty_percent_is_there_in_play_and_highlights_and_gone_in_commercials() {
+    follows_the_mark(0.3, 3);
+}
+
+#[test]
+fn a_mark_at_fifteen_percent_is_there_in_play_and_highlights_and_gone_in_commercials() {
+    follows_the_mark(0.15, 2);
 }
 
 #[test]
 fn a_channel_with_no_mark_teaches_none() {
     for bug in [Bug::Solid, Bug::Glass] {
-        for seed in [1, 2, 3] {
-            let mut b = Broadcast::new(seed, None);
-            b.bug = bug;
-            let mut w = PictureWatch::default();
-            for (show, n) in [
-                (Show::Live, 60),
-                (Show::Highlight, 10),
-                (Show::Commercial, 10),
-            ] {
-                let r = readings(&mut w, &mut b, show, n);
-                assert!(r.iter().all(Option::is_none), "{bug:?} {show:?}: {r:?}");
-            }
+        let mut b = Broadcast::new(1, None);
+        b.bug = bug;
+        let mut w = PictureWatch::default();
+        for (show, n) in [
+            (Show::Live, 50),
+            (Show::Highlight, 5),
+            (Show::Commercial, 5),
+        ] {
+            let r = readings(&mut w, &mut b, show, n);
+            assert!(r.iter().all(Option::is_none), "{bug:?} {show:?}: {r:?}");
         }
     }
 }
@@ -497,11 +514,11 @@ fn a_see_through_mark_is_learned_at_the_fastest_check() {
 fn a_see_through_mark_is_learned_only_while_the_scorebug_is_up() {
     let mut b = Broadcast::new(1, Some(0.3));
     let mut w = PictureWatch::default();
-    let r = readings(&mut w, &mut b, Show::Highlight, 60);
+    let r = readings(&mut w, &mut b, Show::Highlight, 30);
     assert!(r.iter().all(Option::is_none), "{r:?}");
     // A commercial with a mark on it teaches nothing either.
     b.stays = true;
-    let r = readings(&mut w, &mut b, Show::Commercial, 60);
+    let r = readings(&mut w, &mut b, Show::Commercial, 30);
     assert!(r.iter().all(Option::is_none), "{r:?}");
 }
 

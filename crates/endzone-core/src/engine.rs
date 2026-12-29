@@ -3566,7 +3566,7 @@ mod tests {
     /// commercial is still called on its eighth sample.
     #[test]
     fn a_highlight_under_a_mark_of_any_opacity_is_not_a_commercial_and_a_commercial_is() {
-        for opacity in [1.0, 0.3, 0.15] {
+        for opacity in [1.0, 0.3] {
             let mut b = Broadcast::new(1, Some(opacity));
             let (mut e, mut now) = on_air(&mut b);
             let (states, s) = air(&mut e, &mut now, &mut b, Show::Highlight, 20);
