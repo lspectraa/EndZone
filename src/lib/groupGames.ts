@@ -1,11 +1,11 @@
 import type { GameView } from '../types';
-import { boardFor } from './boards';
+import { boardFor, showsOnBoard } from './boards';
 import type { FavoriteTeam } from './favorites';
-import { kickoffLabel } from './format';
+import { dayLabel, kickoffLabel, localDay } from './format';
 import { isFavoriteGame, statusOf } from './liveFilters';
 import { LEAGUE_ORDER, leagueName, leagueSub, tabFor, type LeagueTab, type SportTab } from './sportTabs';
 
-export type GroupMode = 'league' | 'status' | 'conf' | 'time';
+export type GroupMode = 'league' | 'status' | 'conf' | 'day' | 'time';
 
 export interface GameGroup {
   key: string;
@@ -39,6 +39,75 @@ function confTitle(g: GameView, sport: SportTab): string {
 /** "Conference" when any game carries one, otherwise "League". Hockey's "Division" is just the feed's text. */
 export function groupControlLabel(games: readonly GameView[]): 'Conference' | 'League' {
   return games.some((g) => conferenceName(g)) ? 'Conference' : 'League';
+}
+
+/**
+ * The local day a game belongs to (`localDay`). A game that is on belongs to today, also when it started
+ * before midnight. With no start time in the feed, a final is today's, as on the board (`showsOnBoard`), and
+ * a game still to come has no day: null.
+ */
+function dayOf(g: GameView, now: number): number | null {
+  const status = statusOf(g);
+  if (status === 'live') return localDay(Math.max(g.startsAt ?? now, now));
+  if (g.startsAt != null) return localDay(g.startsAt);
+  return status === 'final' ? localDay(now) : null;
+}
+
+/** The board has games on more than one local day, so grouping by day says something (ez-070). */
+export function hasManyDays(games: readonly GameView[], now: number): boolean {
+  const days = new Set<number>();
+  for (const g of games) {
+    const day = showsOnBoard(g, now) ? dayOf(g, now) : null;
+    if (day != null) days.add(day);
+    if (days.size > 1) return true;
+  }
+  return false;
+}
+
+/**
+ * The grouping to show for the one that was picked. Without conferences in the games, that choice would only
+ * repeat League. With one day on the board, Day would be a single group, so its start times are shown.
+ */
+export function shownGroup(games: readonly GameView[], picked: GroupMode, manyDays: boolean): GroupMode {
+  if (picked === 'conf' && groupControlLabel(games) !== 'Conference') return 'league';
+  if (picked === 'day' && !manyDays) return 'time';
+  return picked;
+}
+
+const DAY_ORDER = { live: 0, later: 1, final: 2 } as const;
+
+/** Inside a day: the games that are on, then the ones to come by start time, then the finals. */
+function byTimeOfDay(a: GameView, b: GameView): number {
+  const status = statusOf(a);
+  const order = DAY_ORDER[status] - DAY_ORDER[statusOf(b)];
+  return order !== 0 || status !== 'later' ? order : (a.startsAt ?? 0) - (b.startsAt ?? 0);
+}
+
+/** Today, Tomorrow and the days after, then games with no start time, then the days before today. */
+function dayGroups(games: readonly GameView[], now: number): GameGroup[] {
+  const today = localDay(now);
+  const days = new Map<number, GameView[]>();
+  const undated: GameView[] = [];
+  for (const g of games) {
+    const day = dayOf(g, now);
+    const same = day == null ? undated : days.get(day);
+    if (same) same.push(g);
+    else if (day != null) days.set(day, [g]);
+  }
+  const group = (day: number): GameGroup => ({
+    key: `day-${day}`,
+    title: dayLabel(day, now),
+    games: (days.get(day) ?? []).sort(byTimeOfDay),
+  });
+  const order = [...days.keys()].sort((a, b) => a - b);
+  return [
+    ...order.filter((day) => day >= today).map(group),
+    ...(undated.length ? [{ key: 'day-tbd', title: kickoffLabel(null), games: undated }] : []),
+    ...order
+      .filter((day) => day < today)
+      .reverse()
+      .map(group),
+  ];
 }
 
 function push(map: Map<string, GameGroup>, key: string, title: string, g: GameView) {
@@ -89,6 +158,11 @@ export function groupBy(list: readonly GameView[], mode: GroupMode, opts: GroupO
       push(map, title, title, g);
     }
     groups.push(...map.values());
+    return groups;
+  }
+
+  if (mode === 'day') {
+    groups.push(...dayGroups(rest, opts.now ?? Date.now()));
     return groups;
   }
 

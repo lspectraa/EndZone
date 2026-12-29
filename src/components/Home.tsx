@@ -8,6 +8,7 @@ import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
 import { HERO_NUMBERS_ID, numbersWord } from '../lib/heroNumbers';
 import { dayListCount, dayLists } from '../lib/dayLists';
+import { hasManyDays } from '../lib/groupGames';
 import {
   DAY_LIST_CAP,
   LIVE_SECTION_ORDER,
@@ -543,6 +544,7 @@ export function Home({
           onToggleTeam={onToggleTeam}
           onOpen={setSheet}
           startAdds={startAdds}
+          manyDays={hasManyDays(games, now)}
           filtered={gamesFiltered}
           onClear={() => {
             setQuery('');

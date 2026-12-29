@@ -2,6 +2,21 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — A picture setting for each tile (ez-071, 2026-12-29)
+
+- **Picture is in the tile menu,** next to Mute and Pin, with Fit, Fill, Stretch, Zoom, 4:3 and 16:9. What you
+  pick is for that tile's stream only. Use default puts it back on the setting the other tiles share.
+- **A pick no longer becomes the default for other streams.** To change the default, pick a picture and then
+  choose Set as default in the same menu. Tiles without their own picture follow it at once.
+- What you had picked for a stream stays, and the default stays what it was. On desktop and phone.
+
+## [Unreleased] — All games by day (ez-070, 2026-12-29)
+
+- **All games can be grouped by day.** When the board has games on more than one day, as in a week of bowls,
+  Group by has a Day choice: Today, Tomorrow, then each day by weekday and date. Days follow your computer's
+  or phone's own time zone. A game that is on counts as today, also after midnight. Games with no start time
+  are under Time TBD, and last night's finals come last. On desktop and phone.
+
 ## [Unreleased] — Highlights under a see-through channel logo (ez-047, 2026-12-29)
 
 - **A highlight on a channel with a half-transparent logo is no longer taken for a commercial.** EndZone

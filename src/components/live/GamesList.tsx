@@ -2,7 +2,14 @@ import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { GAME_LIST_CAP } from '../../lib/liveConfig';
-import { capGroup, groupBy, groupControlLabel, type GameGroup, type GroupMode } from '../../lib/groupGames';
+import {
+  capGroup,
+  groupBy,
+  groupControlLabel,
+  shownGroup,
+  type GameGroup,
+  type GroupMode,
+} from '../../lib/groupGames';
 import { statusOf } from '../../lib/liveFilters';
 import { cardClock } from '../../lib/pageClock';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
@@ -81,6 +88,7 @@ export function GamesList({
   onClear,
   filtered,
   offSeason = [],
+  manyDays = false,
   startAdds = null,
 }: {
   games: readonly GameView[];
@@ -103,17 +111,20 @@ export function GamesList({
   filtered: boolean;
   /** Followed leagues with no games today: collapsed strips in League mode. */
   offSeason?: readonly LeagueTab[];
+  /** The board has games on more than one day, whatever the filters show: offers Day (ez-070). */
+  manyDays?: boolean;
   startAdds?: StartAdds | null;
 }) {
   // League is the first level (Blitz ez-009). Conference grouping stays when games carry one;
   // without conferences it would only repeat League.
   const conferences = groupControlLabel(games) === 'Conference';
-  const group: GroupMode = view.group === 'conf' && !conferences ? 'league' : view.group;
+  const group = shownGroup(games, view.group, manyDays);
   const groups = groupBy(games, group, { mineFirst: view.mineFirst, sport, favorites, now, offSeason });
   const cap = view.density === 'rows' ? GAME_LIST_CAP.desktopRows : GAME_LIST_CAP.desktopCards;
   const modes: { id: GroupMode; label: string }[] = [
     { id: 'league', label: 'League' },
     { id: 'status', label: 'Status' },
+    ...(manyDays ? [{ id: 'day' as const, label: 'Day' }] : []),
     { id: 'time', label: 'Start time' },
     ...(conferences ? [{ id: 'conf' as const, label: 'Conference' }] : []),
   ];

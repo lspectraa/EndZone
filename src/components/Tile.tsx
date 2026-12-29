@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { BaseballView, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
 import { canEmbed } from '../lib/embed';
@@ -7,11 +7,16 @@ import { boutTag, sidesNow, winnerSide } from '../lib/fightCard';
 import { gameName, gameOff, inningMark, tileAriaLabel } from '../lib/format';
 import {
   PICTURE_MODES,
+  PICTURE_TEXT,
+  defaultPicture,
   loadPicture,
+  ownPicture,
   pictureHint,
   pictureKey,
   pictureLabel,
+  saveDefaultPicture,
   savePicture,
+  usePictures,
   type PictureMode,
 } from '../lib/picture';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
@@ -49,6 +54,7 @@ import {
   EyeIcon,
   MakeMainIcon,
   MuteIcon,
+  PictureIcon,
   PinOutlineIcon,
   PlayIcon,
   PlugIcon,
@@ -260,6 +266,9 @@ function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string |
   );
 }
 
+/** Where the Picture menu opens: under the tile's own button, or where the tile's menu was. */
+type CropSpot = { button: HTMLElement } | { x: number; y: number; keyboard: boolean };
+
 const TELL_PLAYER_MS = 1000;
 const QUALITY_CAP: Record<Quality, number | null> = { auto: null, '1080': 1080, '720': 720, '480': 480 };
 
@@ -295,14 +304,12 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   diagTile.current = t;
   const [menu, setMenu] = useState<{ x: number; y: number; keyboard?: boolean } | null>(null);
   const cropId = pictureKey(t.source?.id, t.index);
-  const [crop, setCrop] = useState<PictureMode>(() => loadPicture(cropId));
-  const [cropOpen, setCropOpen] = useState(false);
-  const cropBtn = useRef<HTMLButtonElement>(null);
+  const pictures = usePictures();
+  const crop = loadPicture(cropId, undefined, pictures);
+  const [cropSpot, setCropSpot] = useState<CropSpot | null>(null);
+  const closeCrop = useCallback(() => setCropSpot(null), []);
   const swapBtn = useRef<HTMLButtonElement>(null);
   const [loudnessActive, setLoudnessActive] = useState<boolean | undefined>(undefined);
-  useEffect(() => {
-    setCrop(loadPicture(cropId));
-  }, [cropId]);
   const keptFinal = t.brk.state === 'final' && !!t.kept;
   const [keptCard, setKeptCard] = useState(keptFinal);
   useEffect(() => {
@@ -871,16 +878,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       <div className="tact">
         {hasPicture && (
           <button
-            ref={cropBtn}
             type="button"
             className="tb hov crop"
             aria-haspopup="menu"
-            aria-expanded={cropOpen}
-            aria-label={`Picture: ${pictureLabel(crop)}`}
+            aria-expanded={cropSpot != null && 'button' in cropSpot}
+            aria-label={`${PICTURE_TEXT.title}: ${pictureLabel(crop)}`}
             title={pictureHint(crop)}
-            onClick={() => {
+            onClick={(e) => {
+              const button = e.currentTarget;
               setMenu(null);
-              setCropOpen((open) => !open);
+              setCropSpot((open) => (open ? null : { button }));
             }}
           >
             <span aria-hidden="true">{pictureLabel(crop)}</span>
@@ -931,18 +938,22 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       {st === 'likely_break' && (
         <LikelyChip tile={t} compact={size.compact} onNotBreak={() => p.onNotBreak(t.index)} />
       )}
-      {cropOpen &&
-        cropBtn.current &&
+      {cropSpot &&
+        hasPicture &&
         // Menus render on <body>: the tile's overflow would clip them.
         createPortal(
           <CropMenu
-            anchor={cropBtn.current}
-            mode={crop}
-            onClose={() => setCropOpen(false)}
+            spot={cropSpot}
+            own={ownPicture(cropId, pictures)}
+            base={defaultPicture(undefined, pictures)}
+            onClose={closeCrop}
             onPick={(mode) => {
-              setCrop(mode);
               savePicture(cropId, mode);
-              setCropOpen(false);
+              closeCrop();
+            }}
+            onDefault={(mode) => {
+              saveDefaultPicture(mode);
+              closeCrop();
             }}
           />,
           document.body,
@@ -962,6 +973,12 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             onKeep={() => p.onKeep(t.index)}
             onBack={() => p.onBack(t.index)}
             onNotBreak={() => p.onNotBreak(t.index)}
+            picture={crop}
+            onPicture={
+              hasPicture
+                ? () => setCropSpot({ x: menu.x, y: menu.y, keyboard: menu.keyboard === true })
+                : undefined
+            }
             onResetScorebug={p.onResetScorebug ? () => p.onResetScorebug?.(t.index) : undefined}
             onToggleCommercials={
               p.onToggleCommercials ? () => p.onToggleCommercials?.(t.index, t.breaksOff === true) : undefined
@@ -980,18 +997,48 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   );
 });
 
+/**
+ * A menu opened from the keyboard or a controller: the item that matches `first` takes focus, and focus
+ * goes back to the tile when the menu closes.
+ */
+function useMenuFocus(ref: React.RefObject<HTMLElement | null>, keyboard: boolean, first: string) {
+  useEffect(() => {
+    if (!keyboard) return;
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    ref.current?.querySelector<HTMLElement>(first)?.focus();
+    return () => {
+      const now = document.activeElement;
+      if (back?.isConnected && (now == null || now === document.body)) back.focus();
+    };
+  }, [ref, keyboard, first]);
+}
+
+/** The Picture menu with every row, and the tile's menu with its most, so they stay inside the window. */
+const CROP_MENU = { width: 260, height: 360 } as const;
+const TILE_MENU_HEIGHT = 520;
+
+/** This tile's picture: the default, or one of its own (ez-071). */
 function CropMenu({
-  anchor,
-  mode,
+  spot,
+  own,
+  base,
   onClose,
   onPick,
+  onDefault,
 }: {
-  anchor: HTMLElement;
-  mode: PictureMode;
+  spot: CropSpot;
+  /** This tile's own picture, or null while it follows the default. */
+  own: PictureMode | null;
+  /** The default, for every tile without its own. */
+  base: PictureMode;
   onClose: () => void;
-  onPick: (mode: PictureMode) => void;
+  /** Null: use the default. */
+  onPick: (mode: PictureMode | null) => void;
+  onDefault: (mode: PictureMode) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const button = 'button' in spot ? spot.button : null;
+  useMenuFocus(ref, 'keyboard' in spot && spot.keyboard, '[aria-checked="true"]');
   // Esc / B close the menu through the one back handler; the listener below covers a Tile
   // rendered without the app around it.
   useBackLayer(true, onClose, BACK.overlay);
@@ -1003,7 +1050,7 @@ function CropMenu({
       }
     };
     const onPointer = (e: PointerEvent) => {
-      if (ref.current?.contains(e.target as Node) || anchor.contains(e.target as Node)) return;
+      if (ref.current?.contains(e.target as Node) || button?.contains(e.target as Node)) return;
       onClose();
     };
     window.addEventListener('keydown', onKey);
@@ -1012,31 +1059,46 @@ function CropMenu({
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onPointer);
     };
-  }, [anchor, onClose]);
-  const rect = anchor.getBoundingClientRect();
-  const width = 260;
-  const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
-  const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 220));
+  }, [button, onClose]);
+  const { width, height } = CROP_MENU;
+  const rect = button?.getBoundingClientRect();
+  const x = rect ? rect.right - width : 'x' in spot ? spot.x : 0;
+  const y = rect ? rect.bottom + 4 : 'y' in spot ? spot.y : 0;
+  const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - height - 8));
   return createPortal(
     <div
       ref={ref}
       className="tile-menu crop-menu"
       role="menu"
-      aria-label="Picture"
+      aria-label={PICTURE_TEXT.title}
       style={{ left, top, width }}
     >
+      <button type="button" role="menuitemradio" aria-checked={own == null} onClick={() => onPick(null)}>
+        <b>{PICTURE_TEXT.useDefault}</b>
+        <span>{pictureLabel(base)}</span>
+      </button>
       {PICTURE_MODES.map((item) => (
         <button
           key={item}
           type="button"
           role="menuitemradio"
-          aria-checked={item === mode}
+          aria-checked={item === own}
           onClick={() => onPick(item)}
         >
           <b>{pictureLabel(item)}</b>
           <span>{pictureHint(item)}</span>
         </button>
       ))}
+      {own && own !== base && (
+        <>
+          <div className="rule" role="separator" />
+          <button type="button" role="menuitem" onClick={() => onDefault(own)}>
+            <b>{PICTURE_TEXT.setDefault}</b>
+            <span>{PICTURE_TEXT.setDefaultHint}</span>
+          </button>
+        </>
+      )}
     </div>,
     document.body,
   );
@@ -1064,6 +1126,8 @@ function TileMenu({
   onKeep,
   onBack,
   onNotBreak,
+  picture,
+  onPicture,
   onResetScorebug,
   onToggleCommercials,
   onFindAnother,
@@ -1084,6 +1148,10 @@ function TileMenu({
   onKeep: () => void;
   onBack: () => void;
   onNotBreak: () => void;
+  /** How this tile's picture is drawn now. */
+  picture: PictureMode;
+  /** Opens the Picture menu. Absent for a tile whose picture the app does not draw. */
+  onPicture?: () => void;
   onResetScorebug?: () => void;
   onToggleCommercials?: () => void;
   onFindAnother?: () => void;
@@ -1094,17 +1162,7 @@ function TileMenu({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useBackLayer(true, onClose, BACK.overlay);
-  // Opened from the keyboard or a controller: the first item takes focus, and focus goes back
-  // to the tile when the menu closes.
-  useEffect(() => {
-    if (!keyboard) return;
-    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    return () => {
-      const now = document.activeElement;
-      if (back?.isConnected && (now == null || now === document.body)) back.focus();
-    };
-  }, [keyboard]);
+  useMenuFocus(ref, keyboard, '[role="menuitem"]');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -1127,7 +1185,7 @@ function TileMenu({
     onClose();
   };
   const left = Math.max(8, Math.min(x, window.innerWidth - 348));
-  const top = Math.max(8, Math.min(y, window.innerHeight - 480));
+  const top = Math.max(8, Math.min(y, window.innerHeight - TILE_MENU_HEIGHT));
   const showLeave = Boolean(t.source || onOpenSources);
   const label = tileMenuLabel(t, game);
   return createPortal(
@@ -1170,6 +1228,12 @@ function TileMenu({
         <button type="button" role="menuitem" onClick={() => act(onKeep)}>
           <EyeIcon />
           <span>Keep watching</span>
+        </button>
+      )}
+      {onPicture && (
+        <button type="button" role="menuitem" onClick={() => act(onPicture)}>
+          <PictureIcon />
+          <span>{`${PICTURE_TEXT.title}: ${pictureLabel(picture)}`}</span>
         </button>
       )}
       {t.source && onResetScorebug && (

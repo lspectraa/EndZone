@@ -57,6 +57,13 @@ const START_DAY: Intl.DateTimeFormatOptions = {
   day: 'numeric',
 };
 
+/** A day as a heading: "Thursday, Dec 31". */
+const HEADING_DAY: Intl.DateTimeFormatOptions = {
+  weekday: 'long',
+  month: 'short',
+  day: 'numeric',
+};
+
 const formats = new Map<Intl.DateTimeFormatOptions, { zone: number; format: Intl.DateTimeFormat }>();
 
 /**
@@ -77,6 +84,20 @@ export function sameLocalDay(ms: number, now: number): boolean {
   const a = new Date(ms);
   const b = new Date(now);
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** The local day `ms` is on, as the time that day begins. `days` later (or earlier) than that day. */
+export function localDay(ms: number, days = 0): number {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+}
+
+/** A day in words: "Today", "Tomorrow", else the weekday and the date ("Thursday, Dec 31"). */
+export function dayLabel(ms: number, now: number): string {
+  const day = localDay(ms);
+  if (day === localDay(now)) return 'Today';
+  if (day === localDay(now, 1)) return 'Tomorrow';
+  return dateText(HEADING_DAY, ms);
 }
 
 /**

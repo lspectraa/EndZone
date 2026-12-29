@@ -76,7 +76,15 @@ describe('phone Swap sheet (ez-025)', () => {
   it('the Picture sheet’s note keeps the sheet’s margins', () => {
     const snap = snapshot();
     render(
-      <PictureSheet tile={snap.tiles[0]!} game={snap.games[0]} mode="fit" onPick={noop} onClose={noop} />,
+      <PictureSheet
+        tile={snap.tiles[0]!}
+        game={snap.games[0]}
+        own={null}
+        base="fit"
+        onPick={noop}
+        onDefault={noop}
+        onClose={noop}
+      />,
     );
     expect(screen.getByText(/Remembered for this stream/)).toHaveClass('m-listhint');
   });

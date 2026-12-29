@@ -396,6 +396,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: favorite
   sports and extra scoreboards, plus the college board while no sport is picked, as that is what
   the ESPN adapter polls) with no games today show an "off" chip and a collapsed strip.
+- **Group by Day (ez-070).** `src/lib/groupGames.ts` groups All games by local day (`localDay`, `dayLabel` in
+  `src/lib/format.ts`): today and the days ahead, then Time TBD, then the days before today. A game that is on
+  belongs to today, and so does a final with no start time. Day is offered while the whole board, before any
+  filter, has games on more than one day (`hasManyDays`). On a one-day board a saved Day shows Start time
+  (`shownGroup`). In a browser, `?slate=week` puts made-up games on the days around today.
+- **Picture per tile (ez-071).** `src/lib/picture.ts` saves one default and a picture for each stream that was
+  given one (`endzone.picture`: `mode` and `bySource`, the shape it always had). A tile without its own follows
+  the default, also while it is on screen (`usePictures`). A pick changes only its stream; Set as default is the
+  one thing that changes the default. Until it is set, the desktop fills its tiles and the phone fits them.
 - **Live's look (ez-067, Broadcast Slash).** `src/theme/slash.css` has every value of the locked design as a
   `--sl-*` token, with the solid fallback beside it. `src/styles/slash.css` draws the desktop's Live page and
   the top bar, ticker and side panel; `src/styles/slashPhone.css` draws the phone's Live, chrome and tabs. Both

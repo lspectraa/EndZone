@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { beforeStart, startsText } from '../lib/beforeStart';
 import { FOLLOW_TEXT, sameScope, type ListScope } from '../lib/followList';
 import { QUALITIES, type Quality } from '../lib/multiview';
-import { PICTURE_MODES, pictureHint, pictureLabel, type PictureMode } from '../lib/picture';
+import { PICTURE_MODES, PICTURE_TEXT, pictureHint, pictureLabel, type PictureMode } from '../lib/picture';
 import type { ListFollow } from '../lib/useFollowList';
 import type { GameView, Settings, SlotsView, TileView, UiSnapshot } from '../types';
 import { Icon, Marks, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
@@ -205,9 +205,7 @@ export function ControlsSheet({
           checked={snap.directorOn}
           onChange={onDirector}
           label="Director"
-          sub={
-            snap.directorOn ? 'Cutting · audio follows the program' : 'Off · listen from the tile menu'
-          }
+          sub={snap.directorOn ? 'Cutting · audio follows the program' : 'Off · listen from the tile menu'}
         />
         <Switch
           checked={captions}
@@ -505,41 +503,61 @@ export function SwapSheet({
   );
 }
 
-/** Picture: how this tile scales its stream (shared with the desktop's Picture menu). */
+/** Picture: how this tile scales its stream, the default or its own (the desktop's Picture menu, ez-071). */
 export function PictureSheet({
   tile,
   game,
-  mode,
+  own,
+  base,
   onPick,
+  onDefault,
   onClose,
 }: {
   tile: TileView;
   game: GameView | undefined;
-  mode: PictureMode;
-  onPick: (mode: PictureMode) => void;
+  /** This tile's own picture, or null while it follows the default. */
+  own: PictureMode | null;
+  /** The default, for every tile without its own. */
+  base: PictureMode;
+  /** Null: use the default. */
+  onPick: (mode: PictureMode | null) => void;
+  onDefault: (mode: PictureMode) => void;
   onClose: () => void;
 }) {
+  const row = (mode: PictureMode | null, label: string, detail: string) => (
+    <button
+      key={label}
+      type="button"
+      role="radio"
+      aria-checked={mode === own}
+      className={mode === own ? 'on' : undefined}
+      onClick={() => onPick(mode)}
+    >
+      <span className="t">
+        <b>{label}</b>
+        <small>{detail}</small>
+      </span>
+      {mode === own && <Icon name="check" />}
+    </button>
+  );
   return (
-    <Sheet id="m-pic" title="Picture" kicker={tileName(tile, game)} onClose={onClose}>
-      <div className="m-picks m-radio" role="radiogroup" aria-label={`Picture, tile ${tile.index + 1}`}>
-        {PICTURE_MODES.map((m) => (
-          <button
-            key={m}
-            type="button"
-            role="radio"
-            aria-checked={m === mode}
-            className={m === mode ? 'on' : undefined}
-            onClick={() => onPick(m)}
-          >
-            <span className="t">
-              <b>{pictureLabel(m)}</b>
-              <small>{pictureHint(m)}</small>
-            </span>
-            {m === mode && <Icon name="check" />}
-          </button>
-        ))}
+    <Sheet id="m-pic" title={PICTURE_TEXT.title} kicker={tileName(tile, game)} onClose={onClose}>
+      <div
+        className="m-picks m-radio"
+        role="radiogroup"
+        aria-label={`${PICTURE_TEXT.title}, tile ${tile.index + 1}`}
+      >
+        {row(null, PICTURE_TEXT.useDefault, pictureLabel(base))}
+        {PICTURE_MODES.map((m) => row(m, pictureLabel(m), pictureHint(m)))}
       </div>
-      <p className="m-hint m-listhint">Remembered for this stream, and used for the next one you open.</p>
+      <p className="m-hint m-listhint">{PICTURE_TEXT.hint}</p>
+      {own && own !== base && (
+        <div className="m-row2 m-swap-foot">
+          <button type="button" className="m-btn sm" onClick={() => onDefault(own)}>
+            {`${PICTURE_TEXT.setDefault}: ${pictureLabel(own)}`}
+          </button>
+        </div>
+      )}
     </Sheet>
   );
 }
