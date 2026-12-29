@@ -452,6 +452,23 @@ mod tests {
         assert!((120..180).contains(&at), "found at {at}");
     }
 
+    /// Baseball goes back to the same view for every pitch.
+    #[test]
+    fn a_view_the_camera_keeps_coming_back_to_teaches_nothing() {
+        for seed in 1..=4 {
+            let mut b = Broadcast::new(seed, None);
+            b.fixed = 45;
+            let mut marks = SeeThroughMarks::default();
+            let mut prev = None;
+            for i in 0..60 {
+                let frame = b.next(Show::Live);
+                marks.observe(prev.as_ref(), &frame, true, &[]);
+                assert!(!marks.found(), "seed {seed}, sample {i}");
+                prev = Some(frame);
+            }
+        }
+    }
+
     #[test]
     fn another_frame_size_starts_over() {
         let mut b = Broadcast::new(1, Some(0.3));

@@ -34,7 +34,7 @@ pub(crate) enum Bug {
 }
 
 /// The letters of the made-up network, and where they sit.
-const LETTERS: &str = "KXTV";
+const LETTERS: &str = "QZTV";
 const MARK_AT: (usize, usize) = (352, 14);
 /// The tone of the letters. Not pure white, as on air.
 const MARK_TONE: f32 = 238.0;
@@ -44,8 +44,6 @@ pub(crate) struct Broadcast {
     /// 1.0 is a fully visible mark, 0.3 a see-through one, `None` a channel with no mark.
     pub(crate) opacity: Option<f32>,
     pub(crate) clock: u32,
-    /// Added to the tone of the picture. A snow game is about +110.
-    pub(crate) lift: f32,
     /// Share of the shots, in percent, that are the same still view (a fixed camera).
     pub(crate) fixed: u32,
     pub(crate) bug: Bug,
@@ -62,7 +60,6 @@ impl Broadcast {
         Self {
             opacity,
             clock: 900,
-            lift: 0.0,
             fixed: 0,
             bug: Bug::Solid,
             rate: 1,
@@ -113,7 +110,7 @@ impl Broadcast {
         let ox = (shot % 420) as usize + pan(3 + (shot >> 9) % 15);
         let oy = ((shot >> 13) % 300) as usize + pan((shot >> 22) % 5);
         let gain = 0.55 + ((shot >> 5) % 8) as f32 * 0.07;
-        let lift = 10.0 + ((shot >> 17) % 40) as f32 + self.lift;
+        let lift = 10.0 + ((shot >> 17) % 40) as f32;
         let mut f = GrayFrame::filled(W, H, 0);
         for (y, row) in f.pixels.chunks_mut(W).enumerate() {
             let from = (oy + y) * WORLD_W + ox;

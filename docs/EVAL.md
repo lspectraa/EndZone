@@ -375,9 +375,9 @@ commercial. `cargo test -p endzone-core --release --lib see_through_sweep -- --i
 
 | Mark opacity | Highlights called a commercial, before | after | Commercial called after, before: mean (worst) | after |
 |---|---|---|---|---|
-| 100% | 0 of 24 | 0 of 24 | 8.8 s (19 s) | 8.0 s (8 s) |
-| 60% | 0 of 24 | 0 of 24 | 8.4 s (15 s) | 8.0 s (8 s) |
-| 45% | 13 of 24 | 0 of 24 | 8.0 s (10 s) | 8.0 s (8 s) |
+| 100% | 0 of 24 | 0 of 24 | 8.7 s (19 s) | 8.0 s (8 s) |
+| 60% | 1 of 24 | 0 of 24 | 8.6 s (17 s) | 8.0 s (8 s) |
+| 45% | 12 of 24 | 0 of 24 | 8.0 s (11 s) | 8.0 s (8 s) |
 | 30% | 24 of 24 | 0 of 24 | 7.9 s (8 s) | 8.0 s (8 s) |
 | 15% | 24 of 24 | 0 of 24 | 7.9 s (8 s) | 8.0 s (8 s) |
 | no mark | 24 of 24 | 24 of 24 | 7.9 s (8 s) | 7.9 s (8 s) |
