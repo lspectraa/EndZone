@@ -365,6 +365,27 @@ under the mark is a highlight, not a miss:
 The "off" row is 90.5% / 90.0% / 33.5 / 1,077 of 4,308 on this branch (the highlight path never
 fires without the reader). The baselines run with the reader off, so they don't move.
 
+## See-through network marks (2026-12-29)
+
+ez-047, ADR-011 update. The replay harness has no frames, so this one draws them: a camera that pans
+and cuts, video noise, a scorebug with a running clock, and a corner mark at a given opacity
+(`breaks/watermark/scenes.rs`). Each of the 24 streams a row goes through the engine at one sample a
+second: 60 s of play, a 40 s commercial, 20 s of play, a 20 s highlight, 20 s of play, a 40 s
+commercial. `cargo test -p endzone-core --release --lib see_through_sweep -- --ignored --nocapture`:
+
+| Mark opacity | Highlights called a commercial, before | after | Commercial called after, before: mean (worst) | after |
+|---|---|---|---|---|
+| 100% | 0 of 24 | 0 of 24 | 8.7 s (19 s) | 8.0 s (8 s) |
+| 60% | 1 of 24 | 0 of 24 | 8.6 s (17 s) | 8.0 s (8 s) |
+| 45% | 12 of 24 | 0 of 24 | 8.0 s (11 s) | 8.0 s (8 s) |
+| 30% | 24 of 24 | 0 of 24 | 7.9 s (8 s) | 8.0 s (8 s) |
+| 15% | 24 of 24 | 0 of 24 | 7.9 s (8 s) | 8.0 s (8 s) |
+| no mark | 24 of 24 | 24 of 24 | 7.9 s (8 s) | 7.9 s (8 s) |
+
+A commercial needs eight samples without the scorebug, so 8 s is on time. The last row is the rule
+for a channel with no mark, which did not change: nothing on the picture says it is a highlight.
+These are made-up pictures. Real broadcasts still have to confirm the numbers.
+
 ## Baseline refresh for the FeatureScore director (2026-11-22)
 
 ADR-010 replaced the director, so both baselines were rewritten from a debug build with the

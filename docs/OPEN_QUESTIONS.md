@@ -168,8 +168,10 @@ What they still lack:
   every `min(commercial check, 1 s)` (Settings → Timing, ADR-011). It is cheap and
   deterministic, so there was no reason to slow it down.
 - **Watermark reader follow-ups (ADR-011, 2026-11-23).** The network-watermark stub is resolved.
-  Open: linking a detected replay to the play it shows (SPEC §9), translucent marks with little
-  edge contrast, and stylised tag fonts on platforms without a system text engine (Linux).
+  Open: linking a detected replay to the play it shows (SPEC §9), and stylised tag fonts on
+  platforms without a system text engine (Linux). See-through marks are read since ez-047
+  (2026-12-29), measured on synthetic frames only: real broadcasts need checking, above all snow
+  games, animated marks and restreams with a mark of their own.
   The network mark alone now counts as a highlight on streams where it has been seen to leave
   for commercials, for up to 30 s (ADR-011, 2026-12-05); the 3-sample trust rule and the 30 s
   limit need checking on real broadcasts. Hockey strength is still a stub, so the power-play imminent bonus never fires.

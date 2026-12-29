@@ -44,7 +44,9 @@ its recorded games load in a browser only. `src/boot.test.ts` follows the import
 
 **Pictures of the stream.** A sample is read a row at a time: `breaks/ink.rs` keeps one bit per pixel and joins
 runs of them, and a crop is read once for its characters and its tokens (`breaks/text.rs`). The searches it
-replaced are in `breaks/*/before.rs`, for the tests that compare the two.
+replaced are in `breaks/*/before.rs`, for the tests that compare the two. The search for a see-through
+network mark (`breaks/watermark/see_through.rs`) runs for a minute at a time with longer and longer rests, and
+stops when it has one.
 
 ## Measuring
 

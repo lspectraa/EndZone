@@ -559,3 +559,38 @@ fn perf_ranked_sampling() {
         "split off = the same run with DirectorConfig::sampling turned off (every sample taken)"
     );
 }
+
+/// The search for a see-through network mark (ez-047) on a broadcast that pans and cuts: with a mark
+/// to find, and with none, where the search goes on.
+#[test]
+#[ignore = "timing harness; run in release with --ignored --nocapture"]
+fn perf_see_through_mark() {
+    use crate::breaks::watermark::scenes::{Broadcast, Show};
+    for (name, opacity) in [
+        ("no mark", None),
+        ("solid mark", Some(1.0)),
+        ("30% mark", Some(0.3)),
+    ] {
+        let mut shown = Broadcast::new(5, opacity);
+        let frames: Vec<(GrayFrame, Vec<ScreenWord>)> = (0..1_200)
+            .map(|i| {
+                let f = shown.next(Show::Live);
+                (f, words(i, true))
+            })
+            .collect();
+        let mut watch = PictureWatch::default();
+        let mut phases = [Stat::new(), Stat::new()];
+        for (i, (frame, read)) in frames.iter().enumerate() {
+            let (up, d) = time(|| watch.push_read(frame, Some(read), None));
+            phases[usize::from(i >= 60)].add(d);
+            black_box(up);
+        }
+        println!(
+            "{name:<11} first minute mean {:>6.1} us  max {:>6.1} us | next 19 minutes mean {:>6.1} us  max {:>6.1} us",
+            phases[0].mean_us(),
+            phases[0].max_us(),
+            phases[1].mean_us(),
+            phases[1].max_us()
+        );
+    }
+}

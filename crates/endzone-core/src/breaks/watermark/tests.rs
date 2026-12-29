@@ -1,6 +1,7 @@
 //! Watermark reader tests: synthetic frames drawn in-test (the picture watch's `synth` frames
 //! plus painted tag words) and synthetic reads for the tracker.
 
+use super::scenes::{Broadcast, Bug, Show};
 use super::*;
 use crate::breaks::picture::{synth, PictureWatch};
 use crate::breaks::text::{paint_face, Face};
@@ -420,4 +421,151 @@ fn a_mark_is_trusted_only_once_it_left_for_a_commercial() {
         !t.mark_leaves_for_breaks(),
         "a mark that stays up through commercials is not a highlight cue"
     );
+}
+
+// ---------- the network mark over a moving picture: visible, see-through, absent (ez-047) ----------
+
+/// The network mark's reading on each of `n` samples of `show`.
+fn readings(w: &mut PictureWatch, b: &mut Broadcast, show: Show, n: usize) -> Vec<Option<f32>> {
+    (0..n).map(|_| w.push(&b.next(show)).mark.network).collect()
+}
+
+fn there(r: &Option<f32>) -> bool {
+    r.is_some_and(|p| p >= cfg().enter)
+}
+
+fn gone(r: &Option<f32>) -> bool {
+    r.is_some_and(|p| p <= 1.0 - cfg().enter)
+}
+
+/// Learned within 30 samples of play, there through play and a highlight, gone in a commercial. Many
+/// more streams are in `engine::tests::see_through_sweep`.
+fn follows_the_mark(opacity: f32, seed: u32) {
+    let mut b = Broadcast::new(seed, Some(opacity));
+    let mut w = PictureWatch::default();
+    // One sample over a white patch may miss it, never two in a row.
+    let steady = |r: &[Option<f32>]| r.windows(2).all(|r| r.iter().any(there));
+    let live = readings(&mut w, &mut b, Show::Live, 40);
+    assert!(steady(&live[30..]), "play: {live:?}");
+    let highlight = readings(&mut w, &mut b, Show::Highlight, 20);
+    assert!(steady(&highlight), "highlight: {highlight:?}");
+    let ad = readings(&mut w, &mut b, Show::Commercial, 20);
+    assert!(!ad.iter().any(there), "commercial: {ad:?}");
+    assert!(
+        ad.iter().filter(|r| gone(r)).count() >= 18,
+        "commercial: {ad:?}"
+    );
+    let back = readings(&mut w, &mut b, Show::Live, 5);
+    assert!(steady(&back), "play again: {back:?}");
+}
+
+#[test]
+fn a_fully_visible_mark_is_there_in_play_and_highlights_and_gone_in_commercials() {
+    follows_the_mark(1.0, 1);
+}
+
+#[test]
+fn a_half_transparent_mark_is_there_in_play_and_highlights_and_gone_in_commercials() {
+    follows_the_mark(0.45, 2);
+}
+
+#[test]
+fn a_mark_at_thirty_percent_is_there_in_play_and_highlights_and_gone_in_commercials() {
+    follows_the_mark(0.3, 3);
+}
+
+#[test]
+fn a_mark_at_fifteen_percent_is_there_in_play_and_highlights_and_gone_in_commercials() {
+    follows_the_mark(0.15, 2);
+}
+
+#[test]
+fn a_channel_with_no_mark_teaches_none() {
+    for bug in [Bug::Solid, Bug::Glass] {
+        let mut b = Broadcast::new(1, None);
+        b.bug = bug;
+        let mut w = PictureWatch::default();
+        for (show, n) in [
+            (Show::Live, 50),
+            (Show::Highlight, 5),
+            (Show::Commercial, 5),
+        ] {
+            let r = readings(&mut w, &mut b, show, n);
+            assert!(r.iter().all(Option::is_none), "{bug:?} {show:?}: {r:?}");
+        }
+    }
+}
+
+/// Four samples a second (the fastest commercial check): the camera moves little between them.
+#[test]
+fn a_see_through_mark_is_learned_at_the_fastest_check() {
+    for (opacity, want) in [(Some(0.3), true), (None, false)] {
+        let mut b = Broadcast::new(4, opacity);
+        b.rate = 4;
+        let mut w = PictureWatch::default();
+        let live = readings(&mut w, &mut b, Show::Live, 60);
+        assert_eq!(there(&live[59]), want, "{live:?}");
+        let highlight = readings(&mut w, &mut b, Show::Highlight, 12);
+        assert_eq!(highlight.iter().all(there), want, "{highlight:?}");
+    }
+}
+
+#[test]
+fn a_see_through_mark_is_learned_only_while_the_scorebug_is_up() {
+    let mut b = Broadcast::new(1, Some(0.3));
+    let mut w = PictureWatch::default();
+    let r = readings(&mut w, &mut b, Show::Highlight, 30);
+    assert!(r.iter().all(Option::is_none), "{r:?}");
+    // A commercial with a mark on it teaches nothing either.
+    b.stays = true;
+    let r = readings(&mut w, &mut b, Show::Commercial, 30);
+    assert!(r.iter().all(Option::is_none), "{r:?}");
+}
+
+/// A sponsor's patch that comes and goes with the scorebug holds still, so it is learned first. It
+/// does not keep the see-through mark from being learned.
+#[test]
+fn a_patch_beside_the_scorebug_does_not_hide_a_see_through_mark() {
+    let mut b = Broadcast::new(2, Some(0.3));
+    b.bug = Bug::Patch;
+    let mut w = PictureWatch::default();
+    readings(&mut w, &mut b, Show::Live, 40);
+    let highlight = readings(&mut w, &mut b, Show::Highlight, 10);
+    assert!(
+        highlight.iter().filter(|r| there(r)).count() >= 9,
+        "{highlight:?}"
+    );
+}
+
+/// The channel takes its mark away while the game goes on: it is dropped, not read as gone for the
+/// rest of the game, and the next one is learned.
+#[test]
+fn a_see_through_mark_that_leaves_during_play_is_dropped_and_learned_again() {
+    let mut b = Broadcast::new(3, Some(0.3));
+    let mut w = PictureWatch::default();
+    assert!(there(&readings(&mut w, &mut b, Show::Live, 40)[39]));
+    b.opacity = None;
+    let r = readings(&mut w, &mut b, Show::Live, 12);
+    assert_eq!(r[11], None, "{r:?}");
+    b.opacity = Some(0.3);
+    let r = readings(&mut w, &mut b, Show::Live, 60);
+    assert!(there(&r[59]), "{r:?}");
+}
+
+/// A picture that is light where the mark is dark correlates below zero. That is a frame without
+/// the mark. It used to read as "can't tell", which kept the last state: the mark still up.
+#[test]
+fn the_opposite_of_a_solid_mark_reads_as_gone() {
+    let mut w = PictureWatch::default();
+    let mut clock = 700;
+    for _ in 0..12 {
+        w.push(&frame(clock, true, true, None));
+        clock -= 1;
+    }
+    let mut ad = frame(clock, false, true, None);
+    for p in &mut ad.pixels {
+        // Not the exact negative: that one can't be told from a frame that was not scored.
+        *p = 250 - *p / 2 - (*p % 7);
+    }
+    assert_eq!(w.push(&ad).mark.network, Some(0.0));
 }

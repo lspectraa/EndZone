@@ -103,8 +103,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     garbage / moment-ended waivers wait for it. The must-feature override holds the user's
     close-and-late game; only another must-feature game can take over.
   - Content type (ADR-011): the watermark reader (`breaks/watermark.rs`) reads REPLAY /
-    HIGHLIGHT / LIVE tags and the network mark learned while the scorebug is up, with confidence
-    and hysteresis. A tag decides (a replay with the scorebug kept up is a highlight); otherwise
+    HIGHLIGHT / LIVE tags and the network mark learned while the scorebug is up, solid or
+    see-through (`breaks/watermark/see_through.rs`), with confidence and hysteresis. A tag decides (a replay with the scorebug kept up is a highlight); otherwise
     the scorebug is live play, the network mark without it a highlight, and neither a
     commercial. A provider window or embed is unknown. A change of class must hold 1.5 s (a
     commercial from the break detector applies at once). A replay on the featured game waives
@@ -742,7 +742,8 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
   football, hockey, basketball and baseball through the engine and checks the cut lands inside
   the latency window, the hold, and that two simultaneous scores don't thrash.
   `breaks/watermark/tests.rs` draws synthetic frames (REPLAY / HIGHLIGHT / LIVE tags, the
-  network mark, a commercial) and checks the reader's confidence and hysteresis;
+  network mark, a commercial) and checks the reader's confidence and hysteresis, and
+  `breaks/watermark/scenes.rs` a moving broadcast with a mark of any opacity;
   `replay/watermark.rs` runs the harness with the reader simulated.
 - Replay: `cargo run -p endzone-core --bin replay` scores the director and break detector on a
   synthetic Saturday, or on a fixture JSON you pass with `--fixture`. It exits non-zero if the
