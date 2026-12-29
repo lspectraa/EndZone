@@ -45,6 +45,7 @@ export const DIAG_TEXT = {
   pictureReading: 'Reading',
   pictureHeld: 'Held',
   freezeReason: 'picture stopped advancing',
+  freezeReload: 'reloading the stream at the live edge',
   fallbackTrying: 'trying another source',
   fallbackFound: 'another source is on the tile',
   fallbackNone: 'no other stream for this game',

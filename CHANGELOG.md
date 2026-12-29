@@ -10,6 +10,14 @@ All notable changes to EndZone. Dates are UTC.
   choose Set as default in the same menu. Tiles without their own picture follow it at once.
 - What you had picked for a stream stays, and the default stays what it was. On desktop and phone.
 
+## [Unreleased] — A frozen stream keeps its game (ez-054, 2026-12-29)
+
+- **A frozen stream no longer costs you the game.** EndZone reloads the stream at the live point first. If it
+  freezes again within two minutes, or the reload brings no picture in 20 seconds, EndZone looks for another
+  stream of the same game. Only when there is none does the tile go to another game. Before, the tile
+  went to another game right away. On desktop and phone.
+- If no other game can take the tile either, the stream is reloaded about every 30 seconds.
+
 ## [Unreleased] — All games by day (ez-070, 2026-12-29)
 
 - **All games can be grouped by day.** When the board has games on more than one day, as in a week of bowls,

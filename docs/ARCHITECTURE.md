@@ -510,6 +510,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   one at a time on pages of its own (`SettingsSection`, below), with `touch`: buttons for the knob, which
   answers keys only. The phone lists Diagnostics under About. Session freeze and fallback events live in
   `src/lib/diagnosticsStore.ts` (a bounded ring); tiles report playing / loading / frozen / error / idle.
+- **A frozen stream (ez-045, ez-054).** `src/players/freeze.ts` calls a stream frozen when its media clock
+  stands still for 5 seconds. `src/lib/freezeRecovery.ts`, shared by the desktop and the phone tile, then takes
+  one step at a time: reload the stream at the live edge (`Player.reloadAtLiveEdge`), put another stream of the
+  same game on the tile (`fallbackFailedStream`), and only when none is left hand the tile to another game
+  (`freezeSwitch.ts`, `freezeReplace.ts`, 30-second cooldown). Two quiet minutes start it over.
 - **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
   the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move
   up / Move down, a switch to pause, Check now / Check all, Manage and Remove (10-second Undo). One

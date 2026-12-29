@@ -1564,7 +1564,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           onRemove={removeWithToast}
           onKeep={(tile) => void keepWatching(tile)}
           onStreamFrozen={(tile) => void switchFrozen(tile)}
-          onPlaybackFailed={(tile) => {
+          onPlaybackFailed={(tile, frozen) => {
             const gameId = snap?.tiles.find((x) => x.index === tile)?.gameId ?? undefined;
             const game = gameId ? snap?.games.find((g) => g.id === gameId) : undefined;
             return fallbackFailedStream(bridge, tile, gameId, game ? gameFindQuery(game) : undefined).then(
@@ -1572,7 +1572,7 @@ export function App({ bridge }: { bridge: Bridge }) {
                 toast(STREAM_FALLBACK_TEXT.switching);
               },
               (e: unknown) => {
-                toast(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
+                if (!frozen) toast(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
                 return Promise.reject(e instanceof Error ? e : new Error(STREAM_FALLBACK_TEXT.none));
               },
             );

@@ -40,6 +40,7 @@ import {
   tileIndexAt,
   tileSkipClickActive,
 } from '../lib/tileDrag';
+import { useFreezeRecovery } from '../lib/freezeRecovery';
 import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
 import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
@@ -93,10 +94,14 @@ export interface TileActions {
   /**
    * The stream failed to load. Try another source for this game.
    * Resolve when a different source was put on the tile. Reject when none is left,
-   * and the tile then shows the error.
+   * and the tile then shows the error. `frozen` is a stream that stopped rather than failed: when
+   * nothing is left the tile can still go to another game, so that is not an error to report.
    */
-  onPlaybackFailed?: (tile: number) => void | Promise<void>;
-  /** The decoded stream froze for more than 5 seconds (ez-045). */
+  onPlaybackFailed?: (tile: number, frozen?: boolean) => void | Promise<void>;
+  /**
+   * The stream froze (ez-045), and neither a reload nor another stream of its game helped
+   * (ez-054). Hand the tile to another game.
+   */
   onStreamFrozen?: (tile: number) => void;
   /** Make this tile the main game (it also pins, so the director won't switch straight away). */
   onMakeMain?: (tile: number) => void;
@@ -328,6 +333,19 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     !(t.source.kind.kind === 'tuner' && p.useMpvForTuners);
   const stopped = decoded && p.suspended === true;
   const life = decoded ? `${p.epoch ?? 0}` : '';
+  const freeze = useFreezeRecovery({
+    tile: t,
+    watching: decoded && !stopped && !p.offscreen,
+    reload: () => player.current?.reloadAtLiveEdge?.() ?? false,
+    findStream: (tile) => p.onPlaybackFailed?.(tile, true),
+    switchGame: (tile) => p.onStreamFrozen?.(tile),
+    setSwitching,
+    onFresh: () => {
+      tried.current = new Set();
+      switches.current = 0;
+      resetFallbackTried(t.index);
+    },
+  });
   useEffect(() => {
     const read = () => setLoudnessActive(player.current?.loudnessActive);
     read();
@@ -357,6 +375,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       shown = msg;
       setSwitching(false);
       setPlayError(msg);
+      freeze.outOfStreams();
     };
     // Ask for another source before showing the error. Tried addresses and a cap keep this
     // from looping; the overlay is for when nothing else is left.
@@ -436,6 +455,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       setLoudnessActive(pl.loudnessActive);
       const video = el.querySelector('video');
       const onPlaying = () => {
+        // It did start. A freeze reload later on has its own wait (ez-054).
+        if (giveUp) window.clearTimeout(giveUp);
+        giveUp = 0;
         if (cancel || !gameId) return;
         clearFailedPlayback(gameId, sourceId ?? '', address);
       };
@@ -561,8 +583,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     return () => window.clearInterval(timer);
   }, [sample, key, t.index, attempt, checkMs, bands, stopped, life]);
 
-  const onFrozen = useRef(p.onStreamFrozen);
-  onFrozen.current = p.onStreamFrozen;
   useEffect(() => {
     if (!decoded || stopped || p.offscreen) return;
     let watch = emptyFreezeWatch();
@@ -570,8 +590,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     const id = window.setInterval(() => {
       const video = host.current?.querySelector('video');
       if (!video) return;
+      const now = Date.now();
       const step = freezeTick(watch, {
-        now: Date.now(),
+        now,
         currentTime: video.currentTime,
         paused: video.paused,
         readyState: video.readyState,
@@ -599,10 +620,20 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         });
       }
       wasFrozen = step.frozen;
-      if (step.frozen) onFrozen.current?.(t.index);
+      const stuck = freeze.reloadStuck({
+        now,
+        readyState: video.readyState,
+        hidden: document.hidden,
+        idle: playError != null || switching,
+      });
+      if (step.frozen || stuck) {
+        // What comes next gets the same time to start as a stream that was just opened.
+        watch = emptyFreezeWatch();
+        freeze.frozen(video);
+      }
     }, FREEZE_POLL_MS);
     return () => window.clearInterval(id);
-  }, [decoded, stopped, p.offscreen, key, t.index, playError, switching, attempt, life]);
+  }, [decoded, stopped, p.offscreen, key, t.index, playError, switching, attempt, life, freeze]);
 
   const masterMuted = p.masterMuted ?? false;
   const volume = (p.masterVolume ?? 100) / 100;

@@ -35,6 +35,11 @@ export interface Player {
   onError?(cb: (message: string) => void): void;
   /** Jump a live stream to the live edge after the app returns from the background. */
   catchUpLive?(): void;
+  /**
+   * The picture froze: load this stream again and start at its live edge (ez-054). False when there
+   * is nothing to reload, because the stream failed or never started.
+   */
+  reloadAtLiveEdge?(): boolean;
   destroy(): void;
 }
 

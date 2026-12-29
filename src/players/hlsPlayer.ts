@@ -371,6 +371,14 @@ export class HlsPlayer implements Player {
     }
   }
 
+  reloadAtLiveEdge(): boolean {
+    if (this.destroyed || this.failed || this.loading) return false;
+    // An earlier reload that never brought a picture must not hold this one back.
+    this.reloading = false;
+    this.reloadLive();
+    return true;
+  }
+
   private reloadLive(): void {
     if (this.destroyed || this.reloading) return;
     this.reloading = true;

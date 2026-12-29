@@ -1332,7 +1332,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     [bridge],
   );
   const onPlaybackFailed = useCallback(
-    (tile: number) =>
+    (tile: number, frozen?: boolean) =>
       fallbackFailedStream(
         bridge,
         tile,
@@ -1345,7 +1345,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
       ).then(
         () => say(STREAM_FALLBACK_TEXT.switching),
         (e: unknown) => {
-          fail(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
+          if (!frozen) fail(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
           return Promise.reject(e instanceof Error ? e : new Error(STREAM_FALLBACK_TEXT.none));
         },
       ),
