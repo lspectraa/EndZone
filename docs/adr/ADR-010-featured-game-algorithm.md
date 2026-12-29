@@ -193,3 +193,44 @@ intermission and delay stay off) are unchanged.
 Requested by Spectra (ez-050). While the pinned game is live, Auto uses 1 + n (Focus when only one game is on) on the desktop and on the phone's Auto layouts, and the pinned game stays in the featured slot. While that game is on a commercial, halftime, intermission, delay or final, Auto uses the usual score rule. Halftime still counts when commercial detection is off. When the game is live again, Auto returns to 1 + n. A layout the user picked by hand is unchanged. Pinning, unpinning, or the pinned game entering or leaving a break applies on that tick.
 
 Code anchors: `crates/endzone-core/src/director/auto_layout.rs` (`AutoLayout::tick`), `src/lib/slots.ts` (`autoBoard`), `src/mobile/lib/tileSlots.ts` (`resolveLayout`).
+
+## Update (2026-12-29): an ordinary cut waits for play to stop (ez-058)
+
+Requested by Spectra. A cut that only follows the scores used to land whenever a challenger cleared the
+barrier, one time in four in the middle of a play. It now waits for a stoppage on the stream it leaves, for
+25 s at most (`StoppageConfig`).
+
+- **Everything is read as of the stream**, not the feed: the data at `now − delay`, and the clock on the picture.
+- **Play is stopped** in a break the stream has reached, on a replay, up to 30 s after a score (basketball
+  12 s, it plays on), when the picture's clock has read the same for 3 s, from 8 s to 24 s after a football
+  snap, and for 12 s after a board whose last play is a whistle, a new count or a new down.
+- **Nothing to wait for** means no wait. Soccer has no regular stoppage, and a fight round with more than 25 s
+  left will not end in time.
+- **These never wait:** big moments, leaving a break, a featured picture that degraded, a fight that starts again,
+  and a target whose own stream already shows sudden death or the final two minutes of a one-score
+  game. A wait also ends when the situation the cut is for reaches the target's stream.
+- A better challenger during a wait takes it over without a new 25 s. If no challenger is left, the cut is dropped.
+
+Where the numbers come from (final games of 2026-12-27 and 2026-12-28, read once):
+
+| Number | Measured |
+|---|---|
+| 8 s for a football play | Six pro games. ESPN's `wallclock` is the snap. Incomplete passes: median 4–5 s, 90% within 8 s, 95% within 11 s |
+| 24 s to the next snap | Same games: 2% of snaps came sooner, 5% within 30 s, median 44 s |
+| 12 s after a whistle on the board | Fourteen hockey games: 95% of faceoffs came 23 s or more after the whistle, median 35 s |
+| 30 s after a score | Same games: 95% of faceoffs came 37 s or more after a goal. Football's next play: median 62 s |
+
+The 24-seed football sweep, with the wait off and on:
+
+| | Off | On (25 s) |
+|---|---|---|
+| FeatureScore cuts in the middle of a play | 473 of 2,006 (24%) | 140 of 1,923 (7%) |
+| Scoring plays caught live | 90.5% | 90.4% |
+| Red-zone trips featured | 90.2% | 89.9% |
+| Switches per live hour | 33.6 | 32.8 |
+
+606 cuts waited, 11.0 s on average. A cap of 15 s left 179 mid-play cuts, 20 s left 159 and 30 s left 134. The
+gate's baseline did not need a refresh. The sweep is synthetic, so the numbers still need tuning on real slates
+(`docs/OPEN_QUESTIONS.md`).
+
+Code anchors: `crates/endzone-core/src/director/stoppage.rs` (`on_stream`), `director/mod.rs` (`wait_for_stoppage`), `director/config.rs` (`StoppageConfig`), `data/parse.rs` (`play_stopped`), `engine.rs` (`note_clock`).

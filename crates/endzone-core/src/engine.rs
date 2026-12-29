@@ -615,6 +615,16 @@ pub struct Engine {
     stuck_commercial: BTreeMap<u8, StuckCommercial>,
     /// Successful clock reads in the current 5-minute live span, for the second scorebug reset (ez-046).
     clock_reads: BTreeMap<u8, ClockReadWindow>,
+    /// The time each picture's game clock shows, and since when (ez-058).
+    clock_stands: BTreeMap<u8, ClockStand>,
+}
+
+/// A game clock on the picture that has read `secs` from `since` to `seen`.
+#[derive(Debug, Clone, Copy)]
+struct ClockStand {
+    secs: u32,
+    since: Millis,
+    seen: Millis,
 }
 
 /// What a game's view is drawn from. The same again draws the same view.
@@ -967,6 +977,7 @@ impl Engine {
             top_games: TopGames::new(cfg.ranking, cfg.user),
             stuck_commercial: BTreeMap::new(),
             clock_reads: BTreeMap::new(),
+            clock_stands: BTreeMap::new(),
         }
     }
 
@@ -1095,6 +1106,7 @@ impl Engine {
             self.final_deadline.remove(&index);
             self.stuck_commercial.remove(&index);
             self.clock_reads.remove(&index);
+            self.clock_stands.remove(&index);
         }
         self.pictures
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
@@ -1471,6 +1483,7 @@ impl Engine {
                     detection: t.detection,
                     watermark,
                     return_confirmed: self.detector.return_confirmed(t.index),
+                    clock_stopped_ms: self.clock_stopped_ms(t.index, now),
                 })
             })
             .collect()
@@ -1871,6 +1884,7 @@ impl Engine {
             }
         }
         self.watermark_sample(tile, now, update.mark);
+        self.note_clock(tile, now, update.clock_secs);
         // A running on-screen clock is the game, checked on every sample (about twice a
         // second, so a return is seen well inside five seconds). The feed can be ahead
         // of the stream, so it does not decide that a commercial is over.
@@ -2113,6 +2127,33 @@ impl Engine {
         if sparse {
             self.reset_scorebug(tile, now);
         }
+    }
+
+    /// Follow the game clock on the picture, to know when it stops. Only one that has been seen
+    /// running counts: another number on the screen stands still too.
+    fn note_clock(&mut self, tile: u8, now: Millis, read: Option<u32>) {
+        let clocked = |w: &PictureWatch| w.clocked();
+        let Some(secs) = read.filter(|_| self.pictures.get(&tile).is_some_and(clocked)) else {
+            return;
+        };
+        let gap = self.picture_gap_ms(tile);
+        let stand = self.clock_stands.entry(tile).or_insert(ClockStand {
+            secs,
+            since: now,
+            seen: now,
+        });
+        if stand.secs != secs || now.saturating_sub(stand.seen) >= gap {
+            (stand.secs, stand.since) = (secs, now);
+        }
+        stand.seen = now;
+    }
+
+    /// How long the game clock on the picture has stood still. None when it has not been read for
+    /// a while: a replay or a close-up covers it.
+    fn clock_stopped_ms(&self, tile: u8, now: Millis) -> Option<u64> {
+        let stand = self.clock_stands.get(&tile)?;
+        let lately = now.saturating_sub(stand.seen) < self.picture_gap_ms(tile);
+        lately.then(|| stand.seen.saturating_sub(stand.since))
     }
 
     /// Keep the tile's stream delay on the rolling average of picture readings.
@@ -2454,6 +2495,8 @@ impl Engine {
                     "On air {on_air} · big moment, holding {}s",
                     ms.div_ceil(1000)
                 )
+            } else if d.stoppage_until.is_some() {
+                format!("On air {on_air} · switching when play stops")
             } else if d.free {
                 format!("On air {on_air} · free to switch")
             } else {
@@ -2880,6 +2923,48 @@ mod tests {
         assert_eq!(s.scores[0].tile, 0);
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
+    }
+
+    #[test]
+    fn the_hold_line_says_that_a_cut_is_waiting_for_play_to_stop() {
+        let mut e = engine();
+        e.ingest_scoreboard(0, vec![game("a"), game("b")]);
+        assert_eq!(e.tick(0).featured, Some(0));
+        let snap = crate::model::Play {
+            id: "a-1".into(),
+            game_id: "a".into(),
+            seq: 1,
+            period: 1,
+            clock_secs: 600,
+            play_type: PlayType::Rush,
+            offense: Some(Side::Home),
+            down: Some(1),
+            distance: Some(10),
+            yards_to_goal: Some(60),
+            home_score: 0,
+            away_score: 0,
+            text: "Rush for 4".into(),
+            wallclock: Some(40_000),
+            change_of_possession: false,
+        };
+        let mut b = game("b");
+        (b.period, b.clock_secs, b.home_score, b.away_score) = (4, 131, 20, 17);
+        b.situation.possession = Some(Side::Away);
+        (b.situation.down, b.situation.yards_to_goal) = (Some(1), Some(4));
+        b.situation.goal_to_go = true;
+        e.ingest_scoreboard(41_000, vec![b]);
+        let up = PlaysUpdate {
+            plays: vec![snap],
+            ..Default::default()
+        };
+        e.ingest_plays(41_000, "a", up);
+        let s = e.tick(42_000);
+        assert_eq!(s.featured, Some(0));
+        assert_eq!(
+            s.dwell.unwrap().label,
+            "On air 0:42 · switching when play stops"
+        );
+        assert_eq!(e.tick(48_000).featured, Some(1));
     }
 
     #[test]
@@ -4965,6 +5050,34 @@ mod tests {
         let snap = e.tick(1_000);
         assert_eq!(snap.games[0].clock_label, "Q4 5:00");
         assert_eq!(snap.tiles[0].screen_clock.as_deref(), Some("Q3 12:04"));
+    }
+
+    #[test]
+    fn the_directors_candidate_says_how_long_the_stream_clock_has_stood_still() {
+        let mut e = scored(24, 21);
+        let stood = |e: &Engine, now| {
+            let tiles = e.candidates(now);
+            tiles.iter().find(|c| c.tile == 0).unwrap().clock_stopped_ms
+        };
+        let read = |e: &mut Engine, at, clock: &str| {
+            observe_words(e, at, &["3RD", clock, "CWT", "24", "IWS", "21"]);
+        };
+        // It counts only once it has been seen running: a promo's time stands still too.
+        read(&mut e, 1_000, "12:04");
+        assert_eq!(stood(&e, 1_000), None);
+        for (n, clock) in ["12:03", "12:02", "12:01", "12:00"].into_iter().enumerate() {
+            read(&mut e, 2_000 + 1_000 * n as u64, clock);
+        }
+        assert_eq!(stood(&e, 5_000), Some(0));
+        for at in [6_000, 7_000, 8_000, 9_000] {
+            read(&mut e, at, "12:00");
+        }
+        assert_eq!(stood(&e, 9_000), Some(4_000));
+        read(&mut e, 10_000, "11:59");
+        assert_eq!(stood(&e, 10_000), Some(0));
+        // Covered for a while: the last read says nothing any more.
+        assert_eq!(stood(&e, 11_000), Some(0));
+        assert_eq!(stood(&e, 10_000 + e.picture_gap_ms(0)), None);
     }
 
     #[test]

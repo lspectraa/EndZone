@@ -114,6 +114,7 @@ fn cand(tile: u8, id: &str, delay_ms: u64) -> Candidate {
         detection: DetectionMode::DataAndScorebug,
         watermark: WatermarkSignal::default(),
         return_confirmed: true,
+        clock_stopped_ms: None,
     }
 }
 

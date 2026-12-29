@@ -121,6 +121,14 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     through, and a featured decisive spot yields only to a decisive moment. The game is then
     held for the big-moment hold (15 s, Settings → Timing), longer while its stream shows the
     replay (up to 20 s).
+  - Waiting for play to stop (ez-058, `director/stoppage.rs`): an ordinary FeatureScore cut is held
+    while a play runs on the featured stream, for `max_wait_ms` (25 s) at most. Stopped is read
+    as of what the stream shows: a break, a replay, a score less than 30 s old, a picture clock
+    that has stood still for 3 s, 8 to 24 s after a football snap, or a board whose last play is a
+    whistle. Where nothing says, as in soccer, the cut goes at once. Big moments, breaks, a
+    degraded picture, a fight that starts again and a target already in its final two minutes
+    never wait, and a wait ends early when the reason for the cut is about to air. The dwell
+    line says "switching when play stops".
   - Safeguards: a tile in BREAK is never featured, and the director never cuts to a tile in
     LIKELY break. A featured tile in LIKELY break is left once its stream delay has passed. The
     hold-slate policy sits through a break but leaves a game that is over. A

@@ -1317,10 +1317,18 @@ struct AthleteRef {
 
 #[derive(Debug, Deserialize)]
 struct LastPlay {
+    #[serde(rename = "type", default)]
+    kind: Option<LastPlayKind>,
     #[serde(default)]
     text: Option<String>,
     #[serde(default)]
     probability: Option<Probability>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LastPlayKind {
+    #[serde(default)]
+    text: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2073,6 +2081,11 @@ impl DataAdapter for EspnAdapter {
                 }
                 if let Some(lp) = &s.last_play {
                     last_play_text = lp.text.clone();
+                    situation.play_stopped = lp
+                        .kind
+                        .as_ref()
+                        .and_then(|k| k.text.as_deref())
+                        .and_then(|kind| super::parse::play_stopped(sport, kind));
                     win_prob = lp
                         .probability
                         .as_ref()
@@ -3018,6 +3031,36 @@ mod tests {
         assert_eq!(games[0].home_score, 20);
         assert_eq!(games[0].away_score, 17);
         assert!(games[0].starts_at.is_some());
+    }
+
+    #[test]
+    fn the_last_plays_type_says_whether_play_is_stopped() {
+        // The shape of a live college board on 2026-12-29, with placeholder teams.
+        let board = |kind: &str| {
+            format!(
+                r#"{{"events":[{{"id":"1","competitions":[{{
+                  "status":{{"displayClock":"10:33","period":1,"type":{{"state":"in","name":"STATUS_IN_PROGRESS"}}}},
+                  "competitors":[
+                    {{"homeAway":"home","score":"9","team":{{"id":"2001","abbreviation":"IWS","displayName":"Ironwood State"}}}},
+                    {{"homeAway":"away","score":"25","team":{{"id":"2002","abbreviation":"CWT","displayName":"Coldwater Tech"}}}}],
+                  "situation":{{"lastPlay":{{"id":"9","type":{kind},"text":"Foul on R. Vale.","scoreValue":0}}}}
+                }}]}}]}}"#
+            )
+        };
+        let read = |kind: &str, sport| {
+            let games = EspnAdapter::new(true)
+                .parse_scoreboard_for(&board(kind), sport)
+                .unwrap();
+            assert_eq!(games[0].last_play_text.as_deref(), Some("Foul on R. Vale."));
+            games[0].situation.play_stopped
+        };
+        let foul = r#"{"id":"519","text":"PersonalFoul"}"#;
+        let steal = r#"{"id":"607","text":"Steal"}"#;
+        assert_eq!(read(foul, Sport::CollegeBasketball), Some(true));
+        assert_eq!(read(steal, Sport::CollegeBasketball), Some(false));
+        assert_eq!(read(r#"{"id":"1"}"#, Sport::CollegeBasketball), None);
+        assert_eq!(read("null", Sport::CollegeBasketball), None);
+        assert_eq!(read(foul, Sport::ProFootball), None);
     }
 
     #[test]

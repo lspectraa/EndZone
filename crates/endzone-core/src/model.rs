@@ -435,6 +435,10 @@ pub struct Situation {
     pub is_red_zone: bool,
     /// Try (PAT / two-point) in progress.
     pub is_try: bool,
+    /// Basketball and hockey: the board's last play is a whistle, a timeout or the end of a period
+    /// (ez-058). `None` when the board has no last play, and for every other sport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_stopped: Option<bool>,
 }
 
 impl Situation {

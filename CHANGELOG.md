@@ -26,6 +26,15 @@ All notable changes to EndZone. Dates are UTC.
 - **Keep the screen on** turns it off: Settings › Breaks & display on desktop, Settings › Playback on the
   phone. It is on by default.
 
+## [Unreleased] — Switches wait for the whistle (ez-058, 2026-12-29)
+
+- **The director no longer leaves in the middle of a play.** When another game becomes the better one to watch,
+  the switch now waits until play stops on the game you are watching: between downs, at a whistle, a timeout
+  or a stopped clock, after a score. It waits 25 seconds at most. On desktop the featured tile's caption
+  says "switching when play stops" meanwhile.
+- **Big moments, commercials and close finishes do not wait.** Nor does a switch away from a replay, a lost
+  picture or a finished game. Soccer never waits, because its play has no regular stops.
+
 ## [Unreleased] — All games by day (ez-070, 2026-12-29)
 
 - **All games can be grouped by day.** When the board has games on more than one day, as in a week of bowls,

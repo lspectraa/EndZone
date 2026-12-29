@@ -341,6 +341,17 @@ impl Slate {
             })
     }
 
+    /// The newest change by `at` that says something about play, for games without play-by-play
+    /// (ez-058): when it was on the board, and whether it ended or stopped play. `None` when no
+    /// board has said anything about play.
+    pub fn play_state_as_of(&self, id: &str, at: Millis) -> Option<(Millis, bool)> {
+        let boards = self.history.get(id)?;
+        let shown = boards.iter().rposition(|s| s.at <= at)?;
+        (1..=shown)
+            .rev()
+            .find_map(|i| Some((boards[i].at, stopped(&boards[i - 1].game, &boards[i].game)?)))
+    }
+
     pub fn last_score(&self, id: &str) -> Option<LastScore> {
         let t = self.tracks.get(id)?;
         let logged = t.score_log.last().filter(|s| Some(s.at) == t.last_score_at);
@@ -623,10 +634,7 @@ impl Slate {
                 } else if g.sport == Sport::Mma {
                     g.period > 0 && round_of(&g) != round_of(prev)
                 } else {
-                    g.situation.down != prev.situation.down
-                        || g.situation.distance != prev.situation.distance
-                        || g.situation.yards_to_goal != prev.situation.yards_to_goal
-                        || g.situation.possession != prev.situation.possession
+                    ball_moved(prev, &g)
                 };
                 // Soccer stoppage time holds the clock at 0 left; the added minute still runs.
                 let clock_ran = g.period == prev.period
@@ -988,6 +996,38 @@ fn scoring_side(prev: Option<&Play>, p: &Play) -> Option<Side> {
         Some(Side::Away)
     } else {
         None
+    }
+}
+
+/// Football: a new down, distance, spot or possession.
+fn ball_moved(prev: &Game, g: &Game) -> bool {
+    let at = |g: &Game| {
+        let s = &g.situation;
+        (s.down, s.distance, s.yards_to_goal, s.possession)
+    };
+    at(prev) != at(g)
+}
+
+/// What a board says about play next to the one before it: `Some(true)` when a play is over or
+/// a whistle stopped it, `Some(false)` when play went on, `None` when nothing about play changed.
+/// Soccer's and a fight's boards never say.
+fn stopped(prev: &Game, g: &Game) -> Option<bool> {
+    let scored = (g.away_score, g.home_score) != (prev.away_score, prev.home_score);
+    match g.sport {
+        Sport::CollegeFootball | Sport::ProFootball => {
+            (scored || ball_moved(prev, g)).then_some(true)
+        }
+        // The count, the outs, the runners or the half changed: a pitch is over.
+        Sport::Baseball => (scored || g.baseball != prev.baseball).then_some(true),
+        Sport::Basketball | Sport::CollegeBasketball | Sport::Hockey => {
+            let next = g.last_play_text != prev.last_play_text || g.clock_secs != prev.clock_secs;
+            if scored {
+                Some(true)
+            } else {
+                g.situation.play_stopped.filter(|_| next)
+            }
+        }
+        Sport::Soccer | Sport::Mma => None,
     }
 }
 

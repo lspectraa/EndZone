@@ -454,6 +454,9 @@ pub struct SeedResult {
     /// Big-moment cuts (in `switches` too; not gated).
     #[serde(default)]
     pub switches_big_moment: usize,
+    /// When FeatureScore cuts landed (not gated).
+    #[serde(default)]
+    pub cuts: super::CutTiming,
     /// Big moments by outcome (not gated).
     #[serde(default)]
     pub big_moments: BTreeMap<String, usize>,
@@ -512,6 +515,7 @@ pub fn run_suite_seed(suite: Suite, seed: u64, engine: &EngineConfig) -> SeedRes
         switches: r.metrics.switches,
         mid_drive_cutaways: r.metrics.mid_drive_cutaways,
         switches_big_moment: r.metrics.switches_big_moment,
+        cuts: r.metrics.cuts,
         big_moments: r.metrics.big_moments.clone(),
     }
 }
@@ -932,6 +936,11 @@ impl Sweep {
                 "\n## Switches\n\n- {switches} switches: {leave} left a featured game in a break, {big} were big-moment cuts, {} were FeatureScore cuts\n- {mid} cuts left {left}\n",
                 switches.saturating_sub(leave + big)
             ));
+            let mut cuts = super::CutTiming::default();
+            for r in &self.per_seed {
+                cuts.add(r.cuts);
+            }
+            s.push_str(&format!("- {}\n", cuts.words(!baseball)));
             let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
             for r in &self.per_seed {
                 for (k, n) in &r.big_moments {

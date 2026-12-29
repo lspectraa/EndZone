@@ -164,6 +164,12 @@ What they still lack:
 - **Lower-priority sports** (SPEC §5 analogs).
 - **API vs. stream desync** (SPEC §7): the director trusts the feed for anticipation, but the
   core has no log to record a discrepancy. A replay metric would be the place for it.
+- **Waiting for play to stop (ez-058, 2026-12-29).** Tuned on six pro football games, fourteen hockey games and
+  the synthetic sweep. Real slates should settle: the 25 s cap (`StoppageConfig::max_wait_ms`), the 3 s a
+  picture clock must stand still (a slow scorebug read makes it late, never early), and how far play-by-play
+  runs behind the snap. A no-huddle drive can snap inside the 24 s. Soccer never
+  waits. Only the featured tile waits: which games fill the small tiles is
+  decided as before.
 - **Cadence:** the director re-scores on every engine tick, not every 5–10 s. The shell ticks
   every `min(commercial check, 1 s)` (Settings → Timing, ADR-011). It is cheap and
   deterministic, so there was no reason to slow it down.

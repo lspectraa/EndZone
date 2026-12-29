@@ -1,7 +1,7 @@
 //! Small, dependency-free parsers shared by adapters: game clocks, down-and-distance text,
 //! ISO-8601 timestamps and play-type strings.
 
-use crate::model::{Millis, Play, PlayType, Side};
+use crate::model::{Millis, Play, PlayType, Side, Sport};
 
 /// "02:11" / "2:11" / "0:07" → seconds. Returns `None` for unparseable input.
 pub fn parse_clock(s: &str) -> Option<u32> {
@@ -285,6 +285,59 @@ pub fn derive_abbr(name: &str) -> String {
     }
 }
 
+/// Basketball play types that stop play, as ESPN writes them once spaces are gone and it is all
+/// lower case ("OfficialTVTimeOut", "Full Timeout", "Free Throw - 1 of 2"). From the plays of
+/// twelve games on 2026-12-28. A made basket is not here: the score says that.
+const BASKETBALL_STOPS: [&str; 14] = [
+    "timeout",
+    "foul",
+    "substitution",
+    "freethrow",
+    "endperiod",
+    "endgame",
+    "review",
+    "challenge",
+    "deadball",
+    "outofbounds",
+    "traveling",
+    "shotclock",
+    "technical",
+    "kickedball",
+];
+
+/// Hockey play types with the puck in play, from the plays of fourteen games on 2026-12-27 and 28.
+/// Everything else in them is a whistle: a stoppage, a goal, a penalty by its name, a period's end.
+const HOCKEY_IN_PLAY: [&str; 8] = [
+    "faceoff",
+    "shot",
+    "missed",
+    "blocked",
+    "hit",
+    "giveaway",
+    "takeaway",
+    "periodstart",
+];
+
+/// Whether a board's last play, by its type, stopped play (ez-058). `None` for a sport whose board
+/// says it another way (football's down, baseball's count) or not at all.
+pub fn play_stopped(sport: Sport, kind: &str) -> Option<bool> {
+    let kind: String = kind
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if kind.is_empty() {
+        return None;
+    }
+    match sport {
+        Sport::Basketball | Sport::CollegeBasketball => {
+            Some(BASKETBALL_STOPS.iter().any(|stop| kind.contains(stop)))
+        }
+        Sport::Hockey => Some(!HOCKEY_IN_PLAY.contains(&kind.as_str())),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,6 +496,61 @@ mod tests {
         ] {
             assert_eq!(https_logo(Some(url)).as_deref(), Some(url), "{url}");
         }
+    }
+
+    #[test]
+    fn a_whistle_is_told_from_play_by_the_last_plays_type() {
+        // As the boards and summaries of 2026-12-27 to 29 wrote them.
+        for (sport, stopped, on) in [
+            (
+                Sport::CollegeBasketball,
+                &[
+                    "OfficialTVTimeOut",
+                    "ShortTimeOut",
+                    "PersonalFoul",
+                    "Substitution",
+                    "MadeFreeThrow",
+                    "Dead Ball Rebound",
+                    "End Period",
+                    "Coach's Challenge (Stands)",
+                ][..],
+                &["JumpShot", "Defensive Rebound", "Steal", "LayUpShot"][..],
+            ),
+            (
+                Sport::Basketball,
+                &[
+                    "Full Timeout",
+                    "Shooting Foul",
+                    "Free Throw - 1 of 2",
+                    "Out of Bounds - Lost Ball Turnover",
+                    "Shot Clock Turnover",
+                    "Ref-Initiated Review (Stands)",
+                ][..],
+                &["Bad Pass\nTurnover", "Offensive Rebound", "Tip Dunk Shot"][..],
+            ),
+            (
+                Sport::Hockey,
+                &["Stoppage", "Goal", "Tripping", "Period End"][..],
+                &[
+                    "Face Off",
+                    "Shot",
+                    "Missed",
+                    "Blocked",
+                    "Hit",
+                    "Period Start",
+                ][..],
+            ),
+        ] {
+            for kind in stopped {
+                assert_eq!(play_stopped(sport, kind), Some(true), "{sport:?} {kind}");
+            }
+            for kind in on {
+                assert_eq!(play_stopped(sport, kind), Some(false), "{sport:?} {kind}");
+            }
+            assert_eq!(play_stopped(sport, " "), None);
+        }
+        assert_eq!(play_stopped(Sport::ProFootball, "Timeout"), None);
+        assert_eq!(play_stopped(Sport::Soccer, "Goal"), None);
     }
 
     #[test]

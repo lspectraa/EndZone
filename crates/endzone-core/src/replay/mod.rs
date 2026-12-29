@@ -14,7 +14,7 @@ mod watermark;
 use crate::breaks::watermark::{MarkRead, Tag};
 use crate::breaks::{Hint, LabelKind};
 use crate::data::PlaysUpdate;
-use crate::director::DecisionKind;
+use crate::director::{Decision, DecisionKind};
 use crate::engine::{Command, Engine, EngineConfig, EngineMode, TileSource};
 use crate::model::{
     BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Play, SourceKind, Tile,
@@ -370,6 +370,71 @@ fn classify_miss_with(st: Option<&TickState>, tile: u8, big_play: bool) -> MissR
     }
 }
 
+/// When FeatureScore cuts landed (not gated).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CutTiming {
+    pub cuts: usize,
+    /// Football: a play was running on the stream that was left.
+    pub mid_play: usize,
+    /// Cuts that waited for play to stop, and for how long in all.
+    pub waited: usize,
+    pub waited_ms: u64,
+}
+
+impl CutTiming {
+    pub fn add(&mut self, other: CutTiming) {
+        self.cuts += other.cuts;
+        self.mid_play += other.mid_play;
+        self.waited += other.waited;
+        self.waited_ms += other.waited_ms;
+    }
+
+    /// "1922 FeatureScore cuts, 60 in the middle of a play. 900 waited, 9.1 s on average".
+    pub fn words(&self, football: bool) -> String {
+        let mid = if football {
+            format!(", {} in the middle of a play", self.mid_play)
+        } else {
+            String::new()
+        };
+        let mean = self.waited_ms as f64 / self.waited.max(1) as f64 / 1_000.0;
+        format!(
+            "{} FeatureScore cuts{mid}. {} waited for play to stop, {mean:.1} s on average",
+            self.cuts, self.waited
+        )
+    }
+
+    fn of(fx: &Fixture, decisions: &[Decision]) -> Self {
+        let mut out = Self::default();
+        for d in decisions.iter().filter(|d| d.kind == DecisionKind::Switch) {
+            let left = fx.tiles.iter().find(|t| Some(t.index) == d.from);
+            let running =
+                left.is_some_and(|t| play_running(fx, &t.game_id, d.at.saturating_sub(t.delay_ms)));
+            out.add(CutTiming {
+                cuts: 1,
+                mid_play: running.into(),
+                waited: (d.waited_ms > 0).into(),
+                waited_ms: d.waited_ms,
+            });
+        }
+        out
+    }
+}
+
+/// Football: a play was snapped less than [`crate::director::StoppageConfig::play_ms`] before `at`.
+fn play_running(fx: &Fixture, game_id: &str, at: Millis) -> bool {
+    let play_ms = crate::director::StoppageConfig::default().play_ms;
+    fx.events.iter().any(|ev| match ev {
+        FixtureEvent::Play { game, play, .. } if game.id == game_id => {
+            play.play_type.is_snap()
+                && play
+                    .wallclock
+                    .is_some_and(|w| (w..w + play_ms).contains(&at))
+        }
+        _ => false,
+    })
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Metrics {
@@ -389,6 +454,9 @@ pub struct Metrics {
     /// Switches that were big-moment cuts (counted in `switches` too).
     #[serde(default)]
     pub switches_big_moment: usize,
+    /// FeatureScore cuts, and how they waited for play to stop on the stream they left (ez-058).
+    #[serde(default)]
+    pub cuts: CutTiming,
     /// Big moments by outcome: cut before they aired, cut late, held on the featured game,
     /// suggested only, missed (not gated).
     #[serde(default)]
@@ -757,6 +825,7 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         .iter()
         .filter(|d| d.kind == DecisionKind::BigMoment)
         .count();
+    m.cuts = CutTiming::of(fx, &decisions);
     for r in e.director.moment_log() {
         let key = match r.outcome {
             crate::director::MomentOutcome::Cut { .. } => "cut_before_air",
@@ -1222,6 +1291,10 @@ impl ReplayReport {
         s.push_str(&format!(
             "| Switches | {} ({} per live hour; {} left a break, {} big-moment cuts) |\n| Median dwell on a featured game | {:.0} s |\n| FeatureScore cuts away from {cutaway} | {} |\n",
             m.switches, m.switches_per_hour, m.switches_leave_break, m.switches_big_moment, m.median_dwell_s, m.mid_drive_cutaways
+        ));
+        s.push_str(&format!(
+            "| Cut timing | {} |\n",
+            m.cuts.words(m.baseball.is_none())
         ));
         if !m.big_moments.is_empty() {
             let parts: Vec<String> = m

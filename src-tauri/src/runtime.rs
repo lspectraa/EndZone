@@ -3068,6 +3068,7 @@ impl Runtime {
                     yards_to_goal: None,
                     is_red_zone: g.red_zone,
                     is_try: false,
+                    ..Default::default()
                 },
                 win_prob: None,
                 pregame: None,
