@@ -23,6 +23,17 @@ describe('applyPatch', () => {
     expect(Array.isArray(next.games)).toBe(true);
     expect(next.games).toHaveLength(2);
   });
+
+  // `patch.rs`, a_new_moment_is_sent_without_the_ones_before_it.
+  it('adds a new moment after the ones it has', () => {
+    const old = { moments: [{ id: 1 }, { id: 2, label: 'Touchdown' }] };
+    const next = applyPatch(old, {
+      in: { moments: { set: { 2: { id: 3 } }, in: { 1: { set: { label: 'Go-ahead touchdown' } } } } },
+    });
+    expect(next.moments).toEqual([{ id: 1 }, { id: 2, label: 'Go-ahead touchdown' }, { id: 3 }]);
+    expect(next.moments[0]).toBe(old.moments[0]);
+    expect(old.moments).toHaveLength(2);
+  });
 });
 
 /** A shell that has sent `seq` updates. Each one sets `now` to its number. */

@@ -9,7 +9,8 @@
 //!
 //! `set` holds new values by field name (or by place, for a list), `in` goes one level down and
 //! `del` names fields that are no longer there. A list of another length and an object about
-//! something else (another `id`) are sent whole, so the page can keep one object for one game.
+//! something else (another `id`) are sent whole, so the page can keep one object for one game. The
+//! day's moments only get longer: a new one is set at the place after the last.
 //! `src/bridge/patch.ts` puts it back together.
 
 use crate::engine::{GameView, UiSnapshot};
@@ -57,6 +58,7 @@ impl Patch {
             auto_on,
             league_marks,
             news_teams,
+            moments,
         } = new;
         patch.field("now", &old.now, now);
         patch.field("mode", &old.mode, mode);
@@ -85,6 +87,7 @@ impl Patch {
         patch.field("autoOn", &old.auto_on, auto_on);
         patch.sometimes("leagueMarks", some(&old.league_marks), some(league_marks));
         patch.sometimes("newsTeams", some(&old.news_teams), some(news_teams));
+        patch.growing("moments", &old.moments, moments);
         patch
     }
 
@@ -108,6 +111,33 @@ impl Patch {
         for (at, (old, new)) in old.iter().zip(new).enumerate() {
             if !same(old, new) {
                 patch.texts(&at.to_string(), &text(old), text(new));
+            }
+        }
+        if !patch.is_empty() {
+            self.inside.push((name.into(), patch));
+        }
+    }
+
+    /// A list that is added to at its end, and is left out of the JSON when it is empty. A longer
+    /// one sends the new places. A shorter one is sent whole, as in [`Patch::list`].
+    fn growing<T: Serialize + PartialEq>(&mut self, name: &str, old: &[Arc<T>], new: &[Arc<T>]) {
+        if new.is_empty() {
+            if !old.is_empty() {
+                self.del.push(name.into());
+            }
+            return;
+        }
+        if old.is_empty() || new.len() < old.len() {
+            self.set.push((name.into(), text(new)));
+            return;
+        }
+        let mut patch = Self::default();
+        for (at, new) in new.iter().enumerate() {
+            let place = at.to_string();
+            match old.get(at) {
+                Some(old) if Arc::ptr_eq(old, new) || old == new => {}
+                Some(old) => patch.texts(&place, &text(old), text(new)),
+                None => patch.set.push((place, text(new))),
             }
         }
         if !patch.is_empty() {
@@ -223,13 +253,20 @@ mod tests {
     use crate::health::{DataStatus, DataStatusKind, Severity};
     use crate::model::{LeagueMark, Sport};
     use crate::sim::Rng;
+    use crate::timeline::Moment;
     use serde_json::Value;
 
     /// What the page does with a patch (`src/bridge/patch.ts`).
     fn apply(value: &mut Value, patch: &Value) {
         fn slot<'v>(value: &'v mut Value, name: &str) -> &'v mut Value {
             match value {
-                Value::Array(list) => &mut list[name.parse::<usize>().unwrap()],
+                Value::Array(list) => {
+                    let at = name.parse::<usize>().unwrap();
+                    if at == list.len() {
+                        list.push(Value::Null);
+                    }
+                    &mut list[at]
+                }
                 Value::Object(fields) => fields.entry(name).or_insert(Value::Null),
                 other => panic!("nothing in {other} to change"),
             }
@@ -322,6 +359,53 @@ mod tests {
         other.league_marks[0].logo = None;
         other.data_status.as_mut().unwrap().retry_in_ms = None;
         check(&full, &other, "changed");
+    }
+
+    #[test]
+    fn a_new_moment_is_sent_without_the_ones_before_it() {
+        let moment = |id: u64, label: &str| {
+            Arc::new(Moment {
+                id,
+                game_id: "g1".into(),
+                at: id * 60_000,
+                sport: Sport::CollegeFootball,
+                matchup: "CWT–IWS".into(),
+                label: label.into(),
+                team: Some("CWT".into()),
+                clock: Some("Q4 1:58".into()),
+                score: Some([21, 20]),
+                tier: 2,
+            })
+        };
+        let bare = demo::export_timeline(7, 0, 1_000).remove(0);
+        let with = |moments: &[Arc<Moment>]| UiSnapshot {
+            moments: moments.to_vec(),
+            ..bare.clone()
+        };
+        let sent = |old: &UiSnapshot, new: &UiSnapshot| json(&Patch::between(old, new));
+        let [one, two, three] = [1, 2, 3].map(|id| moment(id, "Touchdown"));
+        let list = with(&[one.clone(), two.clone()]);
+        check(&with(&[]), &list, "the first ones");
+        check(&list, &with(&[]), "a new day");
+        let longer = with(&[one.clone(), two.clone(), three.clone()]);
+        check(&list, &longer, "one more");
+        assert_eq!(
+            sent(&list, &longer),
+            serde_json::json!({"in": {"moments": {"set": {"2": json(&three)}}}})
+        );
+        // The play type came later, with one more.
+        let named = moment(2, "Go-ahead touchdown");
+        let changed = with(&[one, named, three.clone()]);
+        check(&list, &changed, "one changed, one more");
+        assert_eq!(
+            sent(&list, &changed),
+            serde_json::json!({"in": {"moments": {
+                "set": {"2": json(&three)},
+                "in": {"1": {"set": {"label": "Go-ahead touchdown"}}},
+            }}})
+        );
+        check(&longer, &with(&[two, three]), "the oldest left");
+        assert!(Patch::between(&longer, &longer.clone()).is_empty());
     }
 
     /// The same cases `src/bridge/patch.test.ts` puts back together.

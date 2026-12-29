@@ -78,7 +78,10 @@ import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapsho
 import { publishNewsArt } from './lib/newsArtStore';
 import { ageClock, pageClock } from './lib/pageClock';
 import { steady } from './lib/steady';
-import type { PageBar } from './components/live/GameSheet';
+import { GameSheet, type PageBar } from './components/live/GameSheet';
+import type { MomentActions } from './components/moments/MomentList';
+import { MomentsDialog } from './components/moments/MomentsDialog';
+import { MOMENTS_TEXT, NO_MOMENTS } from './lib/moments';
 import { countSources } from './lib/countSources';
 import { shallowEqual, useSame, useSameList } from './lib/useStable';
 
@@ -166,6 +169,10 @@ export function App({ bridge }: { bridge: Bridge }) {
   const [summaryId, setSummaryId] = useState<string | null>(null);
   // The clip playing over the page (ez-022). While one is open the live tiles are silent.
   const [clip, setClip] = useState<OpenClip | null>(null);
+  // Catch me up (ez-056), and the game a row of it opened the page of. Both are over any screen, so the
+  // streams keep playing, and the page is over the list, which is as it was when the page closes.
+  const [momentsOpen, setMomentsOpen] = useState(false);
+  const [playsOf, setPlaysOf] = useState<GameView | null>(null);
   const [newsFilters, setNewsFilters] = useState<NewsFilterState>(DEFAULT_NEWS_FILTERS);
   const channels = useLinearChannels(bridge, settings.savedAddons, true);
   const [railOpen, setRailOpen] = useState(() => {
@@ -580,14 +587,16 @@ export function App({ bridge }: { bridge: Bridge }) {
   );
   const findingRef = useRef(false);
   const queued = useRef<GameView[][]>([]);
+  /** Resolves to whether one of them went up on the multiview. */
   const play = useCallback(
-    async (list: GameView[]) => {
-      if (list.length === 0) return;
+    async (list: GameView[]): Promise<boolean> => {
+      if (list.length === 0) return false;
       if (findingRef.current) {
         queued.current.push(list);
-        return;
+        return false;
       }
       findingRef.current = true;
+      let shown = false;
       try {
         let batch: GameView[] | undefined = list;
         while (batch && batch.length > 0) {
@@ -618,6 +627,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           if (first != null) {
             await send({ type: 'feature', tile: first });
             setScreen('watch');
+            shown = true;
           }
           batch = queued.current.shift();
         }
@@ -625,8 +635,20 @@ export function App({ bridge }: { bridge: Bridge }) {
         findingRef.current = false;
         setPendingId(null);
       }
+      return shown;
     },
     [opener, send, toast],
+  );
+  // ---- the Moments timeline (ez-056) ----
+  const openMoments = useCallback(() => setMomentsOpen(true), []);
+  const closeMoments = useCallback(() => {
+    setMomentsOpen(false);
+    setPlaysOf(null);
+  }, []);
+  /** Show this game. The list stays up while the stream is looked for, and when there is none. */
+  const showMoment = useCallback(
+    (game: GameView) => void play([game]).then((shown) => shown && closeMoments()),
+    [play, closeMoments],
   );
 
   const { tileOf: channelTileOf, open: openChannel } = useChannelTiles(bridge, snap?.tiles ?? NO_TILES);
@@ -1119,8 +1141,8 @@ export function App({ bridge }: { bridge: Bridge }) {
   // runs first), , . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, / search, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (panel || sheet || liveSheet || clip || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey)
-        return;
+      if (panel || sheet || liveSheet || clip || momentsOpen || playsOf) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
       if (/^[1-8]$/.test(e.key)) {
@@ -1205,6 +1227,8 @@ export function App({ bridge }: { bridge: Bridge }) {
     sheet,
     liveSheet,
     clip,
+    momentsOpen,
+    playsOf,
     menu,
     snap,
     send,
@@ -1356,7 +1380,10 @@ export function App({ bridge }: { bridge: Bridge }) {
   // ---- What Live and the side panel show. All of it stays the same object until it changes. ----
   const now = pageClock(games, Date.now());
   const ticker = useMemo(() => games.filter((g) => showsOnHome(g, now)), [games, now]);
-  const newsAt = snap ? ageClock([...snap.news.slice(0, NEWS_SHOWN), ...(snap.clips ?? [])], snap.now) : 0;
+  const moments = snap?.moments ?? NO_MOMENTS;
+  const newsAt = snap
+    ? ageClock([...snap.news.slice(0, NEWS_SHOWN), ...(snap.clips ?? []), ...moments.slice(-1)], snap.now)
+    : 0;
   const openTiles = useSameList(
     (snap?.tiles ?? NO_TILES)
       .filter((t) => t.source)
@@ -1372,6 +1399,34 @@ export function App({ bridge }: { bridge: Bridge }) {
     shallowEqual,
   );
   const channelInGrid = useCallback((ch: LinearChannel) => channelTileOf(ch) != null, [channelTileOf]);
+  const momentActions: MomentActions = useMemo(
+    () => ({
+      games,
+      isOpen: (id) => openTiles.some((t) => t.gameId === id),
+      isFinding: (id) => id === pendingId,
+      show: showMoment,
+      openPlays: setPlaysOf,
+    }),
+    [games, openTiles, pendingId, showMoment],
+  );
+  /** That game, as the board has it now. */
+  const playsGame = playsOf && (games.find((g) => g.id === playsOf.id) ?? playsOf);
+  /** The top bar over that page. A tab in it leaves the page, also the one for the screen under it. */
+  const playsBar: PageBar = ({ controls }) => {
+    const leave = (go: () => void) => () => {
+      closeMoments();
+      go();
+    };
+    return (
+      <TopBar
+        {...topBar}
+        controls={controls}
+        onHome={leave(goHome)}
+        onWatch={leave(goWatch)}
+        onNews={leave(goNews)}
+      />
+    );
+  };
   const padTriggers = useSame({
     add: glyphFor(input, 'volumeDown')?.text ?? 'LT',
     clear: glyphFor(input, 'volumeUp')?.text ?? 'RT',
@@ -1483,6 +1538,9 @@ export function App({ bridge }: { bridge: Bridge }) {
           })}
           onPlayClip={(id) => setClip({ clips: snap.clips, id })}
           onClipSettings={openClipSettings}
+          moments={moments}
+          momentActions={momentActions}
+          onMoments={openMoments}
         />
       ) : snap ? (
         <Stage
@@ -1604,6 +1662,9 @@ export function App({ bridge }: { bridge: Bridge }) {
               />
             )
           }
+          moments={moments}
+          momentActions={momentActions}
+          onMoments={openMoments}
           onShow={(tile) => {
             void send({ type: 'feature', tile });
             setScreen('watch');
@@ -1652,6 +1713,34 @@ export function App({ bridge }: { bridge: Bridge }) {
           openNews={(id) => {
             void bridge.openNews(id);
           }}
+        />
+      )}
+      {momentsOpen && snap && (
+        <MomentsDialog moments={moments} now={snap.now} actions={momentActions} onClose={closeMoments} />
+      )}
+      {playsGame && snap && (
+        <GameSheet
+          key={playsGame.id}
+          game={playsGame}
+          atPlays
+          backText={MOMENTS_TEXT.back}
+          layer={BACK.overlay}
+          watching={openTiles.some((t) => t.gameId === playsGame.id)}
+          pending={pendingId === playsGame.id}
+          channel={channels.find((ch) => playsGame.broadcasts?.includes(ch.name)) ?? null}
+          pinned={false}
+          onPin={null}
+          scores={snap.scores}
+          bridge={bridge}
+          detailRev={snap.detailRev ?? 0}
+          headlines={snap.news}
+          favorites={settings.favoriteTeams}
+          now={now}
+          dynamicBackground={settings.dynamicBackground}
+          bar={playsBar}
+          onClose={() => setPlaysOf(null)}
+          onPlay={showMoment}
+          onGoWatch={() => showMoment(playsGame)}
         />
       )}
       {clip && snap && (

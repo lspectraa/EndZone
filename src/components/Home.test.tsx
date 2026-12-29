@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { dayLabel, kickoffLabel } from '../lib/format';
 import { GAME_LIST_CAP, LIVE_SECTION_ORDER } from '../lib/liveConfig';
-import { baseballGame, breakdown, game } from '../test/fixtures';
+import { baseballGame, breakdown, game, moment } from '../test/fixtures';
 import { stubObserver } from '../test/observer';
 import type { GameView, LinearChannel, NewsCard } from '../types';
 import { Home } from './Home';
@@ -344,6 +344,52 @@ describe('Home', () => {
     const heads = screen.getByRole('region', { name: 'Headlines' });
     expect(within(heads).queryByText('New')).toBeNull();
     expect(within(heads).getByRole('button', { name: 'Catch me up' })).toBeInTheDocument();
+  });
+
+  it('Catch me up opens the day’s moments, and What you missed has the newest of them (ez-056)', async () => {
+    const user = userEvent.setup();
+    const onMoments = vi.fn();
+    const games = [game('g1')];
+    const momentActions = {
+      games,
+      isOpen: () => false,
+      isFinding: () => false,
+      show: vi.fn(),
+      openPlays: vi.fn(),
+    };
+    const live = (moments = [1, 2, 3, 4, 5, 6].map((id) => moment(id))) => (
+      <Home
+        games={games}
+        news={[headline('n1', 'One headline')]}
+        onPlay={noop}
+        onWatch={noop}
+        moments={moments}
+        momentActions={momentActions}
+        onMoments={onMoments}
+      />
+    );
+    const { unmount } = render(live());
+    const heads = screen.getByRole('region', { name: 'Headlines' });
+    await user.click(within(heads).getByRole('button', { name: 'Catch me up' }));
+    expect(onMoments).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // The section starts closed. Opening it is remembered.
+    const missed = () => screen.getByRole('region', { name: 'What you missed' });
+    expect(missed()).toHaveTextContent('6 moments');
+    expect(within(missed()).queryByRole('listitem')).toBeNull();
+    await user.click(within(missed()).getByRole('button', { name: /What you missed/ }));
+    expect(within(missed()).getAllByRole('listitem')).toHaveLength(5);
+    await user.click(within(missed()).getByRole('button', { name: /All moments/ }));
+    expect(onMoments).toHaveBeenCalledTimes(2);
+    unmount();
+    const again = render(live());
+    expect(within(missed()).getAllByRole('listitem')).toHaveLength(5);
+    // It is after the clips and before All games.
+    const all = screen.getByRole('region', { name: 'All games' });
+    expect(missed().compareDocumentPosition(all) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    again.rerender(live([]));
+    expect(screen.queryByRole('region', { name: 'What you missed' })).toBeNull();
   });
 
   it('sends the selected games to the multiview', async () => {

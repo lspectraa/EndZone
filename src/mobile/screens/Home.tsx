@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { LiveSearch } from '../../components/live/LiveSearch';
+import { MomentList } from '../../components/moments/MomentList';
 import type { Bridge } from '../../bridge';
 import { Floodlights } from '../../components/Floodlights';
 import { statusWord } from '../../components/live/bits';
@@ -44,6 +45,7 @@ import {
 import { ageClock } from '../../lib/pageClock';
 import { gameReason, inRankOrder } from '../../lib/recommend';
 import { startParts } from '../../lib/matchup';
+import { MOMENTS_SHOWN, MOMENTS_TEXT, NO_MOMENTS } from '../../lib/moments';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
 import { leagueTag } from '../../lib/thumb/copy';
@@ -123,6 +125,7 @@ export function Home({
   onRemoveTile,
   onQueuePick,
   onDataSettings,
+  onMoments,
   startAdds = null,
   follow = null,
   still = false,
@@ -179,6 +182,8 @@ export function Home({
   onQueuePick?: (tile: number) => void;
   /** The data banner's Open settings (Settings › Data). */
   onDataSettings?: () => void;
+  /** Catch me up: the Moments timeline (ez-056). */
+  onMoments?: () => void;
   /** Add at game start (ez-020): the choice for each game that has not started. */
   startAdds?: StartAdds | null;
   /** Watch a Recommended today list in the multiview (ez-027). */
@@ -280,7 +285,7 @@ export function Home({
     else if (full) onFull?.(room);
     else setPicked((cur) => [...cur, g.id]);
   };
-  const { tiles } = snap;
+  const { tiles, moments = NO_MOMENTS } = snap;
   const isOpen = useCallback((g: GameView) => tiles.some((t) => t.gameId === g.id && t.source), [tiles]);
   // The cards read these while they draw, so they are new only when an answer can be.
   const atStart = useCallback((g: GameView) => startAdds?.option(g, isOpen(g)) ?? null, [startAdds, isOpen]);
@@ -439,6 +444,18 @@ export function Home({
                     Sources
                   </button>
                 </div>
+              )}
+              {onMoments && moments.length > 0 && (
+                <section className="m-lsec" id="m-sec-missed" aria-labelledby="m-missed-h">
+                  <SectionHead
+                    id="m-missed-h"
+                    title={MOMENTS_TEXT.missed}
+                    note={moments.length}
+                    action={{ label: MOMENTS_TEXT.open, onClick: onMoments }}
+                    actionButton
+                  />
+                  <MomentList moments={moments} limit={MOMENTS_SHOWN.phone} />
+                </section>
               )}
               <Clips
                 strip={strip}

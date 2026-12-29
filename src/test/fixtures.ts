@@ -6,6 +6,7 @@ import type {
   BaseballView,
   FeatureBreakdown,
   GameView,
+  Moment,
   Settings,
   SlotsView,
   SourcesState,
@@ -59,6 +60,23 @@ export function game(id: string, over: Partial<GameView> = {}): GameView {
     homeWp: 0.35,
     redZone: true,
     breakState: 'live',
+    ...over,
+  };
+}
+
+/** A row of the Moments timeline (ez-056): the home side of `game()` takes the lead. */
+export function moment(id: number, over: Partial<Moment> = {}): Moment {
+  return {
+    id,
+    gameId: 'g1',
+    at: 1_000_000 + id * 60_000,
+    sport: 'college_football',
+    matchup: 'CWT–IWS',
+    label: 'Go-ahead touchdown',
+    team: 'IWS',
+    clock: 'Q4 2:30',
+    score: [17, 20],
+    tier: 2,
     ...over,
   };
 }

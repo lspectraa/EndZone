@@ -616,3 +616,34 @@ it('asks the shell for this game only', async () => {
   await waitFor(() => expect(bridge.gameDetail).toHaveBeenCalledTimes(1));
   expect(bridge.gameDetail).toHaveBeenCalledWith('g');
 });
+
+describe('the game page opened from a moment (ez-056)', () => {
+  it('starts at the scoring plays once the summary is there, and says Back', async () => {
+    let arrive: (d: GameDetail | null) => void = () => undefined;
+    const { props, user, sheet } = await show(
+      game('g'),
+      new Promise<GameDetail | null>((ok) => (arrive = ok)),
+      {
+        atPlays: true,
+        backText: 'Back',
+      },
+    );
+    expect(within(sheet).queryByRole('region', { name: 'Scoring plays' })).toBeNull();
+    await act(async () => arrive(playedDetail()));
+    const plays = within(sheet).getByRole('region', { name: 'Scoring plays' });
+    expect(plays).toHaveFocus();
+    // Once. After that the page is the viewer's.
+    const back = within(sheet).getByRole('button', { name: 'Back' });
+    back.focus();
+    await act(async () => undefined);
+    expect(back).toHaveFocus();
+    await user.click(back);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts at the top everywhere else', async () => {
+    const { sheet } = await show(game('g'), playedDetail());
+    expect(within(sheet).getByRole('region', { name: 'Scoring plays' })).not.toHaveFocus();
+    expect(within(sheet).getByRole('button', { name: 'Back to Live' })).toBeInTheDocument();
+  });
+});

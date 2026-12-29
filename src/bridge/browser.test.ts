@@ -522,3 +522,21 @@ describe('browser preview switches', () => {
     stop();
   });
 });
+
+describe('the preview’s moments (ez-056)', () => {
+  it('are of games on its board that have started, in the order they happened', async () => {
+    const { snap, stop } = await open('slate=multi');
+    const { moments = [], games } = snap();
+    expect(moments.length).toBeGreaterThan(5);
+    for (const m of moments) {
+      const g = games.find((x) => x.id === m.gameId);
+      expect(g, m.label).toBeDefined();
+      expect(g!.status).not.toBe('scheduled');
+      if (g!.sport !== 'mma') expect(m.matchup).toBe(`${g!.away.abbr}–${g!.home.abbr}`);
+    }
+    const times = moments.map((m) => m.at);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(new Set(moments.map((m) => m.id)).size).toBe(moments.length);
+    stop();
+  });
+});

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge/types';
-import type { Clip, EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
+import type { Clip, EngineMode, GameView, LinearChannel, Moment, NewsCard, TileScore } from '../types';
 import { beforeStart } from '../lib/beforeStart';
 import { channelKey } from '../lib/channels';
 import type { FavoriteTeam } from '../lib/favorites';
@@ -13,6 +13,7 @@ import {
   DAY_LIST_CAP,
   LIVE_SECTION_ORDER,
   LIVE_SECTIONS_FIRST,
+  MISSED_COLLAPSED_BY_DEFAULT,
   RECOMMENDED_TODAY,
   type LiveSectionId,
 } from '../lib/liveConfig';
@@ -37,6 +38,7 @@ import {
   savePinned,
 } from '../lib/livePrefs';
 import { phaseOf, stadiumPlace } from '../lib/matchup';
+import { MOMENTS_SHOWN, momentsNote, MOMENTS_TEXT, NO_MOMENTS } from '../lib/moments';
 import { inRankOrder, topGame } from '../lib/recommend';
 import { matchup } from '../lib/format';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
@@ -49,6 +51,7 @@ import { useLater } from '../lib/useLater';
 import { shallowEqual, useSameList, useStable } from '../lib/useStable';
 import { ClipCards } from './clips/ClipCards';
 import { Floodlights } from './Floodlights';
+import { MomentList, type MomentActions } from './moments/MomentList';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
 import { ItemMenuHost } from './ItemMenu';
@@ -126,6 +129,9 @@ export function Home({
   clipStrip = 'hidden',
   onPlayClip,
   onClipSettings,
+  moments = NO_MOMENTS,
+  momentActions = null,
+  onMoments,
   bridge = null,
   detailRev = 0,
   triggers = null,
@@ -173,6 +179,11 @@ export function Home({
   onPlayClip?: (id: string) => void;
   /** Settings › News & clips. */
   onClipSettings?: () => void;
+  /** Today's big plays (ez-056). The page's game filters don't narrow them. */
+  moments?: readonly Moment[];
+  momentActions?: MomentActions | null;
+  /** Catch me up: the whole list. */
+  onMoments?: () => void;
   bridge?: Bridge | null;
   detailRev?: number;
   /**
@@ -292,7 +303,8 @@ export function Home({
     saveLiveView(next);
   };
   const gamesView: GamesView = { group: view.group, density: view.density, mineFirst: view.mineFirst };
-  const isCollapsed = (id: LiveSectionId) => collapsed[id] === true;
+  const isCollapsed = (id: LiveSectionId) =>
+    collapsed[id] ?? (id === 'missed' && MISSED_COLLAPSED_BY_DEFAULT.desktop);
   const toggleSection = (id: LiveSectionId) => {
     const next = !isCollapsed(id);
     setCollapsed((cur) => ({ ...cur, [id]: next }));
@@ -393,8 +405,8 @@ export function Home({
               <h2 id="home-hl-t">Headlines</h2>
             </div>
             <div className="live-sec-a">
-              <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
-                Catch me up
+              <button type="button" className="fbtn sm" onClick={() => onMoments?.()}>
+                {MOMENTS_TEXT.open}
               </button>
               <button type="button" className="fbtn sm" onClick={() => onAllNews?.()}>
                 All news <span aria-hidden="true">›</span>
@@ -508,7 +520,26 @@ export function Home({
           />
         </Section>
       ),
-    missed: null,
+    missed:
+      moments.length === 0 || !momentActions ? null : (
+        <Section
+          key="missed"
+          id="sec-missed"
+          headingId="home-missed-t"
+          title={MOMENTS_TEXT.missed}
+          note={momentsNote(moments, newsAt ?? now)}
+          actions={
+            <button type="button" className="fbtn sm" onClick={() => onMoments?.()}>
+              {MOMENTS_TEXT.all} <span aria-hidden="true">›</span>
+            </button>
+          }
+          collapsed={isCollapsed('missed')}
+          onToggle={() => toggleSection('missed')}
+          index={turn('missed')}
+        >
+          <MomentList moments={moments} limit={MOMENTS_SHOWN.live} actions={momentActions} />
+        </Section>
+      ),
     games: (
       <Section
         key="games"

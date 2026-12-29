@@ -28,6 +28,7 @@ use crate::model::{
 use crate::news::NewsCard;
 use crate::ranking::feed::{game_input, Shown};
 use crate::ranking::{RankingConfig, SlateKey, TopGames, UserProfile};
+use crate::timeline::{DayLog, Moment};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -355,6 +356,10 @@ pub struct UiSnapshot {
     /// with no game on the board takes its colour and logo from here. Empty in demo mode.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub news_teams: Vec<crate::model::CatalogTeam>,
+    /// The big moments of today's games, in the order they came to light (ez-056). An unchanged
+    /// one keeps its `Arc`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moments: Vec<Arc<Moment>>,
 }
 
 impl UiSnapshot {
@@ -615,6 +620,8 @@ pub struct Engine {
     stuck_commercial: BTreeMap<u8, StuckCommercial>,
     /// Successful clock reads in the current 5-minute live span, for the second scorebug reset (ez-046).
     clock_reads: BTreeMap<u8, ClockReadWindow>,
+    /// Today's moments across the slate (ez-056).
+    day_log: DayLog,
 }
 
 /// What a game's view is drawn from. The same again draws the same view.
@@ -967,6 +974,7 @@ impl Engine {
             top_games: TopGames::new(cfg.ranking, cfg.user),
             stuck_commercial: BTreeMap::new(),
             clock_reads: BTreeMap::new(),
+            day_log: DayLog::default(),
         }
     }
 
@@ -978,6 +986,20 @@ impl Engine {
 
     pub fn set_slot_layer(&mut self, layer: SlotLayer) {
         self.slots = layer;
+    }
+
+    /// Today's moments, to carry over when a live engine is rebuilt for new settings.
+    pub fn day_log(&self) -> &DayLog {
+        &self.day_log
+    }
+
+    pub fn set_day_log(&mut self, log: DayLog) {
+        self.day_log = log;
+    }
+
+    /// Local time minus UTC. The day log tells one day from the next with it.
+    pub fn set_local_offset(&mut self, secs: i64) {
+        self.day_log.set_offset(secs);
     }
 
     /// A tile's next picture sample is due (Settings → "Commercial check",
@@ -2359,6 +2381,7 @@ impl Engine {
             .collect();
         let games: Vec<Arc<GameView>> = drawn.iter().map(|(_, view)| view.clone()).collect();
         self.views = drawn;
+        self.log_moments(now);
 
         let tiles: Vec<TileView> = self
             .tiles
@@ -2508,6 +2531,7 @@ impl Engine {
             auto_on: Vec::new(),
             league_marks: self.league_marks.values().cloned().collect(),
             news_teams: Vec::new(),
+            moments: self.day_log.moments().to_vec(),
         };
         let mut snap = snap;
         snap.slots = self.slots.tick(&snap, &self.director.cfg);
@@ -2550,6 +2574,18 @@ impl Engine {
             score_pending,
             at: now.saturating_sub(delay),
         }
+    }
+
+    /// Bring the day's moments up to date with what the screen shows (ez-056).
+    fn log_moments(&mut self, now: Millis) {
+        let mut log = std::mem::take(&mut self.day_log);
+        let shown: Vec<Shown<'_>> = self
+            .slate
+            .shared_games()
+            .map(|g| self.shown(g, now))
+            .collect();
+        log.update(now, &self.slate, &shown, &self.director.cfg);
+        self.day_log = log;
     }
 
     /// Give each game its place in the top-game order (ez-019). The global scores are computed
@@ -6760,6 +6796,35 @@ mod tests {
         assert!(json.contains("\"phase\":\"in_round\",\"round\":2,\"clockSecs\":194"));
         let football = serde_json::to_string(&engine().tick(0).games[0]).unwrap();
         assert!(!football.contains("fightCard"));
+    }
+
+    #[test]
+    fn a_moment_is_on_the_snapshot_when_the_screen_has_it() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut late = tile(0, "a");
+        late.delay_ms = 30_000;
+        e.set_tiles(vec![late], BTreeMap::new());
+        let scored = |id: &str| Game {
+            away_score: 7,
+            ..game(id)
+        };
+        e.ingest_scoreboard(0, vec![game("a"), game("b")]);
+        assert!(e.tick(30_000).moments.is_empty());
+        e.ingest_scoreboard(40_000, vec![scored("a"), scored("b")]);
+        let logged = |s: &UiSnapshot| -> Vec<GameId> {
+            s.moments.iter().map(|m| m.game_id.clone()).collect()
+        };
+        // Game b is on no tile, so nothing is behind.
+        assert_eq!(logged(&e.tick(40_000)), ["b"]);
+        assert_eq!(logged(&e.tick(69_000)), ["b"]);
+        let snap = e.tick(70_000);
+        assert_eq!(logged(&snap), ["b", "a"]);
+        assert!(!snap.games.iter().any(|g| g.score_pending));
+        // The same list goes on in the engine that replaces this one.
+        let mut next = Engine::new(EngineMode::Live, EngineConfig::default());
+        next.set_day_log(e.day_log().clone());
+        next.ingest_scoreboard(75_000, vec![scored("a"), scored("b")]);
+        assert_eq!(next.tick(75_000).moments, snap.moments);
     }
 
     #[test]

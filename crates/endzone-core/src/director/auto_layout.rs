@@ -481,6 +481,7 @@ mod tests {
             auto_on: Vec::new(),
             league_marks: Vec::new(),
             news_teams: Vec::new(),
+            moments: Vec::new(),
         }
     }
 
