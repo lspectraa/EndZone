@@ -482,6 +482,7 @@ mod tests {
             league_marks: Vec::new(),
             news_teams: Vec::new(),
             moments: Vec::new(),
+            day_summary: None,
         }
     }
 

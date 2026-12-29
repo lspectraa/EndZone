@@ -13,14 +13,20 @@
 //! - **Appended in the order they came to light.** The page sorts by time. A new entry at the end is
 //!   a small change to send ([`crate::patch`]).
 //!
+//! When the day's last game is over it also gives a short summary of the day (ez-065, [`summary`]).
+//!
 //! Pure like the rest of the core: the shell gives the time and the zone.
+
+mod summary;
+
+pub use summary::{DayResult, DaySummary, LowPoint, ResultSide};
 
 use crate::data::slate::{LastScore, Slate};
 use crate::director::caption::inning_words;
 use crate::director::moments::{self, BigMoment, MomentKind, SAME_MOMENT_MS};
 use crate::director::DirectorConfig;
 use crate::engine::clock_label;
-use crate::fight::{Billing, Bout, BoutPhase, Method, ROUND_SECS};
+use crate::fight::{Billing, Bout, BoutPhase};
 use crate::model::{Game, GameId, GameStatus, Millis, Play, Side, Sport, MAX_STREAM_DELAY_MS};
 use crate::ranking::feed::Shown;
 use serde::{Deserialize, Serialize};
@@ -41,6 +47,13 @@ const PLAY_RUNS_MS: Millis = 10_000;
 
 /// A game that began the day before and is still on this long after midnight belongs to that day.
 const LATE_FINISH_MS: Millis = 6 * 60 * 60 * 1000;
+
+/// A game the board still has as not started this long after its time is not waited for.
+const NO_SHOW_MS: Millis = 6 * 60 * 60 * 1000;
+
+/// The day has to look over for this long. The boards of a day are not all there at once when the app
+/// opens, and a final can be taken back.
+const SETTLE_MS: Millis = 60_000;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -117,6 +130,8 @@ struct Watched {
     read: Option<Read>,
     /// The bouts whose end is dealt with. None until the card's first board was on screen.
     bouts_over: Option<BTreeSet<String>>,
+    /// How it went, for the summary.
+    course: summary::Course,
 }
 
 /// Today's moments.
@@ -131,6 +146,9 @@ pub struct DayLog {
     last_id: u64,
     /// The entries on show, as the snapshot has them.
     list: Vec<Arc<Moment>>,
+    /// Since when the day has looked over.
+    over_since: Option<Millis>,
+    summary: Option<Arc<DaySummary>>,
 }
 
 impl DayLog {
@@ -142,6 +160,11 @@ impl DayLog {
     /// In the order they came to light. An unchanged one is the same `Arc` as before.
     pub fn moments(&self) -> &[Arc<Moment>] {
         &self.list
+    }
+
+    /// The day's summary, once its last game is over. An unchanged one is the same `Arc` as before.
+    pub fn summary(&self) -> Option<&Arc<DaySummary>> {
+        self.summary.as_ref()
     }
 
     /// Look at every game on the slate as the screen shows it.
@@ -164,6 +187,36 @@ impl DayLog {
                 .all(|(e, was)| Arc::ptr_eq(&e.moment, was));
         if !same {
             self.list = on_show().map(|e| e.moment.clone()).collect();
+        }
+        self.sum_up(now, slate, shown, cfg);
+    }
+
+    /// Make the summary when the day's games are over, and take it away when one is not after all.
+    fn sum_up(&mut self, now: Millis, slate: &Slate, shown: &[Shown<'_>], cfg: &DirectorConfig) {
+        // A game without a start time (the demo) is one of today's.
+        let todays = |day: Option<i64>| day.is_none() || day == self.day;
+        let mut games = shown
+            .iter()
+            .filter(|s| todays(s.game.starts_at.map(|at| self.local_day(at))));
+        if games
+            .clone()
+            .any(|s| !slate.off_board(&s.game.id) && summary::to_come(now, s, NO_SHOW_MS))
+        {
+            (self.over_since, self.summary) = (None, None);
+            return;
+        }
+        // The slate drops old finals, and is empty after a change of settings. Neither is news.
+        if !games.any(|s| s.status == GameStatus::Final) {
+            return;
+        }
+        let since = *self.over_since.get_or_insert(now);
+        if now.saturating_sub(since) < SETTLE_MS {
+            return;
+        }
+        let courses = self.games.values().filter(|w| todays(w.day));
+        let new = summary::sum_up(courses.map(|w| (w.from, &w.course)), cfg);
+        if new.as_ref() != self.summary.as_deref() {
+            self.summary = new.map(Arc::new);
         }
     }
 
@@ -206,6 +259,7 @@ impl DayLog {
             None => return,
         };
         self.day = Some(next);
+        (self.over_since, self.summary) = (None, None);
         let from = self.day_start(next);
         let games = &self.games;
         self.entries.retain(|e| {
@@ -246,6 +300,7 @@ impl DayLog {
         }
         let behind = read.behind;
         watched.read = Some(read);
+        watched.course.see(slate, s, cfg);
         let from = watched.from.max(now.saturating_sub(MAX_STREAM_DELAY_MS));
         if s.game.card().is_some() {
             self.look_at_card(slate, s, from);
@@ -535,20 +590,12 @@ fn clock_of(board: &Game, play: Option<&Play>) -> Option<String> {
 fn finish(g: &Game, bout: &Bout, at: Millis) -> Option<Found> {
     let r = bout.result.as_ref()?;
     let winner = bout.fighters.get(usize::from(r.winner?))?;
-    let how = match r.method {
-        Some(Method::Submission) => "by submission",
-        Some(Method::Knockout) => "by KO/TKO",
-        Some(Method::Decision) => return None,
-        // Most PFL bouts: the feed has only the round and the time.
-        None if r.round < bout.rounds || r.at_secs < ROUND_SECS => "by stoppage",
-        None => return None,
-    };
-    let time = crate::director::caption::clock(r.at_secs);
+    let how = summary::stopped(bout, r)?;
     Some(Found {
         what: What::Finish(bout.id.clone()),
         play: None,
         moment: Moment {
-            clock: Some(format!("{} {time}", g.sport.period_label(r.round))),
+            clock: Some(summary::end_time(g, r)),
             tier: if bout.billing == Some(Billing::Main) {
                 1
             } else {
@@ -579,7 +626,7 @@ mod tests {
     use super::*;
     use crate::director::moments::scored;
     use crate::fight::test_support::{set, six_bouts};
-    use crate::fight::BoutResult;
+    use crate::fight::{BoutResult, Method};
     use crate::model::test_support::{baseball_game, card_game, game, soccer_at};
     use crate::model::PlayType;
 
@@ -590,14 +637,15 @@ mod tests {
 
     /// A slate, the log, and how far each game's stream is behind.
     #[derive(Default)]
-    struct Day {
-        slate: Slate,
-        log: DayLog,
-        behind: BTreeMap<GameId, Millis>,
+    pub(super) struct Day {
+        pub(super) slate: Slate,
+        pub(super) log: DayLog,
+        pub(super) behind: BTreeMap<GameId, Millis>,
+        pub(super) cfg: DirectorConfig,
     }
 
     impl Day {
-        fn board(&mut self, now: Millis, games: &[Game]) -> &mut Self {
+        pub(super) fn board(&mut self, now: Millis, games: &[Game]) -> &mut Self {
             self.slate.apply_scoreboard(now, games.to_vec());
             self.tick(now)
         }
@@ -612,7 +660,7 @@ mod tests {
         }
 
         /// What `Engine::shown` gives.
-        fn tick(&mut self, now: Millis) -> &mut Self {
+        pub(super) fn tick(&mut self, now: Millis) -> &mut Self {
             let shown: Vec<Shown<'_>> = self
                 .slate
                 .shared_games()
@@ -629,8 +677,7 @@ mod tests {
                     }
                 })
                 .collect();
-            let cfg = DirectorConfig::default();
-            self.log.update(now, &self.slate, &shown, &cfg);
+            self.log.update(now, &self.slate, &shown, &self.cfg);
             self
         }
 

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { playedDetail } from './test/details';
-import { game, mockBridge, moment, snapshot, tile } from './test/fixtures';
+import { daySummary, game, mockBridge, moment, snapshot, tile } from './test/fixtures';
 import type { UiSnapshot } from './types';
 
 /** Moments of two games: the program's, and one that has no tile. */
@@ -107,6 +107,17 @@ describe('the Moments timeline on the desktop (ez-056)', () => {
     );
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(on()).toBe('Live');
+  });
+
+  it('has the day’s summary behind the empty multiview and on Live (ez-065)', async () => {
+    const { user } = await setup(slate({ tiles: [], daySummary: daySummary() }));
+    expect(within(rail()).getByRole('button', { name: 'Day summary and all moments' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Day summary' }));
+    expect(within(list()!).getByRole('region', { name: /^Day summary/ })).toHaveTextContent('Upsets');
+    await user.keyboard('{Escape}');
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    expect(screen.getByRole('region', { name: 'Day summary' })).toBeInTheDocument();
   });
 
   it('is empty, not gone, before the first moment', async () => {

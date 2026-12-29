@@ -188,6 +188,12 @@ describe('Rail moments (ez-056)', () => {
     expect(onMoments).toHaveBeenCalledTimes(1);
   });
 
+  it('names the day summary on its button once the day is over (ez-065)', () => {
+    show({ moments: [moment(1)], momentActions, daySummary: true });
+    expect(screen.getByRole('button', { name: 'Day summary and all moments' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'All moments' })).toBeNull();
+  });
+
   it('says what it is for before there is one', () => {
     show({ momentActions });
     const part = screen.getByRole('region', { name: /^Moments/ });

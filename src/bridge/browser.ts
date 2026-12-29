@@ -38,6 +38,7 @@ import { DEMO_FEATURED_TITLE, demoChampGames } from './demoChamps';
 import { fictionalDetail } from './demoDetail';
 import { demoMoments } from './demoMoments';
 import { DemoSources, detectDemo } from './demoSources';
+import { demoWrap } from './demoWrap';
 import { previewParams, type PreviewParams, type PreviewState } from './preview';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 import { clampSettings } from '../lib/settingsControls';
@@ -937,7 +938,8 @@ export class BrowserBridge implements Bridge {
         this.slots,
       ),
     );
-    s = { ...s, moments: demoMoments(s.games, this.frames[0]?.now ?? s.now) };
+    const start = this.frames[0]?.now ?? s.now;
+    s = this.preview.wrap ? demoWrap(s, start) : { ...s, moments: demoMoments(s.games, start) };
     // The phone refills slots up to four. These capture switches want the spare cells left empty.
     if (s.slots && (this.preview.fill || this.preview.nogames)) {
       const order = this.preview.nogames ? [] : s.slots.order.slice(0, this.preview.fill);

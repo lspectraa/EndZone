@@ -28,7 +28,7 @@ use crate::model::{
 use crate::news::NewsCard;
 use crate::ranking::feed::{game_input, Shown};
 use crate::ranking::{RankingConfig, SlateKey, TopGames, UserProfile};
-use crate::timeline::{DayLog, Moment};
+use crate::timeline::{DayLog, DaySummary, Moment};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -360,6 +360,9 @@ pub struct UiSnapshot {
     /// one keeps its `Arc`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moments: Vec<Arc<Moment>>,
+    /// The day in short, once its last game is over (ez-065).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_summary: Option<Arc<DaySummary>>,
 }
 
 impl UiSnapshot {
@@ -2532,6 +2535,7 @@ impl Engine {
             league_marks: self.league_marks.values().cloned().collect(),
             news_teams: Vec::new(),
             moments: self.day_log.moments().to_vec(),
+            day_summary: self.day_log.summary().cloned(),
         };
         let mut snap = snap;
         snap.slots = self.slots.tick(&snap, &self.director.cfg);
@@ -6825,6 +6829,28 @@ mod tests {
         next.set_day_log(e.day_log().clone());
         next.ingest_scoreboard(75_000, vec![scored("a"), scored("b")]);
         assert_eq!(next.tick(75_000).moments, snap.moments);
+    }
+
+    #[test]
+    fn the_day_summary_is_on_the_snapshot_after_the_last_final() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let board = |score, status| Game {
+            away_score: 7,
+            home_score: score,
+            period: 4,
+            clock_secs: 30,
+            status,
+            ..game("a")
+        };
+        e.ingest_scoreboard(0, vec![board(0, GameStatus::InProgress)]);
+        e.push_win_prob("a", 0.04);
+        assert!(e.tick(1_000).day_summary.is_none());
+        e.ingest_scoreboard(60_000, vec![board(8, GameStatus::Final)]);
+        assert!(e.tick(60_000).day_summary.is_none());
+        let s = e.tick(120_000).day_summary.expect("the day is over");
+        assert_eq!((s.finals, s.swings.len()), (1, 1));
+        let low = s.swings[0].low.clone().expect("where it stood");
+        assert_eq!((low.down, low.win_pct), (7, Some(4)));
     }
 
     #[test]

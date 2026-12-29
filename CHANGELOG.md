@@ -2,6 +2,15 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Day summary (ez-065, 2026-12-29)
+
+- **When the day's last game ends, a short summary comes up:** the biggest swings (wins from far behind), the
+  upsets, and how your teams and fighters did. Each result can open its game page at the scoring plays.
+- It is first under the top event on Live and at the top of Moments, on desktop and phone. When the multiview is
+  empty, Day summary is next to the button that leaves it. It stays until the next day's first game starts.
+- A swing needs EndZone to have been open while it happened. A day with no swings, no upsets and none of your
+  teams has no summary.
+
 ## [Unreleased] — Moments: what happened across the slate (ez-056, 2026-12-29)
 
 - **Catch me up opens Moments,** a list of today's big moments from every game on the board, newest first:

@@ -34,6 +34,8 @@ interface Props {
   moments?: readonly Moment[];
   momentActions?: MomentActions | null;
   onMoments?: () => void;
+  /** The day is over, and its summary is above the whole list (ez-065). */
+  daySummary?: boolean;
   onShow: (tile: number) => void;
   onRemove: (tile: number) => void;
   onOpen: (id: string) => void;
@@ -118,6 +120,7 @@ export function Rail({
   moments = NO_MOMENTS,
   momentActions = null,
   onMoments,
+  daySummary = false,
   onShow,
   onRemove,
   onOpen,
@@ -238,15 +241,15 @@ export function Rail({
             <b>{MOMENTS_TEXT.title}</b> <span>{moments.length > 0 ? 'newest first' : 'none yet'}</span>
           </h2>
           {moments.length > 0 ? (
-            <>
-              <MomentList moments={moments} limit={MOMENTS_SHOWN.rail} actions={momentActions} />
-              <button type="button" className="btn mo-all" onClick={onMoments}>
-                {MOMENTS_TEXT.all}
-              </button>
-            </>
+            <MomentList moments={moments} limit={MOMENTS_SHOWN.rail} actions={momentActions} />
           ) : (
             <p className="rules">{MOMENTS_TEXT.emptyShort}</p>
           )}
+          {moments.length > 0 || daySummary ? (
+            <button type="button" className="btn mo-all" onClick={onMoments}>
+              {daySummary ? MOMENTS_TEXT.allAndSummary : MOMENTS_TEXT.all}
+            </button>
+          ) : null}
         </section>
       )}
       <section className="news-sec" aria-labelledby="news-h">

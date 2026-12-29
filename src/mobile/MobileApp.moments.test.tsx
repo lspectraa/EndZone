@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoNativeMedia } from '../bridge/mobileNative';
 import { goBack } from '../lib/backStack';
 import { playedDetail } from '../test/details';
-import { game, mockBridge, moment, slotsView, snapshot } from '../test/fixtures';
+import { daySummary, game, mockBridge, moment, slotsView, snapshot } from '../test/fixtures';
 import type { UiSnapshot } from '../types';
 import { MobileApp } from './MobileApp';
 
@@ -103,6 +103,23 @@ describe('the Moments timeline on the phone (ez-056)', () => {
     expect(vi.mocked(bridge.watchGame).mock.calls[0]![0]).toBe('g9');
     expect(await within(sheet()!).findByRole('button', { name: 'Finding a stream: QHU–JFS' })).toBeDisabled();
     found(4);
+  });
+
+  it('has the day’s summary on Live, in the sheet and on the empty multiview (ez-065)', async () => {
+    const over = { tiles: [], slots: slotsView([], []), daySummary: daySummary() };
+    const { user, go } = await setup(slate(over));
+    await go('Live');
+    const section = await screen.findByRole('region', { name: /^Day summary/ });
+    expect(section).toHaveTextContent('12 finals');
+    expect(within(section).getByRole('region', { name: 'Biggest swings' })).toBeInTheDocument();
+    await user.click(within(section).getByRole('button', { name: 'Catch me up' }));
+    const block = within(sheet()!).getByRole('region', { name: /^Day summary/ });
+    expect(within(block).getAllByRole('button', { name: /^Scoring plays/ })).toHaveLength(2);
+    goBack();
+    await waitFor(() => expect(sheet()).toBeNull());
+    await go('Multiview');
+    await user.click(await screen.findByRole('button', { name: 'Day summary' }));
+    expect(sheet()).toBeInTheDocument();
   });
 
   it('has nothing on Live before the first moment', async () => {

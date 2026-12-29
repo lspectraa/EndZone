@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { LiveSearch } from '../../components/live/LiveSearch';
+import { DaySummaryParts } from '../../components/moments/DaySummary';
 import { MomentList } from '../../components/moments/MomentList';
 import type { Bridge } from '../../bridge';
 import { Floodlights } from '../../components/Floodlights';
@@ -45,6 +46,7 @@ import {
 import { ageClock } from '../../lib/pageClock';
 import { gameReason, inRankOrder } from '../../lib/recommend';
 import { startParts } from '../../lib/matchup';
+import { summaryNote, SUMMARY_TEXT } from '../../lib/daySummary';
 import { MOMENTS_SHOWN, MOMENTS_TEXT, NO_MOMENTS } from '../../lib/moments';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
@@ -285,7 +287,7 @@ export function Home({
     else if (full) onFull?.(room);
     else setPicked((cur) => [...cur, g.id]);
   };
-  const { tiles, moments = NO_MOMENTS } = snap;
+  const { tiles, moments = NO_MOMENTS, daySummary } = snap;
   const isOpen = useCallback((g: GameView) => tiles.some((t) => t.gameId === g.id && t.source), [tiles]);
   // The cards read these while they draw, so they are new only when an answer can be.
   const atStart = useCallback((g: GameView) => startAdds?.option(g, isOpen(g)) ?? null, [startAdds, isOpen]);
@@ -388,6 +390,18 @@ export function Home({
               />
             )}
             <div className="m-lead-b">
+              {daySummary && (
+                <section className="m-lsec" id="m-sec-summary" aria-labelledby="m-summary-h">
+                  <SectionHead
+                    id="m-summary-h"
+                    title={SUMMARY_TEXT.title}
+                    note={summaryNote(daySummary, snap.now)}
+                    action={onMoments && { label: MOMENTS_TEXT.open, onClick: onMoments }}
+                    actionButton
+                  />
+                  <DaySummaryParts summary={daySummary} />
+                </section>
+              )}
               {(!searching || found.some((g) => isFavoriteGame(g, favorites))) && (
                 <PhoneYourTeams games={found} c={ctx} />
               )}

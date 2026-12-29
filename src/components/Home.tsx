@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge/types';
-import type { Clip, EngineMode, GameView, LinearChannel, Moment, NewsCard, TileScore } from '../types';
+import type {
+  Clip,
+  DaySummary,
+  EngineMode,
+  GameView,
+  LinearChannel,
+  Moment,
+  NewsCard,
+  TileScore,
+} from '../types';
 import { beforeStart } from '../lib/beforeStart';
 import { channelKey } from '../lib/channels';
+import { summaryNote, SUMMARY_SECTION, SUMMARY_TEXT } from '../lib/daySummary';
 import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
@@ -51,6 +61,7 @@ import { useLater } from '../lib/useLater';
 import { shallowEqual, useSameList, useStable } from '../lib/useStable';
 import { ClipCards } from './clips/ClipCards';
 import { Floodlights } from './Floodlights';
+import { DaySummaryParts } from './moments/DaySummary';
 import { MomentList, type MomentActions } from './moments/MomentList';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
@@ -132,6 +143,7 @@ export function Home({
   moments = NO_MOMENTS,
   momentActions = null,
   onMoments,
+  daySummary = null,
   bridge = null,
   detailRev = 0,
   triggers = null,
@@ -184,6 +196,8 @@ export function Home({
   momentActions?: MomentActions | null;
   /** Catch me up: the whole list. */
   onMoments?: () => void;
+  /** The day in short, first under the top event once the last game is over (ez-065). */
+  daySummary?: DaySummary | null;
   bridge?: Bridge | null;
   detailRev?: number;
   /**
@@ -303,9 +317,9 @@ export function Home({
     saveLiveView(next);
   };
   const gamesView: GamesView = { group: view.group, density: view.density, mineFirst: view.mineFirst };
-  const isCollapsed = (id: LiveSectionId) =>
+  const isCollapsed = (id: LiveSectionId | typeof SUMMARY_SECTION) =>
     collapsed[id] ?? (id === 'missed' && MISSED_COLLAPSED_BY_DEFAULT.desktop);
-  const toggleSection = (id: LiveSectionId) => {
+  const toggleSection = (id: LiveSectionId | typeof SUMMARY_SECTION) => {
     const next = !isCollapsed(id);
     setCollapsed((cur) => ({ ...cur, [id]: next }));
     saveCollapsed(id, next);
@@ -679,6 +693,25 @@ export function Home({
           />
         )
       )}
+      {daySummary ? (
+        <Section
+          id="sec-summary"
+          headingId="home-summary-t"
+          title={SUMMARY_TEXT.title}
+          tone="primary"
+          note={summaryNote(daySummary, newsAt ?? now)}
+          actions={
+            <button type="button" className="fbtn sm" onClick={() => onMoments?.()}>
+              {MOMENTS_TEXT.all} <span aria-hidden="true">›</span>
+            </button>
+          }
+          collapsed={isCollapsed(SUMMARY_SECTION)}
+          onToggle={() => toggleSection(SUMMARY_SECTION)}
+          index={0}
+        >
+          <DaySummaryParts summary={daySummary} actions={momentActions} />
+        </Section>
+      ) : null}
       {order.map((id) => sections[id])}
       {chosen.length > 0 && (
         // A controller presses it with the triggers, never with the D-pad (`padSkip`).

@@ -7,7 +7,7 @@ import type { GameView, Moment } from '../types';
 
 const MINUTE = 60_000;
 
-type Row = Pick<Moment, 'gameId' | 'label' | 'clock' | 'score' | 'tier'> & {
+export type DemoRow = Pick<Moment, 'gameId' | 'label' | 'clock' | 'score' | 'tier'> & {
   /** Minutes before the recording starts. */
   ago: number;
   by?: 'away' | 'home';
@@ -15,7 +15,7 @@ type Row = Pick<Moment, 'gameId' | 'label' | 'clock' | 'score' | 'tier'> & {
   bout?: string;
 };
 
-const ROWS: readonly Row[] = [
+const ROWS: readonly DemoRow[] = [
   {
     gameId: 'g3',
     ago: 44,
@@ -130,8 +130,12 @@ const ROWS: readonly Row[] = [
 ];
 
 /** The rows whose game is on this board and has started, in the order they came to light. */
-export function demoMoments(games: readonly GameView[], start: number): Moment[] {
-  return [...ROWS]
+export function demoMoments(
+  games: readonly GameView[],
+  start: number,
+  later: readonly DemoRow[] = [],
+): Moment[] {
+  return [...ROWS, ...later]
     .sort((a, b) => b.ago - a.ago)
     .flatMap(({ ago, by, bout, ...row }, i) => {
       const game = games.find((g) => g.id === row.gameId);

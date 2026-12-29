@@ -16,6 +16,8 @@ export const MOMENTS_TEXT = {
   /** The section on Live. */
   missed: 'What you missed',
   all: 'All moments',
+  /** The same button once the day is over: the summary is above the list (ez-065). */
+  allAndSummary: 'Day summary and all moments',
   show: 'Show this game',
   finding: 'Finding a stream',
   plays: 'Scoring plays',

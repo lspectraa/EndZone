@@ -1853,6 +1853,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
             parked={snap.games.filter((g) => g.status === 'halftime').length}
             firstRun={sourceCount === 0}
             onHome={() => setTab('home')}
+            onSummary={snap.daySummary ? () => setOverlay({ kind: 'moments' }) : undefined}
             cause={emptied}
           />
         )}
@@ -2100,6 +2101,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
       {overlay?.kind === 'moments' && (
         <MomentsSheet
           moments={snap.moments ?? NO_MOMENTS}
+          summary={snap.daySummary}
           now={snap.now}
           actions={momentActions}
           onClose={() => setOverlay(null)}

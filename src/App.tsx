@@ -1381,6 +1381,7 @@ export function App({ bridge }: { bridge: Bridge }) {
   const now = pageClock(games, Date.now());
   const ticker = useMemo(() => games.filter((g) => showsOnHome(g, now)), [games, now]);
   const moments = snap?.moments ?? NO_MOMENTS;
+  const daySummary = snap?.daySummary ?? null;
   const newsAt = snap
     ? ageClock([...snap.news.slice(0, NEWS_SHOWN), ...(snap.clips ?? []), ...moments.slice(-1)], snap.now)
     : 0;
@@ -1541,6 +1542,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           moments={moments}
           momentActions={momentActions}
           onMoments={openMoments}
+          daySummary={daySummary}
         />
       ) : snap ? (
         <Stage
@@ -1567,6 +1569,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           onOpenNews={setSummaryId}
           board={board}
           onHome={() => setScreen('home')}
+          onDaySummary={daySummary ? openMoments : undefined}
           audioTile={snap.audioTile}
           masterVolume={settings.masterVolume}
           masterMuted={settings.masterMuted || clip != null}
@@ -1665,6 +1668,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           moments={moments}
           momentActions={momentActions}
           onMoments={openMoments}
+          daySummary={daySummary != null}
           onShow={(tile) => {
             void send({ type: 'feature', tile });
             setScreen('watch');
@@ -1716,7 +1720,13 @@ export function App({ bridge }: { bridge: Bridge }) {
         />
       )}
       {momentsOpen && snap && (
-        <MomentsDialog moments={moments} now={snap.now} actions={momentActions} onClose={closeMoments} />
+        <MomentsDialog
+          moments={moments}
+          summary={daySummary}
+          now={snap.now}
+          actions={momentActions}
+          onClose={closeMoments}
+        />
       )}
       {playsGame && snap && (
         <GameSheet

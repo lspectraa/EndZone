@@ -195,6 +195,18 @@ in `src/lib/liveConfig.ts`. Flip the flag; don't fork the screen.
 The alert rules are not on the page yet. The flags are in place so they can follow the same defaults. The College BB and Soccer tabs appear on
 days those games exist (2026-12-06), like every other sport's tab.
 
+## Day summary (ez-065, 2026-12-29)
+
+Spectra has not decided these. Each is one constant in `crates/endzone-core/src/timeline/summary.rs` or
+`timeline.rs`.
+
+| Question | Shipped default |
+|---|---|
+| How far behind makes a win one of the biggest swings? | A 15% chance or less at some point while behind (`SWING_MAX_WP`) |
+| How many rows? | 3 swings, 3 upsets, 6 results of your teams |
+| What when none of the three has anything? | No summary |
+| When does the day end? | A minute after its last game does (`SETTLE_MS`). A game the board never started is waited for until 6 hours after its time (`NO_SHOW_MS`) |
+
 ## Director score in the game sheet (decided 2026-12-06)
 
 Spectra asked for the director score in the game panel. It shows in the game sheet opened from

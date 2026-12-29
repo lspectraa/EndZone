@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { dayLabel, kickoffLabel } from '../lib/format';
 import { GAME_LIST_CAP, LIVE_SECTION_ORDER } from '../lib/liveConfig';
-import { baseballGame, breakdown, game, moment } from '../test/fixtures';
+import { baseballGame, breakdown, daySummary, game, moment } from '../test/fixtures';
 import { stubObserver } from '../test/observer';
 import type { GameView, LinearChannel, NewsCard } from '../types';
 import { Home } from './Home';
@@ -390,6 +390,32 @@ describe('Home', () => {
     expect(missed().compareDocumentPosition(all) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     again.rerender(live([]));
     expect(screen.queryByRole('region', { name: 'What you missed' })).toBeNull();
+  });
+
+  it('has the day’s summary first once the last game is over (ez-065)', async () => {
+    const user = userEvent.setup();
+    const onMoments = vi.fn();
+    const live = (over = {}) => (
+      <Home
+        games={[game('g1', { status: 'final', clockLabel: 'FINAL' })]}
+        onPlay={noop}
+        onWatch={noop}
+        onMoments={onMoments}
+        {...over}
+      />
+    );
+    const { rerender } = render(live());
+    expect(screen.queryByRole('region', { name: 'Day summary' })).toBeNull();
+    rerender(live({ daySummary: daySummary() }));
+    const section = screen.getByRole('region', { name: 'Day summary' });
+    expect(section).toHaveTextContent('12 finals');
+    expect(within(section).getByRole('region', { name: 'Biggest swings' })).toBeVisible();
+    const teams = screen.getByRole('region', { name: 'Your teams' });
+    expect(section.compareDocumentPosition(teams) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(within(section).getByRole('button', { name: /All moments/ }));
+    expect(onMoments).toHaveBeenCalledTimes(1);
+    await user.click(within(section).getByRole('button', { name: 'Collapse Day summary' }));
+    expect(within(section).queryByRole('listitem')).toBeNull();
   });
 
   it('sends the selected games to the multiview', async () => {

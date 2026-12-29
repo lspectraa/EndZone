@@ -59,6 +59,7 @@ impl Patch {
             league_marks,
             news_teams,
             moments,
+            day_summary,
         } = new;
         patch.field("now", &old.now, now);
         patch.field("mode", &old.mode, mode);
@@ -79,7 +80,7 @@ impl Patch {
         patch.field("newsRev", &old.news_rev, news_rev);
         patch.field("detailRev", &old.detail_rev, detail_rev);
         patch.list("clips", &old.clips, clips, PartialEq::eq);
-        // These four are left out of the JSON when there is nothing to say.
+        // These are left out of the JSON when there is nothing to say.
         let was = (old.data_status.as_ref(), old.slots.as_ref());
         patch.sometimes("dataStatus", was.0, data_status.as_ref());
         patch.sometimes("slots", was.1, slots.as_ref());
@@ -88,6 +89,8 @@ impl Patch {
         patch.sometimes("leagueMarks", some(&old.league_marks), some(league_marks));
         patch.sometimes("newsTeams", some(&old.news_teams), some(news_teams));
         patch.growing("moments", &old.moments, moments);
+        let was = old.day_summary.as_ref();
+        patch.sometimes("daySummary", was, day_summary.as_ref());
         patch
     }
 
@@ -253,7 +256,7 @@ mod tests {
     use crate::health::{DataStatus, DataStatusKind, Severity};
     use crate::model::{LeagueMark, Sport};
     use crate::sim::Rng;
-    use crate::timeline::Moment;
+    use crate::timeline::{DayResult, DaySummary, Moment, ResultSide};
     use serde_json::Value;
 
     /// What the page does with a patch (`src/bridge/patch.ts`).
@@ -406,6 +409,44 @@ mod tests {
         );
         check(&longer, &with(&[two, three]), "the oldest left");
         assert!(Patch::between(&longer, &longer.clone()).is_empty());
+    }
+
+    #[test]
+    fn the_day_summary_comes_and_goes() {
+        let side = |name: &str, score| ResultSide {
+            name: name.into(),
+            rank: None,
+            score: Some(score),
+            favorite: false,
+        };
+        let row = DayResult {
+            game_id: "g1".into(),
+            sport: Sport::CollegeFootball,
+            sides: [side("Coldwater Tech", 24), side("Ironwood State", 20)],
+            won: true,
+            low: None,
+            pregame_pct: Some(12),
+            how: None,
+        };
+        let summary = |finals| {
+            Some(Arc::new(DaySummary {
+                at: 0,
+                finals,
+                swings: vec![],
+                upsets: vec![row.clone()],
+                favorites: vec![],
+            }))
+        };
+        let bare = demo::export_timeline(7, 0, 1_000).remove(0);
+        assert!(json(&bare).get("daySummary").is_none());
+        let with = |finals| UiSnapshot {
+            day_summary: summary(finals),
+            ..bare.clone()
+        };
+        check(&bare, &with(8), "the last game is over");
+        check(&with(8), &with(9), "one more final");
+        check(&with(9), &bare, "a new day");
+        assert!(Patch::between(&with(8), &with(8)).is_empty());
     }
 
     /// The same cases `src/bridge/patch.test.ts` puts back together.

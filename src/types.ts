@@ -748,6 +748,46 @@ export interface UiSnapshot {
   newsTeams?: RosterTeam[];
   /** The big moments of today's games, in the order they came to light. Absent until there is one. */
   moments?: Moment[];
+  /** The day in short, once its last game is over (ez-065). */
+  daySummary?: DaySummary;
+}
+
+/** The end-of-day summary (core `timeline::DaySummary`, ez-065). At least one list has something. */
+export interface DaySummary {
+  /** A time on that day, to name it with. */
+  at: number;
+  /** The games that went final. */
+  finals: number;
+  /** Biggest first. */
+  swings: DayResult[];
+  /** Least likely first. */
+  upsets: DayResult[];
+  /** In the order you have your favorites. */
+  favorites: DayResult[];
+}
+
+/** A game that is over, or one bout of a card. */
+export interface DayResult {
+  gameId: string;
+  sport: Sport;
+  /** The winner is first. Without one, the away side is. */
+  sides: [ResultSide, ResultSide];
+  /** False for a draw, and for a bout that nobody won. */
+  won: boolean;
+  /** Where the winner stood at its lowest. Only on a swing. `winPct` is there when the feed had it. */
+  low?: { down: number; clock?: string; winPct?: number };
+  /** The winner's chance before the game, in percent. Only on an upset, when the feed has it. */
+  pregamePct?: number;
+  /** How a bout ended: "by submission · R1 3:07". */
+  how?: string;
+}
+
+export interface ResultSide {
+  name: string;
+  rank?: number;
+  /** A fighter has none. */
+  score?: number;
+  favorite?: boolean;
 }
 
 /** One row of the Moments timeline (core `timeline::Moment`, ez-056). */

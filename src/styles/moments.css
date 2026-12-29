@@ -119,11 +119,60 @@
   margin-top: 10px;
 }
 
+/* ---------- the end-of-day summary (ez-065) ---------- */
+.ds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 18px 28px;
+}
+.ds-part {
+  min-width: 0;
+}
+.ds h3 {
+  margin: 0;
+  color: var(--ink-2);
+  font: 700 12px/1.2 var(--f-ui);
+}
+.ds-row {
+  display: flex;
+  gap: 4px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 0;
+  box-shadow: inset 0 -1px 0 var(--sl-row-line, var(--line));
+}
+.ds-row .mo-btn {
+  flex: none;
+}
+.ds-block {
+  margin-bottom: 22px;
+}
+.ds-t {
+  margin: 0 0 12px;
+  color: var(--amber);
+  font: 700 15px/1.2 var(--f-ui);
+}
+.ds-t small {
+  margin-left: 6px;
+  color: var(--mut);
+  font: 500 12px/1.2 var(--f-num);
+}
+/* The panel is one column wide. */
+.mo-panel .ds {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* ---------- the phone's sheet ---------- */
-.m-sheet :is(.mo-list, .mo-none) {
+.m-sheet :is(.mo-list, .mo-none, .ds-block) {
   padding: 0 12px;
 }
-.m-sheet .mo {
+.m-sheet .m-sheet-scroll > .ds-t {
+  padding: 0 12px;
+}
+.m-sheet .ds-block .mo-list {
+  padding: 0;
+}
+.m-sheet :is(.mo, .ds-row) {
   padding: 12px 0;
 }
 .m-sheet .mo-l {

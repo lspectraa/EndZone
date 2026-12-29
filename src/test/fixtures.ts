@@ -4,6 +4,8 @@ import { DEFAULT_SETTINGS } from '../bridge';
 import { demoCards, type CardMoment } from '../bridge/demoCard';
 import type {
   BaseballView,
+  DayResult,
+  DaySummary,
   FeatureBreakdown,
   GameView,
   Moment,
@@ -77,6 +79,31 @@ export function moment(id: number, over: Partial<Moment> = {}): Moment {
     clock: 'Q4 2:30',
     score: [17, 20],
     tier: 2,
+    ...over,
+  };
+}
+
+/** A result of the end-of-day summary (ez-065): the home side of `game()` won. */
+export function dayResult(gameId: string, over: Partial<DayResult> = {}): DayResult {
+  return {
+    gameId,
+    sport: 'college_football',
+    sides: [
+      { name: 'Ironwood State', score: 20 },
+      { name: 'Coldwater Tech', rank: 9, score: 17 },
+    ],
+    won: true,
+    ...over,
+  };
+}
+
+export function daySummary(over: Partial<DaySummary> = {}): DaySummary {
+  return {
+    at: 1_000_000,
+    finals: 12,
+    swings: [dayResult('g1', { low: { down: 14, clock: 'Q3 2:00', winPct: 6 } })],
+    upsets: [dayResult('g1', { pregamePct: 22 })],
+    favorites: [],
     ...over,
   };
 }

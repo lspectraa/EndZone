@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { GameView, Moment } from '../../types';
+import type { GameView, Moment, Sport } from '../../types';
 import { canShow, latestMoments, momentPlace, momentTime, MOMENTS_TEXT as TEXT } from '../../lib/moments';
 
 /** What a row can do. The same for every place the list is on. */
@@ -53,15 +53,15 @@ export function MomentList({
 
 function Buttons({
   moment: { gameId, matchup, sport },
-  actions: { games, isOpen, isFinding, show, openPlays },
+  actions,
 }: {
   moment: Moment;
   actions: MomentActions;
 }) {
+  const { games, isOpen, isFinding, show } = actions;
   const game = games.find((g) => g.id === gameId);
   if (!game) return null;
   const showText = isFinding(gameId) ? TEXT.finding : TEXT.show;
-  const playsText = sport === 'mma' ? TEXT.card : TEXT.plays;
   return (
     <div className="mo-a">
       {canShow(game, isOpen(gameId)) ? (
@@ -75,14 +75,30 @@ function Buttons({
           {showText}
         </button>
       ) : null}
-      <button
-        type="button"
-        className="mo-btn"
-        aria-label={`${playsText}: ${matchup}`}
-        onClick={() => openPlays(game)}
-      >
-        {playsText}
-      </button>
+      <PlaysButton gameId={gameId} sport={sport} names={matchup} actions={actions} />
     </div>
+  );
+}
+
+/** Opens a game's page at its scoring plays, or the whole card. Nothing for a game that left the board. */
+export function PlaysButton({
+  gameId,
+  sport,
+  names,
+  actions: { games, openPlays },
+}: {
+  gameId: string;
+  sport: Sport;
+  /** Who played, for the button's name. */
+  names: string;
+  actions: MomentActions;
+}) {
+  const game = games.find((g) => g.id === gameId);
+  if (!game) return null;
+  const text = sport === 'mma' ? TEXT.card : TEXT.plays;
+  return (
+    <button type="button" className="mo-btn" aria-label={`${text}: ${names}`} onClick={() => openPlays(game)}>
+      {text}
+    </button>
   );
 }
