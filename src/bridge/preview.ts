@@ -50,6 +50,8 @@ export interface PreviewParams {
   nogames: boolean;
   /** `slate=multi`: append fictional games in other sports. */
   slate: boolean;
+  /** `slate=week`: those, and fictional games on the days around today (ez-070). */
+  week: boolean;
   /** `champs=demo`: a made-up title game in each sport, the featured game included (ez-053). */
   champs: boolean;
   /** `mma=round`: a made-up UFC card in that moment (`CARD_MOMENTS`) and a later PFL card (ez-038). */
@@ -120,7 +122,8 @@ export function previewParams(search: string): PreviewParams {
     })(),
     finalCountdown: q.get('final') === 'countdown',
     nogames: q.get('nogames') === '1',
-    slate: q.get('slate') === 'multi',
+    slate: q.get('slate') === 'multi' || q.get('slate') === 'week',
+    week: q.get('slate') === 'week',
     champs: q.get('champs') === 'demo',
     mma: CARD_MOMENTS.find((m) => m === q.get('mma')) ?? null,
     upnext: q.get('upnext') === '1',

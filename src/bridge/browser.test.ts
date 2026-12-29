@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { hasManyDays } from '../lib/groupGames';
 import type { UiSnapshot } from '../types';
 import {
   applyOverrides,
@@ -368,6 +369,8 @@ describe('browser preview switches', () => {
     expect(previewParams('?final=countdown').states.get(0)).toBe('final');
     expect(previewParams('?nogames=1').nogames).toBe(true);
     expect(previewParams('?slate=multi').slate).toBe(true);
+    expect(previewParams('?slate=multi').week).toBe(false);
+    expect(previewParams('?slate=week')).toMatchObject({ slate: true, week: true });
     expect(previewParams('?channels=demo').channels).toBe(true);
   });
 
@@ -412,6 +415,14 @@ describe('browser preview switches', () => {
     expect(channels.map((c) => c.name)).toContain('Harbor Network');
     expect(channels).toHaveLength(10);
     expect(await b.watchChannel()).toBe(4);
+    stop();
+  });
+
+  it('slate=week adds fictional games on other days, and one with no start time (ez-070)', async () => {
+    const { snap, stop } = await open('slate=week');
+    expect(hasManyDays(snap().games, snap().now)).toBe(true);
+    const week = snap().games.filter((g) => g.id.startsWith('week-'));
+    expect(week.filter((g) => g.startsAt == null).map((g) => g.id)).toEqual(['week-tbd']);
     stop();
   });
 

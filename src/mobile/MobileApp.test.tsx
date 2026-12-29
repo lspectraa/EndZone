@@ -10,6 +10,7 @@ import {
 } from '../bridge/mobileNative';
 import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
 import { DEFAULT_SETTINGS, type Bridge } from '../bridge';
+import { localDay } from '../lib/format';
 import type { NewsPage, NewsView, SlotsView, TileScore, UiSnapshot } from '../types';
 import { hintAnchor } from './lib/hintAnchor';
 import { PREFS_KEY } from './lib/prefs';
@@ -1187,6 +1188,32 @@ describe('MobileApp game board (desktop Live parity)', () => {
         name: /Details for NEW–NHM/,
       }),
     ).toBeInTheDocument();
+  });
+
+  it('All games: Day groups a board with games on more than one day (ez-070)', async () => {
+    const later = game('g9', {
+      status: 'scheduled',
+      startsAt: localDay(T0, 1) + 12 * 60 * 60 * 1000,
+      redZone: false,
+    });
+    const one = five(T0, [100, 70, 50, 40, 10]);
+    const { user, push } = await setup(one);
+    await openAllGames(user);
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
+    // Every game is on, so there is one day and nothing to group by it.
+    expect(sheet.queryByRole('button', { name: 'Day' })).toBeNull();
+    push({ ...one, now: T0 + 1_000, games: [...one.games, later] });
+    await user.click(sheet.getByRole('button', { name: 'Day' }));
+    expect(sheet.getByRole('button', { name: 'Day' })).toBePressed();
+    expect(JSON.parse(localStorage.getItem('endzone.live.view') ?? '{}')).toMatchObject({ group: 'day' });
+    // Live only: the games are all today's, and Day is still the choice.
+    await user.click(sheet.getByRole('button', { name: /^Live \d/ }));
+    expect(sheet.getByRole('button', { name: 'Day' })).toBePressed();
+    await user.click(sheet.getByRole('button', { name: 'Clear filters' }));
+    await user.click(sheet.getByRole('button', { name: 'Done' }));
+    const titles = [...document.querySelectorAll('#m-sec-games .m-gsec h2')].map((h) => h.textContent);
+    expect(titles).toEqual(['Today', 'Tomorrow']);
   });
 
   it('a tap on the featured game or on a card opens the game page (ez-032)', async () => {

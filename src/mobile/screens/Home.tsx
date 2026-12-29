@@ -14,6 +14,7 @@ import { MarqueeArt } from '../../components/live/MarqueeArt';
 import { BACK, useBackLayer } from '../../lib/backStack';
 import { dayLists } from '../../lib/dayLists';
 import { favoriteSides, type FavoriteTeam } from '../../lib/favorites';
+import { hasManyDays } from '../../lib/groupGames';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { clipStrip } from '../../lib/clips';
 import { liveSummary } from '../../lib/hero';
@@ -260,6 +261,7 @@ export function Home({
   const narrowed = active.sport !== 'all' || active.conf !== 'all' || searching;
   const rows = useSameList(channelRows(channels, base, 'all', narrowed, pinned, pinnedOnly), shallowEqual);
   const filtered = narrowed || active.status !== 'all';
+  const manyDays = (allGames || filtering) && hasManyDays(snap.games, now);
   const writeView = (next: typeof view) => {
     setView(next);
     saveLiveView(next);
@@ -357,6 +359,7 @@ export function Home({
           sport={sport}
           expanded={expanded}
           filtered={filtered}
+          manyDays={manyDays}
           c={ctx}
           onExpand={(key) =>
             setExpanded((cur) => {
@@ -515,6 +518,7 @@ export function Home({
           counts={statusCounts(base)}
           conferences={confChips(sportBoard, sport)}
           games={listed}
+          manyDays={manyDays}
           view={{ group: view.group, density: view.density, mineFirst: view.mineFirst }}
           filtered={filtered}
           onChange={onChange}

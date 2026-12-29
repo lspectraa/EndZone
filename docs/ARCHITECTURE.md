@@ -396,6 +396,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: favorite
   sports and extra scoreboards, plus the college board while no sport is picked, as that is what
   the ESPN adapter polls) with no games today show an "off" chip and a collapsed strip.
+- **Group by Day (ez-070).** `src/lib/groupGames.ts` groups All games by local day (`localDay`, `dayLabel` in
+  `src/lib/format.ts`): today and the days ahead, then Time TBD, then the days before today. A game that is on
+  belongs to today. Day is offered while the whole board, before any filter, has games on more than one day
+  (`hasManyDays`). On a one-day board a saved Day shows Start time (`shownGroup`). In a browser, `?slate=week`
+  puts made-up games on the days around today.
 - **Live's look (ez-067, Broadcast Slash).** `src/theme/slash.css` has every value of the locked design as a
   `--sl-*` token, with the solid fallback beside it. `src/styles/slash.css` draws the desktop's Live page and
   the top bar, ticker and side panel; `src/styles/slashPhone.css` draws the phone's Live, chrome and tabs. Both

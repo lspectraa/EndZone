@@ -1,6 +1,6 @@
 import { PREVIEW_ROSTER } from '../lib/favorites';
 import { FINAL_AUTO_CLOSE_MS } from '../lib/finals';
-import { gameOff } from '../lib/format';
+import { gameOff, localDay } from '../lib/format';
 import { afterCursor, newestFirst } from '../lib/newsFormat';
 import type {
   AddonInfo,
@@ -352,6 +352,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
     );
   }
   if (p.slate) games = [...games, ...multiSlateGames(s.now)];
+  if (p.week) games = [...games, ...weekGames(s.now)];
   if (p.champs) {
     const program = tiles.find((t) => t.featured)?.gameId;
     games = [
@@ -616,6 +617,85 @@ function multiSlateGames(now: number): GameView[] {
       home: side('vlt', 'VLT', 'Vale Tech', '#6b3a4a', null, 'Ridge'),
       broadcasts: ['Quarry Channel'],
     }),
+  ];
+}
+
+/** Fictional games on the days around today, as in a week of bowls: last night's final, then days ahead. */
+function weekGames(now: number): GameView[] {
+  const at = (days: number, hour: number) => localDay(now, days) + hour * 60 * 60 * 1000;
+  const next = (
+    id: string,
+    startsAt: number | null,
+    away: GameView['away'],
+    home: GameView['home'],
+    sport?: GameView['sport'],
+  ): GameView => ({
+    ...notStarted(multiSlateGames(now)[0]!, 0),
+    id: `week-${id}`,
+    sport,
+    away,
+    home,
+    startsAt,
+    broadcasts: ['Ridge Sports'],
+  });
+  return [
+    {
+      ...next(
+        'last',
+        at(-1, 21.5),
+        side('dlt', 'DLT', 'Delta Plains', '#2f7d6b'),
+        side('hol', 'HOL', 'Hollis', '#8c3b52'),
+      ),
+      status: 'final',
+      breakState: 'final',
+      awayScore: 27,
+      homeScore: 24,
+      period: 4,
+      clockLabel: 'Final',
+    },
+    next(
+      'tbd',
+      null,
+      side('wst', 'WST', 'Westmere', '#a8562a'),
+      side('orc', 'ORC', 'Orchard State', '#3d6b2f'),
+    ),
+    next(
+      'd1-late',
+      at(1, 19),
+      side('fxb', 'FXB', 'Foxborough Tech', '#b0452f', 11),
+      side('lkm', 'LKM', 'Lakemont', '#28629b', 7),
+    ),
+    next(
+      'd1-early',
+      at(1, 10),
+      side('sbr', 'SBR', 'Stonebridge', '#6a7f3a'),
+      side('cpr', 'CPR', 'Copper Hill', '#b06a2c'),
+    ),
+    next(
+      'd1-mid',
+      at(1, 13.5),
+      side('tbl', 'TBL', 'Tablerock', '#7a5230'),
+      side('eva', 'EVA', 'Evanside', '#3e5fa8', 20),
+    ),
+    next(
+      'd2-early',
+      at(2, 11),
+      side('blk', 'BLK', 'Blackwater', '#4b4f5c', 5),
+      side('sum', 'SUM', 'Summit State', '#2d8a87', 4),
+    ),
+    next(
+      'd2-late',
+      at(2, 18),
+      side('grv', 'GRV', 'Grovetown', '#59803a', 3),
+      side('ptr', 'PTR', 'Porter', '#a33b3b', 6),
+    ),
+    next(
+      'd3',
+      at(3, 14),
+      side('hvn', 'HVN', 'Haven Bay', '#2676a6'),
+      side('rdg', 'RDG', 'Redgate', '#a8403a'),
+      'pro_football',
+    ),
   ];
 }
 

@@ -2,6 +2,13 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — All games by day (ez-070, 2026-12-29)
+
+- **All games can be grouped by day.** When the board has games on more than one day, as in a week of bowls,
+  Group by has a Day choice: Today, Tomorrow, then each day by weekday and date. Days follow your computer's
+  or phone's own time zone. A game that is on counts as today, also after midnight. Games with no start time
+  are under Time TBD, and last night's finals come last. On desktop and phone.
+
 ## [Unreleased] — Highlights under a see-through channel logo (ez-047, 2026-12-29)
 
 - **A highlight on a channel with a half-transparent logo is no longer taken for a commercial.** EndZone

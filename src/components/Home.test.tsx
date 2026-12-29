@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, vi } from 'vitest';
-import { kickoffLabel } from '../lib/format';
+import { dayLabel, kickoffLabel } from '../lib/format';
 import { GAME_LIST_CAP, LIVE_SECTION_ORDER } from '../lib/liveConfig';
 import { baseballGame, breakdown, game } from '../test/fixtures';
 import { stubObserver } from '../test/observer';
@@ -1217,5 +1217,42 @@ describe('Home', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search games' }), 'zzzz');
     expect(screen.queryByRole('region', { name: 'Your teams' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Your teams' })).toBeNull();
+  });
+
+  it('groups All games by day, and a status filter does not take the choice away (ez-070)', async () => {
+    const user = userEvent.setup();
+    const now = new Date(2026, 11, 29, 13).getTime();
+    const later = (id: string, date: number) =>
+      game(id, { status: 'scheduled', startsAt: new Date(2026, 11, date, 18).getTime() });
+    const page = (
+      <Home
+        games={[later('thu', 31), later('wed', 30), game('on'), later('tue', 29)]}
+        now={now}
+        onPlay={noop}
+        onWatch={noop}
+      />
+    );
+    const { unmount } = render(page);
+    const list = () => within(screen.getByRole('region', { name: 'All games' }));
+    const days = () =>
+      list()
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent);
+    await user.click(list().getByRole('button', { name: 'Day' }));
+    const thursday = `${dayLabel(new Date(2026, 11, 31).getTime(), now)} 1`;
+    expect(days()).toEqual(['Today 2', 'Tomorrow 1', thursday]);
+    // Live only: every game left is today's.
+    await user.click(
+      within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: /^Live/ }),
+    );
+    expect(list().getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
+    expect(days()).toEqual(['Today 1']);
+    // The choice is kept for the next visit.
+    await user.click(
+      within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: /^All/ }),
+    );
+    unmount();
+    render(page);
+    expect(days()).toEqual(['Today 2', 'Tomorrow 1', thursday]);
   });
 });

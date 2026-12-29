@@ -12,7 +12,7 @@ const KEYS = {
 } as const;
 
 export type Density = 'cards' | 'rows';
-export type GroupByMode = 'league' | 'status' | 'conf' | 'time';
+export type GroupByMode = 'league' | 'status' | 'conf' | 'day' | 'time';
 
 export interface LiveViewPrefs {
   group: GroupByMode;
@@ -63,7 +63,7 @@ export function saveCollapsed(section: LiveSectionId | string, collapsed: boolea
   write(KEYS.collapsed, JSON.stringify(cur));
 }
 
-const GROUPS: GroupByMode[] = ['league', 'status', 'conf', 'time'];
+const GROUPS: GroupByMode[] = ['league', 'status', 'conf', 'day', 'time'];
 const DENSITIES: Density[] = ['cards', 'rows'];
 
 /** Desktop Home: grouped by league, ★ Your teams first (Blitz ez-009). */

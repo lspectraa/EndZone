@@ -15,7 +15,7 @@ import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { starTeams } from '../../lib/fightCard';
 import { FOLLOW_TEXT, sameScope, type ListScope } from '../../lib/followList';
-import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/groupGames';
+import { capGroup, groupBy, groupControlLabel, shownGroup, type GroupMode } from '../../lib/groupGames';
 import { GAME_LIST_CAP, RECOMMENDED_TODAY, SPORT_TAB_LABELS, SPORT_TAB_SHORT } from '../../lib/liveConfig';
 import type { LiveFilters } from '../../lib/liveFilters';
 import type { Density } from '../../lib/livePrefs';
@@ -155,6 +155,7 @@ export function FilterSheet({
   counts,
   conferences,
   games,
+  manyDays,
   view,
   filtered,
   onChange,
@@ -168,6 +169,8 @@ export function FilterSheet({
   conferences: readonly string[];
   /** The games on the page. Without a conference in them, grouping by one is not offered. */
   games: readonly GameView[];
+  /** The board has games on more than one day, whatever the filters show: offers Day (ez-070). */
+  manyDays: boolean;
   view: PhoneGamesView;
   filtered: boolean;
   onChange: (next: LiveFilters) => void;
@@ -180,6 +183,7 @@ export function FilterSheet({
     { id: 'league', label: 'League' },
     { id: 'status', label: 'Status' },
     ...(conf ? [{ id: 'conf' as const, label: 'Conference' }] : []),
+    ...(manyDays ? [{ id: 'day' as const, label: 'Day' }] : []),
     { id: 'time', label: 'Start time' },
   ];
   return (
@@ -210,7 +214,7 @@ export function FilterSheet({
       <Choices
         label="Group by"
         options={modes}
-        value={groupMode(games, view.group)}
+        value={shownGroup(games, view.group, manyDays)}
         onPick={(group) => onView({ ...view, group })}
       />
       <Choices
@@ -240,11 +244,6 @@ export function FilterSheet({
       </div>
     </Sheet>
   );
-}
-
-/** As on the desktop: without conferences in the games, that choice would only repeat League. */
-function groupMode(games: readonly GameView[], group: GroupMode): GroupMode {
-  return group === 'conf' && groupControlLabel(games) !== 'Conference' ? 'league' : group;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -653,6 +652,7 @@ export function PhoneAllGames({
   sport,
   expanded,
   filtered,
+  manyDays,
   offSeason = [],
   c,
   onExpand,
@@ -663,13 +663,15 @@ export function PhoneAllGames({
   sport: SportTab;
   expanded: ReadonlySet<string>;
   filtered: boolean;
+  /** As in `FilterSheet`. */
+  manyDays: boolean;
   /** Followed leagues with no games today, as a plain strip in League mode. */
   offSeason?: readonly LeagueTab[];
   c: LiveCtx;
   onExpand: (key: string) => void;
   onClear: () => void;
 }) {
-  const groups = groupBy(games, groupMode(games, view.group), {
+  const groups = groupBy(games, shownGroup(games, view.group, manyDays), {
     mineFirst: view.mineFirst,
     sport,
     favorites: c.favorites,
