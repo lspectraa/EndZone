@@ -72,14 +72,17 @@ describe('MMA on the Live board', () => {
     // The space is outside, so a long name puts the whole record on the next line.
     expect(hero.querySelector('.bb-rec')!.textContent).toBe('11-2-0');
     expect(hero.querySelector('.bb-where')).toHaveTextContent('Top pick · UFC 900');
-    expect(hero.querySelector('.hd')).toHaveTextContent('MMAMain card');
-    expect(hero.querySelector('.bb-situ')).toHaveTextContent('Bout 8 of 10');
+    expect(hero.querySelector('.bb-venue')).toHaveTextContent('Harborview Arena · Port Alder');
+    expect(hero.querySelector('.hd')).toBeNull();
+    expect(hero.querySelector('.bb-copy .act')).toBeTruthy();
+    expect(hero).not.toHaveTextContent('Main card');
+    expect(hero.querySelector('.bb-situ')).toBeNull();
     // Nothing that only a game with a score has, and no page of numbers is asked for.
     expect(hero.querySelector('.bb-score, .sbar, .fwp')).toBeNull();
     expect(hero).not.toHaveTextContent(/Tied|undefined/);
-    await user.click(within(hero).getByRole('button', { name: 'Bouts' }));
+    await user.click(screen.getByRole('button', { name: 'Bouts' }));
     expect(gameDetail).not.toHaveBeenCalled();
-    expect(document.getElementById('hero-numbers')).toHaveTextContent('Harborview Arena · Port Alder');
+    expect(document.getElementById('hero-numbers')).not.toHaveTextContent('Harborview Arena · Port Alder');
     const bouts = within(screen.getByRole('region', { name: 'Bouts' }));
     expect(bouts.getByRole('heading', { name: 'Main card' })).toBeInTheDocument();
     expect(bouts.getAllByRole('listitem')).toHaveLength(5);
@@ -177,8 +180,8 @@ describe('the card as a tile', () => {
     expect(shown.status).toBe(status);
     expect(shown.el.querySelector('.mq-lg')).toHaveTextContent('UFC');
     expect(shown.el.querySelector('.mq-title')).toHaveTextContent(UFC);
-    // No score, no "Coldwater at", and the clock is not up in the corner a second time.
-    expect(shown.el.querySelector('.mq-sc, .mq-clk, .at')).toBeNull();
+    // No score, no "Coldwater at", and the clock is not there a second time.
+    expect(shown.el.querySelector('.mq-sc, .mq-clk, .mq-live, .at')).toBeNull();
     expect(shown.el).not.toHaveTextContent(/Tied|undefined|null/);
   });
 

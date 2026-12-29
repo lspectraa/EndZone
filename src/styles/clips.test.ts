@@ -31,10 +31,16 @@ describe('a clip’s picture', () => {
   it('fills a 16:9 frame on the desktop and on the phone', () => {
     // On the desktop, and in the phone's list, the frame is as tall as the art in it.
     expect(rule(news, '.nthumb')['aspect-ratio']).toBe('16 / 9');
+    expect(rule(clips, '.clip-art')).toMatchObject({
+      position: 'relative',
+      overflow: 'hidden',
+      width: '100%',
+      'aspect-ratio': '16 / 9',
+    });
     expect(rule(clips, '.clip-art').height).toBeUndefined();
+    expect(rule(clips, '.clip-art .nthumb')).toMatchObject({ width: '100%', height: '100%' });
     expect(rule(phone, '.m-clipcard .clip-art')).toMatchObject({ 'aspect-ratio': '16 / 9' });
     expect(rule(phone, '.m-clipcard .clip-art').height).toBeUndefined();
-    expect(rule(clips, '.clip-art')).toMatchObject({ position: 'relative', overflow: 'hidden' });
     expect(rule(clips, '.clip-pic')).toMatchObject({ position: 'absolute', 'object-fit': 'cover' });
   });
 

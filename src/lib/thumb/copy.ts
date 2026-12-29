@@ -55,6 +55,52 @@ export function finalExtra(game: GameView): string {
   return `Final / ${OVERTIME}`;
 }
 
+/** One line of the time in the middle of a card. `sep` joined it to the line before. */
+export interface WhenLine {
+  text: string;
+  sep: string;
+}
+
+const WHEN_SEPS = [' · ', ' / '];
+
+function cut(text: string, at: number, sep: string): WhenLine[] {
+  return [
+    { text: text.slice(0, at), sep: '' },
+    { text: text.slice(at + sep.length), sep },
+  ];
+}
+
+function cutAtSep(text: string): WhenLine[] | null {
+  for (const sep of WHEN_SEPS) {
+    const at = text.indexOf(sep);
+    if (at > 0) return cut(text, at, sep);
+  }
+  return null;
+}
+
+/** A start on another day has its day over its time. */
+export function startLines(text: string): WhenLine[] {
+  return cutAtSep(text) ?? [{ text, sep: '' }];
+}
+
+/** The period over the time, so the clock fits between two scores: "2nd half" over "13:20". */
+export function clockLines(text: string): WhenLine[] {
+  if (text === '') return [];
+  const parts = cutAtSep(text);
+  if (parts) {
+    const [top, rest] = parts as [WhenLine, WhenLine];
+    const [first, ...more] = clockLines(rest.text) as [WhenLine, ...WhenLine[]];
+    return [top, { ...first, sep: rest.sep }, ...more];
+  }
+  const at = text.lastIndexOf(' ');
+  return at > 0 ? cut(text, at, ' ') : [{ text, sep: '' }];
+}
+
+/** How many characters the longest line has. */
+export function widest(lines: readonly WhenLine[]): number {
+  return Math.max(0, ...lines.map((l) => l.text.length));
+}
+
 /** The pill of a starred team (ez-053): on the desktop and the billboards, and on the phone's card. */
 export const FAVORITE_TAG = {
   one: { full: 'Your team', short: 'Fav' },

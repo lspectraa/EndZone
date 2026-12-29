@@ -15,5 +15,13 @@ export const PHONE_LEAD_CRESTS = { y: 50, r: 20 } as const;
 /** The summary dialog's hero until its box is measured. */
 export const SUMMARY_THUMB = 432;
 
-/** The headline rows that have a picture: the side panel's and a spare tile's. Live's have a mark (ez-067). */
-export const HEADLINE_THUMB = { rail: 104, filler: 150 } as const;
+/** The desktop Live page's clip card, half as wide as a game's. */
+export const CLIP_CARD_THUMB = 200;
+
+/**
+ * The headline rows that have a picture: the side panel's, a spare tile's and the desktop Live
+ * page's cards, whose width is used until the card is measured. The phone's have a mark (ez-067).
+ */
+export const HEADLINE_THUMB = { rail: 104, filler: 150, lane: NEWS_CARD_THUMB } as const;
+/** Headline cards in a row on the desktop Live page (slash.css). */
+export const HEADLINE_COLS = 3;

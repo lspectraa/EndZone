@@ -74,10 +74,12 @@ describe('GameThumb', () => {
       return styles;
     };
     const [away, home] = at(marks);
-    const size = `${marks.size}px`;
-    expect(away).toEqual({ left: `${marks.x[0]}%`, top: `${marks.y}%`, width: size, height: size });
-    expect(home).toEqual({ ...away, left: `${marks.x[1]}%` });
-    // Mirrored about the middle, so a score can stand under each.
+    const fit = 'fit' in marks;
+    const size = fit ? `var(--mk-box, ${marks.size}px)` : `${marks.size}px`;
+    const left = (i: 0 | 1) => (fit ? `var(--mk-x${i}, ${marks.x[i]}%)` : `${marks.x[i]}%`);
+    expect(away).toEqual({ left: left(0), top: `${marks.y}%`, width: size, height: size });
+    expect(home).toEqual({ ...away, left: left(1) });
+    // Mirrored about the middle, so a score can stand beside each, facing in.
     expect(marks.x[0] + marks.x[1]).toBe(100);
     // With no place given, each is in the middle of its half and grows with the art.
     expect(at()[0]!.width).toContain('cqw');

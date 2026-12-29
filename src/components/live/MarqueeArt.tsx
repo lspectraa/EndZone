@@ -1,7 +1,18 @@
+import { Fragment, type CSSProperties } from 'react';
 import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { kickoffLabel } from '../../lib/format';
-import { dayPill, finalExtra, leagueTag, OVERTIME, statusShort } from '../../lib/thumb/copy';
+import {
+  clockLines,
+  dayPill,
+  finalExtra,
+  leagueTag,
+  OVERTIME,
+  startLines,
+  statusShort,
+  widest,
+  type WhenLine,
+} from '../../lib/thumb/copy';
 import { isTagged, paintGame, type ThumbPaint } from '../../lib/thumb/paint';
 import { CARD_MARKS, PHONE_MARKS, type ArtBox, type MarkPlace } from '../../lib/thumb/sizes';
 import { statusClass, statusWord } from './bits';
@@ -12,7 +23,7 @@ import { GameThumb } from './GameThumb';
 type MarqueeArtProps = {
   game: GameView;
   chrome?: boolean;
-  /** The phone's half-width card (ez-033): shorter words, and the clock is always under the art's middle. */
+  /** The phone's half-width card (ez-033): shorter words, and its own small clock under the art's middle. */
   phone?: boolean;
   /** Where the marks stand, on the billboards. A card has its own (`CARD_MARKS`). */
   marks?: MarkPlace;
@@ -40,17 +51,25 @@ function clockWords(game: GameView): string {
   return game.status === 'scheduled' || game.fightCard ? '' : game.clockLabel;
 }
 
-function Clock({ game, words }: { game: GameView; words: string }) {
-  // One game of a doubleheader says which, whatever its clock.
+/** One game of a doubleheader says which, whatever its clock. */
+function doubleheader(game: GameView): string {
   const dh = game.baseball?.doubleheaderGame;
-  if (dh == null && words === '') return null;
-  return (
-    <span className="mq-clk">
-      {dh != null ? <span className="hm-dh">Game {dh}</span> : null}
-      {dh != null && words ? ' · ' : null}
-      {words}
-    </span>
-  );
+  return dh != null ? `Game ${dh}` : '';
+}
+
+/** The lines of the time in the middle of a desktop card, each with its length for the stylesheet. */
+function Lines({ lines, dh = false }: { lines: readonly WhenLine[]; dh?: boolean }) {
+  return lines.map((line, i) => (
+    <Fragment key={i}>
+      {line.sep === ' ' ? ' ' : line.sep ? <span className="sr-only">{line.sep}</span> : null}
+      <span
+        className={dh && i === 0 ? 'mq-ln hm-dh' : 'mq-ln'}
+        style={{ ['--chars' as string]: line.text.length } as CSSProperties}
+      >
+        {line.text}
+      </span>
+    </Fragment>
+  ));
 }
 
 /**
@@ -77,7 +96,7 @@ export function MarqueeMeta({
 
 /**
  * The picture plus the chrome that stays full colour (league, status, clock, scores).
- * `chrome` is off on the billboard, where the scores are set in type beside the art.
+ * `chrome` is off on the billboard, where the scores are set in type on the art.
  */
 export function MarqueeArt(props: MarqueeArtProps) {
   const { game, chrome = true, phone = false, marks, now = Date.now() } = props;
@@ -93,17 +112,34 @@ export function MarqueeArt(props: MarqueeArtProps) {
   const label = clockWords(game);
   // On the phone a paused game's status says it all, and a long game wears one pill ("Final / OT").
   const quiet = phone && game.status !== 'in_progress';
-  // The clock has the corner until a tag does. Then it is under the art's middle, between the scores.
-  const dh = game.baseball?.doubleheaderGame;
-  const under =
-    tagged || phone
-      ? [dh != null ? `Game ${dh}` : '', quiet ? tagged && extra && OVERTIME : label]
-          .filter(Boolean)
-          .join(' · ')
-      : '';
+  // The phone's clock is under the art's middle. The desktop's takes the place of the start time in the
+  // middle, and is read from `game` on every render, so each new snapshot moves it.
+  const dh = doubleheader(game);
+  const under = phone ? [dh, quiet ? tagged && extra && OVERTIME : label].filter(Boolean).join(' · ') : '';
+  const when = upcoming ? kickoffLabel(game.startsAt, now) : '';
+  const lines =
+    phone || !chrome ? [] : upcoming ? startLines(when) : clockLines([dh, label].filter(Boolean).join(' · '));
+  // How wide a score and the time are, so the stylesheet can keep them apart on a narrow card.
+  const digits = hide ? 1 : Math.max(String(game.awayScore).length, String(game.homeScore).length);
+  const place = marks ?? (chrome ? (phone ? PHONE_MARKS : CARD_MARKS) : undefined);
   return (
-    <div className="mq-frame">
-      <GameThumb paint={paint} marks={marks ?? (chrome ? (phone ? PHONE_MARKS : CARD_MARKS) : undefined)} />
+    <div
+      className="mq-frame"
+      style={
+        place
+          ? ({
+              ['--mk-away' as string]: `${place.x[0]}%`,
+              ['--mk-home' as string]: `${place.x[1]}%`,
+              ['--mk-y' as string]: `${place.y}%`,
+              ['--mk-size' as string]: `${place.size}px`,
+              ['--mk-inset' as string]: place.x[0],
+              ['--sc-digits' as string]: digits,
+              ['--when-chars' as string]: widest(lines),
+            } as CSSProperties)
+          : undefined
+      }
+    >
+      <GameThumb paint={paint} marks={place} />
       {chrome ? (
         <div className="mq-ov">
           <div className="mq-top">
@@ -123,16 +159,18 @@ export function MarqueeArt(props: MarqueeArtProps) {
               <ChampTag label={paint.champ.label} />
             ) : tagged ? (
               <FavTag sides={paint.fav} short={phone} />
-            ) : phone ? null : (
-              <Clock game={game} words={label} />
-            )}
+            ) : upcoming && !phone && dh ? (
+              <span className="mq-clk">
+                <span className="hm-dh">{dh}</span>
+              </span>
+            ) : null}
           </div>
           {upcoming ? (
             <time
               className="mq-when"
               dateTime={game.startsAt != null ? new Date(game.startsAt).toISOString() : undefined}
             >
-              {kickoffLabel(game.startsAt, now)}
+              {phone ? when : <Lines lines={lines} />}
             </time>
           ) : game.fightCard ? (
             <CardSlot game={game} className="mq-bout" />
@@ -140,7 +178,15 @@ export function MarqueeArt(props: MarqueeArtProps) {
             <>
               <Score side="l" n={game.awayScore} other={game.homeScore} hide={hide} lose={over && !hide} />
               <Score side="r" n={game.homeScore} other={game.awayScore} hide={hide} lose={over && !hide} />
-              {under ? <span className="mq-time">{under}</span> : null}
+              {phone ? (
+                under ? (
+                  <span className="mq-time">{under}</span>
+                ) : null
+              ) : lines.length > 0 ? (
+                <span className="mq-when mq-live">
+                  <Lines lines={lines} dh={dh !== ''} />
+                </span>
+              ) : null}
             </>
           )}
         </div>

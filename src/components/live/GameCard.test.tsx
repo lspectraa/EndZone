@@ -123,13 +123,13 @@ describe('GameCard', () => {
     const star = (id: string): FavoriteTeam => ({ id, sport: 'college_football', name: id, abbr: id });
     const parts = (root: HTMLElement) => {
       const words = (sel: string) => [...root.querySelectorAll(`${sel} > *`)].map((e) => e.textContent);
-      const time = root.querySelector('.mq-time')?.textContent;
+      const time = root.querySelector('.mq-when.mq-live')?.textContent;
       return { top: words('.mq-top'), under: words('.mq-meta'), ...(time ? { time } : null) };
     };
 
-    it('leaves a regular card as it was: league, status and clock on the art, no rim', () => {
+    it('has league and status on top of a regular card, the clock where the start time was, no rim', () => {
       const { container } = card(game('g1', { clockLabel: 'Q4 2:19' }));
-      expect(parts(container)).toEqual({ top: ['NCAAF', 'Live', 'Q4 2:19'], under: [] });
+      expect(parts(container)).toEqual({ top: ['NCAAF', 'Live'], under: [], time: 'Q4 2:19' });
       expect(screen.getByRole('listitem')).not.toHaveClass('is-fav');
     });
 
@@ -178,6 +178,37 @@ describe('GameCard', () => {
       const second = { ...two, baseball: { ...two.baseball!, doubleheaderGame: 2 } };
       expect(parts(card(second).container).time).toBe('Game 2 · Bot 8th');
     });
+  });
+
+  it('swaps the start time for the clock when the game starts, and follows each new clock', () => {
+    const props = {
+      tile: undefined,
+      selected: false,
+      pending: false,
+      favorites: [],
+      onPlay: vi.fn(),
+      onToggleSelect: vi.fn(),
+      onGoWatch: vi.fn(),
+      onOpen: vi.fn(),
+    };
+    const at = (g: ReturnType<typeof game>) => (
+      <ItemMenuHost>
+        <ul>
+          <GameCard game={g} {...props} />
+        </ul>
+      </ItemMenuHost>
+    );
+    const startsAt = Date.now() - 1000;
+    const { container, rerender } = render(at(game('g1', { status: 'scheduled', startsAt })));
+    expect(container.querySelector('time.mq-when')).toHaveTextContent(kickoffLabel(startsAt));
+    const live = game('g1', { startsAt, clockLabel: 'Q1 14:52' });
+    rerender(at(live));
+    expect(container.querySelectorAll('.mq-when')).toHaveLength(1);
+    expect(container.querySelector('.mq-when')).toHaveTextContent('Q1 14:52');
+    rerender(at({ ...live, clockLabel: 'Q1 14:31' }));
+    expect(container.querySelector('.mq-when')).toHaveTextContent('Q1 14:31');
+    // The period over the time, so it fits between the scores.
+    expect([...container.querySelectorAll('.mq-ln')].map((l) => l.textContent)).toEqual(['Q1', '14:31']);
   });
 
   it('reads Tonight and the start time from the page clock', () => {

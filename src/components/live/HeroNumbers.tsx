@@ -1,14 +1,14 @@
 import type { GameDetail, GameView, NewsCard } from '../../types';
-import { cardPlace } from '../../lib/fightCard';
 import { wpPercents } from '../../lib/format';
 import { HERO_NUMBERS_ID } from '../../lib/heroNumbers';
-import { stadiumPlace } from '../../lib/matchup';
 import { SituationBar } from '../SituationBar';
 import { StatsPanel } from './StatsPanel';
 
 /**
- * The rest of the hero's game, in a tray under the 140px strip (ez-067): where it is played, the field
- * or the clock line, the win probability and the box score. The hero's own button opens and closes it.
+ * The rest of the hero's game, extending the same card under the strip (ez-067): the field or the
+ * situation, the win probability and the box score. The clock and the game's state (halftime,
+ * intermission) stay on the hero art. The tab under the card opens and closes it.
+ * The field stays at most 720px wide.
  */
 export function HeroNumbers({
   game,
@@ -22,11 +22,9 @@ export function HeroNumbers({
   onOpen: () => void;
 }) {
   const wp = game.scorePending ? null : wpPercents(game);
-  const place = cardPlace(game) ?? stadiumPlace(detail);
   return (
     <div className="hero-more feat" id={HERO_NUMBERS_ID}>
-      {place ? <p className="bb-venue">{place}</p> : null}
-      {game.status === 'scheduled' ? null : <SituationBar game={game} />}
+      {game.status === 'scheduled' ? null : <SituationBar game={game} clock={false} pauses={false} />}
       {wp ? (
         <div
           className="fwp"

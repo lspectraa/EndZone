@@ -287,13 +287,11 @@ html:root[data-theme][data-cards='hybrid-cb'] :where(.gc.marquee.is-picked:has(.
   bottom: 0;
 }
 html:root[data-theme][data-cards='hybrid-cb'] :where(.mk.is-fav) {
-  box-shadow:
-    inset 0 0 0 1.5px var(--ez-fav),
-    var(--ez-fav-mark);
+  box-shadow: none;
 }
 html:root[data-theme][data-cards='hybrid-cb'] :where(.mk.is-dashed.is-fav) {
-  border-color: var(--ez-fav);
-  box-shadow: var(--ez-fav-mark);
+  border-color: transparent;
+  box-shadow: none;
 }
 html:root[data-theme][data-cards='hybrid-cb'] :where(.gt-champ, .gt-fav) {
   display: inline-flex;

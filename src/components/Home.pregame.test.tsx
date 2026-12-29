@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bridge } from '../bridge/types';
@@ -74,9 +74,11 @@ describe('the top event before it starts (ez-023)', () => {
     const hero = screen.getByRole('article', { name: `Up next: ${NAME}` });
     expect(hero.querySelector('time')).toHaveAttribute('datetime');
     expect(hero).toHaveTextContent('Coldwater Tech 9-3Ironwood State 8-4');
-    // Its numbers are open until it starts, with where it is played.
-    expect(document.getElementById('hero-numbers')).toHaveTextContent('Ironwood Field · Ironwood, NA');
-    expect(hero).toHaveTextContent('Harbor Network');
+    // Its numbers are open until it starts. The stadium stays on the banner.
+    expect(hero.querySelector('.bb-venue')).toHaveTextContent('Ironwood Field · Ironwood, NA');
+    expect(document.getElementById('hero-numbers')).not.toHaveTextContent('Ironwood Field · Ironwood, NA');
+    expect(hero.querySelector('.bb-situ')).toBeNull();
+    expect(hero).not.toHaveTextContent('Harbor Network');
     // Nothing that only a game in play has.
     expect(hero.querySelector('.bb-score, .sbar, .fwp')).toBeNull();
     expect(hero).not.toHaveTextContent(/Tied|PRE|TBD|–/);
@@ -164,14 +166,30 @@ describe('the top event before it starts (ez-023)', () => {
   it('gives way to any game that is on, with its numbers a press away', async () => {
     const { user } = await show([other('later', { topRank: 1 }), game('g', { topRank: 2 })], playedDetail());
     const hero = screen.getByRole('article', { name: `Top pick: ${NAME}` });
-    expect(hero.querySelector('.bb-score')).toHaveTextContent('17–20');
+    expect(hero.querySelector('.bb-score .score.a')).toHaveTextContent('17');
+    expect(hero.querySelector('.bb-score .score.h')).toHaveTextContent('20');
+    expect(hero.querySelector('.bb-clock')).toBeTruthy();
     expect(hero.querySelector('time')).toBeNull();
     expect(hero).not.toHaveTextContent('9-3');
-    await user.click(within(hero).getByRole('button', { name: 'Numbers' }));
+    await user.click(screen.getByRole('button', { name: 'Numbers' }));
+    expect(document.querySelector('#hero-numbers [data-clock]')).toBeNull();
     const panel = screen.getByRole('region', { name: 'Stats' });
     expect(panel).toHaveTextContent('The game in numbers');
     expect(panel).not.toHaveTextContent('Recent results');
     expect(screen.queryByRole('region', { name: 'Matchup' })).toBeNull();
+  });
+
+  it.each([
+    { status: 'intermission', sport: 'hockey' },
+    { status: 'halftime' },
+    { breakState: 'break' },
+  ] as const)('leaves the pause line out of the numbers (%o)', async (over) => {
+    const { user } = await show([game('g', over)], playedDetail());
+    await user.click(screen.getByRole('button', { name: 'Numbers' }));
+    const numbers = document.getElementById('hero-numbers');
+    expect(numbers).toHaveTextContent('The game in numbers');
+    expect(numbers?.querySelector('.sbar')).toBeNull();
+    expect(numbers).not.toHaveTextContent(/back when play resumes|Commercial/);
   });
 
   it('never leads with a final: with none left to start the headlines are back', async () => {
@@ -192,14 +210,17 @@ describe('the top event before it starts (ez-023)', () => {
     expect(gameDetail.mock.calls.at(-1)).toEqual(['g']);
   });
 
-  it('does not ask for a soccer or baseball game that is on: its panel is the board’s list', async () => {
+  it('asks for a soccer game that is on so the banner can show the stadium; its panel stays the board’s list', async () => {
     const list: [string, string, string][] = [['Shots', '9', '11']];
     const { gameDetail, user } = await show(
       [game('g', { sport: 'soccer', teamStats: list })],
       playedDetail(),
     );
+    await waitFor(() => expect(gameDetail).toHaveBeenCalled());
+    expect(screen.getByRole('article').querySelector('.bb-venue')).toHaveTextContent(
+      'Ironwood Field · Ironwood, NA',
+    );
     await user.click(screen.getByRole('button', { name: 'Numbers' }));
-    expect(gameDetail).not.toHaveBeenCalled();
     expect(screen.getByRole('region', { name: 'Stats' })).toHaveTextContent('9Shots11');
   });
 });

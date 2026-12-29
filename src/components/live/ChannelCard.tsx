@@ -97,7 +97,7 @@ export function ChannelCard({
   menu?: ItemMenuProps;
   onPin: () => void;
   onWatch: () => void;
-  /** Add it to the multiview, or take it off. Omitted: no such button. */
+  /** Add it to the multiview, or take it off. The phone card shows this; the desktop card uses its menu. */
   onMultiview?: () => void;
   onOpen: (game: GameView) => void;
 }) {
@@ -164,10 +164,10 @@ export function ChannelCard({
       </div>
       {scheduled ? <Schedule row={row} phone={phone} onOpen={onOpen} /> : null}
       <div className="ch-acts">
-        {onMultiview ? (
+        {phone && onMultiview ? (
           <button
             type="button"
-            className={`${phone ? 'm-btn xs' : 'fbtn sm'} ch-mv${inGrid ? ' is-in' : ''}`}
+            className={`m-btn xs ch-mv${inGrid ? ' is-in' : ''}`}
             aria-label={
               inGrid
                 ? `${CHANNEL_CARD.inGrid}: remove ${name} from Multiview`
@@ -177,7 +177,6 @@ export function ChannelCard({
             onClick={onMultiview}
           >
             {inGrid ? <CheckIcon /> : <GridIcon />}
-            {phone ? null : <span>{inGrid ? CHANNEL_CARD.inGrid : CHANNEL_CARD.multiview}</span>}
           </button>
         ) : null}
         <button

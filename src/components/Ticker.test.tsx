@@ -60,4 +60,19 @@ describe('Ticker', () => {
     expect(container.querySelector('.tk-outs')).toBeNull();
     expect(screen.getAllByText('1st & Goal · IWS 4')[0]).toBeInTheDocument();
   });
+
+  it('draws each team logo on the score ribbon when the feed gave one', () => {
+    const logo =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const g = game('g1');
+    const { container } = render(
+      <Ticker
+        games={[{ ...g, away: { ...g.away, logo }, home: { ...g.home, logo } }]}
+        featuredGame={null}
+      />,
+    );
+    const marks = container.querySelectorAll('.tk-run:not([aria-hidden]) .tk-t img');
+    expect(marks).toHaveLength(2);
+    expect(marks[0]).toHaveAttribute('src', logo);
+  });
 });

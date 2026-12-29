@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 describe('channel card, desktop (ez-030)', () => {
-  it('shows the light, the callsign with its family, what is on and next, then its two buttons', () => {
+  it('shows the light, the callsign with its family, what is on and next, then Watch', () => {
     show({ row: row({ next: later }) });
     expect(card()).toHaveClass('ch-card');
     expect(card()).not.toHaveClass('is-idle', 'is-phone', 'is-bare');
@@ -92,7 +92,7 @@ describe('channel card, desktop (ez-030)', () => {
     expect(within(card()).getByText('Harbor Network')).toHaveAttribute('title', 'Harbor Network');
     expect(within(card()).getByText('League & regional')).toBeInTheDocument();
     expect(bay()).toEqual(['Live North Ridge at Southvale', 'Next Pinecrest at Riverbend']);
-    // Pin at the top, then the games, then Multiview left of Watch: the tab order is the drawing's.
+    // Pin at the top, then the games, then Watch. Multiview lives on the card's menu.
     const names = within(card())
       .getAllByRole('button')
       .map((b) => b.getAttribute('aria-label') ?? b.textContent);
@@ -100,10 +100,10 @@ describe('channel card, desktop (ez-030)', () => {
       'Pin Harbor Network',
       'Live North Ridge at Southvale',
       'Next Pinecrest at Riverbend',
-      'Add Harbor Network to Multiview',
       'Watch Harbor Network',
     ]);
-    for (const b of [button(/^Pin/), button(/^Add/), button(/^Watch/)]) expect(b).toHaveClass('fbtn');
+    expect(within(card()).queryByRole('button', { name: /Multiview/ })).toBeNull();
+    for (const b of [button(/^Pin/), button(/^Watch/)]) expect(b).toHaveClass('fbtn');
   });
 
   it('the state pill is not read twice: the schedule says it in words', () => {
@@ -120,7 +120,7 @@ describe('channel card, desktop (ez-030)', () => {
     expect(bay()).toEqual(['Nothing live', 'No more today']);
     expect(card().querySelectorAll('.ch-game')).toHaveLength(0);
     expect(button('Watch Harbor Network')).toBeEnabled();
-    expect(button('Add Harbor Network to Multiview')).toBeEnabled();
+    expect(within(card()).queryByRole('button', { name: /Multiview/ })).toBeNull();
   });
 
   it('without a schedule source there is no light and no lines, only the callsign and its buttons', () => {
@@ -129,7 +129,7 @@ describe('channel card, desktop (ez-030)', () => {
     expect(card()).toHaveClass('is-bare');
     expect(card().querySelector('.ch-state')).toBeNull();
     expect(card().querySelector('.ch-bay')).toBeNull();
-    expect(within(card()).getAllByRole('button')).toHaveLength(3);
+    expect(within(card()).getAllByRole('button')).toHaveLength(2);
   });
 
   it('a game line opens that game, not the channel', async () => {
@@ -208,38 +208,24 @@ describe('channel card: the crest', () => {
   });
 });
 
-describe('channel card: Multiview and Watch', () => {
-  it('adds the channel, and says it is on the grid once it is', async () => {
-    const user = userEvent.setup();
-    const { onMultiview, onWatch, again } = show();
-    const add = button('Add Harbor Network to Multiview');
-    expect(add).toHaveTextContent('Multiview');
-    await user.click(add);
-    again({ inGrid: true });
-    const on = button('In Grid: remove Harbor Network from Multiview');
-    expect(on).toHaveTextContent('In Grid');
-    expect(on).toHaveClass('is-in');
-    await user.click(on);
-    expect(onMultiview).toHaveBeenCalledTimes(2);
-    expect(onWatch).not.toHaveBeenCalled();
+describe('channel card: Watch', () => {
+  it('has no Multiview button on the desktop card', () => {
+    show();
+    expect(within(card()).queryByRole('button', { name: /Multiview/ })).toBeNull();
+    expect(button('Watch Harbor Network')).toBeEnabled();
   });
 
-  it('while its stream is found, Watch says so and both buttons wait', () => {
+  it('while its stream is found, Watch says so and waits', () => {
     show({ pending: true, busy: true });
     expect(card()).toHaveClass('is-pending');
     const watch = button('Finding a stream for Harbor Network');
     expect(watch).toHaveTextContent('Finding a stream');
     expect(watch).toBeDisabled();
-    expect(button('Add Harbor Network to Multiview')).toBeDisabled();
   });
 
-  it('while another channel is found, only a tile’s removal can be pressed', () => {
-    const { again } = show({ busy: true });
+  it('while another channel is found, Watch waits', () => {
+    show({ busy: true });
     expect(card()).not.toHaveClass('is-pending');
-    expect(button('Watch Harbor Network')).toBeDisabled();
-    expect(button('Add Harbor Network to Multiview')).toBeDisabled();
-    again({ inGrid: true });
-    expect(button(/^In Grid/)).toBeEnabled();
     expect(button('Watch Harbor Network')).toBeDisabled();
   });
 
@@ -247,12 +233,6 @@ describe('channel card: Multiview and Watch', () => {
     const soon = { ...later, startsAt: Date.now() + 3600_000 };
     show({ row: row({ status: 'later', now: undefined, next: soon }) });
     expect(button('Watch Harbor Network')).toBeEnabled();
-    expect(button('Add Harbor Network to Multiview')).toBeEnabled();
-  });
-
-  it('has no Multiview button where there is no multiview to add to', () => {
-    show({ onMultiview: undefined });
-    expect(within(card()).queryByRole('button', { name: /Multiview/ })).toBeNull();
   });
 });
 

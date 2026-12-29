@@ -146,8 +146,41 @@ describe('HeadlineRows', () => {
     expect(rail[2]).not.toBe(rail[1]);
   });
 
-  it.each(['lane', 'phone'] as const)(
-    'Live’s cards (%s) have a round mark and no picture (ez-067)',
+  it('gives the desktop Live’s cards the News page’s generated picture, the source and the age', () => {
+    const home = { id: 'iws', abbr: 'IWS', name: 'Ironwood State', color: '#c9473f', rank: null, logo: LOGO };
+    act(() => publishNewsArt({ games: [game('g1', { sport: 'college_football', home })] }));
+    const onOpen = vi.fn();
+    render(
+      <HeadlineRows
+        cards={[
+          card({ id: 'sure', teams: ['iws'], teamsConfident: ['iws'] }),
+          card({ id: 'unsure', teams: ['iws'], teamsConfident: [], image: 'ezimg://localhost/abc' }),
+          card({ id: 'nhl', sport: 'hockey', headline: 'Rangers top Devils 4-2' }),
+        ]}
+        count={3}
+        variant="lane"
+        now={0}
+        onOpen={onOpen}
+        onAll={vi.fn()}
+      />,
+    );
+    const [sure, unsure, nhl] = thumbs();
+    expect(thumbs()).toHaveLength(3);
+    expect(document.querySelector('.hl-mark, img[src^="ezimg"]')).toBeNull();
+    expect(sure?.dataset.tier).toBe('team');
+    expect(sure?.querySelector('img')).toHaveAttribute('src', LOGO);
+    expect(unsure?.dataset.tier).toBe('generic');
+    expect(nhl?.querySelector('.nsport')).toHaveTextContent('NHL');
+    expect(nhl?.querySelector('.nword')).toHaveTextContent('RECAP');
+    expect(unsure?.dataset.look).not.toBe(sure?.dataset.look);
+    expect(document.querySelector('.hl-card .hl-meta > span')).toHaveTextContent('ESPN');
+    const [first] = screen.getAllByRole('button', { name: /^ESPN, .*Opens summary$/ });
+    fireEvent.click(first!);
+    expect(onOpen).toHaveBeenCalledWith('sure');
+  });
+
+  it.each(['phone'] as const)(
+    'the phone Live’s cards (%s) have a round mark and no picture (ez-067)',
     (variant) => {
       const home = {
         id: 'iws',

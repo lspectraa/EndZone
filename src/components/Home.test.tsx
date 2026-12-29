@@ -274,8 +274,9 @@ describe('Home', () => {
     );
     // The top game leads in the featured-game hero.
     const hero = screen.getByRole('article', { name: 'Top pick: Coldwater Tech at Ironwood State' });
-    expect(within(hero).getByText(/Tied/)).toBeInTheDocument();
-    expect(within(hero).getByText(/No\. 4/)).toBeInTheDocument();
+    expect(hero.querySelector('.bb-match sup')).toHaveTextContent('4');
+    expect(hero.querySelector('.bb-score .score.a')).toHaveTextContent('14');
+    expect(hero.querySelector('.bb-score .score.h')).toHaveTextContent('14');
     expect(within(hero).queryByText(/Granite Bluff/)).toBeNull();
   });
 
@@ -996,12 +997,17 @@ describe('Home', () => {
     expect(top().querySelector('.hero-card .feat.billboard')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'On the multiview' })).toBeNull();
     const button = () => within(top()).getByRole('button', { name: 'Numbers' });
+    expect(button()).toHaveClass('hero-tab');
     expect(button()).toHaveAttribute('aria-expanded', 'false');
+    expect(top().querySelector('.hero-card')?.lastElementChild).toBe(button());
     expect(screen.queryByRole('region', { name: 'Stats' })).toBeNull();
     await user.click(button());
     expect(button()).toHaveAttribute('aria-expanded', 'true');
     const tray = document.getElementById(button().getAttribute('aria-controls')!);
+    expect(top().querySelector('.hero-card')).toContainElement(tray);
     expect(tray).toContainElement(screen.getByRole('region', { name: 'Stats' }));
+    expect(tray?.parentElement?.nextElementSibling).toBe(button());
+    expect(top().querySelector('.hero-card')?.lastElementChild).toBe(button());
     // It stays open for the next visit, until it is closed.
     unmount();
     show();

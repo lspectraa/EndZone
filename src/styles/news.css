@@ -157,7 +157,9 @@
 .nf-seg button,
 .nf-teams button,
 .nf-any {
-  min-height: 44px;
+  box-sizing: border-box;
+  height: 36px;
+  min-height: 36px;
   padding: 0 12px;
   border: 1.5px solid var(--line-2);
   background: transparent;
@@ -176,6 +178,8 @@
 }
 
 .nf-any {
+  height: 32px;
+  min-height: 32px;
   background: var(--surf);
 }
 

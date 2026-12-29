@@ -42,7 +42,6 @@ html:root[data-theme][data-cards='hybrid-cb']
   :is(
     .fl-home > .live-sec,
     .fl-home > .hl-grid,
-    .hero-more,
     .fl-home .hero-card,
     .fl-home .gc.marquee,
     .fl-home .grow,
@@ -72,7 +71,6 @@ html:root[data-theme][data-cards='hybrid-cb']
   :is(
     .fl-home > .live-sec,
     .fl-home > .hl-grid,
-    .hero-more,
     .fl-home .hero-card,
     .fl-home .gc.marquee,
     .fl-home .grow,
@@ -119,7 +117,6 @@ html:root[data-theme][data-cards='hybrid-cb']
   :is(
     .fl-home > .live-sec,
     .fl-home > .hl-grid,
-    .hero-more,
     .m-home .m-lsec,
     .m-home .hl-phone,
     .m-home .m-queue,
@@ -128,7 +125,7 @@ html:root[data-theme][data-cards='hybrid-cb']
   --sl-rim: var(--sl-tray-rim);
   --sl-glass: var(--sl-tray);
 }
-html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home > .live-sec, .fl-home > .hl-grid, .hero-more) {
+html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home > .live-sec, .fl-home > .hl-grid) {
   margin: 0 0 12px;
   /* the rim is 1px of the locked 12px 14px 14px */
   padding: 11px 13px 13px;
@@ -137,7 +134,6 @@ html:root[data-theme][data-cards='hybrid-cb']
   :is(
     .fl-home > .live-sec,
     .fl-home > .hl-grid,
-    .hero-more,
     .m-home .m-lsec,
     .m-home .hl-phone,
     .m-home .m-queue,
@@ -179,6 +175,9 @@ html:root[data-theme][data-cards='hybrid-cb']
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hero-card::before {
   -webkit-backdrop-filter: var(--sl-card-blur);
   backdrop-filter: var(--sl-card-blur);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hero-card:has(> .hero-tab)::before {
+  bottom: var(--hero-tab-h);
 }
 /* A starred team's card (ez-053): 2px of amber, all the way round. */
 html:root[data-theme][data-cards='hybrid-cb']
@@ -265,7 +264,22 @@ html:root[data-theme][data-cards='hybrid-cb']
     background-color var(--sl-t-hover) var(--sl-ease);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.on {
+  position: relative;
+  isolation: isolate;
+  background: none;
+  box-shadow: none;
   color: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.on::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
+  box-shadow:
+    inset 0 0 0 1px var(--sl-btn-rim),
+    inset 0 1px 0 var(--sl-btn-top);
+  transform: skewX(var(--sl-shear));
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.on::after {
   width: 5px;
@@ -362,6 +376,10 @@ html:root[data-theme][data-cards='hybrid-cb'] header.top {
   background: var(--sl-chrome);
   -webkit-backdrop-filter: var(--sl-card-blur);
   backdrop-filter: var(--sl-card-blur);
+}
+/* The slash bar's 24px inset would sit the wordmark under the macOS traffic lights. */
+html:root[data-theme][data-cards='hybrid-cb'][data-titlebar='macos'] header.top {
+  padding-left: var(--titlebar-mac-pad);
 }
 html:root[data-theme][data-cards='hybrid-cb'] header.top::before {
   content: '';
@@ -515,7 +533,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .tk {
   border: 0;
   background: none;
   color: var(--sl-tick);
-  font: 500 10.5px/1 var(--f-num);
+  font: 500 12px/1 var(--f-num);
   font-variant-numeric: tabular-nums;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .tk::after {
@@ -545,7 +563,12 @@ html:root[data-theme][data-cards='hybrid-cb'] .tk-t b {
 html:root[data-theme][data-cards='hybrid-cb'] .tk-t + .tk-t::before {
   content: none;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .tk-t :is(img, sup) {
+html:root[data-theme][data-cards='hybrid-cb'] .tk-t img {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .tk-t sup {
   display: none;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .tk-q {
@@ -577,12 +600,15 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home > .empty-note {
 html:root[data-theme][data-cards='hybrid-cb'] .fbar {
   top: -12px;
   display: block;
-  margin: 0 0 12px;
-  padding: 9px 14px 8px;
+  margin: 0 -3px 12px -24px;
+  padding: 10px 24px 8px;
   background: var(--sl-chrome);
   -webkit-backdrop-filter: var(--sl-card-blur);
   backdrop-filter: var(--sl-card-blur);
   box-shadow: inset 0 0 0 1px var(--sl-chrome-line);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .app.rail-off .fl-home .fbar {
+  margin-right: -13px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fbar-top {
   display: flex;
@@ -590,18 +616,28 @@ html:root[data-theme][data-cards='hybrid-cb'] .fbar-top {
   align-items: center;
   gap: 8px 10px;
 }
+/* The track leans with its chips: 32px at the -8deg shear is 4.5px. It is cut, not skewed, so the
+   words stay sharp and the glider still passes over the idle chips. The first two layers are the
+   rim along the leaning sides. */
 html:root[data-theme][data-cards='hybrid-cb'] .fbar-row {
+  --fbar-lean: 4.5px;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: 6px;
   box-sizing: border-box;
   max-width: 100%;
   height: 32px;
-  padding: 3px 4px;
+  padding: 3px 9px;
   overflow: auto hidden;
   scrollbar-width: none;
-  border-radius: 3px;
-  background: var(--sl-twill-track) 0 0 / var(--sl-twill-size) var(--sl-track);
-  box-shadow: inset 0 0 0 1px var(--sl-track-rim);
+  border-radius: 0;
+  background:
+    linear-gradient(98deg, var(--sl-track-rim) 5.45px, transparent 5.45px) 0 0 / 6px 100% no-repeat,
+    linear-gradient(98deg, transparent 4.95px, var(--sl-track-rim) 4.95px) 100% 0 / 6px 100% no-repeat,
+    var(--sl-twill-track) 0 0 / var(--sl-twill-size) var(--sl-track);
+  box-shadow:
+    inset 0 1px 0 var(--sl-track-rim),
+    inset 0 -1px 0 var(--sl-track-rim);
+  clip-path: polygon(var(--fbar-lean) 0, 100% 0, calc(100% - var(--fbar-lean)) 100%, 0 100%);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > :where(button, .lchip.off) {
   position: relative;
@@ -611,7 +647,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > :where(button, .lchip.
   align-items: center;
   gap: 6px;
   height: 26px;
-  padding: 0 9px;
+  padding: 0 12px;
   border: 0;
   background: none;
   color: var(--sl-btn-ink);
@@ -626,11 +662,12 @@ html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button::before {
   position: absolute;
   inset: 0;
   z-index: -2;
-  border-radius: 2px;
+  border-radius: 0;
   background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
   box-shadow:
     inset 0 0 0 1px var(--sl-btn-rim),
     inset 0 1px 0 var(--sl-btn-top);
+  transform: skewX(var(--sl-shear));
   transition:
     opacity var(--sl-t-glide) var(--sl-ease),
     background-color var(--sl-t-hover) var(--sl-ease);
@@ -685,20 +722,34 @@ html:root[data-theme][data-cards='hybrid-cb'] .fbar button:focus-visible {
   outline-offset: -2px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .live-search {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   box-sizing: border-box;
-  width: 210px;
-  height: 32px;
+  flex: 1 1 280px;
+  width: auto;
+  min-width: 280px;
+  max-width: 420px;
+  height: 38px;
   margin: 0 0 0 auto;
-  padding: 0 10px;
-  border-radius: 3px;
+  padding: 0 14px 0 16px;
+  border-radius: 0;
   background: var(--sl-twill-track) 0 0 / var(--sl-twill-size) var(--sl-well);
   box-shadow:
     inset 0 0 0 1px var(--sl-well-rim),
     inset 0 2px 4px var(--sl-well-shade);
-  color: var(--sl-well-ink);
+  color: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .live-search::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
+  width: 3px;
+  background: var(--sl-on);
+  transform: skewX(var(--sl-shear));
 }
 html:root[data-theme][data-cards='hybrid-cb'] :is(.live-search, .m-live-search) svg {
   flex: none;
@@ -709,6 +760,12 @@ html:root[data-theme][data-cards='hybrid-cb'] :is(.live-search, .m-live-search) 
   stroke: currentcolor;
   stroke-width: 1.6;
 }
+html:root[data-theme][data-cards='hybrid-cb'] .live-search svg {
+  width: 15px;
+  height: 15px;
+  margin-left: 6px;
+  opacity: 0.9;
+}
 html:root[data-theme][data-cards='hybrid-cb'] .live-search input {
   flex: 1;
   width: 0;
@@ -718,7 +775,8 @@ html:root[data-theme][data-cards='hybrid-cb'] .live-search input {
   border: 0;
   background: none;
   color: var(--sl-ink);
-  font: 400 12px/1 var(--f-ui);
+  font: 600 13px/1 var(--f-ui);
+  letter-spacing: 0.02em;
 }
 html:root[data-theme][data-cards='hybrid-cb'] :is(.live-search, .m-live-search) input::placeholder {
   color: var(--sl-well-ink);
@@ -969,13 +1027,17 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home .live-sec .actions {
   margin-top: 10px;
 }
 
-/* ---------- hero: a 140px strip ---------- */
+/* ---------- hero: a tall strip, with a tab that extends the same card ---------- */
 html:root[data-theme][data-cards='hybrid-cb'] .st-top {
   display: block;
+  /* As wide as the trays under it. */
   margin: 0;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .hero-card {
-  height: 140px;
+  --hero-tab-h: 42px;
+  display: flex;
+  flex-direction: column;
+  height: auto;
   container: hero / inline-size;
   margin: 0 0 12px;
 }
@@ -983,23 +1045,23 @@ html:root[data-theme][data-cards='hybrid-cb'] .hero-card > .feat.billboard {
   position: relative;
   isolation: isolate;
   display: block;
-  height: 100%;
+  height: 252px;
   min-height: 0;
   overflow: visible;
   background: none;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy {
   position: absolute;
-  inset: 0 50% 0 0;
+  inset: 0 58% 0 0;
   box-sizing: border-box;
   isolation: isolate;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  grid-template-columns: auto 1px auto;
-  gap: 0 26px;
+  grid-template-columns: 1fr;
+  gap: 0;
   justify-content: start;
   max-width: none;
-  padding: 15px 30px 15px 21px;
+  padding: 16px 36px 24px 24px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy::before,
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy::after {
@@ -1018,7 +1080,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy::before {
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy::after {
   inset: 0 0 auto;
-  height: 34px;
+  height: 40px;
   -webkit-mask-image: linear-gradient(90deg, #000 0, #000 220px, transparent 300px);
   mask-image: linear-gradient(90deg, #000 0, #000 220px, transparent 300px);
 }
@@ -1027,10 +1089,10 @@ html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-where {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 10px;
-  margin: 0;
+  height: auto;
+  margin: 0 0 10px;
   color: var(--sl-on);
-  font: 600 10px/1 var(--f-num);
+  font: 600 10px/1.2 var(--f-num);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -1043,9 +1105,15 @@ html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-where::before 
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-id {
   grid-area: 2 / 1;
+  display: flex;
+  align-items: center;
+  gap: 28px;
   align-self: center;
   min-width: 0;
   margin-top: 6px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-who {
+  min-width: 0;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-match {
   gap: 0;
@@ -1054,6 +1122,12 @@ html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-match {
   font: italic 800 32px/1 var(--f-head);
   letter-spacing: -0.01em;
   white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-match sup {
+  margin-right: 3px;
+  color: var(--sl-ink-3);
+  font: 600 12px/1 var(--f-num);
+  vertical-align: 10px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-match span {
   margin: 0 5px;
@@ -1069,78 +1143,95 @@ html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-names {
   font: 500 12px/1 var(--f-ui);
   white-space: nowrap;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-div {
-  grid-area: 2 / 2 / 4;
-  margin-top: 12px;
-  background: var(--sl-divide);
-  transform: skewX(var(--sl-shear));
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-venue {
+  margin: 8px 0 0;
+  color: var(--sl-ink-3);
+  font: 500 12px/1.2 var(--f-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard :is(.bb-score, .bb-start, .bb-bout) {
-  grid-area: 2 / 3 / 4;
-  align-self: center;
+/* The start time, or a bout's clock, in the middle between the logos. */
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard :is(.bb-start, .bb-bout) {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
   display: flex;
-  gap: 0.1em;
-  align-items: baseline;
-  margin: 12px 0 0;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
   color: var(--sl-lead);
-  font: 800 72px/0.8 var(--f-disp);
+  font: 800 min(60px, calc(var(--bb-mid) / (var(--when-chars, 8) * 0.45))) / 0.9 var(--f-disp);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
+  text-shadow: var(--sl-art-ink);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-score {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .score {
-  position: static;
-  color: inherit;
-  font: inherit;
-  text-shadow: none;
+  position: absolute;
+  top: calc(var(--mk-y) + var(--mk-box) / 2 + var(--bb-score-gap));
+  color: var(--sl-lead);
+  font: 800 var(--bb-score-size)/0.9 var(--f-disp);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-shadow: var(--sl-art-ink);
+  transform: translateX(-50%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .score.a {
+  left: var(--mk-away);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .score.h {
+  left: var(--mk-home);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .score.trail {
   color: var(--sl-trail);
 }
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-dash {
-  margin: 0 -0.04em;
-  color: var(--sl-dash);
-  font: 500 1em/1 var(--f-disp);
-}
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard :is(.bb-start, .bb-bout) {
-  font-size: 44px;
+/* In the middle of the art. A character of this face is 0.64em wide with its spacing. */
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-clock {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max-content;
+  max-width: var(--bb-mid);
+  color: var(--sl-ink);
+  font: 800 min(26px, calc(var(--bb-mid) / (var(--when-chars, 5) * 0.64))) / 1.15 var(--f-num);
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+  white-space: normal;
+  text-shadow: var(--sl-time-ink);
+  transform: translate(-50%, -50%);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-start small {
-  color: var(--sl-ink-2);
-  font: 600 12px/1 var(--f-ui);
+  color: var(--sl-ink);
+  font: 700 16px/1 var(--f-ui);
 }
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .hd {
-  position: static;
-  grid-area: 3 / 1;
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-foot {
+  grid-column: 1 / -1;
   display: flex;
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .hd > * {
-  display: inline-flex;
   align-items: center;
-  box-sizing: border-box;
-  height: 20px;
-  margin: 0;
-  padding: 0 8px;
-  border: 0;
-  background: var(--sl-tag);
-  box-shadow: inset 0 0 0 1px var(--sl-tag-rim);
-  clip-path: none;
-  color: var(--sl-ink-2);
-  font: 700 10px/1 var(--f-num);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  transform: none;
-}
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .hd > .tag.amber {
-  background: var(--sl-satin) var(--sl-on);
-  box-shadow: var(--sl-spec);
-  color: var(--sl-on-ink);
+  gap: 10px;
+  min-width: 0;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-art {
+  --bb-score-gap: 8px;
+  --bb-score-size: 60px;
+  --mk-box: min(var(--mk-size), 26cqw);
+  --bb-mid: calc(var(--mk-span) * 1cqw - var(--mk-box) - 20px);
+  container-type: inline-size;
   position: absolute;
-  inset: 0 0 0 50%;
+  inset: 0 0 0 42%;
   min-height: 0;
   overflow: hidden;
   clip-path: polygon(20px 0, calc(100% - var(--sl-in)) 0, 100% var(--sl-in), 100% 100%, 0 100%);
@@ -1150,66 +1241,132 @@ html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard::after {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(50% + 9px);
+  left: calc(42% + 9px);
   z-index: 3;
   width: 2px;
   background: var(--sl-seam);
   transform: skewX(var(--sl-shear));
 }
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-situ {
-  position: absolute;
-  bottom: 12px;
-  left: 22px;
-  z-index: 3;
-  display: flex;
-  gap: 4px;
-  margin: 0;
-}
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-situ span {
-  display: inline-flex;
-  align-items: center;
-  height: 19px;
-  padding: 0 7px;
-  background: var(--sl-badge);
-  color: var(--sl-ink);
-  font: 600 9.5px/1 var(--f-num);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
 html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .act {
-  position: absolute;
-  right: 12px;
-  bottom: 10px;
+  position: static;
   z-index: 3;
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .act .fbtn {
+  height: 32px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-card > .hero-tab {
+  position: relative;
+  isolation: isolate;
+  align-self: center;
+  z-index: 4;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 132px;
+  height: var(--hero-tab-h);
+  margin: 0;
+  padding: 4px 22px 2px;
+  border: 0;
+  background: none;
+  color: var(--sl-on-ink);
+  font: 800 12px/1 var(--f-disp);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-card > .hero-tab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sl-satin) var(--sl-on);
+  box-shadow:
+    var(--sl-spec),
+    0 3px 0 var(--sl-well-shade);
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--sl-cut)) 100%, var(--sl-cut) 100%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-card > .hero-tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more-clip {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more-clip[data-open] {
+  grid-template-rows: 1fr;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more-clip > .hero-more {
+  overflow: hidden;
+  min-height: 0;
+  padding: 0;
+  border: 0;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .hero-more.feat {
   display: grid;
   gap: 10px;
   height: auto;
   min-height: 0;
+  margin: 0;
+  padding: 0 16px;
   container-type: normal;
-  overflow: visible;
+  overflow: hidden;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  clip-path: none;
 }
-/* A narrow window (the app's smallest is 1180px): more room for the words, and the situation goes over
-   the marks, clear of the buttons. */
+html:root[data-theme][data-cards='hybrid-cb'] .hero-tab-grip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 28px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-tab-grip i {
+  display: block;
+  height: 2px;
+  background: var(--sl-tab-grip);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-tab-grip i:nth-child(1) {
+  width: 28px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-tab-grip i:nth-child(2) {
+  width: 20px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-tab-grip i:nth-child(3) {
+  width: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more.feat > .sbar:empty {
+  display: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more.feat > :first-child,
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more.feat > .sbar:empty + * {
+  margin-top: 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more.feat > :last-child {
+  margin-bottom: 16px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .hero-more .field-ind {
+  max-width: 720px;
+}
+/* A narrow window (the app's smallest is 1180px): more room for the words. */
 @container hero (max-width: 1000px) {
   html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-copy {
-    right: 45%;
+    right: 54%;
   }
   html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-art {
-    left: 55%;
+    left: 46%;
   }
   html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard::after {
-    left: calc(55% + 9px);
-  }
-  html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .bb-situ {
-    top: 10px;
-    bottom: auto;
-    left: 32px;
+    left: calc(46% + 9px);
   }
 }
 
@@ -1222,14 +1379,21 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-row {
   scroll-padding-inline: 12px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee {
-  flex: 0 0 max(236px, calc((100% - 36px) / 4));
+  flex: 0 0 max(300px, calc((100% - 24px) / 3));
   scroll-margin: 0;
   width: auto;
   min-width: 0;
   transition: transform var(--sl-t-hover) var(--sl-ease);
 }
+/* A clip's card is half as wide as a game's; its picture keeps 16:9. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.clip-card {
+  flex-basis: max(150px, calc((100% - 24px) / 6));
+}
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-row:not([data-drawn]) > .gc.marquee {
-  contain-intrinsic-height: auto 153px;
+  contain-intrinsic-height: auto 188px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .home-row:not([data-drawn]) > .gc.marquee.clip-card {
+  contain-intrinsic-height: auto 160px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:is(:hover, :focus-within) {
   transform: translateY(-2px);
@@ -1247,8 +1411,12 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .clip-art {
   border-radius: 0;
   clip-path: polygon(0 0, calc(100% - var(--sl-in)) 0, 100% var(--sl-in), 100% 100%, 0 100%);
 }
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .clip-art {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .thumb-art {
-  height: calc(100px - var(--sl-rw, 1px));
+  height: calc(124px - var(--sl-rw, 1px));
   border-radius: 0;
   clip-path: none;
   filter: none;
@@ -1351,38 +1519,90 @@ html:root[data-theme][data-cards='hybrid-cb'] .mq-ov > .mq-time {
   transform: translateX(-50%);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .mq-frame .mq-sc {
-  top: auto;
+  top: var(--mk-y, 52%);
   right: auto;
-  bottom: 5px;
+  bottom: auto;
   color: var(--sl-lead);
   font: 800 27px/1 var(--f-disp);
   text-shadow: var(--sl-art-ink);
-  transform: translateX(-50%);
+  transform: translateY(-50%);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .mq-frame .mq-sc.l {
-  left: 24%;
+  left: calc(var(--mk-away, 24%) + var(--mk-size, 88px) / 2 + 6px);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .mq-frame .mq-sc.r {
-  left: 76%;
+  left: auto;
+  right: calc(100% - var(--mk-home, 76%) + var(--mk-size, 88px) / 2 + 6px);
+}
+/* `--mid` is the room between the marks, less 6px beside each. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-frame {
+  --mk-box: min(var(--mk-size, 84px), 26cqw);
+  --mk-x0: max(var(--mk-inset, 16) * 1cqw, calc(10px + var(--mk-box) / 2));
+  --mk-x1: calc(100cqw - var(--mk-x0));
+  --mid: calc(100cqw - 2 * var(--mk-x0) - var(--mk-box) - 12px);
+  --when-max: var(--mid);
+  container-type: inline-size;
+}
+/* With scores, the clock has a column of about five characters between them. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-frame:has(.mq-sc) {
+  --mk-box: min(var(--mk-size, 84px), 22cqw);
+  --when-max: min(66px, 18cqw);
+  --when-w: min(var(--when-max), calc(var(--when-chars, 5) * 12px));
+}
+/* As large as the room beside the clock allows: a digit of this face is about half an em wide. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-frame .mq-sc {
+  font-size: min(42px, calc((var(--mid) / 2 - var(--when-w) / 2 - 8px) / (var(--sc-digits, 2) * 0.49)));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-frame .mq-sc.l {
+  left: calc(var(--mk-x0) + var(--mk-box) / 2 + 6px);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-frame .mq-sc.r {
+  right: calc(var(--mk-x0) + var(--mk-box) / 2 + 6px);
+}
+/* The start time, and the clock that takes its place, in the middle of the art. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee :is(.mq-when, .mq-bout) {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-when {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+/* A character of this face is 0.6em wide. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-when > .mq-ln {
+  margin: 0;
+  font-size: min(20px, calc(var(--when-max) / (var(--chars, 5) * 0.6)));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-bout {
+  width: var(--mid);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-bout span {
+  white-space: normal;
+  text-wrap: balance;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .mq-frame .mq-sc:is(.trail, .lose) {
   color: var(--sl-trail-art);
 }
 html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .mk {
-  background: var(--sl-crest);
+  background: none;
   border: 0;
-  box-shadow: 0 0 0 1.5px var(--sl-crest-rim);
-  font: 800 10px/1 var(--f-disp);
+  box-shadow: none;
+  font: 800 24px/1 var(--f-disp);
   letter-spacing: 0.03em;
 }
 html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .mk b {
   font-size: inherit;
+  text-shadow: var(--sl-logo-shadow);
 }
 html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .billboard .mk {
-  font-size: 14px;
+  font-size: 52px;
 }
-html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .mk.is-fav {
-  box-shadow: var(--sl-crest-fav);
+html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .mk.is-fav b {
+  text-shadow: var(--sl-logo-shadow), var(--sl-logo-fav);
 }
 
 /* ---------- under the art ---------- */
@@ -1424,10 +1644,36 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-sub {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 22px;
+  min-height: 32px;
   margin: 3px 0 0;
   color: var(--sl-ink-2);
   font: 500 10.5px/1.2 var(--f-ui);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.clip-card .mq-open {
+  white-space: normal;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.clip-card .mq-open .clip-title {
+  display: -webkit-box;
+  min-height: 2.4em;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.clip-card .mq-sub {
+  display: block;
+  min-height: 0;
+  margin-top: 4px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.clip-card .clip-go {
+  bottom: 6px;
+  left: 6px;
+  height: 20px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.clip-card .clip-go svg {
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee.clip-card .clip-len {
+  padding: 0 6px;
+  font-size: 11px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-sub > .mq-meta {
   flex: none;
@@ -1461,8 +1707,8 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home .mq-stars {
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hm-star {
   position: relative;
   box-sizing: border-box;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   overflow: hidden;
   border-radius: 2px;
   background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
@@ -1500,62 +1746,90 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hm-star:focus-visible {
 /* The card's own controls take the reason's place under the pointer and on focus. The stars stay. */
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hover {
   position: absolute;
-  inset: 0 52px 0 0;
+  inset: 0 68px 0 0;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hover .fbtn {
   flex: 0 1 auto;
-  min-width: 0;
-  height: 22px;
-  padding: 0 9px;
+  min-width: 72px;
+  height: 32px;
+  padding: 0 14px;
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: 13px;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hover .fbtn.pri {
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hover .fbtn:is(.pri, .sel, .on) {
   overflow: visible;
-  font-size: 12.5px;
+  font-size: 13px;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel {
-  gap: 5px;
-  min-height: 0;
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel.fbtn {
+  position: relative;
+  isolation: isolate;
   margin: 0;
-  padding: 0;
-  color: var(--sl-ink-2);
-  font: 600 10.5px/1 var(--f-ui);
-  text-transform: none;
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
 }
-html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel input {
-  width: 13px;
-  height: 13px;
-  border: 0;
-  background: var(--sl-well);
-  box-shadow: inset 0 0 0 1px var(--sl-btn-rim-hot);
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel.fbtn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
+  box-shadow:
+    inset 0 0 0 1px var(--sl-btn-rim),
+    inset 0 1px 0 var(--sl-btn-top);
   transform: skewX(var(--sl-shear));
 }
-html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel input:checked {
-  background: var(--sl-on);
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel.fbtn.on::before {
+  border: 0;
+  background: var(--sl-satin) var(--sl-on);
+  box-shadow: var(--sl-spec);
+  transition: transform var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel.fbtn.on {
+  color: var(--sl-on-ink);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel.fbtn:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  transform: none;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .kebab {
-  width: 18px;
-  height: 22px;
+  width: 28px;
+  height: 32px;
   margin: 0;
 }
-/* On the hero's art the check box has a plate like the buttons beside it. */
-html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .sel {
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 2px;
-  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
-  box-shadow: inset 0 0 0 1px var(--sl-btn-rim);
-  color: var(--sl-btn-ink);
-  font-size: 11.5px;
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .grow .fbtn {
+  height: 32px;
+  min-width: 72px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+/* Select is an `.fbtn`, so it takes the same plate as Watch beside it. */
+html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard .act .sel.fbtn,
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee .mq-hover .sel.fbtn,
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .grow .sel.fbtn {
+  height: 32px;
+  min-width: 72px;
+  padding: 0 14px;
+  font-size: 13px;
 }
 
 /* ---------- a game on one line (All games › Rows) ---------- */
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .grow {
   margin: 0 0 6px;
   padding: 5px 11px;
+  min-height: 40px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .grow > span {
   display: inline-flex;
@@ -1635,6 +1909,62 @@ html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-meta time {
 html:root[data-theme][data-cards='hybrid-cb'] .hl-card .hl-meta time::first-letter {
   text-transform: uppercase;
 }
+/* The desktop's headlines are cards like the News page's: its picture beside the words. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-lane .hl-card {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  height: 100%;
+  padding: 0;
+  transition: transform var(--sl-t-hover) var(--sl-ease);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-lane .hl-card .hl-art {
+  flex: 0 0 min(50%, 232px);
+  min-width: 0;
+  overflow: hidden;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, var(--sl-in) 100%, 0 calc(100% - var(--sl-in)));
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-lane .hl-card .nthumb {
+  width: 100%;
+}
+/* The marks keep the size and face they have on the News page. */
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home :is(.hl-card, .clip-card) .nthumb .mk {
+  font: italic 800 14px/1 var(--f-disp);
+  font-optical-sizing: auto;
+  letter-spacing: normal;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home :is(.hl-card, .clip-card) .nthumb .mk b {
+  font-size: calc(9px + 6px * var(--nk, 1));
+  text-shadow: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-lane .hl-card .hl-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 10px 12px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-lane .hl-card .hl-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font: 600 13.5px/1.3 var(--f-ui);
+  white-space: normal;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-lane .hl-card .hl-meta {
+  gap: 10px;
+  margin: 0;
+  font: 500 11px/1.2 var(--f-num);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-lane .hl-card .hl-meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-lane .hl-card .hl-meta time {
+  flex: none;
+}
 
 /* ---------- channel cards: the same two cuts and rim, over their own studio light ---------- */
 html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .ch-card {
@@ -1645,6 +1975,12 @@ html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .ch-card {
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .ch-card .ch-pin.fbtn {
   width: 26px;
   padding: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fl-home .ch-card .ch-watch {
+  height: 34px;
+  min-width: 112px;
+  padding: 0 18px;
+  font-size: 13px;
 }
 /* The cut would take the corners off a ring outside the card. */
 html:root[data-theme][data-cards='hybrid-cb'] :is(.fl-home, .m-home) .ch-card:focus {
@@ -1846,19 +2182,43 @@ html:root[data-theme][data-cards='hybrid-cb']
       .fl-home .clip-filters button,
       .fl-home .ch-tools button,
       .rail .rtile-actions .btn
-    ):hover:not(:disabled, .pri, [aria-pressed='true']) {
+    ):hover:not(:disabled, .pri, .sel, .on, [aria-pressed='true']) {
     background: var(--sl-twill-hot) 0 0 / var(--sl-twill-size) var(--sl-btn-hot);
     box-shadow: inset 0 0 0 1px var(--sl-btn-rim-hot);
     transform: none;
   }
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel.fbtn:hover {
+    background: none;
+    box-shadow: none;
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .sel.fbtn:hover::before {
+    background: var(--sl-twill-hot) 0 0 / var(--sl-twill-size) var(--sl-btn-hot);
+    box-shadow: inset 0 0 0 1px var(--sl-btn-rim-hot);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.on:not(.sel):hover:not(:disabled) {
+    background: none;
+    box-shadow: none;
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.on:not(.sel):hover:not(:disabled)::before {
+    background: var(--sl-twill-hot) 0 0 / var(--sl-twill-size) var(--sl-btn-hot);
+    box-shadow: inset 0 0 0 1px var(--sl-btn-rim-hot);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .hero-card > .hero-tab:hover::before {
+    background: var(--sl-satin) var(--sl-on-hot);
+  }
   html:root[data-theme][data-cards='hybrid-cb']
-    :is(.top .ib:not(.gear)[aria-pressed='true'], .fl-home .fbtn.pri):hover:not(:disabled) {
+    :is(.top .ib:not(.gear)[aria-pressed='true'], .fl-home .fbtn.pri, .fl-home .sel.fbtn.on):hover:not(
+      :disabled
+    ) {
     transform: none;
   }
   html:root[data-theme][data-cards='hybrid-cb']
-    :is(.top .ib:not(.gear)[aria-pressed='true'], .fl-home .fbtn.pri):hover:not(:disabled)::before {
+    :is(.top .ib:not(.gear)[aria-pressed='true'], .fl-home .fbtn.pri, .fl-home .sel.fbtn.on):hover:not(
+      :disabled
+    )::before {
     border: 0;
     background: var(--sl-satin) var(--sl-on-hot);
+    box-shadow: var(--sl-spec);
     transform: skewX(var(--sl-shear)) translateX(2px);
   }
   html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button:hover:not(:disabled) {
@@ -1869,6 +2229,45 @@ html:root[data-theme][data-cards='hybrid-cb']
   html:root[data-theme][data-cards='hybrid-cb'] .fbar-row > button:not([aria-pressed='true']):hover::before {
     background: var(--sl-twill-hot) 0 0 / var(--sl-twill-size) var(--sl-btn-hot);
     box-shadow: inset 0 0 0 1px var(--sl-btn-rim-hot);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .top .nav button[aria-current='page']:hover {
+    color: var(--sl-on-ink);
+  }
+  html:root[data-theme][data-cards='hybrid-cb']
+    .top
+    .nav:has(> button[aria-current='page']:hover)
+    .glider::after,
+  html:root[data-theme][data-cards='hybrid-cb']
+    .top
+    .nav:not([data-glide])
+    button[aria-current='page']:hover {
+    background: var(--sl-satin) var(--sl-on-hot);
+  }
+  html:root[data-theme][data-cards='hybrid-cb']
+    .fbar-row:has(> button[aria-pressed='true']:hover)
+    > .glider::after,
+  html:root[data-theme][data-cards='hybrid-cb']
+    .fbar-row:not([data-glide])
+    > button[aria-pressed='true']:hover::before {
+    background: var(--sl-satin) var(--sl-on-hot);
+  }
+  html:root[data-theme][data-cards='hybrid-cb']
+    .fbar-row.alt:has(> button[aria-pressed='true']:hover)
+    > .glider::after,
+  html:root[data-theme][data-cards='hybrid-cb']
+    .fbar-row.alt:not([data-glide])
+    > button[aria-pressed='true']:hover::before {
+    background: var(--sl-satin-2) var(--sl-on-2-hot);
+  }
+  html:root[data-theme][data-cards='hybrid-cb'] .app:not(.ticker-off) .live-plate:hover,
+  html:root[data-theme][data-cards='hybrid-cb'] .app.ticker-off .live-plate:hover {
+    background: var(--sl-satin) var(--sl-on-hot);
+  }
+  html:root[data-theme][data-cards='hybrid-cb']
+    .fl-home
+    :is(.gtool, .clip-filters, .ch-tools)
+    button[aria-pressed='true']:not(.fbtn):hover:not(:disabled) {
+    background: var(--sl-satin) var(--sl-on-hot);
   }
   html:root[data-theme][data-cards='hybrid-cb'] .fbar nav button:hover::after {
     transform: scaleX(1);
@@ -1889,6 +2288,7 @@ html:root[data-theme][data-cards='hybrid-cb']
   html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-card:hover {
     --sl-rim: var(--sl-card-rim-hot);
     border-color: transparent;
+    transform: translateY(-2px);
   }
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home > :is(.fbar, .st-top, .live-sec, .hl-grid) {
@@ -1979,7 +2379,8 @@ html:root[data-theme][data-cards='hybrid-cb'] .feat.billboard[data-swept] .bb-sc
   }
   html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:is(:hover, :focus-within),
   html:root[data-theme][data-cards='hybrid-cb'] .fl-home .gc.marquee:hover .thumb-art,
-  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.pri:hover {
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .fbtn.pri:hover,
+  html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hl-card:hover {
     transform: none;
   }
 }
@@ -1990,6 +2391,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .rm .glider[data-kick] {
 }
 html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .gc.marquee:is(:hover, :focus-within),
 html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .gc.marquee:hover .thumb-art,
-html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .fbtn.pri:hover {
+html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .fbtn.pri:hover,
+html:root[data-theme][data-cards='hybrid-cb'] .rm .fl-home .hl-card:hover {
   transform: none;
 }

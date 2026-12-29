@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { game, pflCard, ufcCard } from '../../test/fixtures';
-import { cardLine, leagueTag } from './copy';
+import { cardLine, clockLines, leagueTag, startLines, widest } from './copy';
 
 describe('the line under a fight card', () => {
   const NOW = new Date(2026, 11, 26, 12).getTime();
@@ -33,5 +33,29 @@ describe('the league on a card', () => {
     expect(leagueTag(cfb)).not.toBe('NCAAF');
     expect(leagueTag({ ...cfb, league: 'FCS' }, true)).toBe('FCS');
     expect(leagueTag({ ...cfb, league: 'FCS' })).toBe('FCS');
+  });
+});
+
+describe('the time in the middle of a card', () => {
+  const texts = (lines: { text: string }[]) => lines.map((l) => l.text);
+
+  it.each([
+    ['Q4 14:38', ['Q4', '14:38']],
+    ['2nd half 13:20', ['2nd half', '13:20']],
+    ['Bot 8th', ['Bot', '8th']],
+    ["90+3'", ["90+3'"]],
+    ['Final / OT', ['Final', 'OT']],
+    ['Game 2 · Bot 8th', ['Game 2', 'Bot', '8th']],
+    ['', []],
+  ])('sets the clock "%s" in short lines', (clock, lines) => {
+    const got = clockLines(clock);
+    expect(texts(got)).toEqual(lines);
+    expect(got.map((l) => l.sep + l.text).join('')).toBe(clock);
+  });
+
+  it('keeps a start time whole, under its day', () => {
+    expect(texts(startLines('7:30 PM'))).toEqual(['7:30 PM']);
+    expect(texts(startLines('Sat, Jan 16 · 3:00 PM'))).toEqual(['Sat, Jan 16', '3:00 PM']);
+    expect(widest(startLines('Sat, Jan 16 · 3:00 PM'))).toBe(11);
   });
 });

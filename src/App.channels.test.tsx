@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -6,7 +6,7 @@ import type { Bridge } from './bridge';
 import { mockBridge, snapshot as demo, tile } from './test/fixtures';
 import type { LinearChannel, TileView, UiSnapshot } from './types';
 
-// Channel cards on the desktop's Live page (ez-030): Multiview, Watch, and the shell's refusals.
+// Channel cards on the desktop's Live page (ez-030): Watch, the card menu's Multiview, and the shell's refusals.
 
 const URL = 'https://addon.example.org/manifest.json';
 /** The desktop opens on Live when its data is live. */
@@ -61,6 +61,10 @@ async function setup(first: UiSnapshot = snapshot()) {
     vi.mocked(bridge.command).mock.calls.filter(([c]) => (c as { type: string }).type === 'feature');
   return { bridge, user, push, featured };
 }
+const addFromMenu = async (user: ReturnType<typeof userEvent.setup>, name: string, item: string) => {
+  fireEvent.contextMenu(screen.getByRole('listitem', { name }));
+  await user.click(screen.getByRole('menuitem', { name: item }));
+};
 const onLive = () => screen.queryByRole('main', { name: 'Scoreboard' }) != null;
 
 beforeEach(() => {
@@ -70,21 +74,21 @@ beforeEach(() => {
 describe('channel cards on Live, desktop (ez-030)', () => {
   it('Multiview puts the channel on a tile and stays on Live; pressed again it takes the tile away', async () => {
     const { bridge, user, push, featured } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Add Harbor Network to Multiview' }));
+    expect(screen.queryByRole('button', { name: 'Add Harbor Network to Multiview' })).toBeNull();
+    await addFromMenu(user, 'Harbor Network', 'Add to Multiview');
     expect(bridge.watchChannel).toHaveBeenCalledExactlyOnceWith(URL, 'hn', 'tv', 'Harbor Network');
     expect(await screen.findByText('Harbor Network added · tile 5')).toBeInTheDocument();
     expect(onLive()).toBe(true);
     expect(featured()).toEqual([]);
 
     await push(withTile(channelTile(4, 'Harbor Network')));
-    // Only its own card changes.
-    expect(screen.getByRole('button', { name: 'Add Ridge Network to Multiview' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'In Grid: remove Harbor Network from Multiview' }));
+    await addFromMenu(user, 'Harbor Network', 'Remove from Multiview');
     expect(bridge.removeSource).toHaveBeenCalledExactlyOnceWith('s4');
     expect(await screen.findByText('Tile 5 removed')).toBeInTheDocument();
     expect(bridge.watchChannel).toHaveBeenCalledOnce();
     await push(snapshot());
-    expect(screen.getByRole('button', { name: 'Add Harbor Network to Multiview' })).toBeEnabled();
+    fireEvent.contextMenu(screen.getByRole('listitem', { name: 'Harbor Network' }));
+    expect(screen.getByRole('menuitem', { name: 'Add to Multiview' })).toBeEnabled();
   });
 
   it('Watch still makes it the program and opens the multiview', async () => {
@@ -99,26 +103,31 @@ describe('channel cards on Live, desktop (ez-030)', () => {
     const { bridge, user } = await setup();
     let found: (tile: number) => void = () => undefined;
     vi.mocked(bridge.watchChannel).mockImplementation(() => new Promise((ok) => (found = ok)));
-    await user.click(screen.getByRole('button', { name: 'Add Harbor Network to Multiview' }));
+    await addFromMenu(user, 'Harbor Network', 'Add to Multiview');
     expect(screen.getByRole('button', { name: 'Finding a stream for Harbor Network' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Watch Ridge Network' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Add Ridge Network to Multiview' })).toBeDisabled();
     await act(async () => found(4));
     expect(screen.getByRole('button', { name: 'Watch Ridge Network' })).toBeEnabled();
   });
 
-  it.each(['Add Harbor Network to Multiview', 'Watch Harbor Network'])(
-    '%s: a listing that is really a game before its start is refused by the shell, and the page says why (ez-035)',
-    async (name) => {
-      const { bridge, user, featured } = await setup();
-      vi.mocked(bridge.watchChannel).mockRejectedValue(new Error('This game has not started yet.'));
-      await user.click(screen.getByRole('button', { name }));
-      expect(await screen.findByText('This game has not started yet.')).toBeInTheDocument();
-      expect(onLive()).toBe(true);
-      expect(featured()).toEqual([]);
-      expect(screen.getByRole('button', { name })).toBeEnabled();
-    },
-  );
+  it('Watch: a listing that is really a game before its start is refused by the shell, and the page says why (ez-035)', async () => {
+    const { bridge, user, featured } = await setup();
+    vi.mocked(bridge.watchChannel).mockRejectedValue(new Error('This game has not started yet.'));
+    await user.click(screen.getByRole('button', { name: 'Watch Harbor Network' }));
+    expect(await screen.findByText('This game has not started yet.')).toBeInTheDocument();
+    expect(onLive()).toBe(true);
+    expect(featured()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Watch Harbor Network' })).toBeEnabled();
+  });
+
+  it('Multiview from the menu: a listing that is really a game before its start is refused by the shell (ez-035)', async () => {
+    const { bridge, user, featured } = await setup();
+    vi.mocked(bridge.watchChannel).mockRejectedValue(new Error('This game has not started yet.'));
+    await addFromMenu(user, 'Harbor Network', 'Add to Multiview');
+    expect(await screen.findByText('This game has not started yet.')).toBeInTheDocument();
+    expect(onLive()).toBe(true);
+    expect(featured()).toEqual([]);
+  });
 
   it('the card is one stop: Enter on it watches', async () => {
     const { bridge, user } = await setup();

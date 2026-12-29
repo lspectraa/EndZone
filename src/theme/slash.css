@@ -58,6 +58,7 @@
   --sl-on: #ffb547;
   --sl-on-hot: #ffc46a;
   --sl-on-2: #e8eef6;
+  --sl-on-2-hot: #f4f7fb;
   --sl-on-ink: #090c12;
   --sl-on-n: rgba(9, 12, 18, 0.72);
   --sl-shard: #eef3fa;
@@ -105,6 +106,12 @@
     rgba(0, 0, 0, 0.28)
   );
   --sl-art-ink: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --sl-time-ink:
+    -1px -1px 0 rgba(0, 0, 0, 0.8), 1px -1px 0 rgba(0, 0, 0, 0.8), -1px 1px 0 rgba(0, 0, 0, 0.8),
+    1px 1px 0 rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.6);
+  --sl-logo-shadow: 0 3px 8px rgba(0, 0, 0, 0.62);
+  --sl-logo-fav: 0 0 10px rgba(255, 181, 71, 0.7);
+  --sl-tab-grip: rgba(0, 0, 0, 0.33);
   --sl-row-line: rgba(255, 255, 255, 0.07);
   --sl-divide: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.08));
   --sl-seam: linear-gradient(180deg, #ffb547 0%, rgba(255, 181, 71, 0.55) 100%);
@@ -126,20 +133,20 @@
   --sl-scan: repeating-linear-gradient(180deg, rgba(214, 228, 248, 0.05) 0 1px, transparent 1px 2px);
   --sl-band: rgba(10, 14, 21, 0.28);
   --sl-rule: inset 0 -1px 0 rgba(200, 210, 225, 0.14);
-  --sl-spec: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --sl-spec: inset 0 1px 0 rgba(255, 255, 255, 0.28);
   --sl-satin: linear-gradient(
     118deg,
-    rgba(255, 255, 255, 0.34) 0%,
-    rgba(255, 255, 255, 0.1) 32%,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.06) 32%,
     rgba(255, 255, 255, 0) 52%,
-    rgba(120, 60, 0, 0.1) 100%
+    rgba(120, 60, 0, 0.06) 100%
   );
   --sl-satin-2: linear-gradient(
     118deg,
-    rgba(255, 255, 255, 0.9) 0%,
-    rgba(255, 255, 255, 0.2) 34%,
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(255, 255, 255, 0.12) 34%,
     rgba(255, 255, 255, 0) 54%,
-    rgba(60, 80, 110, 0.12) 100%
+    rgba(60, 80, 110, 0.08) 100%
   );
   --sl-dots: radial-gradient(circle, rgba(226, 236, 250, 0.06) 0.8px, transparent 1.1px);
   --sl-dots-warm: radial-gradient(circle, rgba(255, 226, 180, 0.06) 0.9px, transparent 1.2px);

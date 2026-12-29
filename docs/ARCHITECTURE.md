@@ -331,9 +331,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `src/styles/hover.css`, and the phone's from the end of `mobile.css`, both only where the pointer
   can hover, so a tap leaves nothing lit. `src/styles/hover.test.tsx` fails for a button that no
   rule covers (ez-034).
-- **Live.** One filter bar, the hero (names, score and why it leads beside the two teams' art, its numbers in
-  a tray under it), then Your teams, Recommended today, Headlines, On the multiview, Clips, all games and the
-  channels (`LIVE_SECTION_ORDER`). The filter bar drives
+- **Live.** One filter bar, the hero (ranked names, score, clock and the game's buttons beside the two teams'
+  art — the hero, with the team logos, score and clock — its numbers extending the same card from a tab under the card, with the card opening and closing in motion), then Your teams, Recommended today, Headlines, On the multiview, Clips,
+  all games and the channels (`LIVE_SECTION_ORDER`). The filter bar drives
   the hero, the channels, Recommended today and the games. The hero is the featured tile's game
   while that tile plays a stream, else the core's top game, else, with nothing on, the best game of
   the next day that has any, with its matchup (ez-023); Recommended today follows the same order
@@ -404,7 +404,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   gradients, never filters. A group of filter chips has one `Glider`, which `useGlide` places with custom
   properties; the stylesheet moves it with a transform. The sections come in through one CSS animation when
   they are first drawn, so a new score starts nothing again. The hero's field, win probability and box score
-  are in a tray under it (`HeroNumbers`), closed until it is asked for, or open before the game starts.
+  extend the same card (`HeroNumbers`) from a tab under the banner, closed until it is asked for, or open
+  before the game starts. The clock and the pause lines (break, halftime, intermission) stay out of them.
+  Headlines on the desktop's Live are cards beside the News page's generated picture; the phone's keep a
+  round mark. A clip's card is half as wide as a game's.
 - **Backgrounds.** Live has two floodlight beams and a patch of dots (`Floodlights`, ez-067): one still picture.
   The game page and the phone's News, Manage feeds and Settings have the dynamic background of ez-026, in
   inline SVG and CSS. `src/lib/backdrop.ts` has its rules and no DOM: a game gives a scene (sport, slate state,
@@ -444,7 +447,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   "FINALS - GM 7"); else the sport's own word. No label, no gold: the UI decides nothing.
   `favoriteSides` (`src/lib/favorites.ts`) says which of the two drawn sides are starred. `paintGame`
   puts both in the art: gold and amber are in `src/lib/thumb/foil.ts`, the tag, the pill and the rim in the
-  `--ez-champ-*` and `--ez-fav*` tokens. A card with a tag has its league and clock under the art. A sport with
+  `--ez-champ-*` and `--ez-fav*` tokens. A championship card has its league under the art. On the desktop
+  every card's clock stands in the middle of the art where the start time was, between the scores, and
+  follows each new snapshot. The hero's clock and start time are in the middle of its art too. A sport with
   seven motifs has one for each of the six looks, and the first look shares the seventh (`motifIndex`).
 - **Add at game start (ez-020).** A scheduled game's sheet (desktop and phone) and its right-click
   menu (desktop) offer it while `WATCH_LATER_AUTO_ADD` is on. The rules are in

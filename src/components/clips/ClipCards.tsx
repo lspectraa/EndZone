@@ -10,7 +10,7 @@ import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { ageClock } from '../../lib/pageClock';
 import { rowLooks } from '../../lib/thumb/looks';
-import { DESK_ART } from '../../lib/thumb/sizes';
+import { CLIP_CARD_THUMB } from '../../lib/thumb/newsSizes';
 import type { Clip, GameView } from '../../types';
 import { CardRow } from '../live/CardRow';
 import { ClipArt } from './ClipArt';
@@ -48,7 +48,7 @@ const ClipCard = memo(function ClipCard({
       onKeyDown={onKeyDown}
     >
       <div className="mq-hit" onClick={play}>
-        <ClipArt clip={clip} game={game} width={DESK_ART.w} look={look} />
+        <ClipArt clip={clip} game={game} width={CLIP_CARD_THUMB} look={look} />
       </div>
       <div className="mq-info">
         <div className="mq-title">

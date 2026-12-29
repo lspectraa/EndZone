@@ -42,5 +42,8 @@ describe('title bar chrome', () => {
     expect(css).toContain('padding-right: 0;');
     expect(css).toContain('padding-left: var(--titlebar-mac-pad);');
     expect(css).toContain(":is(.top, .set-titlebar)[data-focused='0']");
+    const slash = readFileSync(join(here, 'slash.css'), 'utf8');
+    expect(slash).toContain("[data-titlebar='macos'] header.top");
+    expect(slash).toContain('padding-left: var(--titlebar-mac-pad);');
   });
 });

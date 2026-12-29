@@ -23,6 +23,33 @@ describe('SituationBar', () => {
     expect(container).not.toHaveTextContent('3:12');
     rerender(<SituationBar game={g({ sport: 'basketball', possession: 'home' })} />);
     expect(container).toHaveTextContent('Q4 3:12LKS ball');
+    rerender(<SituationBar clock={false} game={g({ situationLabel: '1st & Goal · CWT 4' })} />);
+    expect(container.querySelector('[data-clock]')).toBeNull();
+  });
+
+  it('sets each endzone name parallel to its goal line', () => {
+    const { container } = render(<SituationBar game={game('g')} />);
+    const angle = (el: Element | null) => {
+      const m = /rotate\(([-\d.]+)/.exec(el?.getAttribute('transform') ?? '');
+      return Number(m?.[1]);
+    };
+    const line = (p: string) => {
+      const goal = container.querySelector(`[data-goal="${p}"]`)!;
+      return {
+        x1: Number(goal.getAttribute('x1')),
+        y1: Number(goal.getAttribute('y1')),
+        x2: Number(goal.getAttribute('x2')),
+        y2: Number(goal.getAttribute('y2')),
+      };
+    };
+    const away = line('0');
+    const home = line('100');
+    const awayUp = (Math.atan2(away.y1 - away.y2, away.x1 - away.x2) * 180) / Math.PI;
+    const homeDown = (Math.atan2(home.y2 - home.y1, home.x2 - home.x1) * 180) / Math.PI;
+    expect(angle(container.querySelector('[data-ez="away"]'))).toBeCloseTo(awayUp, 1);
+    expect(angle(container.querySelector('[data-ez="home"]'))).toBeCloseTo(homeDown, 1);
+    expect(angle(container.querySelector('[data-ez="away"]'))).not.toBeCloseTo(-90, 0);
+    expect(angle(container.querySelector('[data-ez="home"]'))).not.toBeCloseTo(90, 0);
   });
 
   it('draws the sideline field, the ball on the line of scrimmage, and the red zone', () => {

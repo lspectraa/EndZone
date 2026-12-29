@@ -22,11 +22,56 @@ function hero(awayLogo?: string) {
 }
 
 describe('Hero logos', () => {
-  it('puts a dash between the two scores', () => {
+  it('puts each score under its logo and the clock between them', () => {
     const { container } = hero();
     const row = container.querySelector('.bb-score');
-    expect(row?.querySelector('.bb-dash')?.textContent).toBe('–');
-    expect(row?.textContent?.replace(/\s+/g, '')).toBe('17–20');
+    expect(row?.querySelector('.score.a')).toHaveTextContent('17');
+    expect(row?.querySelector('.score.h')).toHaveTextContent('20');
+    expect(row?.querySelector('.bb-dash')).toBeNull();
+    expect(row?.querySelector('.bb-clock')).toHaveTextContent('Q4 2:11');
+    expect(container.querySelector('.bb-art .bb-score')).toBe(row);
+    expect(container.querySelector('.bb-id .bb-score')).toBeNull();
+  });
+
+  it('puts the stadium under the game name', () => {
+    const g = game('g1');
+    const { container } = render(
+      <Hero
+        pick={{ game: g, tile: null, program: false }}
+        pending={false}
+        place="Ironwood Field · Ironwood, NA"
+        onPlay={vi.fn()}
+        onWatch={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('.bb-id .bb-venue')).toHaveTextContent('Ironwood Field · Ironwood, NA');
+    expect(container.querySelector('.bb-situ')).toBeNull();
+    expect(container.querySelector('.bb-clock')).toHaveTextContent('Q4 2:11');
+  });
+
+  it('shows school ranks on the matchup and keeps the sport and reason chips off the banner', () => {
+    const g = game('g1');
+    const { container } = render(
+      <Hero
+        pick={{ game: g, tile: null, program: false }}
+        pending={false}
+        onPlay={vi.fn()}
+        onWatch={vi.fn()}
+        onToggleSelect={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('.bb-match sup')).toHaveTextContent('9');
+    expect(container.querySelector('.bb-match')).toHaveTextContent('9CWTatIWS');
+    expect(container.querySelector('.spk')).toBeNull();
+    expect(container.querySelector('.hd')).toBeNull();
+    expect(container.querySelector('.bb-situ')).toBeNull();
+    expect(container).not.toHaveTextContent('NCAA Football');
+    expect(container).not.toHaveTextContent('Red zone');
+    expect(container.querySelector('.bb-copy .act')).toBeTruthy();
+    expect(container.querySelector('.bb-art .act')).toBeNull();
+    expect(container.querySelector('.bb-copy .act')).not.toHaveTextContent('Numbers');
+    expect(container.querySelector('.bb-copy .act')).toHaveTextContent('Watch');
+    expect(container.querySelector('.hero-tab')).toBeNull();
   });
 
   it('shows the team logo on the billboard art and a monogram when there is none', () => {

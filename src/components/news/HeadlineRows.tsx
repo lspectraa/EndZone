@@ -3,11 +3,11 @@ import { markFor, teamsFor, useNewsArt } from '../../lib/newsArtStore';
 import { categoryOf, newsCategory } from '../../lib/newsCategory';
 import { ageFrom } from '../../lib/newsFormat';
 import { listLooks } from '../../lib/thumb/looks';
-import { HEADLINE_THUMB, type HeadlineVariant } from '../../lib/thumb/newsSizes';
+import { HEADLINE_COLS, HEADLINE_THUMB, type HeadlineVariant } from '../../lib/thumb/newsSizes';
 import { newsSportTag } from '../../lib/thumb/newsArt';
 import { safeLogoSrc } from '../../lib/teamLogo';
 import type { NewsCard } from '../../types';
-import { NewsThumb } from './NewsThumb';
+import { FillNewsThumb, NewsThumb } from './NewsThumb';
 
 export type { HeadlineVariant };
 
@@ -87,7 +87,40 @@ function StoryMark({ card, league }: { card: NewsCard; league: string }) {
   );
 }
 
-/** One headline card on Live (ez-067): the mark, the headline, then league · kind and the age. */
+/** One headline card on the desktop's Live: the News page's picture, the headline, source and age. */
+function LaneCard({
+  card,
+  now,
+  onOpen,
+  look,
+}: {
+  card: NewsCard;
+  now: number;
+  onOpen: (id: string) => void;
+  look: number | undefined;
+}) {
+  const age = ageFrom(now, card.at);
+  return (
+    <button
+      type="button"
+      className="hl-row hl-card"
+      aria-label={`${card.source}, ${age}${card.yourTeam ? ' · Your team' : ''}: ${card.headline}. Opens summary`}
+      title={`${card.headline} (${card.source})`}
+      onClick={() => onOpen(card.id)}
+    >
+      <FillNewsThumb story={card} width={HEADLINE_THUMB.lane} look={look} className="hl-art" />
+      <span className="hl-copy">
+        <span className="hl-title">{card.headline}</span>
+        <span className="hl-meta">
+          <span>{card.source}</span>
+          <time>{age}</time>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** One headline card on the phone's Live (ez-067): the mark, the headline, then league · kind and the age. */
 function HeadlineCard({ card, now, onOpen }: { card: NewsCard; now: number; onOpen: (id: string) => void }) {
   const age = ageFrom(now, card.at);
   const league = newsSportTag(card.sport);
@@ -126,14 +159,22 @@ export function HeadlineRows({
   const shown = cards.slice(0, Math.max(0, count));
   if (shown.length === 0) return null;
   const showHeader = header && variant !== 'rail';
-  // The side panel's rows keep their generated picture. Live's are cards with a round mark (ez-067).
-  const looks = variant === 'rail' ? listLooks(shown.map((card) => card.id)) : [];
+  // The side panel and the desktop's Live draw the generated picture. The phone's Live has a round mark (ez-067).
+  const looks =
+    variant === 'phone'
+      ? []
+      : listLooks(
+          shown.map((card) => card.id),
+          variant === 'lane' ? HEADLINE_COLS : 1,
+        );
   const list = (
     <ul className="hl-list" role="list">
       {shown.map((card, i) => (
         <li key={card.id}>
           {variant === 'rail' ? (
             <HeadlineRow card={card} now={now} onOpen={onOpen} thumb={HEADLINE_THUMB.rail} look={looks[i]} />
+          ) : variant === 'lane' ? (
+            <LaneCard card={card} now={now} onOpen={onOpen} look={looks[i]} />
           ) : (
             <HeadlineCard card={card} now={now} onOpen={onOpen} />
           )}

@@ -43,8 +43,8 @@ function sides(v = ''): [number, number, number, number] {
 const FOCUS = "[data-theme='floodlight'] .ch-card:focus-visible, html.ez-pad .ch-card:focus";
 
 describe('channel cards: sizes (ez-030)', () => {
-  it('desktop: 300 × 224 cards in two rows that scroll sideways and snap', () => {
-    expect(rule('.ch-card')).toMatchObject({ width: '300px', height: '224px', 'border-radius': '3px' });
+  it('desktop: 300 × 232 cards in two rows that scroll sideways and snap', () => {
+    expect(rule('.ch-card')).toMatchObject({ width: '300px', height: '232px', 'border-radius': '3px' });
     expect(rule('.ch-grid')).toMatchObject({
       'grid-template-rows': 'repeat(2, auto)',
       'grid-auto-flow': 'column',
@@ -81,7 +81,7 @@ describe('channel cards: sizes (ez-030)', () => {
     const sign = 6 + 2 * 25 + 4 + 11 * 1.2;
     const bay = 10 + 8 + 1 + 2 * px(rule('.ch-game, .ch-empty').height) + 1;
     const acts = 6 + px(rule('.ch-card .fbtn').height) + 14;
-    expect(head + sign + bay + acts).toBeLessThanOrEqual(224);
+    expect(head + sign + bay + acts).toBeLessThanOrEqual(232);
   });
 
   it('phone: two columns of at least 158 × 236 at 360 px, never one', () => {
@@ -196,7 +196,7 @@ describe('channel cards: contrast', () => {
     const spill = px(rule('.ch-card:hover', GATE)['--ch-spill']);
     /** The light's strength this many px below the card's top, straight under its middle. */
     const at = (y: number) => {
-      const t = (y + 0.15 * 224) / throwPx;
+      const t = (y + 0.15 * 232) / throwPx;
       return t < 0.55 ? glow + ((spill - glow) * t) / 0.55 : Math.max(0, (spill * (1 - t)) / 0.45);
     };
     const LINES: [token: string, y: number][] = [

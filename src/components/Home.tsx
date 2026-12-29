@@ -6,6 +6,7 @@ import { channelKey } from '../lib/channels';
 import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
+import { HERO_NUMBERS_ID, numbersWord } from '../lib/heroNumbers';
 import { dayListCount, dayLists } from '../lib/dayLists';
 import {
   DAY_LIST_CAP,
@@ -34,7 +35,7 @@ import {
   saveLiveView,
   savePinned,
 } from '../lib/livePrefs';
-import { phaseOf } from '../lib/matchup';
+import { phaseOf, stadiumPlace } from '../lib/matchup';
 import { inRankOrder, topGame } from '../lib/recommend';
 import { matchup } from '../lib/format';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
@@ -256,9 +257,10 @@ export function Home({
     setCollapsed((cur) => ({ ...cur, [NUMBERS]: numbersOpen }));
     saveCollapsed(NUMBERS, numbersOpen);
   };
-  // Only the numbers read the summary, so a closed tray asks for none. The sheet is a game page with a
-  // summary of its own; the hero stops asking while it is open.
-  const asks = numbersOpen ? heroAsks(hero.game) : undefined;
+  // The banner reads the stadium from the summary, so the hero asks even while the tray is closed.
+  // Soccer and baseball still keep the board's short list in the tray (`heroAsks`). The sheet is a
+  // game page with a summary of its own; the hero stops asking while it is open.
+  const asks = hero && !hero.game.fightCard ? hero.game.id : undefined;
   const detail = useGameDetail(bridge, asks ?? null, detailRev, sheet != null);
   const todayLists = dayLists(listed, now, DAY_LIST_CAP.desktop);
   const summary = liveSummary(base);
@@ -598,19 +600,38 @@ export function Home({
               onToggleTeam={onToggleTeam}
               onOpen={setSheet}
               records={detail?.matchup?.records}
+              place={hero.game.fightCard?.venue ?? stadiumPlace(detail)}
               atStart={startAdds?.option(hero.game, hero.tile != null) ?? null}
               now={now}
-              numbers={{ open: numbersOpen, toggle: toggleNumbers }}
             />
+            <div
+              className="hero-more-clip"
+              data-open={numbersOpen ? '' : undefined}
+              aria-hidden={!numbersOpen}
+              inert={!numbersOpen}
+            >
+              <HeroNumbers
+                game={hero.game}
+                detail={heroAsks(hero.game) ? detail : null}
+                headlines={news}
+                onOpen={() => setSheet(hero.game)}
+              />
+            </div>
+            <button
+              type="button"
+              className="hero-tab"
+              aria-expanded={numbersOpen}
+              aria-controls={HERO_NUMBERS_ID}
+              onClick={toggleNumbers}
+            >
+              <span>{numbersWord(hero.game)}</span>
+              <span className="hero-tab-grip" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            </button>
           </div>
-          {numbersOpen ? (
-            <HeroNumbers
-              game={hero.game}
-              detail={detail}
-              headlines={news}
-              onOpen={() => setSheet(hero.game)}
-            />
-          ) : null}
         </div>
       ) : (
         newsOnLive && (

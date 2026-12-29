@@ -17,7 +17,7 @@ import type { MarkPlace } from '../../lib/thumb/sizes';
  *
  * The art keeps its shape and is cropped to the box it is in (ez-067: 100px high on a card). `marks`:
  * where the two marks stand on a card or the hero strip and how big they are, whatever the look says,
- * so a score can stand right under each. Otherwise each is in the middle of its half.
+ * so a score can stand beside each, facing the middle. Otherwise each is in the middle of its half.
  *
  * `paintGame` gives the same `paint` until the picture changes, so a new score does not draw it (ez-039).
  */
@@ -176,6 +176,7 @@ export const GameThumb = memo(function GameThumb({ paint, marks }: { paint: Thum
         x={marks?.x[0] ?? ((w * look.seam) / 2 / w) * 100}
         y={marks?.y ?? 40}
         px={marks?.size}
+        fit={marks?.fit ? '--mk-x0' : undefined}
         box={w}
         height={h}
       />
@@ -186,6 +187,7 @@ export const GameThumb = memo(function GameThumb({ paint, marks }: { paint: Thum
           x={marks?.x[1] ?? ((w * look.seam + w) / 2 / w) * 100}
           y={marks?.y ?? 40}
           px={marks?.size}
+          fit={marks?.fit ? '--mk-x1' : undefined}
           box={w}
           height={h}
         />
@@ -240,6 +242,7 @@ function Mark({
   x,
   y,
   px,
+  fit,
   box,
   height,
 }: {
@@ -250,6 +253,8 @@ function Mark({
   y: number;
   /** Its width. Omitted: from the art's own size, a logo a little wider. */
   px?: number;
+  /** The custom property the stylesheet places it with. */
+  fit?: string;
   box: number;
   height: number;
 }) {
@@ -259,7 +264,8 @@ function Mark({
   // stays round, stopping before it leaves the art.
   const span = Math.round((size / box) * 100 * 1000) / 1000;
   const cap = 2 * Math.min(y, 100 - y) - 8;
-  const extent = px != null ? `${px}px` : `min(${span}cqw, ${cap}cqh)`;
+  const fixed = px != null ? `${px}px` : `min(${span}cqw, ${cap}cqh)`;
+  const extent = fit ? `var(--mk-box, ${fixed})` : fixed;
   const url = safeLogoSrc(side.tbd ? null : side.logo);
   const [broken, setBroken] = useState<string | null>(null);
   const show = url != null && broken !== url && !side.tbd;
@@ -270,7 +276,7 @@ function Mark({
       data-mark={show ? 'logo' : 'monogram'}
       data-team={side.abbr}
       style={{
-        left: `${x}%`,
+        left: fit ? `var(${fit}, ${x}%)` : `${x}%`,
         top: `${y}%`,
         width: extent,
         height: extent,

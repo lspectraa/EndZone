@@ -6,7 +6,7 @@ import type { GameView } from '../types';
 /**
  * Locked yardage and down indicator (ez-018, B · Sideline camera field).
  * Coordinates are the locked drawing's own units: desktop 488×148, phone 724×92
- * (the 2× screenshot box). CSS scales the svg to the hero column.
+ * (the 2× screenshot box). CSS scales the svg up to a max width.
  */
 interface Box {
   w: number;
@@ -120,6 +120,11 @@ function points(pts: Pt[]): string {
   return pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
 }
 
+/** Degrees from +x to the vector `from` → `to`, so endzone type can follow a slanted goal line. */
+function along(from: Pt, to: Pt): number {
+  return (Math.atan2(to[1] - from[1], to[0] - from[0]) * 180) / Math.PI;
+}
+
 function plate(x: number, y: number, w: number, h: number, anchor: 'l' | 'r' = 'l') {
   // Slant is 0.24 of the plate height, the locked parallelogram.
   const sl = h * 0.24;
@@ -160,10 +165,13 @@ export function FieldIndicator({
   game,
   mob = false,
   bare = false,
+  clock = true,
 }: {
   game: GameView;
   mob?: boolean;
   bare?: boolean;
+  /** The hero art already has the clock, so the numbers field can leave it off. */
+  clock?: boolean;
 }) {
   const box = bare ? PAGE : mob ? MOB : DESK;
   const gid = useId().replace(/:/g, '');
@@ -206,7 +214,8 @@ export function FieldIndicator({
   const ph = box.header;
   const downPlate = paper && !bare ? plate(box.down.x, 0, box.down.w, ph) : null;
   const atPlate = at && !bare ? plate(box.at.x, 0, box.at.w, ph) : null;
-  const clockPlate = !bare && box.clock && game.clockLabel ? plate(box.clock.x, 0, box.clock.w, ph) : null;
+  const clockPlate =
+    clock && !bare && box.clock && game.clockLabel ? plate(box.clock.x, 0, box.clock.w, ph) : null;
   const rzPlate = game.redZone && !bare ? plate(box.rz.x, 0, box.rz.w, ph) : null;
   const poss = plate(box.w, 0, box.possW, ph, 'r');
   const possArrowX = poss.x0 + (mob ? 26 : 13);
@@ -216,7 +225,7 @@ export function FieldIndicator({
     at ? `at ${parts.spot}` : '',
     bare && dir == null ? '' : `${who.abbr} ball`,
     game.redZone ? RED_ZONE : '',
-    !mob && game.clockLabel ? game.clockLabel : '',
+    clock && !mob && game.clockLabel ? game.clockLabel : '',
   ]
     .filter(Boolean)
     .join(', ');
@@ -328,27 +337,32 @@ export function FieldIndicator({
       {(() => {
         const ea = E(ez / 2, 0.5);
         const eh = E(1 - ez / 2, 0.5);
+        // Away reads up the left goal line; home reads down the right one.
+        const awayDeg = along(P(0, 1), P(0, 0));
+        const homeDeg = along(P(100, 0), P(100, 1));
         return (
           <>
             <text
               className="ez-name"
+              data-ez="away"
               x={ea[0]}
               y={ea[1]}
               textAnchor="middle"
               dominantBaseline="central"
               style={{ fontSize: box.ez, letterSpacing: 1 }}
-              transform={`rotate(-90 ${ea[0]} ${ea[1]})`}
+              transform={`rotate(${awayDeg.toFixed(2)} ${ea[0]} ${ea[1]})`}
             >
               {game.away.abbr}
             </text>
             <text
               className="ez-name"
+              data-ez="home"
               x={eh[0]}
               y={eh[1]}
               textAnchor="middle"
               dominantBaseline="central"
               style={{ fontSize: box.ez, letterSpacing: 1 }}
-              transform={`rotate(90 ${eh[0]} ${eh[1]})`}
+              transform={`rotate(${homeDeg.toFixed(2)} ${eh[0]} ${eh[1]})`}
             >
               {game.home.abbr}
             </text>

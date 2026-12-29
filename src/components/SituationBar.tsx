@@ -15,19 +15,23 @@ function idle(g: GameView): string | null {
 
 /**
  * The live situation under a hero. Extra rows appear only when the feed sent them. The game page has
- * the clock under its score, so it asks for the rest without one (`clock={false}`).
+ * the clock between its scores, so it asks for the rest without one (`clock={false}`). `pauses={false}`
+ * leaves out the line for a break, halftime, an intermission or a game that is not on.
  */
 export function SituationBar({
   game,
   mob = false,
   clock = true,
+  pauses = true,
 }: {
   game: GameView;
   mob?: boolean;
   clock?: boolean;
+  pauses?: boolean;
 }) {
   const theme = themeFor(game.sport);
   const quiet = idle(game);
+  if (quiet && !pauses) return null;
   if (quiet) {
     return (
       <div className={`sbar sb-${theme} idle${mob ? ' mob' : ''}`}>
@@ -35,7 +39,7 @@ export function SituationBar({
       </div>
     );
   }
-  if (theme === 'football') return <Football game={game} mob={mob} />;
+  if (theme === 'football') return <Football game={game} mob={mob} clock={clock} />;
   if (theme === 'hoops') return <Hoops game={game} mob={mob} clock={clock} />;
   if (theme === 'hockey') return <Hockey game={game} mob={mob} clock={clock} />;
   if (theme === 'soccer') return <Soccer game={game} mob={mob} clock={clock} />;
@@ -48,7 +52,7 @@ export function SituationBar({
   );
 }
 
-function Football({ game, mob }: { game: GameView; mob: boolean }) {
+function Football({ game, mob, clock }: { game: GameView; mob: boolean; clock: boolean }) {
   // A kickoff, punt, try, or bare spot is not a live down. Keep the quiet label
   // the break states already use, and do not paint a line of scrimmage.
   if (!liveDown(game.situationLabel)) {
@@ -61,7 +65,7 @@ function Football({ game, mob }: { game: GameView; mob: boolean }) {
   }
   return (
     <div className={`sbar sb-football${mob ? ' mob' : ''}`}>
-      <FieldIndicator game={game} mob={mob} />
+      <FieldIndicator game={game} mob={mob} clock={clock} />
     </div>
   );
 }
