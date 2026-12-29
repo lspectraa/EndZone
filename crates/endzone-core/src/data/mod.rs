@@ -116,7 +116,7 @@ pub trait DataAdapter: Send + Sync {
     }
 
     /// Summary stats for a game that is not already covered by play-by-play.
-    /// Football reuses [`Self::plays_request_for`]. The default is no extra call.
+    /// Football and hockey reuse [`Self::plays_request_for`]. The default is no extra call.
     fn detail_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
         let _ = (game_id, sport);
         None

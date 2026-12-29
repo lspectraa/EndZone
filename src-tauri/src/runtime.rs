@@ -6173,12 +6173,12 @@ mod tests {
             &mut r,
             vec![
                 with_sport("bb", Sport::Basketball, GameStatus::InProgress),
-                with_sport("hk", Sport::Hockey, GameStatus::InProgress),
+                with_sport("sc", Sport::Soccer, GameStatus::InProgress),
             ],
         );
         r.game_detail(NOW, "bb");
-        r.game_detail(NOW, "hk");
-        assert_eq!(detail_jobs(&r.due_jobs(NOW)), vec!["hk".to_string()]);
+        r.game_detail(NOW, "sc");
+        assert_eq!(detail_jobs(&r.due_jobs(NOW)), vec!["sc".to_string()]);
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -6231,15 +6231,15 @@ mod tests {
             &mut r,
             vec![
                 with_sport("bb", Sport::Basketball, GameStatus::InProgress),
-                with_sport("hk", Sport::Hockey, GameStatus::InProgress),
+                with_sport("sc", Sport::Soccer, GameStatus::InProgress),
             ],
         );
         r.game_detail(NOW, "bb");
         assert_eq!(detail_jobs(&r.due_jobs(NOW)), vec!["bb".to_string()]);
-        r.game_detail(NOW + 5_000, "hk");
+        r.game_detail(NOW + 5_000, "sc");
         assert_eq!(
             detail_jobs(&r.due_jobs(NOW + 5_000)),
-            vec!["hk".to_string()]
+            vec!["sc".to_string()]
         );
         r.game_detail(NOW + 10_000, "bb");
         assert!(detail_jobs(&r.due_jobs(NOW + 10_000)).is_empty());
@@ -6268,6 +6268,40 @@ mod tests {
             assert!(detail_jobs(&r.due_jobs(t)).is_empty(), "covered at {t}");
             t += 10_000;
         }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// ez-059: hockey's play list is the summary the page reads, so one request serves both. While
+    /// the board says that nobody has a power play no list is read, and the page asks for itself.
+    #[test]
+    fn a_hockey_page_shares_the_play_list_and_asks_itself_without_one() {
+        let (mut r, d) = espn_live("detail-hockey");
+        let hockey = |power_play| {
+            let mut g = with_sport("hk", Sport::Hockey, GameStatus::InProgress);
+            g.situation.power_play = power_play;
+            g
+        };
+        let list = |jobs: Vec<Job>| {
+            jobs.into_iter()
+                .find(|j| matches!(&j.kind, JobKind::Data(PollTarget::Plays(id)) if id == "hk"))
+        };
+        on_board(&mut r, vec![hockey(Some(false))]);
+        r.game_detail(NOW, "hk");
+        let jobs = r.due_jobs(NOW);
+        assert_eq!(detail_jobs(&jobs), vec!["hk".to_string()]);
+        assert!(list(jobs).is_none());
+
+        on_board(&mut r, vec![hockey(None)]);
+        assert!(r.game_detail(NOW + 60_000, "hk").is_none());
+        let jobs = r.due_jobs(NOW + 60_000);
+        assert!(detail_jobs(&jobs).is_empty(), "the play list covers it");
+        let job = list(jobs).expect("a play list");
+        let body = include_str!(
+            "../../crates/endzone-core/fixtures/espn/recorded/summary-detail-hockey.json"
+        );
+        r.ingest(NOW + 60_000, &job, Ok(body.to_string()));
+        let page = r.game_detail(NOW + 60_000, "hk").expect("the page");
+        assert!(!page.team_stats.is_empty());
         let _ = std::fs::remove_dir_all(d);
     }
 

@@ -376,7 +376,7 @@ a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the word
 | Units | °F and mph, as the feed sends them |
 | Something is missing | Its row or section is left out. A game with nothing says "The feed has no matchup info for this game yet." once, on its page. The top event says nothing |
 | Loading, errors and offline | Quiet. The page opens with what the scoreboard has (records, line, weather) and keeps the last answer if a later read fails |
-| How often is it fetched? | One game at a time: the open page, or the top event when no page is open. Every 10 minutes before the start, then as before: 60 s on desktop, 120 s on the phone, 180 s on mobile data. A final is fetched once. A football game the plays poll already covers is not fetched twice |
+| How often is it fetched? | One game at a time: the open page, or the top event when no page is open. Every 10 minutes before the start, then as before: 60 s on desktop, 120 s on the phone, 180 s on mobile data. A final is fetched once. A football or hockey game the plays poll already covers is not fetched twice |
 | The demo | A made-up matchup for every game, from an "Example Sportsbook" with placeholder players |
 | Moving around the page | Focus starts on Watch, or on the first button that can be used while Watch is off. Each section is a stop, so the arrows and a D-pad walk and scroll the page. Esc, B, Back to Live and ✕ leave it |
 

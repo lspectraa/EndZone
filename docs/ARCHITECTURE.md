@@ -719,7 +719,7 @@ only draws `closesAt`. Deadlines are not saved, and replay never closes a final 
 
 ## Game detail
 
-Football's plays fetch already downloads the ESPN summary, and that same body fills `GameDetail`
+Football's and hockey's plays fetch already downloads the ESPN summary, and that same body fills `GameDetail`
 (box score, leaders, scoring plays, venue, matchup). Any other game is fetched only while its page
 or stats panel is open: `game_detail` renews a 150 s lease, polled every 60 s on the desktop, 120 s
 on the phone over Wi-Fi, and 180 s on mobile data while the panel is in the foreground. Before the
