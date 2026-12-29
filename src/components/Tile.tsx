@@ -25,7 +25,6 @@ import {
   fallbackWasTried,
   noteFallbackTried,
   noteGameSource,
-  notedSourcesForGame,
   rememberFailedSource,
   resetFallbackTried,
 } from '../lib/streamFallback';
@@ -449,7 +448,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     };
     // Reopening a game later in the slate: try other sources first. Do not bump the TTL.
     // Failed sources stay in the candidate list and play last if nothing else is left.
-    const noted = gameId ? notedSourcesForGame(gameId) : [];
     const alreadyTried = !!sourceId && (tried.current.has(sourceId) || fallbackWasTried(t.index, sourceId));
     const skipKnownFail =
       !retrying.current &&
@@ -458,7 +456,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       !alreadyTried &&
       switches.current < STREAM_FALLBACK_CAP &&
       failedForGame(gameId, sourceId, address) &&
-      noted.some((s) => s.id === sourceId || s.url === address) &&
       (pl.backend === 'hls' || pl.backend === 'unsupported') &&
       !!p.onPlaybackFailed;
     retrying.current = false;
@@ -537,11 +534,13 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const checkMs = t.sampleMs || timingMs(COMMERCIAL_CHECK_METER, p.breakCheckMs);
   const bands = p.systemText !== false;
   useEffect(() => {
-    const pl = player.current;
-    if (!sample || pl?.backend !== 'hls' || !pl.captureFrame) return;
+    if (!sample) return;
     let busy = false;
     const timer = window.setInterval(() => {
-      if (busy) return;
+      // Read here, not when the effect runs: a source that failed before is attached only after
+      // the search for another one comes back empty (ez-069).
+      const pl = player.current;
+      if (busy || pl?.backend !== 'hls') return;
       const frame = pl.captureFrame?.({ bands });
       if (!frame) return;
       const sent = onFrame.current?.(t.index, frame);
