@@ -129,7 +129,7 @@ Presses are ignored while another window (or Steam's overlay) has focus.
   its top-left control.
 - **A multiview tile is one stop.** The buttons inside other tiles are skipped. A tile's actions are
   A (select it and make it main), R3 (pin / unpin) and its menu (hold A, View, or the ContextMenu
-  key). The menu holds pin, mute, not a
+  key). The menu holds pin, mute, picture, not a
   break, it's back, keep watching, swap in a live game, find another stream, remove and Sources.
   Closing it returns focus to the tile. The tile's own buttons (picture crop, the break band's "Not a
   break") are reached from the tile only when no other tile lies that way.

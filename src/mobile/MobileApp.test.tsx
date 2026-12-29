@@ -827,7 +827,11 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     const { user, menu, push } = await menuFor(3);
     await user.click(within(menu).getByRole('button', { name: /Picture/ }));
     const sheet = await screen.findByRole('dialog', { name: 'Picture' });
-    expect(within(sheet).getByRole('radio', { name: /Fit/ })).toHaveAttribute('aria-checked', 'true');
+    // No pick yet: the tile follows the default, which is Fit on the phone (ez-071).
+    const byDefault = within(sheet).getByRole('radio', { name: /^Use default/ });
+    expect(byDefault).toHaveAttribute('aria-checked', 'true');
+    expect(byDefault).toHaveTextContent('Fit');
+    expect(within(sheet).queryByRole('button', { name: /^Set as default/ })).toBeNull();
     await user.click(within(sheet).getByRole('radio', { name: /4:3/ }));
     const cropOf = (i: number) =>
       document.querySelector(`.m-tile[data-tile="${i}"]`)?.getAttribute('data-crop');
@@ -839,7 +843,7 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     // A later snapshot doesn't change that.
     push(five(T0 + 1_000, [100, 70, 50, 40, 10]));
     expect(cropOf(1)).toBe('fit');
-    // The next stream opened uses the last pick ("used for the next one you open").
+    // The next stream opened is on the default, not on another tile's pick (ez-071).
     const next = five(T0 + 2_000, [100, 70, 50, 40, 10]);
     next.tiles[1] = tile(1, 'g1', {
       source: {
@@ -851,9 +855,26 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
       },
     });
     push(next);
-    expect(cropOf(1)).toBe('43');
+    expect(cropOf(1)).toBe('fit');
     expect(cropOf(2)).toBe('43');
     expect(cropOf(0)).toBe('fit');
+
+    // Set as default reaches the tiles without their own; Use default puts this one back with them.
+    const openPicture = async () => {
+      screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+      await user.keyboard('{ContextMenu}');
+      await user.click(
+        within(screen.getByRole('dialog', { name: /Tile 3/ })).getByRole('button', { name: /Picture/ }),
+      );
+      return within(await screen.findByRole('dialog', { name: 'Picture' }));
+    };
+    await user.click((await openPicture()).getByRole('button', { name: 'Set as default: 4:3' }));
+    expect([0, 1, 2].map(cropOf)).toEqual(['43', '43', '43']);
+    await user.click((await openPicture()).getByRole('radio', { name: /^Stretch/ }));
+    expect([0, 1, 2].map(cropOf)).toEqual(['43', '43', 'stretch']);
+    await user.click((await openPicture()).getByRole('radio', { name: /^Use default/ }));
+    expect([0, 1, 2].map(cropOf)).toEqual(['43', '43', '43']);
+    expect(JSON.parse(localStorage.getItem('endzone.picture') ?? '{}')).toEqual({ mode: '43', bySource: {} });
   });
 
   it('Swap game trades places with a tile on screen and has Sources and Remove', async () => {

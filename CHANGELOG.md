@@ -2,6 +2,14 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — A picture setting for each tile (ez-071, 2026-12-29)
+
+- **Picture is in the tile menu,** next to Mute and Pin, with Fit, Fill, Stretch, Zoom, 4:3 and 16:9. What you
+  pick is for that tile's stream only. Use default puts it back on the setting the other tiles share.
+- **A pick no longer becomes the default for other streams.** To change the default, pick a picture and then
+  choose Set as default in the same menu. Tiles without their own picture follow it at once.
+- What you had picked for a stream stays, and the default stays what it was. On desktop and phone.
+
 ## [Unreleased] — All games by day (ez-070, 2026-12-29)
 
 - **All games can be grouped by day.** When the board has games on more than one day, as in a week of bowls,

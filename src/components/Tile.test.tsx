@@ -1,11 +1,12 @@
 import type { ComponentProps } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
 import type { TileView } from '../types';
 import { fallbackWasTried, resetFailedSources, STREAM_FALLBACK_CAP } from '../lib/streamFallback';
 import { failedAt, failedForGame, rememberFailedSource } from '../lib/failedSources';
+import { saveDefaultPicture, savePicture } from '../lib/picture';
 import { LOUDNESS_MENU_NOTE } from './Tile';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
@@ -1154,6 +1155,148 @@ describe('Tile picture crop', () => {
     expect(surface).toHaveAttribute('data-crop', 'stretch');
     expect(screen.getByRole('button', { name: 'Picture: Stretch' })).toBeInTheDocument();
     expect(screen.queryByRole('menu', { name: 'Picture' })).toBeNull();
+  });
+
+  describe('a picture per tile (ez-071)', () => {
+    const wall = (sources?: [string, string, string]) => (
+      <>
+        {[0, 1, 2].map((i) => (
+          <Tile
+            key={i}
+            tile={tile(i, `g${i}`, {
+              ...(sources
+                ? {
+                    source: {
+                      id: sources[i],
+                      label: 'Demo',
+                      typeLabel: 'Demo graphics',
+                      detail: '',
+                      kind: { kind: 'demo' },
+                    },
+                  }
+                : {}),
+            })}
+            game={game(`g${i}`)}
+            useMpvForTuners={false}
+            {...actions}
+          />
+        ))}
+      </>
+    );
+    const surface = (n: number) => screen.getByRole('button', { name: new RegExp(`^Tile ${n}:`) });
+    const crops = () => [1, 2, 3].map((n) => surface(n).getAttribute('data-crop'));
+    /** The tile's menu, then Picture, then a row of it. */
+    async function pick(
+      user: ReturnType<typeof userEvent.setup>,
+      n: number,
+      row: RegExp,
+      role: 'menuitemradio' | 'menuitem' = 'menuitemradio',
+    ) {
+      fireEvent.contextMenu(surface(n), { clientX: 40, clientY: 40 });
+      await user.click(screen.getByRole('menuitem', { name: /^Picture:/ }));
+      await user.click(within(screen.getByRole('menu', { name: 'Picture' })).getByRole(role, { name: row }));
+      expect(screen.queryByRole('menu')).toBeNull();
+    }
+
+    it('changes one tile from its menu and no other', async () => {
+      const user = userEvent.setup();
+      const { unmount } = render(wall());
+      await pick(user, 2, /^4:3/);
+      expect(crops()).toEqual(['fill', '43', 'fill']);
+      await pick(user, 3, /^Fit/);
+      expect(crops()).toEqual(['fill', '43', 'fit']);
+      // As it was after a restart, too.
+      unmount();
+      render(wall());
+      expect(crops()).toEqual(['fill', '43', 'fit']);
+    });
+
+    it('Set as default reaches every tile without its own, at once', async () => {
+      const user = userEvent.setup();
+      render(wall());
+      await pick(user, 1, /^4:3/);
+      await pick(user, 2, /^Stretch/);
+      await pick(user, 2, /^Set as default/, 'menuitem');
+      expect(crops()).toEqual(['43', 'stretch', 'stretch']);
+      // Tile 3 keeps following: a later change of the default reaches it, and not tiles 1 and 2.
+      act(() => saveDefaultPicture('zoom'));
+      expect(crops()).toEqual(['43', 'stretch', 'zoom']);
+    });
+
+    it('Use default goes back to the setting, and says which one it is', async () => {
+      const user = userEvent.setup();
+      saveDefaultPicture('fit');
+      render(wall());
+      await pick(user, 1, /^Zoom/);
+      expect(crops()).toEqual(['zoom', 'fit', 'fit']);
+      await user.click(within(surface(1)).getByRole('button', { name: 'Picture: Zoom' }));
+      const row = screen.getByRole('menuitemradio', { name: /^Use default/ });
+      expect(row).toHaveTextContent('Fit');
+      expect(row).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByRole('menuitemradio', { name: /^Zoom/ })).toHaveAttribute('aria-checked', 'true');
+      await user.click(row);
+      expect(crops()).toEqual(['fit', 'fit', 'fit']);
+      act(() => saveDefaultPicture('stretch'));
+      expect(crops()).toEqual(['stretch', 'stretch', 'stretch']);
+    });
+
+    it('offers Set as default only for a picture that is not the default already', async () => {
+      const user = userEvent.setup();
+      savePicture('tile:1', 'fill');
+      savePicture('tile:2', 'zoom');
+      render(wall());
+      const offered = async (n: number) => {
+        await user.click(within(surface(n)).getByRole('button', { name: /^Picture:/ }));
+        const found = screen.queryByRole('menuitem', { name: /^Set as default/ }) != null;
+        await user.keyboard('{Escape}');
+        return found;
+      };
+      expect([await offered(1), await offered(2), await offered(3)]).toEqual([false, false, true]);
+    });
+
+    it('stays with the stream when another one takes the tile', () => {
+      savePicture('src-b', '43');
+      const { rerender } = render(wall(['src-a', 'src-b', 'src-c']));
+      expect(crops()).toEqual(['fill', '43', 'fill']);
+      rerender(wall(['src-b', 'src-d', 'src-c']));
+      expect(crops()).toEqual(['43', 'fill', 'fill']);
+    });
+
+    it('opens from the keyboard on the current choice, and gives focus back to the tile', async () => {
+      const user = userEvent.setup();
+      savePicture('tile:0', 'zoom');
+      render(wall());
+      surface(1).focus();
+      fireEvent.keyDown(surface(1), { key: 'ContextMenu' });
+      const item = screen.getByRole('menuitem', { name: 'Picture: Zoom' });
+      item.focus();
+      await user.keyboard('{Enter}');
+      expect(screen.getByRole('menuitemradio', { name: /^Zoom/ })).toHaveFocus();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(surface(1)).toHaveFocus();
+    });
+
+    it('is not in the menu of a provider window, whose picture is not drawn here', () => {
+      render(
+        <Tile
+          tile={tile(0, 'g1', {
+            source: {
+              label: 'Provider window',
+              typeLabel: 'Provider window',
+              detail: '',
+              kind: { kind: 'provider_window', external_url: 'https://provider.example.com/watch' },
+            },
+          })}
+          game={game('g1')}
+          useMpvForTuners={false}
+          {...actions}
+        />,
+      );
+      fireEvent.contextMenu(surface(1), { clientX: 40, clientY: 40 });
+      expect(screen.getByRole('menuitem', { name: 'Remove stream' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: /^Picture/ })).toBeNull();
+    });
   });
 });
 

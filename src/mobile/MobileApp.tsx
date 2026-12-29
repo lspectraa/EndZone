@@ -27,7 +27,18 @@ import { gameOpener } from '../lib/gameOpener';
 import { replaceFrozenOnMobile } from '../lib/freezeReplace';
 import { pickFreezeReplacement } from '../lib/freezeSwitch';
 import { countSources } from '../lib/countSources';
-import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
+import {
+  PICTURE_TEXT,
+  defaultPicture,
+  loadPicture,
+  ownPicture,
+  pictureKey,
+  pictureLabel,
+  saveDefaultPicture,
+  savePicture,
+  usePictures,
+  type PictureMode,
+} from '../lib/picture';
 import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { steady } from '../lib/steady';
@@ -130,11 +141,8 @@ type Overlay =
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
-/** A wall tile's crop and the stream (`pictureKey`) it was read for. */
-interface TileCrop {
-  key: string;
-  mode: PictureMode;
-}
+/** The phone shows the whole picture until the user sets a default (the desktop fills). */
+const PHONE_PICTURE: PictureMode = 'fit';
 
 /** Before the first snapshot. One value, so nothing that reads the tiles runs again for it. */
 const NO_TILES: TileView[] = [];
@@ -327,8 +335,8 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   const clipSounds = clip != null && !docHidden;
   /** Closed captions on the heard stream, for this session (as the desktop's CC button). */
   const [captions, setCaptions] = useState(false);
-  /** Each wall tile's crop, read once when its stream comes on (the desktop rule). */
-  const [crops, setCrops] = useState<ReadonlyMap<number, TileCrop>>(() => new Map());
+  /** The default picture, and the streams with one of their own (shared rules with the desktop's tiles). */
+  const pictures = usePictures();
   /** Tiles whose stream is showing the error card. */
   const [broken, setBroken] = useState<Set<number>>(() => new Set());
   /** Broken tiles the user removed. They leave with the next `set_slots` and stay off for the removal window. */
@@ -1476,24 +1484,9 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     if (layout === 'single') return pos === 0 ? 'main' : 'hidden';
     return pos === 0 ? 'main' : 'bench';
   };
-  // The phone shows the whole picture until the user picks a crop (the desktop fills). As on the
-  // desktop tile, a wall tile reads its crop when its stream comes on and keeps it, so a pick on
-  // one tile changes only that tile and the next stream opened (2026-12-12 audit E2).
-  const wallCrops = new Map<number, TileCrop>();
-  for (const i of mounted) {
-    const t = snap.tiles.find((x) => x.index === i);
-    if (!t || !hasPicture(t)) continue;
-    const key = pictureKey(t.source?.id, t.index);
-    const had = crops.get(i);
-    wallCrops.set(i, had?.key === key ? had : { key, mode: loadPicture(key, 'fit') });
-  }
-  if (wallCrops.size !== crops.size || [...wallCrops].some(([i, c]) => crops.get(i) !== c)) {
-    setCrops(wallCrops);
-  }
+  // As on the desktop tile: a pick changes only its own tile, and the others follow the default (ez-071).
   const cropFor = (t: TileView): PictureMode | null =>
-    hasPicture(t)
-      ? (wallCrops.get(t.index)?.mode ?? loadPicture(pictureKey(t.source?.id, t.index), 'fit'))
-      : null;
+    hasPicture(t) ? loadPicture(pictureKey(t.source?.id, t.index), PHONE_PICTURE, pictures) : null;
   const wallIds = [...order, ...mounted.filter((i) => !order.includes(i))];
   const items: WallTile[] = wallIds.flatMap((i, pos) => {
     const t = snap.tiles.find((x) => x.index === i);
@@ -1636,7 +1629,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     if (crop)
       items.push({
         id: 'picture',
-        label: 'Picture',
+        label: PICTURE_TEXT.title,
         sub: `${pictureLabel(crop)} · fit, fill, stretch, zoom, 4:3, 16:9`,
         icon: 'crop',
         run: later({ kind: 'picture', tile: t.index }),
@@ -2083,18 +2076,25 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
           onClose={() => setOverlay(null)}
         />
       )}
-      {overlay?.kind === 'picture' && pictureTile && cropFor(pictureTile) && (
+      {overlay?.kind === 'picture' && pictureTile && hasPicture(pictureTile) && (
         <PictureSheet
           tile={pictureTile}
           game={gameFor(snap, pictureTile)}
-          mode={cropFor(pictureTile) ?? 'fit'}
+          own={ownPicture(pictureKey(pictureTile.source?.id, pictureTile.index), pictures)}
+          base={defaultPicture(PHONE_PICTURE, pictures)}
           onClose={() => setOverlay(null)}
           onPick={(mode) => {
-            const key = pictureKey(pictureTile.source?.id, pictureTile.index);
-            savePicture(key, mode);
-            setCrops((m) => new Map(m).set(pictureTile.index, { key, mode }));
+            savePicture(pictureKey(pictureTile.source?.id, pictureTile.index), mode);
             setOverlay(null);
-            say(`${nameOf(pictureTile.index)} picture · ${pictureLabel(mode)}`);
+            const now = mode
+              ? pictureLabel(mode)
+              : `default (${pictureLabel(defaultPicture(PHONE_PICTURE, pictures))})`;
+            say(`${nameOf(pictureTile.index)} picture · ${now}`);
+          }}
+          onDefault={(mode) => {
+            saveDefaultPicture(mode);
+            setOverlay(null);
+            say(`Default picture · ${pictureLabel(mode)}`);
           }}
         />
       )}

@@ -39,7 +39,7 @@ Long-press for its menu, which has the
 desktop tile menu's actions under the same conditions: Listen or Mute, Show only this game, Pin
 (the director pin: a commercial yields the picture, and play returning takes it back with the audio; the slot pin keeps the tile on screen),
 Not a break, It's back, Keep watching and Swap in a live game (finals), Swap game (trade places
-with a tile on screen, or pick a game off screen), Picture (Fit, Fill, Stretch, Zoom, 4:3, 16:9),
+with a tile on screen, or pick a game off screen), Picture (Use default, Fit, Fill, Stretch, Zoom, 4:3, 16:9, for that stream only, and Set as default),
 Score sync for that tile, Reset scorebug, commercial detection off/on, Find another stream,
 Remove tile and Sources. Sideways it also has Add a game, because the board isn't there. Remove and Swap work on the audio or program tile too: its audio moves
 to the next best game (or the one you picked) first. With the director off, Listen and Mute are in

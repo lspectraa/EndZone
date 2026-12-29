@@ -1,8 +1,19 @@
+import { useSyncExternalStore } from 'react';
+
 /** How a tile scales its picture. `fill` matches the previous always-crop behaviour. */
 export const PICTURE_MODES = ['fit', 'fill', 'stretch', 'zoom', '43', '169'] as const;
 export type PictureMode = (typeof PICTURE_MODES)[number];
 
 const KEY = 'endzone.picture';
+
+/** The Picture menu's own words, on the desktop and the phone (ez-071). */
+export const PICTURE_TEXT = {
+  title: 'Picture',
+  useDefault: 'Use default',
+  setDefault: 'Set as default',
+  setDefaultHint: 'Tiles on default',
+  hint: 'Remembered for this stream only. Use default goes back to the setting the tiles share.',
+} as const;
 
 export function pictureLabel(mode: PictureMode): string {
   switch (mode) {
@@ -54,16 +65,21 @@ function isMode(value: unknown): value is PictureMode {
   return typeof value === 'string' && (PICTURE_MODES as readonly string[]).includes(value);
 }
 
-interface Saved {
-  /** The last crop the user picked; null until they pick one. */
-  mode: PictureMode | null;
-  bySource: Record<string, PictureMode>;
+/** What is saved: one default for every tile, and the streams that have a picture of their own (ez-071). */
+export interface Pictures {
+  /** The default the user set; null until they set one, and then each app's own applies. */
+  readonly mode: PictureMode | null;
+  /** By `pictureKey`. A tile whose stream is not here follows the default. */
+  readonly bySource: Readonly<Record<string, PictureMode>>;
 }
 
-function read(): Saved {
+const NONE: Pictures = { mode: null, bySource: {} };
+/** Streams with a picture of their own. The oldest pick goes first. */
+const MAX_OWN = 40;
+
+function parse(raw: string | null): Pictures {
+  if (!raw) return NONE;
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return { mode: null, bySource: {} };
     const parsed = JSON.parse(raw) as { mode?: unknown; bySource?: unknown };
     const mode = isMode(parsed.mode) ? parsed.mode : null;
     const bySource: Record<string, PictureMode> = {};
@@ -74,31 +90,79 @@ function read(): Saved {
     }
     return { mode, bySource };
   } catch {
-    return { mode: null, bySource: {} };
+    return NONE;
   }
+}
+
+/** The last text read and what it said, so tiles that ask again get the same object. */
+let last: { raw: string | null; saved: Pictures } = { raw: null, saved: NONE };
+/** Private mode and a full disk both leave a choice for this session only. */
+let unsaved: Pictures | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Pictures {
+  if (unsaved) return unsaved;
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch {
+    // No storage: nothing is saved.
+  }
+  if (raw !== last.raw) last = { raw, saved: parse(raw) };
+  return last.saved;
+}
+
+function write(next: Pictures) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+    unsaved = null;
+  } catch {
+    unsaved = next;
+  }
+  for (const tell of listeners) tell();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The saved pictures. Whoever uses this is drawn again when a pick or the default changes. */
+export function usePictures(): Pictures {
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** The picture picked for this stream, or null while it follows the default. */
+export function ownPicture(key: string, saved: Pictures = read()): PictureMode | null {
+  return saved.bySource[key] ?? null;
 }
 
 /**
- * The crop saved for this stream, or the last crop the user picked, or `fallback` before any pick
+ * The picture of every tile without one of its own. `fallback` applies until the user sets a default
  * (the desktop fills its tiles; the phone shows the whole picture).
  */
-export function loadPicture(key: string, fallback: PictureMode = 'fill'): PictureMode {
-  const saved = read();
-  return saved.bySource[key] ?? saved.mode ?? fallback;
+export function defaultPicture(fallback: PictureMode = 'fill', saved: Pictures = read()): PictureMode {
+  return saved.mode ?? fallback;
 }
 
-/** Remember this crop for the stream, and use it as the default for the next one. */
-export function savePicture(key: string, mode: PictureMode): void {
+/** How a tile with this stream is drawn: its own picture, else the default. */
+export function loadPicture(
+  key: string,
+  fallback: PictureMode = 'fill',
+  saved: Pictures = read(),
+): PictureMode {
+  return ownPicture(key, saved) ?? defaultPicture(fallback, saved);
+}
+
+/** Give this stream a picture of its own, or with null, the default again. No other tile changes. */
+export function savePicture(key: string, mode: PictureMode | null): void {
   const saved = read();
-  saved.mode = mode;
-  saved.bySource[key] = mode;
-  const keys = Object.keys(saved.bySource);
-  if (keys.length > 40) {
-    for (const old of keys.slice(0, keys.length - 40)) delete saved.bySource[old];
-  }
-  try {
-    localStorage.setItem(KEY, JSON.stringify(saved));
-  } catch {
-    // Private mode and a full disk both leave the choice for this session only.
-  }
+  const kept = Object.entries(saved.bySource).filter(([k]) => k !== key);
+  const next: [string, PictureMode][] = mode ? [...kept, [key, mode]] : kept;
+  write({ mode: saved.mode, bySource: Object.fromEntries(next.slice(-MAX_OWN)) });
+}
+
+/** Set the default. Tiles without a picture of their own follow it at once. */
+export function saveDefaultPicture(mode: PictureMode): void {
+  write({ mode, bySource: read().bySource });
 }

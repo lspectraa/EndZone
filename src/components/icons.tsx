@@ -240,6 +240,15 @@ export function CommercialIcon({ slashed = false }: { slashed?: boolean }) {
   );
 }
 
+/** Two crop marks: how the picture sits in its tile. */
+export function PictureIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 2v15h15M2 7h15v15" {...S} strokeWidth={2} />
+    </svg>
+  );
+}
+
 export function SwapIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
