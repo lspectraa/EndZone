@@ -207,8 +207,8 @@ Changed (each is the fix, or a direct consequence of it):
   off by default so the baselines don't move). Over 24 seeds with it on: 32.1 → 29.0 switches
   per hour and 1,077 → 945 false mute episodes, for −0.2 pp scoring caught live and −1.0 pp
   red-zone trips (a tile on a replay is discounted).
-- Limits: a translucent mark with little edge contrast may not be learned; the built-in reader
-  knows two pixel faces, so a stylised tag needs the system text engine; a replay is not linked
+- Limits: a translucent mark with little edge contrast may not be learned (*superseded by the
+  2026-12-29 update below*); the built-in reader knows two pixel faces, so a stylised tag needs the system text engine; a replay is not linked
   to the play it shows (SPEC §9 lists metadata association as future work), so a hold extends
   through any replay on the held stream; spoiler-free mode does not filter the rail's or the
   toasts' reason text (true of every reason, before this change too) (spoiler-free mode was removed on 2026-12-10).
@@ -243,3 +243,36 @@ before the smoothed state catches up) and the smoothed state where the frame say
   before featuring the tile (`return_confirmed`).
 - **Halftime, intermission, delay and final** ignore highlights; the halftime show has plenty.
 - `mark_picture_off` ("the game is not on") is skipped for a frame with a highlight cue.
+
+## Update (2026-12-29): see-through network marks (ez-047)
+
+Requested by Spectra on 2026-12-26: network marks are often semi-transparent, and highlights under
+them were called commercials. The highlight path above was right but had nothing to go on there. A
+mark was learned only when its pixels held within 18 grey levels between samples and stood out by
+more than 48; under a see-through mark the picture moves, so its pixels do too. On synthetic
+broadcasts a 30% mark was never learned, and a 45% one only sometimes.
+
+`breaks/watermark/see_through.rs` is a second way to learn and read the mark, beside the first:
+
+- **What holds is the outline.** From the picture into a light letter it gets lighter on every
+  frame. While the scorebug is up, each sample in which a corner moved votes on every pair of
+  neighbouring pixels there. After 16 samples the pairs that kept their direction form shapes, and
+  a shape must then be on 5 of the next 6 samples. So a mark is learned in 22 samples with a moving
+  picture (about 25 s of play), against 5 for a solid one.
+- **The score** is how many of the outline's steps go the right way: near 1 with the mark up at any
+  opacity, near 0 on any other picture. At or below 0.25 the mark is gone, at or above 0.55 it is
+  there. The clearer of the solid and the see-through reading is the frame's `MarkRead::network`.
+- **Same rules after that.** Learning only under the scorebug, `mark_leaves_for_breaks`, the 30 s
+  limit, a tag plus the mark to end a commercial: none of it changed. A mark missing on more than a
+  third of the samples with the scorebug up is dropped, and the search starts again.
+- **Cost.** The search runs for 60 samples, then rests for 60, 120, 240 and at most 480. It ends
+  with the first mark it finds, and the search for a solid mark ends with it.
+
+One fix to the solid reading: a picture that is light where the mark is dark correlates below zero,
+and that was read as "not scored". The engine then used the smoothed state, usually "mark up", so a
+commercial could be taken for a highlight for some seconds. It now reads as gone.
+
+Limits: a white mark on a white picture (snow, a blown-out sky) can't be seen, and those samples
+count as gone. A mark that moves, spins or changes shape is not learned. When a restreamer's mark
+stays up through commercials, the stream's mark is not trusted, even if the network's own leaves.
+The numbers are in [EVAL.md](../EVAL.md); all of them are from synthetic frames.

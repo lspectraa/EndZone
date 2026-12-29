@@ -2,6 +2,15 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Highlights under a see-through channel logo (ez-047, 2026-12-29)
+
+- **A highlight on a channel with a half-transparent logo is no longer taken for a commercial.** EndZone
+  recognized a channel's corner logo only when it was nearly solid. It now also learns one the picture shows
+  through, after about 25 seconds of play. As with solid logos, this starts after the first commercial on that
+  stream, and covers up to 30 seconds without the scorebug.
+- **A commercial is called on time on channels with a solid logo.** Some commercial pictures were read as
+  "can't tell" instead of "the logo is gone", which could hold the call back by several seconds.
+
 ## [Unreleased] — Faster everywhere (ez-039, 2026-12-27)
 
 Nothing looks or works differently. The numbers before and after are in the pull request, and how they were

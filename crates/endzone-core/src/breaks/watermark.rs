@@ -11,7 +11,8 @@
 //!    mark is never the scorebug. Every later frame scores it by masked normalized correlation.
 //!    Broadcasts drop the scorebug for a replay or a highlight and keep this mark; a commercial
 //!    drops both. A learned mark that goes missing while the scorebug is still up was part of
-//!    the picture, not a watermark, and is forgotten.
+//!    the picture, not a watermark, and is forgotten. A mark the picture shows through never
+//!    holds still; [`see_through`] finds and reads that one by its outline.
 //!
 //! [`WatermarkTracker`] turns the per-frame reads into a state with a confidence: a running
 //! average per cue, enter / exit thresholds, and a hold time before a new state is reported,
@@ -27,7 +28,10 @@ use super::scorebug::GrayFrame;
 use super::text;
 use crate::director::config::WatermarkConfig;
 use crate::model::Millis;
+use see_through::SeeThroughMarks;
 use serde::{Deserialize, Serialize};
+
+mod see_through;
 
 /// An on-screen tag word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -460,12 +464,22 @@ const NET_MAX: usize = 2;
 pub(super) struct NetworkMarks {
     learned: Vec<(Mark, u8)>,
     pending: Vec<(Mark, u8)>,
+    /// Marks the picture shows through. Their pixels never hold, so they are found another way.
+    see_through: SeeThroughMarks,
+}
+
+/// The correlation of `mark` on `frame`, `None` when it can't be scored. A picture that is light
+/// where the mark is dark scores below 0: that is a frame without the mark, not an unread one.
+fn correlation(mark: &Mark, frame: &GrayFrame) -> Option<f32> {
+    let s = mark.score(frame);
+    (s > -1.0).then_some(s)
 }
 
 impl NetworkMarks {
     pub(super) fn clear(&mut self) {
         self.learned.clear();
         self.pending.clear();
+        self.see_through = SeeThroughMarks::default();
     }
 
     /// Score the learned mark on `frame` (presence 0–1) and keep learning while the scorebug is
@@ -478,8 +492,8 @@ impl NetworkMarks {
         exclude: &[PxBox],
     ) -> Option<f32> {
         for (mark, misses) in &mut self.learned {
-            let s = mark.score(frame);
-            if bug_up && s >= 0.0 {
+            let score = correlation(mark, frame);
+            if let Some(s) = score.filter(|_| bug_up) {
                 *misses = if s <= NET_GONE {
                     misses.saturating_add(1)
                 } else {
@@ -488,21 +502,23 @@ impl NetworkMarks {
             }
         }
         self.learned.retain(|(_, m)| *m < NET_DROP_MISSES);
-        if bug_up && self.learned.len() < NET_MAX {
+        if !bug_up || self.see_through.found() {
+            // Only a frame with the game's scorebug up may teach the mark: never a commercial.
+            // Once a see-through mark is known, there is no other to look for.
+            self.pending.clear();
+        } else if self.learned.len() < NET_MAX {
             if let Some(prev) = prev {
                 self.learn(prev, frame, exclude);
             }
-        } else if !bug_up {
-            // Only a frame with the game's scorebug up may teach the mark: never a commercial.
-            self.pending.clear();
         }
-        let best = self
+        let solid = self
             .learned
             .iter()
-            .map(|(m, _)| m.score(frame))
-            .filter(|s| *s >= 0.0)
-            .reduce(f32::max)?;
-        Some(((best - NET_GONE) / (NET_HERE - NET_GONE)).clamp(0.0, 1.0))
+            .filter_map(|(m, _)| correlation(m, frame))
+            .reduce(f32::max)
+            .map(|s| ((s - NET_GONE) / (NET_HERE - NET_GONE)).clamp(0.0, 1.0));
+        let see_through = self.see_through.observe(prev, frame, bug_up, exclude);
+        solid.into_iter().chain(see_through).reduce(f32::max)
     }
 
     fn learn(&mut self, prev: &GrayFrame, frame: &GrayFrame, exclude: &[PxBox]) {
@@ -558,5 +574,7 @@ fn corner_candidates(prev: &GrayFrame, curr: &GrayFrame, exclude: &[PxBox]) -> V
         .collect()
 }
 
+#[cfg(test)]
+pub(crate) mod scenes;
 #[cfg(test)]
 mod tests;

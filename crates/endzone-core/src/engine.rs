@@ -2771,6 +2771,7 @@ fn game_for_breaks<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::breaks::watermark::scenes::{Broadcast, Show};
     use crate::director::ContentType;
     use crate::model::test_support::game;
     use crate::model::{PlayType, Sport, WinProb};
@@ -3512,6 +3513,171 @@ mod tests {
         let s = shoot_n(&mut e, &mut now, &mut clock, 1_000, 4, Shot::Replay);
         assert_eq!(s.tiles[1].brk.state, BreakState::Live);
         assert_eq!(content_of(&s, 1), ContentType::HighlightOrReplay);
+    }
+
+    /// `n` samples of a broadcast with a moving picture on tile 1, one a second, and the tile's
+    /// break state after each. Returns the last snapshot too.
+    fn air(
+        e: &mut Engine,
+        now: &mut Millis,
+        b: &mut Broadcast,
+        show: Show,
+        n: usize,
+    ) -> (Vec<BreakState>, UiSnapshot) {
+        let mut states = Vec::new();
+        let mut last = None;
+        for _ in 0..n {
+            *now += 1_000;
+            let f = b.next(show);
+            e.command(
+                *now,
+                Command::ObserveFrame {
+                    tile: 1,
+                    width: f.width as u16,
+                    height: f.height as u16,
+                    gray: crate::breaks::picture::encode_gray(&f.pixels),
+                    read: None,
+                    ocr: None,
+                },
+            );
+            let s = e.tick(*now);
+            states.push(s.tiles[1].brk.state);
+            last = Some(s);
+        }
+        (states, last.expect("at least one sample"))
+    }
+
+    /// Live play, a commercial and live play again, so the engine knows the stream's mark.
+    fn on_air(b: &mut Broadcast) -> (Engine, Millis) {
+        let mut e = engine();
+        let mut now = 0;
+        let (states, s) = air(&mut e, &mut now, b, Show::Live, 40);
+        assert!(states.iter().all(|s| *s == BreakState::Live), "{states:?}");
+        assert_eq!(content_of(&s, 1), ContentType::LiveGameplay);
+        let (states, _) = air(&mut e, &mut now, b, Show::Commercial, 12);
+        assert_eq!(states[11], BreakState::Break, "{states:?}");
+        let (states, _) = air(&mut e, &mut now, b, Show::Live, 4);
+        assert_eq!(states[3], BreakState::Live, "{states:?}");
+        (e, now)
+    }
+
+    /// The whole path on a moving picture (ez-047): a highlight under a fully visible or a
+    /// see-through mark is a highlight and never a commercial, live play is live play, and a
+    /// commercial is still called on its eighth sample.
+    #[test]
+    fn a_highlight_under_a_mark_of_any_opacity_is_not_a_commercial_and_a_commercial_is() {
+        for opacity in [1.0, 0.3, 0.15] {
+            let mut b = Broadcast::new(1, Some(opacity));
+            let (mut e, mut now) = on_air(&mut b);
+            let (states, s) = air(&mut e, &mut now, &mut b, Show::Highlight, 20);
+            assert!(
+                states.iter().all(|s| *s == BreakState::Live),
+                "opacity {opacity}: {states:?}"
+            );
+            assert!(!s.tiles[1].brk.muted);
+            assert_eq!(
+                content_of(&s, 1),
+                ContentType::HighlightOrReplay,
+                "opacity {opacity}"
+            );
+            let (states, s) = air(&mut e, &mut now, &mut b, Show::Live, 5);
+            assert!(states.iter().all(|s| *s == BreakState::Live), "{states:?}");
+            assert_eq!(content_of(&s, 1), ContentType::LiveGameplay);
+            let (states, s) = air(&mut e, &mut now, &mut b, Show::Commercial, 9);
+            let called = states.iter().position(|s| *s == BreakState::Break);
+            assert_eq!(called, Some(7), "opacity {opacity}: {states:?}");
+            assert!(s.tiles[1].brk.muted);
+        }
+    }
+
+    /// With no mark on the channel nothing changed: eight samples without the scorebug are a
+    /// commercial, whatever they show.
+    #[test]
+    fn without_a_mark_a_missing_scorebug_is_still_a_commercial() {
+        for show in [Show::Highlight, Show::Commercial] {
+            let mut b = Broadcast::new(1, None);
+            let (mut e, mut now) = on_air(&mut b);
+            let (states, _) = air(&mut e, &mut now, &mut b, show, 9);
+            let called = states.iter().position(|s| *s == BreakState::Break);
+            assert_eq!(called, Some(7), "{show:?}: {states:?}");
+        }
+    }
+
+    /// The feed says a commercial is likely (the 2:00 mark). Three samples of one confirm it; a
+    /// highlight under a see-through mark does not.
+    #[test]
+    fn a_likely_break_is_confirmed_by_a_commercial_and_not_by_a_highlight_under_the_mark() {
+        for (show, want) in [
+            (Show::Highlight, BreakState::LikelyBreak),
+            (Show::Commercial, BreakState::Break),
+        ] {
+            let mut b = Broadcast::new(1, Some(0.3));
+            let (mut e, mut now) = on_air(&mut b);
+            feed_two_minute_mark(&mut e, now);
+            let (states, _) = air(&mut e, &mut now, &mut b, show, 10);
+            assert_eq!(states[0], BreakState::LikelyBreak, "{states:?}");
+            assert_eq!(states[9], want, "{show:?}: {states:?}");
+        }
+    }
+
+    /// A see-through mark that stays up through commercials (a restreamer's) is no highlight cue.
+    #[test]
+    fn a_see_through_mark_that_stays_through_commercials_does_not_hide_them() {
+        let mut b = Broadcast::new(1, Some(0.3));
+        b.stays = true;
+        let (mut e, mut now) = on_air(&mut b);
+        for show in [Show::Commercial, Show::Highlight] {
+            let (states, _) = air(&mut e, &mut now, &mut b, show, 9);
+            let called = states.iter().position(|s| *s == BreakState::Break);
+            assert_eq!(called, Some(7), "{show:?}: {states:?}");
+            air(&mut e, &mut now, &mut b, Show::Live, 4);
+        }
+    }
+
+    /// The table quoted in docs/EVAL.md ("See-through network marks"), 24 streams a row:
+    /// `cargo test -p endzone-core --release --lib see_through_sweep -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "prints a table; run in release with --ignored --nocapture"]
+    fn see_through_sweep() {
+        println!(
+            "| Mark | Highlights called a commercial | Commercial called after, mean (worst) |"
+        );
+        println!("|---|---|---|");
+        for opacity in [
+            Some(1.0),
+            Some(0.6),
+            Some(0.45),
+            Some(0.3),
+            Some(0.15),
+            None,
+        ] {
+            let (mut wrong, mut total, mut worst) = (0, 0, 0);
+            for seed in 1..=24 {
+                let mut b = Broadcast::new(seed, opacity);
+                let (mut e, mut now) = (engine(), 0);
+                for (show, n) in [
+                    (Show::Live, 60),
+                    (Show::Commercial, 40),
+                    (Show::Live, 20),
+                    (Show::Highlight, 20),
+                    (Show::Live, 20),
+                    (Show::Commercial, 40),
+                ] {
+                    let (states, _) = air(&mut e, &mut now, &mut b, show, n);
+                    let called = states.iter().position(|s| *s == BreakState::Break);
+                    if show == Show::Highlight {
+                        wrong += usize::from(called.is_some());
+                    } else if show == Show::Commercial {
+                        let after = called.map_or(n, |i| i + 1);
+                        total += after;
+                        worst = worst.max(after);
+                    }
+                }
+            }
+            let name = opacity.map_or("none".into(), |o| format!("{:.0}%", o * 100.0));
+            let mean = total as f64 / 48.0;
+            println!("| {name} | {wrong} of 24 | {mean:.1} s ({worst} s) |");
+        }
     }
 
     /// One system-text read on a still plate (desktop OCR or ML Kit on the phone; both arrive as
