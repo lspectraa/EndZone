@@ -215,6 +215,8 @@ fn the_installer_permission_is_the_only_install_capability() {
         .filter_map(|t| t.attr("android:name").map(str::to_string))
         .collect();
     assert!(perms.contains(&"android.permission.REQUEST_INSTALL_PACKAGES".to_string()));
+    // Without it the WebView ignores navigator.vibrate (the tile menu's ticks, ez-072).
+    assert!(perms.contains(&"android.permission.VIBRATE".to_string()));
     // Nothing that would let the app install or delete silently, or read shared storage.
     for p in [
         "android.permission.INSTALL_PACKAGES",
