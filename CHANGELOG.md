@@ -5,6 +5,8 @@ All notable changes to EndZone. Dates are UTC.
 ## [Unreleased] — A cleaner title bar on the desktop (ez-074, 2026-12-29)
 
 - **The title bar is plain.** The grainy noise texture over it is gone.
+- **On Windows, the window buttons reach the edge.** There was an empty strip to the right of Close. Close now
+  sits in the corner of the window, so moving the pointer all the way there and clicking works.
 
 ## [Unreleased] — A picture setting for each tile (ez-071, 2026-12-29)
 

@@ -381,6 +381,10 @@ html:root[data-theme][data-cards='hybrid-cb'] header.top {
 html:root[data-theme][data-cards='hybrid-cb'][data-titlebar='macos'] header.top {
   padding-left: var(--titlebar-mac-pad);
 }
+/* On Windows the bar ends with the caption buttons, so Close sits in the window's corner (ez-074). */
+html:root[data-theme][data-cards='hybrid-cb'][data-titlebar='windows'] header.top {
+  padding-right: 0;
+}
 /* The hairline under the bar. The bar itself is plain, with no grain (ez-074). */
 html:root[data-theme][data-cards='hybrid-cb'] header.top::before {
   content: '';
