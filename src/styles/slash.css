@@ -381,15 +381,14 @@ html:root[data-theme][data-cards='hybrid-cb'] header.top {
 html:root[data-theme][data-cards='hybrid-cb'][data-titlebar='macos'] header.top {
   padding-left: var(--titlebar-mac-pad);
 }
+/* The hairline under the bar. The bar itself is plain, with no grain (ez-074). */
 html:root[data-theme][data-cards='hybrid-cb'] header.top::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: var(--sl-grain) 0 0 / var(--sl-grain-size);
   box-shadow: var(--sl-rule);
-  image-rendering: pixelated;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .brand {
   gap: 8px;

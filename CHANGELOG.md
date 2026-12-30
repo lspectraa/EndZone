@@ -2,6 +2,10 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — A cleaner title bar on the desktop (ez-074, 2026-12-29)
+
+- **The title bar is plain.** The grainy noise texture over it is gone.
+
 ## [Unreleased] — A picture setting for each tile (ez-071, 2026-12-29)
 
 - **Picture is in the tile menu,** next to Mute and Pin, with Fit, Fill, Stretch, Zoom, 4:3 and 16:9. What you

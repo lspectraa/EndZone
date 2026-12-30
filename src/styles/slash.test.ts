@@ -167,6 +167,19 @@ describe('the locked tokens (ez-067)', () => {
     expect(theme).toContain('@media (prefers-reduced-transparency: reduce)');
   });
 
+  it('has no grain on the desktop title bar, and keeps its hairline (ez-074)', () => {
+    const bar = rules(read('slash.css')).filter((r) =>
+      split(r.selector).some((s) => /(?:^|\s)header\.top(?:::\w+)?$/.test(s)),
+    );
+    expect(bar.map((r) => r.selector)).toContain(`${PREFIX} header.top::before`);
+    for (const r of bar) expect(r.body, r.selector).not.toMatch(/grain|url\(/);
+    expect(bar.find((r) => r.selector === `${PREFIX} header.top::before`)?.body).toContain(
+      'box-shadow: var(--sl-rule)',
+    );
+    // The phone's own bar still has it.
+    expect(read('slashPhone.css')).toContain('var(--sl-grain) 0 0 / var(--sl-grain-size)');
+  });
+
   it('has small pictures for its textures', () => {
     const urls = [...theme.matchAll(/url\('([^']+)'\)/g)].map((m) => join(here, '../theme', m[1]!));
     expect(urls).toHaveLength(5);
