@@ -11,7 +11,8 @@
 //!   sports still pass `dates=YYYYMMDD`. College basketball adds `groups=50` (NCAA Division I).
 //!   Without it the day's board is a short list of games that involve a ranked team. A higher
 //!   `limit` makes this host shrink the page, so it stays at 300.
-//! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability.
+//! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability. For hockey,
+//!   who is on the ice ([`hockey`]).
 //!
 //! The host is `site.web.api.espn.com`. `site.api.espn.com` serves the same routes and then
 //! answers 403 to a lot of non-browser clients.
@@ -31,7 +32,7 @@
 //! The UFC and PFL boards are the exception: an event is a card with a competition for each bout.
 //! They have a parser of their own ([`mma`]) and no summary.
 
-mod hockey;
+pub(crate) mod hockey;
 mod mma;
 mod stats;
 
@@ -1107,11 +1108,6 @@ where
         .collect())
 }
 
-/// A flag. Anything but true or false is unknown.
-fn lenient_bool_opt<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
-    Ok(Option::<serde_json::Value>::deserialize(d)?.and_then(|v| v.as_bool()))
-}
-
 /// A price the feed may send as a number or a numeric string. Anything else is unknown.
 fn lenient_f64_opt<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
     let v = Option::<serde_json::Value>::deserialize(d)?;
@@ -1307,11 +1303,6 @@ struct EspnSituation {
     on_third: Option<bool>,
     #[serde(default)]
     pitcher: Option<AthleteSlot>,
-    // Hockey.
-    #[serde(default, deserialize_with = "lenient_bool_opt")]
-    power_play: Option<bool>,
-    #[serde(default, deserialize_with = "lenient_bool_opt")]
-    empty_net: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1370,9 +1361,8 @@ struct Summary {
     leaders: Vec<serde::de::IgnoredAny>,
     #[serde(default, rename = "scoringPlays")]
     scoring_plays: Vec<serde::de::IgnoredAny>,
-    /// Hockey's play list. Football's is in `drives`.
-    #[serde(default, deserialize_with = "skip_bad")]
-    plays: Vec<hockey::IcePlay>,
+    #[serde(default)]
+    plays: Vec<serde::de::IgnoredAny>,
     #[serde(default, rename = "gameInfo")]
     game_info: Option<serde::de::IgnoredAny>,
 }
@@ -2091,10 +2081,6 @@ impl DataAdapter for EspnAdapter {
                 } else if let Some(pt) = s.possession_text.as_deref() {
                     situation.yards_to_goal = super::parse::spot_to_yards_to_goal(pt, off_abbr);
                 }
-                if sport == Sport::Hockey {
-                    situation.power_play = s.power_play;
-                    situation.empty_net = s.empty_net;
-                }
                 if let Some(lp) = &s.last_play {
                     last_play_text = lp.text.clone();
                     situation.play_stopped = lp
@@ -2295,10 +2281,30 @@ impl DataAdapter for EspnAdapter {
             win_probs,
             situation: None,
             skaters: (sport == Sport::Hockey)
-                .then(|| hockey::skaters(&s.plays, side_of_id))
+                .then(|| hockey::skaters(body))
                 .flatten(),
             detail,
         })
+    }
+
+    /// On the host of the league lists. A typed path that is not `sport/league` has none there.
+    fn power_play_request(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        if sport != Sport::Hockey {
+            return None;
+        }
+        let path = self.path_for_sport(sport)?;
+        let (group, league) = path.split_once('/').filter(|(_, l)| !l.contains('/'))?;
+        let id = encode_query(game_id);
+        Some(HttpRequest::get(
+            CallKind::Plays,
+            format!(
+                "https://{CATALOG_HOST}/v2/sports/{group}/leagues/{league}/events/{id}/competitions/{id}/situation"
+            ),
+        ))
+    }
+
+    fn parse_power_play(&self, body: &str) -> Option<bool> {
+        hockey::power_play(body)
     }
 
     fn win_prob_request(&self, _game_id: &str) -> Option<HttpRequest> {
@@ -2419,7 +2425,7 @@ impl DataAdapter for EspnAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{PlayType, Skaters};
+    use crate::model::PlayType;
 
     const SCOREBOARD: &str = include_str!("../../fixtures/espn/scoreboard.json");
     const SUMMARY: &str = include_str!("../../fixtures/espn/summary.json");
@@ -3085,73 +3091,38 @@ mod tests {
     }
 
     #[test]
-    fn a_hockey_boards_power_play_and_empty_net_flags_are_read() {
-        // The shape of the league's situation resource, with placeholder teams.
-        let board = |situation: &str| {
-            format!(
-                r#"{{"events":[{{"id":"1","competitions":[{{
-                  "status":{{"displayClock":"1:33","period":3,"type":{{"state":"in","name":"STATUS_IN_PROGRESS"}}}},
-                  "competitors":[
-                    {{"homeAway":"home","score":"2","team":{{"id":"2001","abbreviation":"IWS","displayName":"Ironwood"}}}},
-                    {{"homeAway":"away","score":"3","team":{{"id":"2002","abbreviation":"CWT","displayName":"Coldwater"}}}}],
-                  "situation":{situation}
-                }}]}}]}}"#
-            )
-        };
-        let read = |situation: &str, sport| {
-            let games = EspnAdapter::new(true)
-                .parse_scoreboard_for(&board(situation), sport)
-                .unwrap();
-            assert_eq!(
-                games.len(),
-                1,
-                "a flag in another shape never loses the game"
-            );
-            let s = &games[0].situation;
-            (s.power_play, s.empty_net)
-        };
-        let on = r#"{"lastPlay":{"id":"9","text":"Stoppage"},"powerPlay":true,"emptyNet":false}"#;
-        assert_eq!(read(on, Sport::Hockey), (Some(true), Some(false)));
-        assert_eq!(read(on, Sport::ProFootball), (None, None));
-        assert_eq!(read("{}", Sport::Hockey), (None, None));
-        assert_eq!(read("null", Sport::Hockey), (None, None));
-        let odd = r#"{"powerPlay":"5v4","emptyNet":{"home":true}}"#;
-        assert_eq!(read(odd, Sport::Hockey), (None, None));
-    }
-
-    #[test]
     fn a_hockey_summary_tells_who_is_on_the_ice_and_a_football_one_does_not() {
-        let penalty = |clock: &str| {
-            format!(
-                r#"{{"type":{{"id":"55","text":"Tripping"}},"team":{{"id":"2002"}},"period":{{"number":1}},"clock":{{"displayValue":"{clock}"}},"strength":{{"id":"701"}}}}"#
-            )
-        };
-        let faceoff = r#"{"type":{"id":"502","text":"Face Off"},"team":{"id":"2001"},"period":{"number":1},"clock":{"displayValue":"4:30"},"strength":{"id":"702"}}"#;
-        let body = format!(
-            r#"{{"header":{{"competitions":[{{"competitors":[
-                {{"id":"2001","homeAway":"home"}},{{"id":"2002","homeAway":"away"}}]}}]}},
-              "plays":[{},{},7,{faceoff}]}}"#,
-            penalty("4:00"),
-            penalty("4:30")
-        );
+        let body = hockey::test_support::summary((5, true), (3, true));
         let a = EspnAdapter::new(true);
         let up = a.parse_plays_for("1", Sport::Hockey, &body).unwrap();
-        assert_eq!(
-            up.skaters,
-            Some(Skaters {
-                power_play: true,
-                five_on_three: true
-            })
-        );
+        assert_eq!(up.skaters.unwrap().advantage(), Some((Side::Away, 2)));
         assert!(
             up.plays.is_empty(),
             "football's play types mean nothing here"
         );
         let up = a.parse_plays_for("1", Sport::ProFootball, &body).unwrap();
         assert_eq!(up.skaters, None);
-        let empty = r#"{"plays":null}"#;
-        let up = a.parse_plays_for("1", Sport::Hockey, empty).unwrap();
+        let up = a.parse_plays_for("1", Sport::Hockey, "{}").unwrap();
         assert_eq!(up.skaters, None);
+    }
+
+    #[test]
+    fn a_hockey_games_situation_is_a_small_request_of_its_own() {
+        let url = |a: &EspnAdapter, sport| a.power_play_request("401", sport).map(|r| r.url);
+        let a = EspnAdapter::new(true);
+        assert_eq!(
+            url(&a, Sport::Hockey).as_deref(),
+            Some("https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/401/competitions/401/situation")
+        );
+        assert_eq!(url(&a, Sport::ProFootball), None);
+        let typed = |path: &str| {
+            EspnAdapter::new(true).with_sport_paths([(Sport::Hockey, path.to_string())])
+        };
+        assert!(url(&typed("ice/club"), Sport::Hockey)
+            .unwrap()
+            .contains("/v2/sports/ice/leagues/club/events/401/"));
+        assert_eq!(url(&typed("ice"), Sport::Hockey), None);
+        assert_eq!(url(&typed("ice/club/two"), Sport::Hockey), None);
     }
 
     #[test]

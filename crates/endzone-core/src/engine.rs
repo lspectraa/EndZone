@@ -1144,6 +1144,25 @@ impl Engine {
         self.route(&ev);
     }
 
+    /// Hockey: the power-play flag of a game's situation resource (ez-059).
+    pub fn ingest_power_play(&mut self, now: Millis, game_id: &str, on: bool) {
+        self.slate.apply_power_play(now, game_id, on);
+    }
+
+    /// The hockey games in play where a power play or an empty net would count now: tied, or as
+    /// close as `HockeyRules::close_margin`. Who is on the ice is not asked for any other.
+    pub fn close_hockey(&self) -> impl Iterator<Item = &GameId> {
+        let close = self.director.cfg.rules.hockey.close_margin;
+        self.slate
+            .games()
+            .filter(move |g| {
+                g.sport == Sport::Hockey
+                    && g.status == GameStatus::InProgress
+                    && g.margin(Side::Home).abs() <= close
+            })
+            .map(|g| &g.id)
+    }
+
     /// Store one game's summary stats. An unchanged body does not bump [`UiSnapshot::detail_rev`].
     /// What only the pregame summary had (recent results, season stats) stays after the start.
     pub fn set_detail(&mut self, mut detail: crate::detail::GameDetail, now: Millis) {

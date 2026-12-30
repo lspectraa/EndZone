@@ -219,20 +219,22 @@ const PULLED_GOALIE: [&str; 8] = [
 
 /// Hockey strength from the feed (ez-059). `None` when nothing says who is on the ice.
 ///
-/// - **Power play:** the board's flag, else the strength of the last play in the play list.
-/// - **5-on-3:** no feed has a field for it. It is counted from the penalties in the play list, and
-///   only stands while there is a power play.
-/// - **Empty net:** the board's flag, or a last play that says the goalie is off. The feed names no
-///   side, so it is the one that trails, late in the 3rd: earlier, and in a tied game, a goalie
-///   leaves for a few seconds on a delayed penalty. In 41 games of December 2026 the trailing side
-///   was the one with the empty net on all 112 late one-goal events. The wording is only believed
-///   in a one-goal game: a goal into the empty net has it too.
+/// - **Power play:** the flag of the game's situation resource, else the players on the ice, from
+///   the game's summary ([`crate::model::Skaters`]). The flag is first because the players can be
+///   a minute late when a penalty ends.
+/// - **5-on-3 and empty net:** the players on the ice. A 5-on-3 ends with the power play.
+/// - An empty net only counts late in the 3rd and for the side that trails. Earlier, and in a tied
+///   game, a goalie leaves for a few seconds on a delayed penalty. In 41 games of December 2026 the
+///   trailing side was the one without a goalie on all 112 late one-goal events.
+/// - Without a summary, a last play that says the goalie is off counts in a late one-goal game. The
+///   wording is not believed in any other: a goal into the empty net has it too.
 pub fn hockey_strength(g: &Game, cfg: &DirectorConfig) -> Option<HockeyStrength> {
     if g.sport != Sport::Hockey {
         return None;
     }
-    let s = &g.situation;
-    let power_play = s.power_play.or(s.skaters.map(|k| k.power_play));
+    let ice = g.situation.skaters;
+    let ahead = ice.map(|i| i.advantage().map_or(0, |(_, by)| by));
+    let power_play = g.situation.power_play.or(ahead.map(|by| by > 0));
     let late = g.period == g.sport.periods() && g.clock_secs <= cfg.rules.hockey.late_secs;
     let trailing = match g.margin(Side::Home) {
         0 => None,
@@ -244,14 +246,19 @@ pub fn hockey_strength(g: &Game, cfg: &DirectorConfig) -> Option<HockeyStrength>
         let text = text.to_ascii_lowercase();
         g.margin(Side::Home).abs() == 1 && PULLED_GOALIE.iter().any(|w| text.contains(w))
     };
-    let empty_net_side = trailing.filter(|_| late && (s.empty_net == Some(true) || note()));
-    if power_play.is_none() && s.empty_net.is_none() && empty_net_side.is_none() {
+    let empty_net_side = trailing.filter(|side| {
+        late && match ice {
+            Some(i) => !i.on(*side).goalie,
+            None => note(),
+        }
+    });
+    if power_play.is_none() && empty_net_side.is_none() {
         return None;
     }
     let power_play = power_play.unwrap_or(false);
     Some(HockeyStrength {
         power_play,
-        five_on_three: power_play && s.skaters.is_some_and(|k| k.five_on_three),
+        five_on_three: power_play && ahead.is_some_and(|by| by >= 2),
         empty_net_side,
     })
 }
@@ -362,7 +369,7 @@ pub fn hitless_side(g: &Game, slate: &Slate, cfg: &DirectorConfig) -> Option<(Si
 mod tests {
     use super::*;
     use crate::model::test_support::{baseball_game, game};
-    use crate::model::{Pregame, Skaters, WinProb};
+    use crate::model::{OnIce, Pregame, Skaters, WinProb};
 
     #[test]
     fn feed_win_probability_wins_and_the_estimate_is_a_flagged_stub() {
@@ -439,30 +446,38 @@ mod tests {
         g
     }
 
+    /// `(skaters, goalie on the ice)` for each side.
+    fn on_ice(away: (u8, bool), home: (u8, bool)) -> Option<Skaters> {
+        let side = |(skaters, goalie)| OnIce { skaters, goalie };
+        Some(Skaters {
+            away: side(away),
+            home: side(home),
+        })
+    }
+
     #[test]
-    fn hockey_strength_takes_the_boards_flag_before_the_play_list() {
+    fn the_flag_tells_a_power_play_and_the_players_on_the_ice_a_five_on_three() {
         let cfg = DirectorConfig::default();
         let mut g = ice(2, 600, 1, 1);
         assert_eq!(hockey_strength(&g, &cfg), None, "nothing says who is on");
-        let list = |power_play, five_on_three| {
-            Some(Skaters {
-                power_play,
-                five_on_three,
-            })
-        };
         let read = |g: &Game| {
             let s = hockey_strength(g, &cfg).unwrap();
             assert_eq!(s.empty_net_side, None);
             (s.power_play, s.five_on_three)
         };
-        g.situation.skaters = list(true, false);
-        assert_eq!(read(&g), (true, false));
-        g.situation.skaters = list(true, true);
-        assert_eq!(read(&g), (true, true));
         g.situation.power_play = Some(true);
+        assert_eq!(read(&g), (true, false));
+        g.situation.skaters = on_ice((5, true), (3, true));
         assert_eq!(read(&g), (true, true));
-        // The board has moved on, and the list has not been read since.
+        // The penalties are over, and the players on the ice have not caught up.
         g.situation.power_play = Some(false);
+        assert_eq!(read(&g), (false, false));
+        // Without a flag the players tell both.
+        g.situation.power_play = None;
+        assert_eq!(read(&g), (true, true));
+        g.situation.skaters = on_ice((4, true), (5, true));
+        assert_eq!(read(&g), (true, false));
+        g.situation.skaters = on_ice((5, true), (5, true));
         assert_eq!(read(&g), (false, false));
         g.sport = Sport::ProFootball;
         assert_eq!(hockey_strength(&g, &cfg), None);
@@ -471,17 +486,21 @@ mod tests {
     #[test]
     fn an_empty_net_is_the_trailing_sides_and_only_late() {
         let cfg = DirectorConfig::default();
-        let side = |mut g: Game| {
-            g.situation.empty_net = Some(true);
+        let side = |mut g: Game, away, home| {
+            g.situation.skaters = on_ice(away, home);
             hockey_strength(&g, &cfg).unwrap().empty_net_side
         };
-        assert_eq!(side(ice(3, 120, 2, 3)), Some(Side::Home));
-        assert_eq!(side(ice(3, 360, 3, 1)), Some(Side::Away));
-        // A delayed penalty: the goalie is off for a few seconds.
-        assert_eq!(side(ice(3, 361, 2, 3)), None);
-        assert_eq!(side(ice(2, 120, 2, 3)), None);
-        assert_eq!(side(ice(3, 120, 2, 2)), None);
-        assert_eq!(side(ice(4, 120, 2, 2)), None);
+        const FULL: (u8, bool) = (5, true);
+        const PULLED: (u8, bool) = (6, false);
+        assert_eq!(side(ice(3, 120, 2, 3), FULL, PULLED), Some(Side::Home));
+        assert_eq!(side(ice(3, 360, 3, 1), PULLED, FULL), Some(Side::Away));
+        // The side that is ahead, on a delayed penalty.
+        assert_eq!(side(ice(3, 120, 2, 3), PULLED, FULL), None);
+        // Too early, tied, and overtime.
+        assert_eq!(side(ice(3, 361, 2, 3), FULL, PULLED), None);
+        assert_eq!(side(ice(2, 120, 2, 3), FULL, PULLED), None);
+        assert_eq!(side(ice(3, 120, 2, 2), FULL, PULLED), None);
+        assert_eq!(side(ice(4, 120, 2, 2), FULL, PULLED), None);
     }
 
     #[test]

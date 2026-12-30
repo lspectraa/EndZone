@@ -139,9 +139,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     keep the headline to 70 characters or fewer.
   - Missing inputs are named stubs (ADR-010): leverage index (approximated), win probability
     when the feed has none (estimated, tension only), series stakes, onside kicks. The
-    watermark detector (ADR-011) and hockey strength (ez-059) are no longer stubs: a power play and
-    an empty net are the board's flags, and a 5-on-3 is counted from the penalties in the play
-    list (`data/espn/hockey.rs`).
+    watermark detector (ADR-011) and hockey strength (ez-059) are no longer stubs: a power play is the
+    flag of the game's situation resource, and a 5-on-3 and an empty net are the players on the
+    ice in its summary (`data/espn/hockey.rs`).
 - **Top-game ranking** (`ranking/`, ADR-017): which games Home shows first, with every sport on
   one 0 to 1 scale. The director picks the featured tile; this orders the day's games.
   - Global score, kept for 15 s: excitement (how close, how late, the sport's special moments),
@@ -719,7 +719,7 @@ only draws `closesAt`. Deadlines are not saved, and replay never closes a final 
 
 ## Game detail
 
-Football's and hockey's plays fetch already downloads the ESPN summary, and that same body fills `GameDetail`
+The plays fetch of football and of close hockey games already downloads the ESPN summary, and that same body fills `GameDetail`
 (box score, leaders, scoring plays, venue, matchup). Any other game is fetched only while its page
 or stats panel is open: `game_detail` renews a 150 s lease, polled every 60 s on the desktop, 120 s
 on the phone over Wi-Fi, and 180 s on mobile data while the panel is in the foreground. Before the

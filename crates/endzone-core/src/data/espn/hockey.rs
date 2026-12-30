@@ -1,263 +1,223 @@
-//! Who is on the ice, from a hockey game's play list (ez-059).
+//! Who is on the ice in a hockey game (ez-059).
 //!
-//! Each play carries a strength: even, power play or shorthanded. Nothing in the list tells a
-//! 5-on-3 from a 5-on-4, so the penalties that are running are counted. Checked against the
-//! league's own on-ice codes for 41 games in December 2026: the strength was right on 9,809 of
-//! 9,810 events, and the count found 93 of the 94 events in a 5-on-3 and no false one.
+//! The scoreboard does not say. Two other bodies do:
 //!
-//! An extra attacker is "even strength" here, so an empty net is not in the list at all.
+//! - The game's summary lists the players of each side on the ice (`onIce`) and which players are
+//!   goalies (`boxscore`). That tells a power play, a 5-on-3 and a pulled goalie apart, and whose it is.
+//! - The game's situation resource is about 400 bytes and has a `powerPlay` flag. Its `emptyNet` flag
+//!   is not read: it was false in all 21 games that ended with a goalie pulled.
+//!
+//! What was compared with the league's own codes, and how often it was right, is in
+//! docs/ESPN_DATA.md.
 
-use super::super::parse::parse_clock;
-use super::{DisplayValue, PeriodNum, TeamRef};
-use crate::model::{Side, Skaters, Sport};
+use crate::model::{OnIce, Skaters};
 use serde::Deserialize;
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub(super) struct IcePlay {
-    #[serde(rename = "type")]
-    kind: Option<Tag>,
-    team: Option<TeamRef>,
-    period: Option<PeriodNum>,
-    clock: Option<DisplayValue>,
-    strength: Option<Tag>,
-    scoring_play: bool,
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Summary {
+    header: Header,
+    boxscore: Boxscore,
+    on_ice: Vec<IceTeam>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct Tag {
+#[derive(Debug, Deserialize)]
+struct Header {
+    competitions: Vec<Competition>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Competition {
+    competitors: Vec<Competitor>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Competitor {
     id: String,
-    text: String,
+    home_away: String,
 }
 
-const EVEN: &str = "701";
-const POWER_PLAY: &str = "702";
-const SHORTHANDED: &str = "703";
+#[derive(Debug, Deserialize)]
+struct Boxscore {
+    players: Vec<TeamBox>,
+}
 
-/// ESPN numbers a penalty by its infraction ("Tripping" is 55), always under this. Shots, hits,
-/// stoppages and the rest start at 502.
-const PENALTY_IDS_BELOW: u32 = 500;
+#[derive(Debug, Deserialize)]
+struct TeamBox {
+    team: Id,
+    statistics: Vec<Group>,
+}
 
-/// A minor. The list does not say how long a penalty is; a double minor is there twice.
-const MINOR_SECS: u32 = 120;
+#[derive(Debug, Deserialize)]
+struct Group {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    athletes: Vec<Row>,
+}
 
-/// Penalties that leave nobody short: a fight sends one of each side off, and a misconduct has a
-/// substitute.
-const NOBODY_SHORT: [&str; 3] = ["fighting", "misconduct", "penalty shot"];
+#[derive(Debug, Deserialize)]
+struct Row {
+    athlete: Id,
+}
 
-/// A team never plays with fewer than three skaters. A third penalty waits for one of the others.
-const MOST_SHORT: usize = 2;
+#[derive(Debug, Deserialize)]
+struct Id {
+    id: String,
+}
 
-impl IcePlay {
-    /// Seconds into the game. The clock in this list counts up.
-    fn elapsed(&self) -> Option<u32> {
-        let period = u32::from(self.period.as_ref()?.number.max(1) - 1);
-        let clock = parse_clock(&self.clock.as_ref()?.display_value)?;
-        Some(period * Sport::Hockey.period_secs() + clock)
-    }
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IceTeam {
+    team_id: String,
+    entries: Vec<IcePlayer>,
+}
 
-    fn penalty(&self) -> bool {
-        self.kind.as_ref().is_some_and(|k| {
-            let name = k.text.to_ascii_lowercase();
-            k.id.parse().is_ok_and(|id: u32| id < PENALTY_IDS_BELOW)
-                && !NOBODY_SHORT.iter().any(|w| name.contains(w))
+#[derive(Debug, Deserialize)]
+struct IcePlayer {
+    athleteid: String,
+}
+
+/// Three skaters is the fewest a side plays with. Six is five and the extra one for the goalie.
+/// Another number is a line change or a list that is being rewritten.
+const SKATERS_ON_ICE: std::ops::RangeInclusive<usize> = 3..=6;
+
+/// `None` when the summary does not say, or says something that cannot be.
+pub(super) fn skaters(body: &str) -> Option<Skaters> {
+    let s: Summary = serde_json::from_str(body).ok()?;
+    let teams = &s.header.competitions.first()?.competitors;
+    let side = |home_away: &str| {
+        let team = &teams.iter().find(|t| t.home_away == home_away)?.id;
+        let goalies: Vec<&str> = s
+            .boxscore
+            .players
+            .iter()
+            .filter(|t| t.team.id == *team)
+            .flat_map(|t| &t.statistics)
+            .filter(|group| group.name == "goalies")
+            .flat_map(|group| &group.athletes)
+            .map(|row| row.athlete.id.as_str())
+            .collect();
+        let on = &s.on_ice.iter().find(|t| t.team_id == *team)?.entries;
+        let goalie = on.iter().any(|p| goalies.contains(&p.athleteid.as_str()));
+        let skaters = on.len() - usize::from(goalie);
+        // Without a list of goalies every goalie would look pulled.
+        (!goalies.is_empty() && SKATERS_ON_ICE.contains(&skaters)).then_some(OnIce {
+            skaters: skaters as u8,
+            goalie,
         })
-    }
-}
-
-/// `None` when no play in the list says how strong the sides are.
-pub(super) fn skaters(
-    plays: &[IcePlay],
-    side_of: impl Fn(&str) -> Option<Side>,
-) -> Option<Skaters> {
-    let (last, strength) = plays.iter().rev().find_map(|p| {
-        let id = p.strength.as_ref()?.id.as_str();
-        [EVEN, POWER_PLAY, SHORTHANDED]
-            .contains(&id)
-            .then_some((p, id))
-    })?;
-    // Penalties that are running: the side that is short, and when it is whole again.
-    let mut running: Vec<(Side, u32)> = Vec::new();
-    for p in plays {
-        let Some(at) = p.elapsed() else { continue };
-        running.retain(|(_, end)| *end > at);
-        let Some(side) = p.team.as_ref().and_then(|t| side_of(&t.id)) else {
-            continue;
-        };
-        if p.scoring_play {
-            // A power-play goal ends the minor that would have ended first.
-            if short(&running, side.other()) > short(&running, side) {
-                let first = (0..running.len())
-                    .filter(|i| running[*i].0 == side.other())
-                    .min_by_key(|i| running[*i].1);
-                first.map(|i| running.remove(i));
-            }
-        } else if p.penalty() {
-            let mut ends: Vec<u32> = running
-                .iter()
-                .filter(|(s, _)| *s == side)
-                .map(|(_, end)| *end)
-                .collect();
-            ends.sort_unstable();
-            let start = ends.iter().rev().nth(MOST_SHORT - 1).copied();
-            running.push((side, start.unwrap_or(at) + MINOR_SECS));
-        }
-    }
-    let gap = short(&running, Side::Home).abs_diff(short(&running, Side::Away));
-    // The strength on a goal is what it was scored at. The next faceoff has the new one.
-    let power_play = if last.scoring_play {
-        gap > 0
-    } else {
-        strength != EVEN
     };
     Some(Skaters {
-        power_play,
-        five_on_three: power_play && gap == MOST_SHORT,
+        away: side("away")?,
+        home: side("home")?,
     })
 }
 
-/// How many skaters `side` is missing.
-fn short(running: &[(Side, u32)], side: Side) -> usize {
-    running
-        .iter()
-        .filter(|(s, _)| *s == side)
-        .count()
-        .min(MOST_SHORT)
+/// The flag in a game's situation resource.
+pub(super) fn power_play(body: &str) -> Option<bool> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v.get("powerPlay")?.as_bool()
+}
+
+/// Test bodies in the shape of a summary, for the poller and the shell too.
+#[cfg(test)]
+pub(crate) mod test_support {
+    /// `away` and `home` are `(skaters, goalie on the ice)`. Players 100 to 105 and 200 to 205
+    /// are skaters, 199 and 299 goalies.
+    pub fn summary(away: (u32, bool), home: (u32, bool)) -> String {
+        let on = |first: u32, (skaters, goalie): (u32, bool)| {
+            (first..first + skaters)
+                .chain(goalie.then_some(first + 99))
+                .map(|id| {
+                    format!(r#"{{"whereabouts":{{"id":"1","description":"In Play"}},"athleteid":"{id}"}}"#)
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let players = |team: &str, goalie: u32| {
+            format!(
+                r#"{{"team":{{"id":"{team}"}},"statistics":[{{"name":"forwards","athletes":[]}},{{"name":"goalies","athletes":[{{"athlete":{{"id":"{goalie}"}}}}]}}]}}"#
+            )
+        };
+        format!(
+            r#"{{"header":{{"competitions":[{{"competitors":[{{"id":"2","homeAway":"home"}},{{"id":"1","homeAway":"away"}}]}}]}},"boxscore":{{"players":[{},{}]}},"onIce":[{{"teamId":"2","entries":[{}]}},{{"teamId":"1","entries":[{}]}}]}}"#,
+            players("1", 199),
+            players("2", 299),
+            on(200, home),
+            on(100, away),
+        )
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::test_support::summary;
     use super::*;
+    use crate::model::Side;
 
-    const HOME: &str = "1";
-    const AWAY: &str = "2";
+    const FULL: (u32, bool) = (5, true);
 
-    /// A play as the list writes it.
-    fn play(clock: &str, (id, name): (&str, &str), team: &str, strength: &str) -> String {
-        format!(
-            r#"{{"type":{{"id":"{id}","text":"{name}"}},"team":{{"id":"{team}"}},"period":{{"number":2}},"clock":{{"displayValue":"{clock}"}},"strength":{{"id":"{strength}"}},"scoringPlay":{}}}"#,
-            id == "505"
-        )
-    }
-
-    const FACEOFF: (&str, &str) = ("502", "Face Off");
-    const SHOT: (&str, &str) = ("506", "Shot");
-    const GOAL: (&str, &str) = ("505", "Goal");
-    const TRIP: (&str, &str) = ("55", "Tripping");
-    const HOOK: (&str, &str) = ("33", "Hooking");
-
-    /// `(power play, 5-on-3)` at the end of the list.
-    fn read(plays: &[String]) -> Option<(bool, bool)> {
-        let plays: Vec<IcePlay> =
-            serde_json::from_str(&format!("[{}]", plays.join(","))).expect("plays");
-        let side = |id: &str| match id {
-            HOME => Some(Side::Home),
-            AWAY => Some(Side::Away),
-            _ => None,
-        };
-        skaters(&plays, side).map(|s| (s.power_play, s.five_on_three))
+    #[test]
+    fn the_players_on_the_ice_are_counted_for_each_side() {
+        let on = |skaters, goalie| OnIce { skaters, goalie };
+        let read = |away, home| skaters(&summary(away, home)).unwrap();
+        let s = read((4, true), (6, false));
+        assert_eq!((s.away, s.home), (on(4, true), on(6, false)));
+        assert_eq!(read(FULL, FULL).advantage(), None);
+        assert_eq!(read((4, true), FULL).advantage(), Some((Side::Home, 1)));
+        assert_eq!(read(FULL, (3, true)).advantage(), Some((Side::Away, 2)));
+        // Four on three, and three on three in overtime.
+        assert_eq!(
+            read((4, true), (3, true)).advantage(),
+            Some((Side::Away, 1))
+        );
+        assert_eq!(read((3, true), (3, true)).advantage(), None);
     }
 
     #[test]
-    fn the_last_strength_in_the_list_tells_a_power_play() {
-        assert_eq!(read(&[]), None);
-        let mut l = vec![play("3:00", FACEOFF, HOME, EVEN)];
-        assert_eq!(read(&l), Some((false, false)));
-        l.push(play("4:00", TRIP, AWAY, EVEN));
-        l.push(play("4:00", FACEOFF, HOME, POWER_PLAY));
-        assert_eq!(read(&l), Some((true, false)));
-        // The same power play, from the other bench.
-        l.push(play("4:20", FACEOFF, AWAY, SHORTHANDED));
-        assert_eq!(read(&l), Some((true, false)));
-        l.push(play("6:05", SHOT, HOME, EVEN));
-        assert_eq!(read(&l), Some((false, false)));
-        // A goal into an empty net has a strength of its own, which says nothing about the ice.
-        l.push(play("6:30", GOAL, HOME, "903"));
-        assert_eq!(read(&l), Some((false, false)));
+    fn the_extra_attacker_for_a_pulled_goalie_is_no_power_play() {
+        let read = |away, home| skaters(&summary(away, home)).unwrap().advantage();
+        assert_eq!(read((6, false), FULL), None);
+        // Pulled on a power play, and pulled a man short.
+        assert_eq!(read((6, false), (4, true)), Some((Side::Away, 1)));
+        assert_eq!(read(FULL, (5, false)), Some((Side::Away, 1)));
     }
 
     #[test]
-    fn two_penalties_on_one_side_are_a_five_on_three_until_the_first_one_ends() {
-        let mut l = vec![
-            play("4:00", TRIP, AWAY, EVEN),
-            play("4:00", FACEOFF, HOME, POWER_PLAY),
-            play("4:50", HOOK, AWAY, SHORTHANDED),
-            play("4:50", FACEOFF, HOME, POWER_PLAY),
-        ];
-        assert_eq!(read(&l), Some((true, true)));
-        l.push(play("5:59", SHOT, HOME, POWER_PLAY));
-        assert_eq!(read(&l), Some((true, true)));
-        l.push(play("6:00", SHOT, HOME, POWER_PLAY));
-        assert_eq!(read(&l), Some((true, false)));
+    fn a_summary_that_cannot_be_right_says_nothing() {
+        assert!(skaters(&summary(FULL, FULL)).is_some());
+        for odd in [(0, true), (2, true), (7, true)] {
+            assert_eq!(skaters(&summary(odd, FULL)), None, "{odd:?}");
+        }
+        let whole = summary(FULL, FULL);
+        // No goalies in the box score, no list for a side, and other shapes.
+        assert_eq!(skaters(&whole.replace("goalies", "others")), None);
+        assert_eq!(
+            skaters(&whole.replace(r#""teamId":"1""#, r#""teamId":"9""#)),
+            None
+        );
+        assert_eq!(skaters(&whole.replace("onIce", "bench")), None);
+        for body in [
+            "",
+            "{}",
+            r#"{"onIce":7}"#,
+            r#"{"onIce":null,"boxscore":{}}"#,
+        ] {
+            assert_eq!(skaters(body), None, "{body}");
+        }
     }
 
     #[test]
-    fn one_penalty_each_or_a_fight_is_no_five_on_three() {
-        let four_on_three = [
-            play("4:00", TRIP, AWAY, EVEN),
-            play("4:30", HOOK, AWAY, SHORTHANDED),
-            play("4:30", TRIP, HOME, POWER_PLAY),
-            play("4:30", FACEOFF, HOME, POWER_PLAY),
-        ];
-        assert_eq!(read(&four_on_three), Some((true, false)));
-        let fight = [
-            play("4:00", TRIP, AWAY, EVEN),
-            play("4:00", FACEOFF, HOME, POWER_PLAY),
-            play("4:30", ("80", "Fighting"), AWAY, SHORTHANDED),
-            play("4:30", ("80", "Fighting"), HOME, POWER_PLAY),
-            play("4:30", ("91", "Misconduct"), AWAY, SHORTHANDED),
-            play("4:30", FACEOFF, HOME, POWER_PLAY),
-        ];
-        assert_eq!(read(&fight), Some((true, false)));
-    }
-
-    #[test]
-    fn a_power_play_goal_ends_the_first_penalty() {
-        let mut l = vec![
-            play("4:00", TRIP, AWAY, EVEN),
-            play("4:10", HOOK, AWAY, SHORTHANDED),
-            play("4:10", FACEOFF, HOME, POWER_PLAY),
-            play("4:40", GOAL, HOME, POWER_PLAY),
-        ];
-        // Still a man up, five on four.
-        assert_eq!(read(&l), Some((true, false)));
-        // The next one ends it, whatever the goal's own strength says.
-        l.push(play("4:55", GOAL, HOME, POWER_PLAY));
-        assert_eq!(read(&l), Some((false, false)));
-        // A goal by the short side ends nothing.
-        let short_goal = [
-            play("4:00", TRIP, AWAY, EVEN),
-            play("4:00", FACEOFF, HOME, POWER_PLAY),
-            play("4:40", GOAL, AWAY, SHORTHANDED),
-        ];
-        assert_eq!(read(&short_goal), Some((true, false)));
-    }
-
-    #[test]
-    fn a_third_penalty_waits_for_one_of_the_first_two() {
-        let mut l = vec![
-            play("4:00", TRIP, AWAY, EVEN),
-            play("4:20", HOOK, AWAY, SHORTHANDED),
-            play("4:40", TRIP, AWAY, SHORTHANDED),
-            play("4:40", FACEOFF, HOME, POWER_PLAY),
-        ];
-        assert_eq!(read(&l), Some((true, true)));
-        // The first is over at 6:00, and the third starts then.
-        l.push(play("6:10", SHOT, HOME, POWER_PLAY));
-        assert_eq!(read(&l), Some((true, true)));
-        l.push(play("6:25", SHOT, HOME, POWER_PLAY));
-        assert_eq!(read(&l), Some((true, false)));
-    }
-
-    #[test]
-    fn plays_with_missing_parts_are_passed_over() {
-        let l = [
-            r#"{"type":{"id":"516","text":"Stoppage"}}"#.to_string(),
-            r#"{"period":{"number":0},"clock":{"displayValue":"x"},"team":{"id":"9"}}"#.to_string(),
-            play("4:00", TRIP, "9", EVEN),
-            play("4:00", FACEOFF, HOME, POWER_PLAY),
-        ];
-        assert_eq!(read(&l), Some((true, false)));
+    fn the_situation_resource_has_the_power_play_flag() {
+        assert_eq!(
+            power_play(r#"{"powerPlay":true,"emptyNet":false}"#),
+            Some(true)
+        );
+        assert_eq!(power_play(r#"{"powerPlay":false}"#), Some(false));
+        // A college game's has only a link to itself.
+        for body in [r#"{"$ref":"x"}"#, r#"{"powerPlay":"5v4"}"#, "[]", ""] {
+            assert_eq!(power_play(body), None, "{body}");
+        }
     }
 }

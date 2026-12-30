@@ -1159,6 +1159,8 @@ pub enum PollTarget {
     PreviousDay(Board),
     Pregame,
     Plays(GameId),
+    /// A hockey game's situation resource: is there a power play (ez-059).
+    PowerPlay(GameId),
     WinProb(GameId),
     /// A page that names scoreboard paths. The string is the URL that was fetched.
     Discover(String),
@@ -1216,6 +1218,8 @@ pub struct LivePoller {
     /// The first board of the last scoreboard round. Its server errors mark the whole feed;
     /// the other boards' don't (a learned path can go stale on its own).
     lead_board: Option<Board>,
+    /// When the power-play flags were last asked for.
+    power_plays_at: Option<Millis>,
     /// Feed health: backoff and the status line (backlog item 6).
     pub health: DataHealth,
 }
@@ -1259,6 +1263,7 @@ impl LivePoller {
             scoreboard_counts: BTreeMap::new(),
             league_mark_checked: BTreeMap::new(),
             lead_board: None,
+            power_plays_at: None,
             health,
         }
     }
@@ -1277,7 +1282,8 @@ impl LivePoller {
         self.adapter.catalog_len()
     }
 
-    /// ESPN summary for a non-football board. Football already gets this body with plays.
+    /// ESPN summary for a non-football board. Football and close hockey games
+    /// already get this body with plays.
     pub fn detail_request(&self, game_id: &str, sport: Sport) -> Option<crate::http::HttpRequest> {
         self.adapter.detail_request_for(game_id, sport)
     }
@@ -1346,13 +1352,9 @@ impl LivePoller {
             self.pregame_due = false;
         }
         for g in plan.plays {
-            let game = engine.slate.game(&g);
-            let sport = game.map(|gm| gm.sport).unwrap_or_default();
-            // Hockey's play list only tells who is on the ice. There is nothing to ask when the
-            // board has said that it is even.
-            if sport == Sport::Hockey
-                && game.is_some_and(|gm| gm.situation.power_play == Some(false))
-            {
+            let sport = engine.slate.game(&g).map(|gm| gm.sport).unwrap_or_default();
+            // Hockey's summary is read for who is on the ice, which only counts in a close game.
+            if sport == Sport::Hockey && !engine.close_hockey().any(|id| *id == g) {
                 continue;
             }
             if let Some(r) = self.adapter.plays_request_for(&g, sport) {
@@ -1369,6 +1371,32 @@ impl LivePoller {
                     request: r,
                 });
             }
+        }
+        jobs.extend(self.power_play_jobs(now, engine));
+        jobs
+    }
+
+    /// Hockey's board has no power play, and only a few games have their summary read. The flag is
+    /// a small body, so it is asked for every game where one would count, as often as play-by-play.
+    fn power_play_jobs(&mut self, now: Millis, engine: &Engine) -> Vec<PollJob> {
+        let cfg = &self.planner.cfg;
+        let asked = self.power_plays_at;
+        if !cfg.plays_enabled
+            || asked.is_some_and(|at| now.saturating_sub(at) < cfg.plays_interval_ms)
+        {
+            return vec![];
+        }
+        let jobs: Vec<PollJob> = engine
+            .close_hockey()
+            .filter_map(|g| {
+                Some(PollJob {
+                    target: PollTarget::PowerPlay(g.clone()),
+                    request: self.adapter.power_play_request(g, Sport::Hockey)?,
+                })
+            })
+            .collect();
+        if !jobs.is_empty() {
+            self.power_plays_at = Some(now);
         }
         jobs
     }
@@ -1449,6 +1477,22 @@ impl LivePoller {
                     Ok(())
                 }
             };
+        }
+        // An extra from another host. Without it the summary still tells for the games that matter
+        // most, so a failure is quiet. Only a rate limit counts.
+        if let PollTarget::PowerPlay(g) = target {
+            match response {
+                Ok(body) => {
+                    if let Some(on) = self.adapter.parse_power_play(body) {
+                        engine.ingest_power_play(now, g, on);
+                    }
+                }
+                Err(f @ FetchFailure::RateLimited { .. }) => {
+                    self.health.record_failure(now, f, false);
+                }
+                Err(_) => {}
+            }
+            return Ok(());
         }
         // Yesterday's board is an extra. A failure here must not mark the feed unhealthy, and an
         // answer must not clear a status today's boards set. Only a rate limit counts: the host
@@ -1580,6 +1624,8 @@ impl LivePoller {
                 let rows = self.adapter.parse_pregame(body)?;
                 engine.slate.apply_pregame(&rows);
             }
+            // Read in `ingest_response`.
+            PollTarget::PowerPlay(_) => {}
             PollTarget::Plays(g) => {
                 let sport = engine.slate.game(g).map(|gm| gm.sport).unwrap_or_default();
                 let up = self.adapter.parse_plays_for(g, sport, body)?;
@@ -2835,48 +2881,113 @@ mod tests {
             .is_some());
     }
 
-    #[test]
-    fn a_hockey_play_list_is_asked_for_only_while_a_power_play_is_possible() {
-        use crate::model::{Side, Skaters};
-        let asked = |flag: Option<bool>| {
-            let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-            let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
-            let mut g = crate::model::test_support::game("h1");
-            g.sport = Sport::Hockey;
-            (g.period, g.clock_secs) = (3, 200);
-            (g.home_score, g.away_score) = (2, 1);
-            g.situation.power_play = flag;
-            engine.ingest_scoreboard(0, vec![g]);
-            let jobs = p.due(0, &engine);
-            let list = jobs
+    /// Live hockey in the 3rd, the home side ahead by each of `leads`: `h0`, `h1` and on.
+    fn hockey_night(leads: &[u16]) -> (LivePoller, Engine) {
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let games = leads
+            .iter()
+            .enumerate()
+            .map(|(i, lead)| {
+                let mut g = crate::model::test_support::game(&format!("h{i}"));
+                g.sport = Sport::Hockey;
+                (g.period, g.clock_secs) = (3, 200);
+                (g.home_score, g.away_score) = (lead + 1, 1);
+                g
+            })
+            .collect();
+        engine.ingest_scoreboard(0, games);
+        let poller = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
+        (poller, engine)
+    }
+
+    fn ice_asks(jobs: &[PollJob]) -> (Vec<&str>, Vec<&str>) {
+        let ids = |f: fn(&PollTarget) -> Option<&GameId>| {
+            let mut v: Vec<&str> = jobs
                 .iter()
-                .find(|j| j.target == PollTarget::Plays("h1".into()));
-            let job = list?;
-            assert!(job.request.url.contains("/hockey/nhl/summary?event=h1"));
-            let play = |id: u8, strength: u16| {
-                format!(
-                    r#"{{"type":{{"id":"{id}","text":"Hooking"}},"team":{{"id":"7"}},"period":{{"number":3}},"clock":{{"displayValue":"16:00"}},"strength":{{"id":"{strength}"}}}}"#
-                )
-            };
-            let body = format!(
-                r#"{{"header":{{"competitions":[{{"competitors":[{{"id":"7","homeAway":"away"}}]}}]}},"plays":[{},{}]}}"#,
-                play(33, 701),
-                play(33, 703)
-            );
-            p.ingest_response(&mut engine, 0, &job.target, "site.example.org", Ok(&body))
+                .filter_map(|j| Some(f(&j.target)?.as_str()))
+                .collect();
+            v.sort_unstable();
+            v
+        };
+        (
+            ids(|t| match t {
+                PollTarget::Plays(g) => Some(g),
+                _ => None,
+            }),
+            ids(|t| match t {
+                PollTarget::PowerPlay(g) => Some(g),
+                _ => None,
+            }),
+        )
+    }
+
+    #[test]
+    fn who_is_on_the_ice_is_asked_for_only_in_close_hockey_games() {
+        // Five close games: three summaries, and the small flag for all five.
+        let (mut p, engine) = hockey_night(&[0, 1, 2, 5, 1, 0, 1]);
+        let jobs = p.due(0, &engine);
+        let (summaries, flags) = ice_asks(&jobs);
+        assert_eq!(summaries.len(), 3, "{summaries:?}");
+        assert_eq!(flags, ["h0", "h1", "h4", "h5", "h6"]);
+        assert!(summaries.iter().all(|g| flags.contains(g)));
+        // Then at the play-by-play setting.
+        let every = p.poll_intervals().1;
+        assert!(ice_asks(&p.due(every - 1, &engine)).1.is_empty());
+        assert_eq!(ice_asks(&p.due(every, &engine)).1.len(), 5);
+        // Two goals apart, or in the intermission: nothing to learn.
+        let (mut p, engine) = hockey_night(&[2, 3]);
+        assert_eq!(ice_asks(&p.due(0, &engine)), (vec![], vec![]));
+        let (mut p, mut engine) = hockey_night(&[0]);
+        let mut g = engine.slate.game("h0").unwrap().clone();
+        g.status = GameStatus::Intermission;
+        engine.ingest_scoreboard(1_000, vec![g]);
+        assert_eq!(ice_asks(&p.due(1_000, &engine)), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_power_play_in_a_game_nobody_watches_is_found_and_then_its_summary_is_read() {
+        // Early in the game, so nothing but the power play makes it worth a summary.
+        let (mut p, mut engine) = hockey_night(&[0]);
+        let mut g = engine.slate.game("h0").unwrap().clone();
+        (g.period, g.clock_secs) = (1, 700);
+        engine.ingest_scoreboard(100, vec![g]);
+        let jobs = p.due(1_000, &engine);
+        assert_eq!(ice_asks(&jobs), (vec![], vec!["h0"]));
+        let mut answer = |engine: &mut Engine, now, target: &PollTarget, body: &str| {
+            p.ingest_response(engine, now, target, "example.org", Ok(body))
                 .unwrap();
-            let g = engine.slate.game("h1").unwrap();
-            assert_eq!(g.margin(Side::Home), 1);
-            g.situation.skaters
+            p.due(now + 15_000, engine)
         };
-        let five = Skaters {
-            power_play: true,
-            five_on_three: true,
+        let flag = PollTarget::PowerPlay("h0".into());
+        let jobs = answer(&mut engine, 1_000, &flag, r#"{"powerPlay":true}"#);
+        let (summaries, _) = ice_asks(&jobs);
+        assert_eq!(summaries, ["h0"]);
+        let body = crate::data::espn::hockey::test_support::summary((3, true), (5, true));
+        let list = PollTarget::Plays("h0".into());
+        answer(&mut engine, 16_000, &list, &body);
+        let g = engine.slate.game("h0").unwrap();
+        let ahead = g.situation.skaters.unwrap().advantage();
+        assert_eq!(ahead, Some((crate::model::Side::Home, 2)));
+    }
+
+    #[test]
+    fn a_power_play_flag_that_does_not_come_is_quiet() {
+        let (mut p, mut engine) = hockey_night(&[0]);
+        let flag = PollTarget::PowerPlay("h0".into());
+        let mut answer = |engine: &mut Engine, r: Result<&str, &FetchFailure>| {
+            let said = p.ingest_response(engine, 0, &flag, "example.org", r);
+            (said, p.health.can_poll(1), p.health.status(1).is_none())
         };
-        assert_eq!(asked(Some(true)), Some(five));
-        // A board that says nothing: the list is the only source.
-        assert_eq!(asked(None), Some(five));
-        assert_eq!(asked(Some(false)), None);
+        let host = || "example.org".to_string();
+        let gone = FetchFailure::Http {
+            host: host(),
+            status: 404,
+        };
+        let off = FetchFailure::Offline { host: host() };
+        for r in [Ok("{}"), Ok("<html>"), Err(&gone), Err(&off)] {
+            assert_eq!(answer(&mut engine, r), (Ok(()), true, true), "{r:?}");
+        }
+        assert_eq!(engine.slate.game("h0").unwrap().situation.power_play, None);
     }
 
     #[test]

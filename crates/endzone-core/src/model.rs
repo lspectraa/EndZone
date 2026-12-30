@@ -439,23 +439,51 @@ pub struct Situation {
     /// (ez-058). `None` when the board has no last play, and for every other sport.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub play_stopped: Option<bool>,
-    /// Hockey: the board's own power-play and empty-net flags (ez-059). `None` when it has none.
+    /// Hockey: the power-play flag of the game's situation resource (ez-059). `None` when it was
+    /// not read lately. The board has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power_play: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub empty_net: Option<bool>,
-    /// Hockey: who is on the ice as the play list has it.
+    /// Hockey: who is on the ice, from the game's summary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skaters: Option<Skaters>,
 }
 
-/// Hockey: on-ice strength from a play list (ez-059).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Hockey: the players of one side on the ice (ez-059).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnIce {
+    /// Without the goalie.
+    pub skaters: u8,
+    pub goalie: bool,
+}
+
+/// Hockey: both sides on the ice (ez-059).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Skaters {
-    pub power_play: bool,
-    /// Two men up. Only ever with `power_play`.
-    pub five_on_three: bool,
+    pub away: OnIce,
+    pub home: OnIce,
+}
+
+impl Skaters {
+    pub fn on(&self, side: Side) -> OnIce {
+        match side {
+            Side::Away => self.away,
+            Side::Home => self.home,
+        }
+    }
+
+    /// The side on a power play and how many skaters it is up. The extra attacker for a pulled
+    /// goalie does not make one.
+    pub fn advantage(&self) -> Option<(Side, u8)> {
+        let men = |s: OnIce| s.skaters.saturating_sub(u8::from(!s.goalie));
+        let (away, home) = (men(self.away), men(self.home));
+        match away.cmp(&home) {
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some((Side::Away, away - home)),
+            std::cmp::Ordering::Less => Some((Side::Home, home - away)),
+        }
+    }
 }
 
 impl Situation {

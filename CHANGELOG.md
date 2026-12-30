@@ -39,7 +39,7 @@ All notable changes to EndZone. Dates are UTC.
 - **The director now sees a power play, a 5-on-3 and an empty net.** In a one-goal or tied game a power play lifts a
   game's rating and a 5-on-3 lifts it more. A team that is one goal down in the last six minutes and has pulled
   its goalie counts as one of the biggest moments there are. The Director list and the game's page say which it is.
-  Before, none of these moved a hockey game up.
+  Before, none of these moved a hockey game up. The feed can be up to a minute behind.
 
 ## [Unreleased] — All games by day (ez-070, 2026-12-29)
 

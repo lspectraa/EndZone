@@ -6271,31 +6271,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
-    /// ez-059: hockey's play list is the summary the page reads, so one request serves both. While
-    /// the board says that nobody has a power play no list is read, and the page asks for itself.
+    /// ez-059: the director reads a close hockey game's summary for who is on the ice. The page reads
+    /// the same body, so one request serves both. In any other game the page asks for itself.
     #[test]
-    fn a_hockey_page_shares_the_play_list_and_asks_itself_without_one() {
+    fn a_hockey_page_shares_a_close_games_summary_and_asks_itself_otherwise() {
         let (mut r, d) = espn_live("detail-hockey");
-        let hockey = |power_play| {
+        let hockey = |home_score| {
             let mut g = with_sport("hk", Sport::Hockey, GameStatus::InProgress);
-            g.situation.power_play = power_play;
+            (g.home_score, g.away_score) = (home_score, 1);
             g
         };
         let list = |jobs: Vec<Job>| {
             jobs.into_iter()
                 .find(|j| matches!(&j.kind, JobKind::Data(PollTarget::Plays(id)) if id == "hk"))
         };
-        on_board(&mut r, vec![hockey(Some(false))]);
+        on_board(&mut r, vec![hockey(4)]);
         r.game_detail(NOW, "hk");
         let jobs = r.due_jobs(NOW);
         assert_eq!(detail_jobs(&jobs), vec!["hk".to_string()]);
         assert!(list(jobs).is_none());
 
-        on_board(&mut r, vec![hockey(None)]);
+        on_board(&mut r, vec![hockey(2)]);
         assert!(r.game_detail(NOW + 60_000, "hk").is_none());
         let jobs = r.due_jobs(NOW + 60_000);
-        assert!(detail_jobs(&jobs).is_empty(), "the play list covers it");
-        let job = list(jobs).expect("a play list");
+        assert!(
+            detail_jobs(&jobs).is_empty(),
+            "the director's request covers it"
+        );
+        let job = list(jobs).expect("the summary");
         let body = include_str!(
             "../../crates/endzone-core/fixtures/espn/recorded/summary-detail-hockey.json"
         );

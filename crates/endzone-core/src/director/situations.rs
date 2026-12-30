@@ -1042,7 +1042,14 @@ mod tests {
 
     #[test]
     fn hockey_power_play_five_on_three_and_empty_net() {
-        use crate::model::Skaters;
+        use crate::model::{OnIce, Skaters};
+        let on_ice = |away, home| {
+            let side = |(skaters, goalie)| OnIce { skaters, goalie };
+            Some(Skaters {
+                away: side(away),
+                home: side(home),
+            })
+        };
         let p = DirectorConfig::default().priorities;
         let mut h = game("h");
         h.sport = Sport::Hockey;
@@ -1053,10 +1060,7 @@ mod tests {
         let e = eval(&h);
         assert_eq!(reasons(&e), vec![Reason::PowerPlay]);
         assert_eq!(e.triggers[0].score, p.p6_power_play);
-        h.situation.skaters = Some(Skaters {
-            power_play: true,
-            five_on_three: true,
-        });
+        h.situation.skaters = on_ice((3, true), (5, true));
         let e = eval(&h);
         assert_eq!(e.primary().unwrap().reason, Reason::FiveOnThree);
         assert_eq!(e.primary().unwrap().score, p.p5_big_single_play);
@@ -1064,8 +1068,7 @@ mod tests {
         h.home_score = 4;
         assert!(eval(&h).triggers.is_empty());
         // One down with the goalie off beats close and late. Two down does not count.
-        h.situation.power_play = Some(false);
-        h.situation.empty_net = Some(true);
+        h.situation.skaters = on_ice((6, false), (5, true));
         (h.period, h.clock_secs) = (3, 80);
         (h.home_score, h.away_score) = (2, 1);
         let e = eval(&h);

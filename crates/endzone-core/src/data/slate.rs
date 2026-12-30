@@ -131,12 +131,14 @@ struct GameTrack {
     media_due: Option<(u8, u32)>,
     /// MMA: when each knockdown was first on the board, oldest first. The feed gives them no time.
     knockdowns: Vec<Millis>,
-    /// Hockey: when the play list last said who is on the ice.
+    /// Hockey: when a summary last said who is on the ice.
     skaters_at: Option<Millis>,
+    /// Hockey: when the power-play flag was last read.
+    power_play_at: Option<Millis>,
 }
 
-/// Hockey: a play list older than this says nothing about who is on the ice now. It is a minor
-/// penalty's length, and as long as the slowest play-by-play setting.
+/// Hockey: what was read longer ago than this says nothing about who is on the ice now. It is a
+/// minor penalty's length, and as long as the slowest play-by-play setting.
 const SKATERS_FRESH_MS: Millis = 120_000;
 
 #[derive(Debug, Clone)]
@@ -559,12 +561,16 @@ impl Slate {
                 if g.starts_at.is_none() {
                     g.starts_at = prev.starts_at;
                 }
-                // The board has no 5-on-3. It ends with the power play.
-                let list_at = self.tracks.get(&id).and_then(|t| t.skaters_at);
-                if g.situation.power_play != Some(false)
-                    && list_at.is_some_and(|at| now.saturating_sub(at) <= SKATERS_FRESH_MS)
-                {
+                // Hockey's board does not say who is on the ice.
+                let track = self.tracks.get(&id);
+                let fresh = |at: Option<Millis>| {
+                    at.is_some_and(|at| now.saturating_sub(at) <= SKATERS_FRESH_MS)
+                };
+                if fresh(track.and_then(|t| t.skaters_at)) {
                     g.situation.skaters = prev.situation.skaters;
+                }
+                if fresh(track.and_then(|t| t.power_play_at)) {
+                    g.situation.power_play = prev.situation.power_play;
                 }
                 if let Some(old) = &prev.matchup_info {
                     let started = g.status != GameStatus::Scheduled;
@@ -759,6 +765,19 @@ impl Slate {
         }
         self.remember(game_id, now);
         ev
+    }
+
+    /// Hockey: the flag of a game's situation resource (ez-059).
+    pub fn apply_power_play(&mut self, now: Millis, game_id: &str, on: bool) {
+        let Some(g) = self.games.get_mut(game_id) else {
+            return;
+        };
+        let t = self.tracks.entry(game_id.to_string()).or_default();
+        t.power_play_at = Some(now);
+        if g.situation.power_play != Some(on) {
+            Arc::make_mut(g).situation.power_play = Some(on);
+            self.remember(game_id, now);
+        }
     }
 
     /// Replace the WP history for a game (points sorted by play number).
@@ -1591,46 +1610,53 @@ mod tests {
         assert!(s.bout_just_ended("g1", 90_000).is_none());
     }
 
-    #[test]
-    fn a_five_on_three_from_the_play_list_lasts_until_the_board_says_even_or_it_is_old() {
-        use crate::model::Skaters;
-        let board = |flag: Option<bool>| {
-            let mut g = game("h");
-            g.sport = Sport::Hockey;
-            g.situation.power_play = flag;
-            g
+    /// A hockey game with nothing about the ice, as every board has it.
+    fn ice_board() -> Game {
+        let mut g = game("h");
+        g.sport = Sport::Hockey;
+        g
+    }
+
+    fn on_ice(away: u8, home: u8) -> crate::model::Skaters {
+        let side = |skaters| crate::model::OnIce {
+            skaters,
+            goalie: true,
         };
-        let five = Skaters {
-            power_play: true,
-            five_on_three: true,
-        };
-        let list = |skaters| PlaysUpdate {
+        crate::model::Skaters {
+            away: side(away),
+            home: side(home),
+        }
+    }
+
+    fn summary_with(skaters: Option<crate::model::Skaters>) -> PlaysUpdate {
+        PlaysUpdate {
             skaters,
             ..Default::default()
-        };
-        let on_ice = |s: &Slate| s.game("h").unwrap().situation.skaters;
-        for flag in [Some(true), None] {
-            let mut s = Slate::new();
-            s.apply_scoreboard(0, vec![board(flag)]);
-            s.apply_plays(1_000, "h", list(Some(five)));
-            assert_eq!(on_ice(&s), Some(five));
-            // A list that says nothing changes nothing.
-            s.apply_plays(2_000, "h", list(None));
-            s.apply_scoreboard(121_000, vec![board(flag)]);
-            assert_eq!(on_ice(&s), Some(five), "{flag:?}");
-            s.apply_scoreboard(121_001, vec![board(flag)]);
-            assert_eq!(on_ice(&s), None, "{flag:?}");
         }
+    }
+
+    #[test]
+    fn who_is_on_the_ice_outlives_the_boards_until_it_is_old() {
+        let five = on_ice(3, 5);
         let mut s = Slate::new();
-        s.apply_scoreboard(0, vec![board(Some(true))]);
-        s.apply_plays(1_000, "h", list(Some(five)));
-        s.apply_scoreboard(15_000, vec![board(Some(false))]);
-        assert_eq!(on_ice(&s), None);
-        // The next power play starts without it.
-        s.apply_scoreboard(30_000, vec![board(Some(true))]);
-        assert_eq!(on_ice(&s), None);
+        s.apply_scoreboard(0, vec![ice_board()]);
+        s.apply_plays(1_000, "h", summary_with(Some(five)));
+        s.apply_power_play(1_000, "h", true);
+        // A summary that says nothing changes nothing.
+        s.apply_plays(2_000, "h", summary_with(None));
+        let now = |s: &Slate| {
+            let sit = &s.game("h").unwrap().situation;
+            (sit.skaters, sit.power_play)
+        };
+        s.apply_scoreboard(121_000, vec![ice_board()]);
+        assert_eq!(now(&s), (Some(five), Some(true)));
+        s.apply_scoreboard(121_001, vec![ice_board()]);
+        assert_eq!(now(&s), (None, None));
         // A delayed stream still has the 5-on-3 it is showing.
-        let then = s.game_as_of("h", 14_000).unwrap();
+        let then = s.game_as_of("h", 100_000).unwrap();
         assert_eq!(then.situation.skaters, Some(five));
+        // A game that is not on the slate.
+        s.apply_power_play(130_000, "x", true);
+        assert!(s.game("x").is_none());
     }
 }
