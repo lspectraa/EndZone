@@ -1,267 +1,269 @@
 # EndZone
 
-A local, ad-free **whiparound multiview for the sports you follow** on the desktop.
+A local, ad-free **whiparound multiview for the sports you follow**, for Windows, macOS, Linux and Android.
 
-You add your own streams. EndZone shows up to 8 of them at once in eight 16:9 layouts, and a deterministic **director**
-picks the featured game, enlarges it, moves the audio to it and tells you *why we're here*
-("Live — CWT two-minute drill"). When a game goes to a commercial
-break, its tile mutes and a lower-third band with a "back in ~2:08" countdown runs over the still-visible
-picture, and the director never features it. A final waits for you: keep watching, swap in a live game or
-remove the tile.
-Around the stage: a score ticker with win-probability bars, a news rail (headlines, link-out), a
-highlight clip strip (embedded player, link-out), and a source manager in Settings (playlists, add-ons,
-stream links, an antenna tuner; ranked, checked by hand, adding only saves).
+You bring your own streams. EndZone plays up to eight of them at once on a computer and up to four on a phone. A
+deterministic **director** picks the game to feature, makes it the big one, moves the sound to it and says why. When
+a game goes to a commercial, its tile mutes until play is back. There is no account, no server and no telemetry.
 
-![EndZone demo mode, Control Room theme: featured red-zone game with caption, score ticker, director leverage list, news and highlights](docs/screenshots/endzone-demo-control-room.png)
+![EndZone's Multiview in demo mode: two games, two headline tiles, the side panel and the control bar](docs/screenshots/multiview-fillers-1440x900.png)
 
-> **Placeholder data.** Every school, score, headline and clip in this repo, its screenshots and
-> its demo mode is fictional.
+> **Placeholder data.** The picture is demo mode in an earlier build. Its schools, scores and headlines are made up.
 
-## How the director picks
+**Contents:** [Features](#features) · [Platforms](#platforms) · [Install](#install) ·
+[First steps](#first-steps) · [Sources and add-ons](#sources-and-add-ons) ·
+[Keyboard and controller](#keyboard-and-controller) · [Privacy](#privacy-and-what-stays-local) ·
+[Build from source](#build-from-source) · [Android](#android) · [Releases](#versioning-and-releases) · [Docs](#docs)
 
-Every second the director gives each game a **feature score** and features the best one
-(ADR-010). The score starts from what is happening: a sudden-death decider, a one-score game in
-the final two minutes, a late high-leverage spot, overtime, a scoring chance, a no-hit bid, a
-close and late game. Playoff stakes multiply it, your favourite teams and sports add to it, and
-a highlight or replay counts for a bit more than half of live play. Garbage time drops a game
-to a tenth, and it stays there until the margin comes back. A new game has to beat the featured
-one by a clear margin, so the stage doesn't flicker.
+## Features
 
-**Big moments cut in (ADR-011).** When a touchdown, field goal, interception, fumble, goal, home run or lead-changing
-basket happens in another game, the director cuts to it, timed so the cut lands about 10 s
-before the play reaches that stream (the score feed usually runs ahead of the video). It then
-holds that game for a while (15 s by default, longer while the stream shows the replay). Two
-scores at once give one cut, not two, and a pin, director off or your own pick always win.
+### Live: the day's games
 
-**Replays are recognised.** On a stream EndZone decodes itself, the picture is read for a
-REPLAY, HIGHLIGHT or LIVE tag and for the broadcaster's corner mark (learned while the scorebug
-is up). A replay is scored as a highlight, a short one doesn't move the feature, and a tagged
-replay isn't mistaken for a commercial.
+- **One board for every sport:** NCAA Football, NFL, NCAA Men's Basketball, NBA, NHL, MLB, the Premier League, and
+  UFC and PFL cards. Pick favorite sports and only those are polled.
+- **The top game leads**, before it starts too. A ranking across sports weighs how close and late a game is, what
+  is at stake and your teams ([ADR-017](docs/adrs/017-top-game-ranking.md)).
+- **Recommended today** lists the best games for each part of the day. Put a list on the multiview to watch it.
+- **All games** filters by sport, status and conference, and groups by league or day.
+- **A page for every game:** the matchup, betting line, injuries and weather before the start, then the box score,
+  leaders and scoring. A part the feed doesn't have is left out.
+- **Add at game start** opens a marked game's stream when it begins. A stream never opens before the scheduled start.
+- **Moments** lists the day's big plays from every game. When the last game ends, a **day summary** has the biggest
+  swings, the upsets and how your teams did.
 
-The Director rail shows every game's score and why. Settings → Director sets the margin, the
-stickiness, the highlight discount, the watermark confidence and the lookahead; Settings →
-Timing sets how often streams are checked for commercials, how often the score feed is polled
-(scoreboard and play-by-play), the big-moment hold and a default stream delay.
+### Multiview and the director
 
-## The no-sources stance
+- **Layouts:** Auto, Focus, 1 + 3, Quad, 1 + 5, Six, 1 + 7 and Eight on the desktop. Spare tiles show headlines.
+- **The director** gives each game a score from what is happening: a one-score finish, overtime, a scoring chance, a
+  power play, a no-hit bid. Your teams count for more. A new game has to win by a margin, and an ordinary switch
+  waits for play to stop ([ADR-010](docs/adr/ADR-010-featured-game-algorithm.md)).
+- **Big moments cut in early.** The score feed usually runs ahead of the video, so the director can switch about 10
+  seconds before a touchdown or goal reaches your stream
+  ([ADR-011](docs/adr/ADR-011-big-moments-latency-watermarks.md)).
+- **You are in charge.** Pin a game, pick one yourself or turn the director off.
+- **Commercials mute themselves.** The picture stays under a band with the time in the break. **It's back** and
+  **Not a break** correct it. On streams EndZone decodes, it also looks for the scorebug and the channel's logo.
+- **When a game ends,** the final-score screen shows the result over the stream, the same on desktop and phone. It
+  closes after a minute unless you press **Keep watching**.
+- **Streams recover.** A frozen stream is reloaded, then EndZone looks for another stream of the same game among your
+  sources. Only when there is none does the tile go to another game.
+- **Per tile:** picture size (Fit, Fill, Stretch, Zoom, 4:3, 16:9), score sync, swap and commercial detection.
+- **The screen stays on** while games play. You can turn that off.
 
-EndZone is **a player, not a content provider.**
+### News and clips
 
-- It ships with **no** stream lists, add-ons, catalogs, playlists or scrapers. The sources list is
-  empty on first run, with the notice *"Only add sources you're authorized to use."*
-- You can add: an **HLS stream URL**, an **add-on manifest URL** you paste (a direct URL, video
-  embed, or external link is what plays; a result the player cannot open is skipped), or a
-  **local tuner** lineup (antenna tuner / M3U).
-- EndZone **never plays or bypasses DRM**. Protected services open as **provider windows**; the
-  director only uses score data for them.
+- Headlines from built-in ESPN and Yahoo Sports feeds, plus any RSS or Atom feed you add. EndZone shows the headline
+  and the publisher's own teaser, and opens the article in your browser.
+- Highlight clips from public YouTube channels, played in YouTube's own player. No API key is needed. You can change
+  both lists.
 
-## Demo mode
+### Sport notes
 
-Until you add a stream or turn on a data adapter, EndZone runs a fully animated **demo**: a fictional Saturday slate
-replayed on a simulated clock with canvas-drawn field graphics. The director, break detection,
-ticker, captions, news and clips all run with no network.
+- **Baseball** knows outs, runners, walk-off chances, extra innings and no-hit bids. Settings › Baseball has the
+  no-hit watch and whether a pitching change counts as a break.
+- **UFC and PFL:** a card is one tile with all its bouts. The director follows the bout and leaves between two. This
+  was built without a live card to check it on; the first one planned is January 16, 2027. Boxing is not included.
 
-## Data
+## Platforms
 
-- **ESPN site API (opt-in, off by default, personal use only):** undocumented and subject to the
-  provider's terms of use. It is the only live score source and needs no key. With no favorite
-  sports it polls every supported board (NCAA Football, NFL, NCAA Men's Basketball, NBA, NHL,
-  MLB, the Premier League, UFC and PFL). Pick sports in Settings → Favorites and it polls only those.
-  Each scoreboard is one call for all its games, and play-by-play is fetched only for
-  high-leverage games, on the intervals you set.
-- **Demo:** a fictional slate, until you turn ESPN on.
+| Platform | How to get it | Notes |
+| --- | --- | --- |
+| Windows | `.msi` from Releases | Uses WebView2. Updates itself |
+| macOS (Apple Silicon, Intel) | `.dmg` from Releases | Ad-hoc signed, not notarized. Updates itself |
+| Linux | Build from source | No release build and no auto updater yet |
+| Steam Deck | Build the Flatpak ([guide](docs/STEAM_DECK.md)) | Controller support; not yet checked on a real Deck |
+| Android 8 or newer | Build the APK ([guide](docs/android.md)) | Phone UI, up to four games. Releases have no APK yet |
 
-The CollegeFootballData adapter was removed (ez-008). A settings file that still picks it opens
-in the demo, and its old key is dropped from the file on the next save.
-
-### Baseball (scoreboard-only)
-
-MLB is a built-in board. With no favorite sports it is polled with the other supported boards.
-Favorite MLB (in first-run setup or Settings → Favorites) and only the sports you pick are
-polled. Settings → Data → **Extra scoreboards** can replace that board: sport **MLB**, path
-written as `sport/league`. The path is relative to the adapter's base URL, and only letters,
-digits, `/`, `-` and `_` are allowed. The app adds `/scoreboard` and the date. The setting is
-stored as `espnSportPaths: [{ "sport": "baseball", "path": "…" }]`. Baseball games join the
-slate under **MLB**.
-
-Baseball reads the scoreboard only: inning and half, outs, count, runners, pitcher, hits and
-errors, delays and postponements, and doubleheader game numbers. The director scores walk-off
-chances, high-leverage spots (the leverage index, approximated from the base/out state), the
-tying run up late, extra innings, close-and-late spots and no-hit and perfect-game bids, and a
-big win-probability swing adds a bonus. Half-inning ends and mid-inning pitching changes are commercial
-breaks. Mound visits stay live, a review is held on screen without muting, and a weather delay
-mutes the tile under a lower-third band until play resumes. Two toggles under Settings → Baseball:
-
-- **No-hit watch** (on by default)
-- **Pitching changes are breaks** (on by default)
-
-### MMA (scoreboard-only)
-
-UFC and PFL are one sport with two built-in boards. With no favorite sports they are polled with the others.
-If you have picked your sports, tick **UFC and PFL** in Settings → Favorites.
-
-A card is one entry on Live, one tile and one stream, with all its bouts. Where a game has its score, a card has
-the round, the clock and the two in the cage. Its page lists the bouts under Main card, Prelims and Early
-prelims, with records and results, and every fighter has a star. The stream opens when the card starts.
-
-The director scores the bout that is on. A later round counts for more, rounds 4 and 5 most of all, and so do
-the main event, a title fight and a knockdown. Between two bouts the card is in an intermission: the director
-leaves it, and comes back when the next bout's first round starts.
-
-This was built from cards that were over or still to come. The first live card to check it on is the UFC's of
-January 16, 2027. Boxing is not included, because no structured feed was found for it.
+The phone app has the same engine with its own screens: Live, Multiview and News, upright and sideways, with
+background audio and picture-in-picture. Provider windows and MPEG-TS streams don't play on it. The
+[device checklist](docs/android.md) lists what still has to be checked on a real phone.
 
 ## Install
 
-1. Open the latest [GitHub Release](https://github.com/lspectraa/EndZone/releases/latest).
-2. Download the installer for your computer: Windows **`.msi`**, or macOS **`.dmg`** (`aarch64` for Apple Silicon,
-   `x64` for Intel). Not the `.sig`, `.app.tar.gz` or `latest.json` files; those are for the updater. Releases do
-   not include an Android APK yet.
-3. Install and launch **EndZone**.
-4. EndZone ships with no sources: add your own in Settings › Sources (the Sources button or `S`).
+1. Open the [latest release](https://github.com/lspectraa/EndZone/releases/latest).
+2. Download the installer: the **`.msi`** for Windows, or the **`.dmg`** for macOS (`aarch64` for Apple Silicon, `x64`
+   for Intel). The `.sig`, `.app.tar.gz` and `latest.json` files are for the updater.
+3. Install and open **EndZone**.
 
-### macOS install
+### macOS: the first start
 
-Release DMGs are **ad-hoc signed** (`codesign -s -`) and are **not notarized**. Apple Silicon requires a signature on
-the app bundle; without one, macOS reports the app as damaged. Ad-hoc signing usually replaces that with the normal
-unidentified-developer prompt:
+The app is not notarized, so macOS asks before it opens it. Drag **EndZone** to **Applications**, then right-click it
+and choose **Open**, or use **System Settings → Privacy & Security → Open Anyway**.
 
-1. Open the DMG and drag **EndZone** to **Applications**.
-2. Right-click the app and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
+If macOS says the app is damaged, run this in Terminal and open it again:
 
-macOS: If the app says it's damaged or won't open after installing from the DMG, Gatekeeper is blocking the download
-because the build isn't notarized. Open Terminal and run `xattr -cr "/Applications/EndZone.app"`, then open EndZone
-again.
+```sh
+xattr -cr "/Applications/EndZone.app"
+```
 
 ### Updates
 
-Installed copies check for a newer release once, about 1.5 s after they start, and show an **Update available**
-banner when there is one. **Settings → Updates → Check for updates** checks on demand.
+On Windows and macOS, EndZone checks for a newer release when it starts and shows a banner when there is one.
+**Settings › Updates** checks on demand. An update is verified against EndZone's signing key before it is installed,
+and your sources and settings are kept.
 
-- **Desktop** (Tauri updater plugin + the release's `latest.json`): **Install and restart** downloads the installer,
-  verifies its signature and restarts into the new version. Your sources and settings are kept.
-- **Android** (a published release's `android-latest.json`, which the release workflow does not upload yet):
-  **Download and install** downloads the APK, checks its SHA-256 and opens the system installer. Android asks once
-  to allow installs from EndZone.
+## First steps
 
-The check is a plain request to github.com; nothing about you or your sources is sent. How releases are built and
-signed: [docs/RELEASING.md](docs/RELEASING.md).
+1. **Look around in demo mode.** EndZone starts with a made-up slate on a simulated clock, so everything works with no
+   sources.
+2. **Turn on live scores.** Choose **ESPN site API** in setup or in **Settings › Data**. It is off by default, needs no
+   key and is for personal use only: the API is undocumented and subject to the provider's terms.
+3. **Add your streams** in **Settings › Sources** (press `S`).
+4. **Pick your sports and teams** in **Settings › Favorites**.
+5. **Press Watch** on a game.
 
-## Run it
+## Sources and add-ons
 
-Prerequisites: Rust stable and Node 24.
+EndZone is **a player, not a content provider**. It ships with no streams, playlists, channel lists or add-ons, and it
+doesn't suggest any. Only add sources you're authorized to use.
 
-System dependencies:
+| You can add | What it is |
+| --- | --- |
+| Stream link | An HLS or other HTTP video address |
+| Playlist | An M3U file, link or pasted text |
+| Add-on | The manifest URL of an add-on you use. EndZone reads its catalogs and streams |
+| Antenna tuner | The address of a tuner on your network, for its channel lineup |
 
-- **macOS:** Xcode Command Line Tools (`xcode-select --install`). EndZone uses WKWebView,
-  which ships with the OS. Scorebug text is read with the Vision framework.
-- **Linux:** webkit2gtk-4.1, libsoup3, gtk3 and libudev (`libudev-dev` to build; the shell reads
-  controllers with it). Scorebug text uses the built-in reader.
-- **Windows:** WebView2, included with Windows 11. Scorebug text is read with
-  `Windows.Media.Ocr`.
-- **Android:** Android SDK, NDK r27c and JDK 17 on the build machine
-  ([docs/android.md](docs/android.md)). Scorebug text is read with ML Kit (bundled model).
+- Paste a link or drop a file and EndZone works out what it is. Adding a source only saves it; nothing plays yet.
+- EndZone matches channels and add-on streams to games by team, event and network name. You can pin a stream to a game.
+- **EndZone does not play or unlock DRM-protected streams.** A protected service can only open in the provider's own
+  window on the desktop, where the director uses score data alone.
+- Tuner streams in raw MPEG-TS don't play in the built-in player. The mpv option in Settings is experimental and has
+  no player behind it yet.
+
+How sources are matched, checked and ranked: [ADR-014](docs/adr/ADR-014-source-manager.md).
+
+## Keyboard and controller
+
+Press `?` in the app for this list. Shortcuts work whenever a text field or dialog isn't in use. Tile keys act on the
+focused tile.
+
+| Keys | Action |
+| --- | --- |
+| Arrow keys | Move focus |
+| `1`–`8` | Focus a tile |
+| `Enter` or `Space` | Pin or unpin the focused tile |
+| `Z` / `W` | Make the tile main / swap its game |
+| `G` / `L` | Next layout / watch a recommended list |
+| `D` | Director on or off |
+| `B` / `N` / `K` | It's back / Not a break / Keep watching a final |
+| `M` | Mute or unmute all streams |
+| `−` / `+` | Volume |
+| `V` | Hear this tile, when the director is off |
+| `,` / `.` | Score sync 0.5 s earlier / later |
+| `R` | Retry a tile that won't play |
+| `H` | Collapse or expand the control bar |
+| `Q` / `C` / `P` / `F` | Quality / captions / pop out / game fullscreen |
+| `S` / `J` / `/` | Sources / News / search games on Live |
+| `Shift+F10` or the Menu key | The menu of a card or tile |
+| `Esc` | Back |
+
+A gamepad works on every desktop screen with nothing to switch on: A selects, B goes back, LB and RB change pages, Y
+is game fullscreen and Menu opens Settings. The full map is in [docs/CONTROLLER.md](docs/CONTROLLER.md).
+
+On the phone, tap a game for the controls, double-tap to make it the main game, and hold it for its menu.
+
+## Privacy and what stays local
+
+- **No account, server, ads or telemetry.** Sources, favorites and settings are kept in files on your device.
+- **An optional video API key** is stored in the settings file as plain text, readable only by your user account on macOS and
+  Linux. It is sent only to the video API and never shown in full or logged.
+- **Pictures of your streams stay on the device.** Reading the score and spotting commercials happen locally.
+- **What EndZone connects to:**
+
+  | What | When |
+  | --- | --- |
+  | Your streams, playlists, add-ons and tuners | When you add, check, search or play them |
+  | ESPN's site API, and the hosts of its team logos | Only with live scores turned on |
+  | News feeds and their pictures, YouTube for clips | For the feeds and channels that are on; each can be turned off |
+  | GitHub | To check for and download updates |
+
+  These services see your IP address, as with any website.
+
+- **Demo mode's games need no network.** News feeds that are on are still read.
+- Logos and news pictures are downloaded once and kept in a local cache.
+- On Android the app's data is left out of cloud backups and device transfers.
+
+Details and the threat model: [docs/SECURITY.md](docs/SECURITY.md).
+
+## Build from source
+
+You need **Node 24** and **Rust 1.90 or newer**, plus:
+
+- **Windows:** WebView2, which comes with Windows 11.
+- **macOS:** the Xcode Command Line Tools (`xcode-select --install`).
+- **Linux:** the development packages of webkit2gtk-4.1, libsoup3, gtk3 and libudev.
 
 ```sh
-npm install
-npm run tauri dev          # desktop app (demo mode by default)
-npm run dev                # UI only, in a browser, with the in-browser demo driver
+npm ci
+npm run check:env        # are Node, npm and Rust there?
+npm run tauri dev        # the desktop app
+npm run dev              # only the UI, in a browser, with demo data
 ```
 
-Android (phone UI, four tiles, background audio and picture-in-picture): see
-[docs/android.md](docs/android.md). With the SDK, NDK and JDK 17 installed and the phone on USB:
+In the browser, add `?mobile=1` to the address for the phone UI.
+
+An unbundled app, which needs no signing key:
 
 ```sh
-npm run android:dev            # run on the phone with live reload
-npm run android:build:debug    # arm64 debug APK; npm run android:install puts it on the phone
+npm run tauri build -- --debug --no-bundle
 ```
 
-Checks:
+Installers also write signed updater files, so `npm run tauri build` needs an updater signing key. See
+[docs/RELEASING.md](docs/RELEASING.md).
+
+### Checks
 
 ```sh
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 npm run lint && npx tsc --noEmit && npx vitest run && npm run build
-npm run clippy:android     # Android-only Rust code (needs the NDK and the aarch64-linux-android target)
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+npm run clippy:android   # the Android-only Rust code; needs the NDK
 ```
 
-Replay / eval harness (scores the director and break detector against a recorded slate):
+The replay harness scores the director and the commercial detection on a recorded or made-up slate:
 
 ```sh
 cargo run -p endzone-core --bin replay -- --out replay-out
 ```
 
-The harness replays a synthetic slate, or a fixture JSON you pass with `--fixture`.
+## Android
 
-Headless smoke test of the desktop shell (Linux, needs Xvfb; ffmpeg for the optional frame grab):
+You need JDK 17, the Android SDK and NDK r27c. With the phone connected over USB and USB debugging on:
 
 ```sh
-npm run build && cargo build -p endzone --features tauri/custom-protocol
-scripts/smoke-xvfb.sh target/debug/endzone shot.png
+npm run android:doctor         # is everything installed?
+npm run android:init           # once: adds the Rust target
+npm run android:dev            # run on the phone with live reload
+npm run android:build:debug    # a debug APK
+npm run android:install        # put it on the phone
 ```
+
+Setup, Wi-Fi debugging, release signing and the device checklist are in [docs/android.md](docs/android.md).
 
 ## Versioning and releases
 
-### Versioning
+`package.json` holds the version. After changing it, run `npm run sync:version` to copy it to the Cargo, Tauri and lock
+files; `node scripts/sync-version.mjs --check` reports a mismatch.
 
-**Single source of truth:** `package.json` → `"version"`. Bump that field, then run `npm run sync:version` (it also
-runs on every Tauri build). It updates the root `Cargo.toml`, `src-tauri/tauri.conf.json`, `Cargo.lock` and
-`package-lock.json`; `node scripts/sync-version.mjs --check` only reports drift.
+Pushing a `v*` tag builds the Windows and macOS installers and a **draft** release, which a person publishes. The
+Android job is switched off for now. Signing keys and every step: [docs/RELEASING.md](docs/RELEASING.md).
 
-```sh
-npm run sync:version       # copy package.json's version everywhere
-npm run check:env          # prerequisite check (Node 24, npm, Rust; winget on Windows, Xcode CLT on macOS)
-npm run check:deps         # Tauri crate/npm versions, duplicate crates, cargo audit, npm audit
-```
+## How it is built
 
-### Release builds (local)
-
-Bundled builds also write signed updater artifacts, so they need your private signing key (see
-[docs/RELEASING.md](docs/RELEASING.md), Signing keys):
-
-```powershell
-$env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content "$env:USERPROFILE\.tauri\endzone.key" -Raw).Trim()
-$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
-npm run tauri build
-```
-
-```sh
-TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/endzone.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" npm run tauri build
-```
-
-`cargo build -p endzone` and `npm run tauri build -- --debug --no-bundle` don't need the key.
-
-CI publishes draft desktop releases via `.github/workflows/publish.yml` when you push a `v*` tag or run the
-workflow manually (Windows MSI, macOS DMG for arm64 and x64) and uploads the updater `latest.json`. The Android
-job is in that workflow and skipped (`if: false`), so a release does not build an APK or upload
-`android-latest.json`. A person publishes the draft.
-
-Desktop updater signatures use `TAURI_SIGNING_PRIVATE_KEY`. The Android keystore secrets stay unused until
-`publish-android` is turned on. After that, a tag push requires them (the job fails without them) and a manual
-`workflow_dispatch` run without them falls back to a debug-signed APK for sideload testing:
-
-| Secret | Purpose |
-| --- | --- |
-| `TAURI_SIGNING_PRIVATE_KEY` | Updater signing key (desktop); no password secret |
-| `ANDROID_KEYSTORE_BASE64` | Base64-encoded `.jks` / `.keystore` |
-| `ANDROID_KEY_ALIAS` | Key alias |
-| `ANDROID_KEYSTORE_PASSWORD` | Store + key password (same value in CI) |
-
-## Keyboard
-
-Arrows move focus · `1`–`8` focus a tile · `Enter`/`Space` pin or unpin · `Esc` back · `−`/`+` volume · `B` it's back ·
-`N` not a break · `D` director on/off · `A` audio follows · `S` Settings › Sources
-
-A gamepad or a Steam Deck drives every screen too, with nothing to switch on (D-pad or left stick
-moves, A selects, B goes back, LB/RB switch pages, Menu opens Settings, View the side panel):
-[docs/CONTROLLER.md](docs/CONTROLLER.md). Steam Deck setup: [docs/STEAM_DECK.md](docs/STEAM_DECK.md).
+- `crates/endzone-core`: the engine in plain Rust, with no UI or network code: scores, director, commercial
+  detection, sources, news and ranking.
+- `src-tauri`: the Tauri 2 shell, with fetching, storage, updates and the Android project.
+- `src`: the React 19 and TypeScript UI. `src/mobile` is the phone's.
 
 ## Docs
 
-- [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) (the director: ADR-010, amended by ADR-011)
-- [Android](docs/android.md) (ADR-012)
-- [Releasing and the auto updater](docs/RELEASING.md) (ADR-013)
-- [Controller and keyboard navigation](docs/CONTROLLER.md) and [Steam Deck](docs/STEAM_DECK.md) (ez-002)
-- [Open questions](docs/OPEN_QUESTIONS.md) (Q1 answered: Control Room)
-- [Sample replay report](docs/replay/sample-report.md)
-- [Changelog](CHANGELOG.md) and [manual PR checklist](PR_NOTES.md)
-- [Project rules for contributors and agents](AGENTS.md)
+- [Architecture](docs/ARCHITECTURE.md) and decision records ([001–016](docs/adr/README.md), [017 on](docs/adrs/README.md))
+- [Android](docs/android.md) · [Steam Deck](docs/STEAM_DECK.md) · [Controller](docs/CONTROLLER.md)
+- [Scores](docs/ESPN_DATA.md) · [News feeds](docs/NEWS_FEEDS.md) · [Security](docs/SECURITY.md) ·
+  [Performance](docs/PERFORMANCE.md)
+- [Releasing](docs/RELEASING.md) · [Changelog](CHANGELOG.md) · [Open questions](docs/OPEN_QUESTIONS.md)
+- [Rules for contributors and agents](AGENTS.md)
+
+## License
+
+[GPL-3.0](LICENSE). The bundled fonts keep their own licences, in [`src/assets/fonts`](src/assets/fonts).
