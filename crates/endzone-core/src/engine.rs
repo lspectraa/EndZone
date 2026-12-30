@@ -6965,6 +6965,44 @@ mod tests {
         assert_eq!(next.tick(75_000).moments, snap.moments);
     }
 
+    /// What is read about the ice between two boards (ez-059) is not a moment, and does not move one.
+    #[test]
+    fn a_power_play_goal_is_one_moment_when_the_stream_has_it() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut late = tile(0, "a");
+        late.delay_ms = 30_000;
+        e.set_tiles(vec![late], BTreeMap::new());
+        let board = |home_score| {
+            let mut g = game("a");
+            (g.sport, g.period, g.home_score) = (Sport::Hockey, 2, home_score);
+            g
+        };
+        let ice = |away, home| {
+            let side = |skaters| crate::model::OnIce {
+                skaters,
+                goalie: true,
+            };
+            let (away, home) = (side(away), side(home));
+            PlaysUpdate {
+                skaters: Some(crate::model::Skaters { away, home }),
+                ..Default::default()
+            }
+        };
+        e.ingest_scoreboard(0, vec![board(0)]);
+        e.ingest_power_play(20_000, "a", true);
+        e.ingest_plays(25_000, "a", ice(3, 5));
+        e.ingest_scoreboard(40_000, vec![board(1)]);
+        e.ingest_plays(45_000, "a", ice(4, 5));
+        e.ingest_power_play(50_000, "a", false);
+        e.ingest_plays(55_000, "a", ice(5, 5));
+        assert!(e.tick(69_000).moments.is_empty());
+        for at in [70_000, 80_000, 90_000] {
+            let moments = e.tick(at).moments;
+            assert_eq!(moments.len(), 1, "at {at}: {moments:?}");
+            assert_eq!((moments[0].at, moments[0].score), (40_000, Some([0, 1])));
+        }
+    }
+
     #[test]
     fn the_day_summary_is_on_the_snapshot_after_the_last_final() {
         let mut e = Engine::new(EngineMode::Live, EngineConfig::default());

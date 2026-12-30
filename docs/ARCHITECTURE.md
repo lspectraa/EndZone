@@ -553,7 +553,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   5 seconds whether a stream the app decodes is playing on a tile while Multiview is on screen (not frozen, not
   behind another page or a hidden window). It asks the shell's `keep_awake` or the phone's `set_keep_awake`, and
   takes that back 30 seconds after the last stream stops, or at once when the page or the setting
-  (`Settings.keepAwake`, on by default) says so. Provider windows, video embeds and mpv do this themselves.
+  (`Settings.keepAwake`, on by default) says so. Moments, and the game page it opens, are over Multiview with the
+  streams still playing, so the screen stays on there. Provider windows, video embeds and mpv do this themselves.
 - **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
   the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move
   up / Move down, a switch to pause, Check now / Check all, Manage and Remove (10-second Undo). One
