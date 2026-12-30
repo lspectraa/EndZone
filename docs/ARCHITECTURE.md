@@ -239,7 +239,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   entries, hidden channels and groups switched off; the runtime's `try_mirror` follows it and keeps
   the 10-minute failure memory. `ensure_entries` migrates older settings (per-channel sources and
   `savedAddons`) into entries and is idempotent. `sources/detect.rs` works out what was pasted or
-  dropped (M3U text, playlist link, add-on manifest or `stremio://`, stream link, tuner address)
+  dropped (M3U text, playlist link, add-on manifest or add-on install link, stream link, tuner address)
   and previews it; `sources/check.rs` turns a Check or Test probe into a reason and next step and
   compares an add-on's manifest version.
 - **Session** (`session.rs`): preferences in the UI's `Settings` shape. They are sanitised, and
@@ -679,15 +679,17 @@ ADR-012; build and run steps in [`android.md`](android.md).
 - **Scorebug OCR.** `ocr.rs` sends the same bands to `ScorebugOcrPlugin.kt` (ML Kit, bundled
   Latin model) through the inline plugin `endzone-ocr`, with a 3 s limit; on Android a failed
   read skips the frame and five in a row rest the reader for 15 s (ez-040, ADR-007). The core reader is not
-  used there. R8 must keep the constructors of ML Kit's `ComponentRegistrar`s (`proguard-rules.pro`).
+  used there. R8 must keep the constructors of ML Kit's `ComponentRegistrar`s (`proguard-rules.pro`). ML Kit
+  sends Google usage and performance metrics about itself, never the pictures (`docs/SECURITY.md`).
 - **Network.** Cleartext and mixed content allowed (network security config: all domains,
   system + user CAs; owner decision). The shell's own requests use rustls with the bundled
   `webpki-root-certs` plus the phone's `AndroidCAStore` (system and user-added CAs, read once
   over JNI in `android_ca.rs`, validated and de-duplicated in `net.rs`).
 - **Backups.** `allowBackup="false"` and backup/data-extraction rules that exclude every domain,
   so `settings.json` (with the keys) stays out of cloud backup and device transfer.
-- **Release signing.** `gen/android/app/build.gradle.kts` signs with `keystore.properties`;
-  without it a release build fails (`checkReleaseSigning`) unless
+- **Release signing.** `gen/android/app/build.gradle.kts` signs with `keystore.properties` or, when that
+  file isn't there, the key the `ENDZONE_ANDROID_*` variables name;
+  without either a release build fails (`checkReleaseSigning`) unless
   `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1` asks for a debug-signed sideload build.
 - **Android-only Rust** (`cfg(target_os = "android")` / `cfg(mobile)`) is type-checked by
   `npm run clippy:android`, since `cargo clippy --workspace` only builds the host.

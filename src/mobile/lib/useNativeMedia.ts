@@ -98,6 +98,9 @@ export function useNativeMedia(o: Options): NativeView {
         case 'power_save':
           setState((s) => (s ? { ...s, powerSave: e.on } : s));
           break;
+        case 'notifications':
+          setState((s) => (s ? { ...s, notifications: e.state } : s));
+          break;
         case 'media_action':
           if (e.action === 'stop') cb.current.onStop();
           else if (e.action === 'mute') cb.current.onMute(true);

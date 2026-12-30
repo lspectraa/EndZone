@@ -9,7 +9,10 @@
 //! - a release build could be signed with the debug key without the explicit opt-in, or the
 //!   Gradle download isn't pinned to a checksum (E12);
 //! - one of the owner's stream choices is lost: cleartext in every build type, system + user CAs,
-//!   mixed content allowed (ADR-012 §4). These are pinned so nobody "hardens" them by accident.
+//!   mixed content allowed (ADR-012 §4). These are pinned so nobody "hardens" them by accident;
+//! - one of the 0.4.0 release fixes is undone (ez-077): the target SDK that keeps the home network
+//!   open, the configuration changes the activity handles, the service and Back rules, the 16 KB
+//!   pages, signing from the environment, or the ML Kit disclosure.
 
 const MANIFEST: &str = include_str!("../gen/android/app/src/main/AndroidManifest.xml");
 const BACKUP_RULES: &str = include_str!("../gen/android/app/src/main/res/xml/backup_rules.xml");
@@ -21,6 +24,10 @@ const APK_UPDATE_PATHS: &str =
 const TAURI_CONF: &str = include_str!("../tauri.conf.json");
 const MAIN_ACTIVITY: &str =
     include_str!("../gen/android/app/src/main/java/app/endzone/desktop/MainActivity.kt");
+const PLAYBACK_SERVICE: &str =
+    include_str!("../gen/android/app/src/main/java/app/endzone/desktop/MediaPlaybackService.kt");
+const MEDIA_PLUGIN: &str =
+    include_str!("../gen/android/app/src/main/java/app/endzone/desktop/EndZoneMediaPlugin.kt");
 const APP_GRADLE: &str = include_str!("../gen/android/app/build.gradle.kts");
 const PROGUARD: &str = include_str!("../gen/android/app/proguard-rules.pro");
 const WRAPPER: &str = include_str!("../gen/android/gradle/wrapper/gradle-wrapper.properties");
@@ -372,6 +379,186 @@ fn release_builds_need_a_keystore_or_an_explicit_debug_signing_opt_in() {
     }
 }
 
+/// The number after `key = ` in the app's Gradle file.
+fn gradle_int(key: &str) -> u32 {
+    let found: Vec<&str> = APP_GRADLE
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix(&format!("{key} = ")))
+        .collect();
+    assert_eq!(found.len(), 1, "{key}: {found:?}");
+    found[0].parse().unwrap()
+}
+
+/// ez-077 R1: for apps that target API 37, Android 17 blocks the home network until the user grants
+/// ACCESS_LOCAL_NETWORK. That would cut off tuners, playlists, add-ons and streams at home. Going to
+/// 37 needs the permission in the manifest and a prompt first.
+#[test]
+fn the_target_sdk_keeps_the_home_network_open() {
+    assert_eq!(gradle_int("targetSdk"), 36);
+    assert_eq!(gradle_int("compileSdk"), 37);
+    assert!(
+        !tags(MANIFEST)
+            .iter()
+            .any(|t| t.attr("android:name") == Some("android.permission.ACCESS_LOCAL_NETWORK")),
+        "below target 37 Android grants it with INTERNET, and says not to declare it"
+    );
+}
+
+/// ez-077 R10: what the docs promise is what the build installs on.
+#[test]
+fn the_docs_name_the_oldest_android_the_build_supports() {
+    let min = gradle_int("minSdk");
+    assert_eq!(
+        min, 24,
+        "API 24 is Android 7.0; update the docs below with it"
+    );
+    let clippy = std::fs::read_to_string(repo_root().join("scripts/clippy-android.mjs")).unwrap();
+    assert!(clippy.contains(&format!("const API = {min};")));
+    for doc in ["README.md", "docs/android.md"] {
+        let text = std::fs::read_to_string(repo_root().join(doc)).unwrap();
+        assert!(text.contains("Android 7.0 or newer"), "{doc}");
+        for old in ["Android 8 or newer", "Android 8+"] {
+            assert!(!text.contains(old), "{doc} still says {old}");
+        }
+    }
+}
+
+/// ez-077 R8: a change that isn't listed rebuilds the activity: the page reloads, the streams stop and
+/// the media plugin stays on the old activity. This is every value of the attribute in API 37 except
+/// `resourcesUnused`, which has to stand alone.
+#[test]
+fn no_configuration_change_rebuilds_the_activity() {
+    let all = tags(MANIFEST);
+    let activity = all.iter().find(|t| t.name == "activity").unwrap();
+    let mut changes: Vec<&str> = activity
+        .attr("android:configChanges")
+        .expect("configChanges")
+        .split('|')
+        .collect();
+    changes.sort_unstable();
+    assert_eq!(
+        changes,
+        [
+            "assetsPaths",
+            "colorMode",
+            "density",
+            "fontScale",
+            "fontWeightAdjustment",
+            "grammaticalGender",
+            "keyboard",
+            "keyboardHidden",
+            "layoutDirection",
+            "locale",
+            "mcc",
+            "mnc",
+            "navigation",
+            "orientation",
+            "screenLayout",
+            "screenSize",
+            "smallestScreenSize",
+            "touchscreen",
+            "uiMode",
+        ]
+    );
+    // The WebView reads the font size only when it is created, so the activity passes a new one on.
+    assert!(MAIN_ACTIVITY.contains("override fun onConfigurationChanged(newConfig: Configuration)"));
+    assert!(MAIN_ACTIVITY.contains("settings?.textZoom = MediaRules.textZoom(fontScale)"));
+}
+
+/// ez-077 R7, R9, R23: the rules are in MediaRules.kt with their own JVM tests; these are the places
+/// that have to use them.
+#[test]
+fn the_playback_service_and_back_follow_their_rules() {
+    // One stopService, behind the rule: stopping a service that isn't in the foreground yet crashes.
+    assert_eq!(PLAYBACK_SERVICE.matches(".stopService(").count(), 1);
+    let stop = PLAYBACK_SERVICE
+        .split_once("fun stop(ctx: Context) {")
+        .expect("stop()")
+        .1;
+    let rule = stop.find("if (!MediaRules.canStopService(").expect("rule");
+    assert!(rule < stop.find(".stopService(").unwrap());
+    // Back leaves the activity in place on every version.
+    assert!(MAIN_ACTIVITY.contains(
+        "if (MediaRules.backMovesTask(Build.VERSION.SDK_INT) && moveTaskToBack(true)) return"
+    ));
+    // The notification permission is read again on every return to the app.
+    let resume = MEDIA_PLUGIN
+        .split_once("override fun onResume(activity: AppCompatActivity) {")
+        .expect("onResume")
+        .1;
+    assert!(resume[..resume.find('}').unwrap()].contains("MediaBus.emit(\"notifications\")"));
+}
+
+/// ez-077 R11: NDK r27 links for 4 KB pages by default.
+#[test]
+fn the_android_library_is_aligned_to_16_kb_pages() {
+    let build = include_str!("../build.rs");
+    let flags = build
+        .split_once("fn align_android_library() {")
+        .expect("align_android_library")
+        .1;
+    assert!(flags.contains("std::env::var(\"CARGO_CFG_TARGET_OS\").as_deref() != Ok(\"android\")"));
+    for flag in ["max-page-size", "common-page-size"] {
+        assert!(flags.contains(&format!("cargo:rustc-link-arg-cdylib=-Wl,-z,{flag}=16384")));
+    }
+}
+
+/// The key can come from the environment too. Gradle and scripts/android.mjs use the same names, and
+/// the file wins.
+#[test]
+fn the_release_key_can_come_from_the_environment() {
+    let script = std::fs::read_to_string(repo_root().join("scripts/android-signing.mjs")).unwrap();
+    let doc = std::fs::read_to_string(repo_root().join("docs/android.md")).unwrap();
+    for (key, name) in [
+        ("storeFile", "ENDZONE_ANDROID_KEYSTORE_FILE"),
+        ("storePassword", "ENDZONE_ANDROID_KEYSTORE_PASSWORD"),
+        ("keyAlias", "ENDZONE_ANDROID_KEY_ALIAS"),
+        ("keyPassword", "ENDZONE_ANDROID_KEY_PASSWORD"),
+    ] {
+        assert!(
+            APP_GRADLE.contains(&format!("\"{key}\" to \"{name}\"")),
+            "{name}"
+        );
+        assert!(script.contains(&format!("'{name}'")), "{name}");
+        assert!(doc.contains(name), "docs/android.md should mention {name}");
+    }
+    assert!(APP_GRADLE.contains("if (keystoreFromFile) keystoreProperties.getProperty(key)"));
+    // An incomplete setup is an error, also with the debug opt-in: both checks come before it.
+    let problem = APP_GRADLE
+        .split_once("val releaseSigningProblem: String? = when {")
+        .expect("releaseSigningProblem")
+        .1;
+    let opt_in = problem
+        .find("releaseKeystoreReady || allowDebugSignedRelease -> null")
+        .unwrap();
+    for check in [
+        "keystoreGiven && keystoreMissing.isNotEmpty() ->",
+        "keystoreGiven && keystoreStoreFile?.isFile != true ->",
+    ] {
+        assert!(problem.find(check).expect(check) < opt_in);
+    }
+}
+
+/// ez-077 R5: Google's ML Kit terms ask the app to tell its users about the metrics. While the library
+/// is in the build, each place that talks about privacy says so.
+#[test]
+fn the_text_readers_metrics_are_disclosed() {
+    assert!(APP_GRADLE.contains("com.google.mlkit:text-recognition:"));
+    for file in [
+        "README.md",
+        "docs/SECURITY.md",
+        "docs/android.md",
+        "src/mobile/screens/Settings.tsx",
+    ] {
+        let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
+        // Line breaks in the source don't matter.
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains("ML Kit"), "{file}");
+        assert!(text.contains("usage and performance metrics"), "{file}");
+        assert!(text.contains("installation ID"), "{file}");
+    }
+}
+
 /// ez-040: the release build is shrunk by R8, and ML Kit creates its registrars by reflection.
 /// With their constructors gone the text reader failed on every frame of every release APK, and
 /// nothing said so.
@@ -535,6 +722,7 @@ fn android_doc_covers_signing_and_the_android_lint() {
         "npm run android:build:sideload",
         "npm run clippy:android",
         "keystore.properties",
+        "## Troubleshooting",
     ] {
         assert!(
             doc.contains(needle),

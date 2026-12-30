@@ -470,7 +470,10 @@ export function AlertsPage({ native, background }: { native: NativeView; backgro
   );
 }
 
-/** 06 About: the version, and what EndZone keeps. `children` is the Updates section, where there is one. */
+/**
+ * 06 About: the version, what EndZone keeps, and what ML Kit reports. `children` is the Updates
+ * section, where there is one.
+ */
 export function AboutPage({ version, children }: { version: string; children?: ReactNode }) {
   return (
     <>
@@ -481,6 +484,11 @@ export function AboutPage({ version, children }: { version: string; children?: R
           <li>What you set here is stored on this phone.</li>
           <li>Keys are never shown again or logged.</li>
           <li>EndZone ships with no sources and no keys.</li>
+          <li>
+            The score reader is Google ML Kit. It reads pictures of your streams on this phone. It also sends
+            Google usage and performance metrics about itself, with details of the phone and the app and an
+            installation ID.
+          </li>
         </ul>
       </div>
     </>

@@ -67,6 +67,17 @@ fn main() {
     )
     .expect("failed to run tauri-build");
     compile_vision_ocr();
+    align_android_library();
+}
+
+/// Some Android 15+ phones use 16 KB memory pages. NDK r27 still links for 4 KB unless told
+/// otherwise, and such a phone then runs the app in a compatibility mode with a warning.
+fn align_android_library() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("android") {
+        return;
+    }
+    println!("cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384");
+    println!("cargo:rustc-link-arg-cdylib=-Wl,-z,common-page-size=16384");
 }
 
 /// macOS scorebug text uses Vision. The Windows build calls `Windows.Media.Ocr` instead,

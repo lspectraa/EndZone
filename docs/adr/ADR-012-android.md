@@ -83,6 +83,10 @@ report proposed several options; Spectra decided the points below, and they over
    That the core reader makes `:7` out of that `6:46` was tried on the phone's own screenshot. That R8 is why
    ML Kit failed comes from the build's settings, the Android Gradle Plugin 9 release notes and the same
    failure in other projects. A release build on a phone still has to confirm it.
+
+   *Amended 2026-12-30 (ez-077):* ML Kit reads the pictures on the phone, but it sends Google usage and
+   performance metrics about itself. The README, `docs/SECURITY.md` and Settings › About say so. Cutting the
+   metrics out of the library is an open decision.
 10. **Tooling:** `.vscode` launch/tasks extended (desktop entries kept), `scripts/android-dev.ps1`
     (PowerShell) and `scripts/android.mjs` (cross-platform), `adb reverse` + `adb install`, npm
     `android:*` scripts. Debug signing only in the repo; an optional, git-ignored
@@ -95,6 +99,11 @@ report proposed several options; Spectra decided the points below, and they over
     download is pinned with `distributionSha256Sum`. Backups are off and every backup domain is
     excluded, so `settings.json` and its keys never leave the phone. `npm run clippy:android`
     lints the Android-only Rust code; wiring it into CI is the owner's call.
+
+    *Amended 2026-12-30 (ez-077):* the release key can also come from the `ENDZONE_ANDROID_*` environment
+    variables; `keystore.properties` wins when both are there, and an incomplete setup of either kind still
+    fails. The app targets API 36 and compiles against 37: for apps that target 37, Android 17 blocks the home
+    network until the user grants `ACCESS_LOCAL_NETWORK`, which goes against point 4.
 
 ## Consequences
 

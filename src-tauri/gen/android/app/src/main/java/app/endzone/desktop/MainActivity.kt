@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 
 class MainActivity : TauriActivity() {
   private var web: WebView? = null
+  private var fontScale = 1f
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Edge-to-edge: the UI draws behind the status bar and gesture bar and pads itself with the
@@ -33,6 +34,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     web = webView
+    fontScale = resources.configuration.fontScale
     // Floodlight --bg (res/values/colors.xml, same token as the window), so the first frame isn't white.
     webView.setBackgroundColor(ContextCompat.getColor(this, R.color.floodlight_bg))
     // Owner decision (ADR-012 §4, "streams are never blocked", 2026-12-04): mixed content stays
@@ -42,32 +44,44 @@ class MainActivity : TauriActivity() {
     webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
     // Streams start without a tap (the director switches audio between tiles).
     webView.settings.mediaPlaybackRequiresUserGesture = false
-    // The system back gesture asks the page to close the open sheet or page. It finishes the
-    // activity only from the root screen (Live, nothing open).
+    // The system back gesture asks the page to close the open sheet or page. It leaves the app only
+    // from the root screen (Live, nothing open), and the activity stays: the task goes to the back.
     onBackPressedDispatcher.addCallback(
       this,
       object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
           val view = web
           if (view == null) {
-            finishIfUnhandled()
+            leaveApp()
             return
           }
           view.evaluateJavascript(
             "(function(){try{return !!(window.__endzoneBack&&window.__endzoneBack())}catch(e){return false}})()",
           ) { raw ->
             if (raw == "true") return@evaluateJavascript
-            finishIfUnhandled()
+            leaveApp()
           }
         }
 
-        private fun finishIfUnhandled() {
+        private fun leaveApp() {
+          if (MediaRules.backMovesTask(Build.VERSION.SDK_INT) && moveTaskToBack(true)) return
           isEnabled = false
           onBackPressedDispatcher.onBackPressed()
           isEnabled = true
         }
       },
     )
+  }
+
+  /**
+   * Font size changes no longer rebuild the activity (configChanges in the manifest). The WebView
+   * reads the font size when it is created, so a new one is passed on here.
+   */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    if (newConfig.fontScale == fontScale) return
+    fontScale = newConfig.fontScale
+    web?.settings?.textZoom = MediaRules.textZoom(fontScale)
   }
 
   override fun onStart() {

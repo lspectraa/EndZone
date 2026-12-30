@@ -35,8 +35,14 @@
         android:theme="@style/Theme.endzone"
         android:usesCleartextTraffic="true"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!--
+          configChanges has every change Android can report, so none of them rebuilds the activity. A
+          rebuild reloads the page, stops the streams, and leaves the media plugin (loaded once) on the
+          old activity, so the notification and PiP buttons stop working. MainActivity passes a new
+          font size on to the WebView.
+        -->
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|fontWeightAdjustment|layoutDirection|navigation|touchscreen|colorMode|grammaticalGender|assetsPaths|mcc|mnc"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"
             android:name=".MainActivity"

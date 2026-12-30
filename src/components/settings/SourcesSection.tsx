@@ -522,7 +522,7 @@ function SourceList({
 
 const CARDS: [EntryKind, string, string][] = [
   ['playlist', 'Playlist', 'An .m3u link or file. You pick which groups to keep.'],
-  ['addon', 'Add-on', 'Its install link, ending in /manifest.json, or a stremio:// link.'],
+  ['addon', 'Add-on', 'Its address, ending in /manifest.json, or its add-on install link.'],
   ['stream_link', 'Stream link', 'One address for one stream, often ending in .m3u8.'],
   ['tuner', 'Antenna tuner', 'Its address on your network, like 192.168.1.20.'],
 ];

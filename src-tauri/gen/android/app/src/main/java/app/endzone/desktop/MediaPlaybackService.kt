@@ -65,7 +65,15 @@ class MediaPlaybackService : Service() {
       }
     }
 
+    /**
+     * The session ended ([MediaBus.sessionActive] is already false). A service that isn't in the
+     * foreground yet is left alone: onStartCommand takes it there and stops it (ez-077).
+     */
     fun stop(ctx: Context) {
+      val s = instance
+      if (!MediaRules.canStopService(running = s != null, inForeground = s?.started == true)) return
+      // Forget it now, not in onDestroy: a session that starts again before that needs a new service.
+      instance = null
       ctx.stopService(Intent(ctx, MediaPlaybackService::class.java))
     }
 
@@ -118,6 +126,7 @@ class MediaPlaybackService : Service() {
     if (!MediaBus.sessionActive) {
       // Started for a session that has since ended: satisfy the foreground contract, then stop.
       goForeground()
+      if (instance === this) instance = null
       stopSelf()
       return START_NOT_STICKY
     }

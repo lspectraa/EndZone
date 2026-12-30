@@ -50,6 +50,8 @@ export type NativeEvent =
   | { type: 'volume'; level: number; max: number }
   | { type: 'insets'; insets: Insets }
   | { type: 'power_save'; on: boolean }
+  /** On every return to the app: the permission prompt or the phone's settings may have changed it. */
+  | { type: 'notifications'; state: NativeState['notifications'] }
   | { type: 'lifecycle'; state: 'foreground' | 'background' };
 
 export interface NativeMedia {
@@ -77,17 +79,20 @@ function parseInsets(v: unknown): Insets {
   return { top: px('top'), bottom: px('bottom'), left: px('left'), right: px('right') };
 }
 
+function parseNotifications(v: unknown): NativeState['notifications'] {
+  return v === 'granted' || v === 'denied' || v === 'prompt' ? v : 'unknown';
+}
+
 /** Validate a state object from the plugin (missing fields fall back to safe values). */
 export function parseNativeState(v: unknown): NativeState {
   const o = (v ?? {}) as Record<string, unknown>;
-  const n = o.notifications;
   return {
     pip: o.pip === true,
     pipSupported: o.pipSupported === true,
     systemVolume: Math.max(0, num(o.systemVolume)),
     systemMax: Math.max(0, num(o.systemMax)),
     insets: parseInsets(o.insets),
-    notifications: n === 'granted' || n === 'denied' || n === 'prompt' ? n : 'unknown',
+    notifications: parseNotifications(o.notifications),
     sessionActive: o.sessionActive === true,
     powerSave: o.powerSave === true,
   };
@@ -116,6 +121,10 @@ export function parseNativeEvent(v: unknown): NativeEvent | null {
       return { type: 'insets', insets: parseInsets(o.insets) };
     case 'power_save':
       return { type: 'power_save', on: o.on === true };
+    case 'notifications': {
+      const state = parseNotifications(o.state);
+      return state === 'unknown' ? null : { type: 'notifications', state };
+    }
     case 'lifecycle':
       return o.state === 'foreground' || o.state === 'background'
         ? { type: 'lifecycle', state: o.state }
