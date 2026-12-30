@@ -64,7 +64,6 @@ function stream(over: Partial<TileView>, sampleMs: number | null) {
     onLongPress: noop,
     onItsBack: noop,
     onKeep: noop,
-    onSwapLive: noop,
     onRemove: noop,
     onNotBreak: noop,
     onAudio: noop,

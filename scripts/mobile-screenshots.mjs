@@ -331,7 +331,7 @@ function auditInPage() {
   const rail = q('.m-railnav');
   const stage = q('.m-app:not([data-covered]) .m-stage');
   const watching = document.querySelector('.m-app[data-landscape]:not([data-covered])');
-  const finals = [...document.querySelectorAll('.m-final')].map(vis).filter(Boolean);
+  const finals = [...document.querySelectorAll('.m-tile .ov.fin .fi')].map(vis).filter(Boolean);
   const problems = [];
   if (hit(toast, dock)) problems.push('the error lane overlaps the dock');
   if (hit(toast, nav)) problems.push('the error lane overlaps the nav');

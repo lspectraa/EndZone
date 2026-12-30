@@ -15,6 +15,8 @@ const rotary = read('rotary.css');
 const LOOK = "html:root[data-theme][data-cards='hybrid-cb']";
 const theme = read('../theme/mobile.css');
 const news = read('news.css');
+/** The multiview the phone shares its final-score screen with (ez-073). */
+const desktop = read('multiview.css');
 const floodlight = read('floodlight.css');
 
 const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -132,9 +134,14 @@ describe('phone stylesheet: sideways playback fills the screen and never scrolls
   it('an error sits above the bar, and what a game shows at its lower edge above the error', () => {
     expect(rule(phone, `${LAND} .m-lane:not([data-over])`).bottom).toBe('max(var(--m-bot), var(--dock-s))');
     expect(rule(phone, `${LAND}[data-toast='1'] .m-tile.r-main`)['--m-lift']).toBe('var(--m-lane-h)');
-    for (const part of ['.m-l3', '.m-likely', '.m-likely.sm', '.m-final'])
+    for (const part of ['.m-l3', '.m-likely', '.m-likely.sm'])
       expect(rule(phone, part).bottom, part).toContain('var(--m-lift, 0px)');
-    expect(rule(phone, '.m-finplate').top).toContain('var(--m-lift, 0px)');
+    // The final-score screen is the desktop's: its lower edge is `--safe`, which is the lift here (ez-073).
+    expect(rule(phone, '.m-tile > :is(.ov.fin, .keptf)')['--safe']).toBe('var(--m-lift, 0px)');
+    for (const part of ['.ov.fin .fi', '.ov.fin.cmp .fi', '.ov.fin.short .fi'])
+      expect(rule(desktop, part).inset, part).toContain('var(--safe, 0px)');
+    expect(rule(phone, '.m-tile[data-tight] .ov.fin .fi').inset).toContain('var(--safe, 0px)');
+    expect(rule(phone, '.m-tile > .keptf').bottom).toContain('var(--safe, 0px)');
   });
 
   it('the pictures go under the camera, and what is written on them keeps clear of it', () => {
@@ -267,36 +274,51 @@ describe('phone stylesheet: the volume bar (ez-025)', () => {
   });
 });
 
-describe('phone stylesheet: games on the wall (ez-025)', () => {
-  it('on a tile narrower than the final plate, the plate is a strip along the bottom', () => {
-    const small = block(phone, '@container (max-width: 220px)');
+describe('phone stylesheet: the desktop’s final-score screen (ez-073)', () => {
+  it('has no final-score styles of its own', () => {
+    expect(phone).not.toMatch(/\.m-final|\.m-finplate/);
+  });
+
+  it('two games side by side have no room for the sides: the score bug over the card has the teams', () => {
+    const small = block(phone, '@container ov (max-width: 240px)');
     // Two games side by side on phones 360 to 430 px wide, edge to edge with a 2 px gap.
-    for (const width of [360, 390, 412, 430]) expect((width - 2) / 2).toBeLessThan(220);
-    const plate = rule(small, '.m-tile .m-finplate');
-    expect(plate).toMatchObject({ left: '0', right: '0', top: 'auto', transform: 'none' });
-    expect(plate.bottom).toBe('var(--m-lift, 0px)');
+    for (const width of [360, 390, 412, 430]) expect((width - 2) / 2).toBeLessThan(240);
+    expect(rule(small, '.m-tile .ov.fin .fside').display).toBe('none');
+    expect(rule(small, '.m-tile .ov.fin .fmid').display).toBeUndefined();
+    expect(rule(small, '.m-tile .ov.fin .fi')['grid-template-columns']).toBe('minmax(0, 1fr)');
+  });
+
+  it('keeps clear of the camera on both sides alike, so the score stays on the slash', () => {
+    expect(rule(phone, '.m-tile .ov.fin .fi')['margin-inline']).toBe(
+      'max(var(--m-in-l, 0px), var(--m-in-r, 0px))',
+    );
+  });
+
+  it('dims the picture as the desktop does', () => {
+    expect(rule(phone, '.m-tile.is-final:not(.kept) .m-surface').filter).toBe(
+      rule(desktop, '.tile.is-final:not(.kept) video').filter,
+    );
+    expect(rule(phone, '.m-tile.is-final.kept .m-surface').filter).toBe(
+      rule(desktop, '.tile.is-final.kept video').filter,
+    );
   });
 });
 
 describe('phone stylesheet: touch areas (ez-025)', () => {
   it.each([
     ['.m-btn.xs', '.m-btn.xs::after'],
-    ['.m-final-a .m-btn', '.m-final-a .m-btn::after'],
+    ['.m-tile .ov.fin .facts .fbtn', '.m-tile .ov.fin .facts .fbtn::after'],
+    ['.m-tile > .keptf button', '.m-tile > .keptf button::after'],
     ['.m-l3-b', '.m-l3-b::after'],
     ['.m-l3.sm .m-l3-b', '.m-l3.sm .m-l3-b::after'],
     ['.m-likely.sm', '.m-likely.sm::after'],
-    ['.m-finplate button', '.m-finplate button::after'],
+    ['.m-tile[data-tight] .ov.fin .facts .fbtn', '.m-tile[data-tight] .ov.fin .facts .fbtn::after'],
   ])('%s takes presses over at least 44 px', (control, area) => {
     const look = rule(phone, control);
     const [top = 0, , bottom = top] = (rule(phone, area).inset ?? '').split(' ').map(parseFloat);
     expect(parseFloat(look['min-height'] ?? '0') - top - bottom).toBeGreaterThanOrEqual(44);
     // Clipping the control would clip its touch area with it: the shape is drawn behind the label.
     expect(look['clip-path']).toBeUndefined();
-  });
-
-  it('the plate around Close now does not clip it either', () => {
-    expect(rule(phone, '.m-finplate')['clip-path']).toBeUndefined();
-    expect(rule(phone, '.m-finplate::before')['clip-path']).toBe('var(--shard)');
   });
 });
 
@@ -607,7 +629,7 @@ describe('phone stylesheet: Multiview (ez-033)', () => {
     expect(rule(tiny, '.m-tile .m-stamp ~ .m-l3.sm > :not(.m-l3-b)').display).toBe('none');
   });
 
-  it.each(['.m-l3.sm .m-l3-b', '.m-likely.sm', '.m-finplate button', '.m-note .m-btn'])(
+  it.each(['.m-l3.sm .m-l3-b', '.m-likely.sm', '.m-note .m-btn'])(
     '%s is hit in at least 44 px on the smallest tiles too',
     (control) => {
       const tiny = block(phone, '@container (max-width: 150px)');

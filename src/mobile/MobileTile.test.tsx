@@ -31,7 +31,6 @@ function props(t: TileView, over: Partial<Props> = {}): Props {
     onLongPress: noop,
     onItsBack: noop,
     onKeep: noop,
-    onSwapLive: noop,
     onRemove: noop,
     onNotBreak: noop,
     onAudio: noop,
@@ -43,8 +42,6 @@ function props(t: TileView, over: Partial<Props> = {}): Props {
     ...over,
   };
 }
-
-const fin = { ...liveBrk, state: 'final' as const, muted: true };
 
 describe('the score bug (ez-040)', () => {
   const bug = () => [...document.querySelectorAll('.m-bug > *')].map((el) => el.className.split(' ')[0]);
@@ -163,43 +160,13 @@ describe('the scorebug switch (ez-033)', () => {
 
   it('off, another tile of a sport that is not football has nothing over its picture', () => {
     render(
-      <MobileTile
-        {...props(tile(2, 'g1'), { scorebug: false, game: game('g1', { sport: 'baseball' }) })}
-      />,
+      <MobileTile {...props(tile(2, 'g1'), { scorebug: false, game: game('g1', { sport: 'baseball' }) })} />,
     );
     expect(document.querySelector('.m-bug')).toBeNull();
   });
 });
 
 describe('MobileTile', () => {
-  it('compact final countdown', () => {
-    render(
-      <MobileTile
-        {...props(tile(0, 'g1', { source: null, brk: fin, closesAt: 300_000, closeTotalMs: 300_000 }), {
-          game: game('g1', { status: 'final' }),
-        })}
-      />,
-    );
-    expect(screen.getByText('Final · 4:12')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Close now, tile 1' })).toBeInTheDocument();
-  });
-
-  it('a kept final on a small tile can still be closed', () => {
-    const onRemove = vi.fn();
-    render(
-      <MobileTile
-        {...props(tile(2, 'g1', { source: null, brk: fin, kept: true, audible: true }), {
-          game: game('g1', { status: 'final' }),
-          role: 'bench',
-          onRemove,
-        })}
-      />,
-    );
-    expect(screen.getByText(/Final · kept/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close, tile 3' }));
-    expect(onRemove).toHaveBeenCalledWith(2);
-  });
-
   it.each([
     ['halftime', { state: 'halftime' as const }, 'Halftime'],
     ['intermission', { state: 'intermission' as const }, 'Intermission'],

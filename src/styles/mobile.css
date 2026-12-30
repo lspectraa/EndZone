@@ -1256,8 +1256,12 @@ button.m-mvbar-o::after {
   --frame-w: 16;
   --frame-h: 9;
 }
-.m-tile.is-final:not(.r-main) .m-surface {
-  filter: saturate(0.6) brightness(0.6);
+/* A final's picture, as on the desktop (multiview.css). */
+.m-tile.is-final.kept .m-surface {
+  filter: saturate(0.85);
+}
+.m-tile.is-final:not(.kept) .m-surface {
+  filter: saturate(0.8) brightness(0.78);
 }
 /* A pinned game stays at full picture through a commercial. Other commercials dim the
    picture so live games stand out. The lower-third, scorebug and tile controls sit
@@ -1548,8 +1552,7 @@ button.m-mvbar-o::after {
   text-transform: uppercase;
 }
 .m-l3-b::before,
-.m-likely.sm::before,
-.m-finplate::before {
+.m-likely.sm::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -1710,69 +1713,6 @@ button.m-mvbar-o::after {
 .m-tile:not(.r-main) .m-note .m-note-a {
   display: flex;
 }
-.m-finplate button {
-  position: relative;
-  margin-left: 8px;
-  min-height: 32px;
-  padding: 0 8px;
-  border: 0;
-  background: var(--amber);
-  color: var(--amber-ink);
-  font: 800 10px var(--f-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  vertical-align: middle;
-}
-.m-finplate button::after {
-  content: '';
-  position: absolute;
-  inset: -6px -4px;
-}
-.m-finplate {
-  position: absolute;
-  z-index: 9;
-  left: 50%;
-  top: calc(55% - var(--m-lift, 0px) / 2);
-  transform: translate(-50%, -50%);
-  padding: 3px 12px;
-  color: var(--on-paper);
-  font: 900 15px var(--f-disp);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.m-finplate::before {
-  background: var(--paper);
-}
-/* Two games side by side in portrait are narrower than the plate: there it is a strip along the
-   bottom, clear of the score. */
-@container (max-width: 220px) {
-  .m-tile .m-finplate {
-    left: 0;
-    right: 0;
-    top: auto;
-    bottom: var(--m-lift, 0px);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 24px;
-    padding: 0 0 0 7px;
-    font-size: 12px;
-    letter-spacing: 0.02em;
-    transform: none;
-  }
-  .m-tile .m-finplate::before {
-    clip-path: none;
-  }
-  .m-tile .m-finplate button {
-    margin-left: 4px;
-    padding: 0 7px;
-    letter-spacing: 0;
-  }
-  .m-tile .m-finplate button::after {
-    inset: -12px 0 0 -4px;
-  }
-}
 /* Three small games in a row (1+3 upright): the score bug drops the logos, a break and a final take
    two short lines under it, and the pin moves out of the bug's way. */
 @container (max-width: 150px) {
@@ -1837,20 +1777,6 @@ button.m-mvbar-o::after {
   .m-tile .m-likely.sm::after {
     inset: -15px -6px -5px -5px;
   }
-  .m-tile .m-finplate {
-    flex-wrap: wrap;
-    justify-content: center;
-    padding: 2px 0 0;
-    font-size: 11px;
-  }
-  .m-tile .m-finplate button {
-    flex: 1 0 100%;
-    min-height: 24px;
-    margin: 2px 0 0;
-  }
-  .m-tile .m-finplate button::after {
-    inset: -20px 0 0;
-  }
   .m-tile .m-note {
     gap: 2px;
     padding: 20px 3px 3px;
@@ -1877,51 +1803,179 @@ button.m-mvbar-o::after {
     display: none;
   }
 }
-.m-final {
-  position: absolute;
-  z-index: 10;
-  left: 10px;
-  right: 10px;
-  bottom: calc(10px + var(--m-lift, 0px));
-  padding: 10px 12px;
-  background: var(--plate-2);
-  border-top: 3px solid var(--tally);
-  clip-path: var(--cut);
+/* ---------- the final-score screen: the desktop's own (multiview.css), fitted to a phone (ez-073) ---------- */
+/* Its words and buttons stay above an error, and clear of the camera on both sides alike, so the score
+   stays on the slash. */
+.m-tile > :is(.ov.fin, .keptf) {
+  --safe: var(--m-lift, 0px);
 }
-.m-final-h {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
+.m-tile .ov.fin .fi {
+  margin-inline: max(var(--m-in-l, 0px), var(--m-in-r, 0px));
 }
-.m-final-h b {
-  font: 900 20px var(--f-disp);
-  text-transform: uppercase;
-  color: var(--paper);
+.m-tile > .keptf {
+  margin-left: var(--m-in-l, 0px);
 }
-.m-final-h span {
-  font: 800 12px var(--f-num);
-  color: var(--amber);
-  text-transform: uppercase;
+/* A narrower plate and smaller marks leave room for the score, which the card drops when it would clip. */
+.m-tile .ov.fin .fmid {
+  padding-inline: 14px;
 }
-.m-final p {
-  margin: 2px 0 6px;
-  font-size: 11.5px;
-  color: var(--ink-2);
+@container ov (max-width: 700px) {
+  .m-tile .ov.fin .fi {
+    column-gap: 8px;
+  }
+  .m-tile .ov.fin .fside {
+    gap: 6px;
+  }
+  .m-tile .ov.fin:not(.cmp) .fside .lg {
+    width: 56px;
+    height: 56px;
+  }
 }
-.m-final-a {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+@container ov (max-width: 440px) {
+  .m-tile .ov.fin .fmid {
+    padding-inline: 8px;
+  }
+  .m-tile .ov.fin .fside {
+    gap: 4px;
+  }
+  .m-tile .ov.fin .fside .sc {
+    font-size: 30px;
+  }
 }
-.m-final-a .m-btn {
-  min-height: 38px;
-  padding: 0 10px;
-  font-size: 11px;
+/* 44 px to press: the area reaches past the button, which is not clipped. */
+.m-tile .ov.fin .facts .fbtn {
+  min-height: 34px;
 }
-.m-final-a .m-btn::after {
+.m-tile .ov.fin .facts .fbtn::after {
   content: '';
   position: absolute;
-  inset: -3px 0;
+  inset: -5px;
+}
+/* The smallest tiles: the title and the countdown on one line over the buttons. */
+.m-tile[data-tight] .ov.fin .fi {
+  inset: 27px 6px calc(var(--safe, 0px) + 5px);
+  gap: 3px 6px;
+}
+.m-tile[data-tight] .ov.fin .fmid {
+  flex-flow: row wrap;
+  justify-content: center;
+  gap: 0 8px;
+  padding: 4px 10px;
+}
+.m-tile[data-tight] .ov.fin .fmid .ttl {
+  font-size: 17px;
+}
+.m-tile[data-tight] .ov.fin .fin-cd {
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.m-tile[data-tight] .ov.fin .fin-cd .cl {
+  font-size: 9.5px;
+  letter-spacing: 0;
+}
+.m-tile[data-tight] .ov.fin .fin-cd b {
+  font-size: 14px;
+}
+.m-tile[data-tight] .ov.fin .news-countdown-bar {
+  display: none;
+}
+.m-tile[data-tight] .ov.fin .facts {
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding-top: 0;
+}
+.m-tile[data-tight] .ov.fin .facts .fbtn {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 10.5px;
+}
+.m-tile[data-tight] .ov.fin .facts .fbtn svg {
+  width: 13px;
+  height: 13px;
+  flex-basis: 13px;
+}
+.m-tile[data-tight] .ov.fin .facts .fbtn::after {
+  inset: -11px -3px -5px;
+}
+/* Too narrow for the two sides: the score bug over the card has the teams and the score. */
+@container ov (max-width: 240px) {
+  .m-tile .ov.fin .fi {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+  .m-tile .ov.fin .fside {
+    display: none;
+  }
+  .m-tile .ov.fin .fmid {
+    max-width: 100%;
+  }
+}
+/* Two games side by side on a 360 px phone: the card has the word, so the bug keeps to one line. */
+@container (max-width: 200px) {
+  .m-tile.is-final:not(.kept) .m-bug .clk {
+    display: none;
+  }
+  .m-tile[data-tight] .ov.fin .fmid {
+    gap: 0 6px;
+    padding: 3px 4px;
+  }
+  .m-tile[data-tight] .ov.fin .fmid .ttl {
+    font-size: 15px;
+  }
+  .m-tile[data-tight] .ov.fin .fin-cd .cl {
+    gap: 5px;
+    font-size: 8.5px;
+  }
+}
+/* Keep watching: the tag, with its Close inside the tile. */
+.m-tile > .keptf {
+  left: 8px;
+  bottom: calc(var(--safe, 0px) + 8px);
+  max-width: calc(100% - 16px - var(--m-in-l, 0px) - var(--m-in-r, 0px));
+}
+.m-tile > .keptf b {
+  flex: none;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.m-tile > .keptf span {
+  min-width: 0;
+  font-size: 9px;
+  letter-spacing: 0.02em;
+}
+.m-tile > .keptf button {
+  position: relative;
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: 800 11px var(--f-ui);
+  text-transform: uppercase;
+}
+.m-tile > .keptf button::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.m-tile[data-tight] > .keptf:has(button) span {
+  display: none;
+}
+.m-tile[data-tight] > .keptf b {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 3px 10px 1px 8px;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+.m-tile[data-tight] > .keptf button {
+  padding: 0 9px;
+  font-size: 10px;
 }
 
 /* ---------- player ---------- */
@@ -3479,7 +3533,7 @@ button.m-mvbar-o::after {
 .m-app[data-landscape='1'] .m-tile:is(.bare, .r-bench, .r-grid[data-pos='10'], .r-grid[data-pos='30']) {
   --m-in-r: var(--m-right);
 }
-.m-app[data-landscape='1'] .m-tile > :is(.m-bug, .m-pinb, .m-l3, .m-likely, .m-final, .m-finplate) {
+.m-app[data-landscape='1'] .m-tile > :is(.m-bug, .m-pinb, .m-l3, .m-likely) {
   margin-right: var(--m-in-r, 0px);
   margin-left: var(--m-in-l, 0px);
 }
@@ -4239,7 +4293,7 @@ button.m-mvbar-o::after {
   /* chosen, or the main action */
   .m-gtabs [role='tab'][aria-selected='true']:hover:not(:disabled),
   .m-gchip[aria-pressed='true']:hover:not(:disabled),
-  .m-finplate button:hover:not(:disabled) {
+  .m-tile > .keptf button:hover:not(:disabled) {
     color: var(--amber-ink);
     background: var(--amber-2);
     border-color: var(--amber-2);
