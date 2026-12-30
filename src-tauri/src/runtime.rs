@@ -244,6 +244,20 @@ pub struct Runtime {
 pub const NOT_STARTED: &str =
     "This game hasn't started yet. You can watch it from its scheduled start";
 
+/// Why a stream found for a tile was not put on it (ez-075). The page looks for this text
+/// (`TILE_CHANGED` in `src/lib/streamFallback.ts`).
+pub const TILE_CHANGED: &str = "This tile changed, so its stream was left alone";
+
+/// What a tile showed when a search for another stream of its game began. The search takes seconds.
+/// By its end the viewer, the director or a new match can have put something else there.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileWas {
+    /// `None` is a tile that had no game yet, and is not compared.
+    pub game_id: Option<String>,
+    pub source_id: Option<String>,
+}
+
 /// How Watch opens one game. `Search` has not touched a stream list yet.
 pub enum WatchStep {
     Playing(u8),
@@ -258,6 +272,7 @@ pub enum WatchStep {
 /// A catalog search that must not reopen a stream already tried for this game.
 pub struct AnotherSearch {
     pub tile: u8,
+    pub was: TileWas,
     pub game: endzone_core::model::Game,
     pub games: Vec<endzone_core::model::Game>,
     pub urls: Vec<String>,
@@ -955,7 +970,7 @@ impl Runtime {
         if self.is_demo() {
             return Err("No other stream for this game".into());
         }
-        let (game_id, source_id, linear) = {
+        let (source_id, linear) = {
             let t = self
                 .stored
                 .session
@@ -963,7 +978,7 @@ impl Runtime {
                 .iter()
                 .find(|t| t.index == tile)
                 .ok_or("No such tile")?;
-            (t.game_id.clone(), t.source_id.clone(), t.linear)
+            (t.source_id.clone(), t.linear)
         };
         if source_id.is_none() {
             return Err("This tile has no stream".into());
@@ -971,7 +986,7 @@ impl Runtime {
         if linear {
             return Err("A channel isn't matched to a game".into());
         }
-        let game_id = game_id.ok_or("That tile isn't on a game")?;
+        let game_id = self.game_on(tile).ok_or("That tile isn't on a game")?;
         let games = self.slate_games();
         let game = games
             .iter()
@@ -1002,6 +1017,10 @@ impl Runtime {
         }
         Ok(AnotherSearch {
             tile,
+            was: TileWas {
+                game_id: Some(game_id),
+                source_id,
+            },
             game,
             games,
             urls,
@@ -1009,27 +1028,49 @@ impl Runtime {
         })
     }
 
-    /// Put `stream` on this tile in place of the one playing. The game stays.
+    /// The game a tile shows. The engine matches streams to games by itself, and the session hears of
+    /// it with the next command that changes a tile, so the engine is asked first.
+    fn game_on(&self, tile: u8) -> Option<String> {
+        let on = |tiles: &[endzone_core::model::Tile]| {
+            let t = tiles.iter().find(|t| t.index == tile)?;
+            t.game_id.clone()
+        };
+        let engine = match &self.mode {
+            Mode::Live { engine, .. } => on(&engine.tiles),
+            Mode::Demo { .. } => None,
+        };
+        engine.or_else(|| on(&self.stored.session.tiles))
+    }
+
+    /// Fails with [`TILE_CHANGED`] unless the tile still shows what it did (ez-075). Ask under the same
+    /// lock as the change that depends on it.
+    pub fn still_shows(&self, tile: u8, was: &TileWas) -> Result<(), String> {
+        let tiles = &self.stored.session.tiles;
+        let source = tiles.iter().find(|t| t.index == tile);
+        let same_source = source.is_some_and(|t| t.source_id == was.source_id);
+        let same_game = was.game_id.is_none() || self.game_on(tile) == was.game_id;
+        if same_source && same_game {
+            Ok(())
+        } else {
+            Err(TILE_CHANGED.into())
+        }
+    }
+
+    /// Put the `stream` a search found on its tile, in place of the one playing. The game stays.
+    /// A tile that has changed since the search began is left alone.
     pub fn replace_stream(
         &mut self,
         now: Millis,
-        tile: u8,
+        search: &AnotherSearch,
         stream: &AcceptedStream,
         channel_name: &str,
         description: &str,
         siblings: &[AcceptedStream],
         manifest_url: Option<&str>,
     ) -> Result<u8, String> {
-        let (game_id, current_id) = {
-            let t = self
-                .stored
-                .session
-                .tiles
-                .iter()
-                .find(|t| t.index == tile)
-                .ok_or("No such tile")?;
-            (t.game_id.clone(), t.source_id.clone())
-        };
+        let tile = search.tile;
+        self.still_shows(tile, &search.was)?;
+        let current_id = search.was.source_id.clone();
         let incoming = stream.kind.playback_key();
         if incoming.is_some() && self.source_key(current_id.as_deref()) == incoming {
             return Err("That stream is already on this tile".into());
@@ -1106,10 +1147,9 @@ impl Runtime {
         self.apply_linear(&id, false);
         self.hold(&id);
         self.remember_failover(&id, siblings);
-        if let Some(game_id) = game_id {
-            if let Some(key) = stream.kind.playback_key() {
-                self.tried_urls.entry(game_id).or_default().insert(key);
-            }
+        if let Some(key) = stream.kind.playback_key() {
+            let tried = self.tried_urls.entry(search.game.id.clone()).or_default();
+            tried.insert(key);
         }
         self.after_sources_change(now)?;
         Ok(tile)
@@ -1126,13 +1166,11 @@ impl Runtime {
 
     /// Remember the address currently on this tile, under its game.
     fn note_played(&mut self, tile: u8) {
-        let (game_id, source_id) = {
-            let Some(t) = self.stored.session.tiles.iter().find(|t| t.index == tile) else {
-                return;
-            };
-            (t.game_id.clone(), t.source_id.clone())
+        let Some(t) = self.stored.session.tiles.iter().find(|t| t.index == tile) else {
+            return;
         };
-        let Some(game_id) = game_id else {
+        let source_id = t.source_id.clone();
+        let Some(game_id) = self.game_on(tile) else {
             return;
         };
         let Some(key) = self.source_key(source_id.as_deref()) else {
@@ -2175,7 +2213,7 @@ impl Runtime {
         if self.is_demo() {
             return Err("No other stream for this game".into());
         }
-        let (game_id, current) = {
+        let current = {
             let t = self
                 .stored
                 .session
@@ -2183,9 +2221,9 @@ impl Runtime {
                 .iter()
                 .find(|t| t.index == tile)
                 .ok_or("No such tile")?;
-            let current = t.source_id.clone().ok_or("This tile has no stream")?;
-            (t.game_id.clone(), current)
+            t.source_id.clone().ok_or("This tile has no stream")?
         };
+        let game_id = self.game_on(tile);
         // Failures are kept per game; a tile with no game yet keeps them under its own key, so
         // the same-channel fallback below doesn't cycle back to an address that just failed.
         let fail_key = game_id.clone().unwrap_or_else(|| format!("tile:{tile}"));
@@ -3468,8 +3506,16 @@ mod tests {
         assert_eq!(search.game.id, "801");
         assert!(search.skip.iter().any(|u| u.ends_with("/wrong.m3u8")));
         let next = stream("https://stream.example.org/right.m3u8", "Right");
-        r.replace_stream(NOW + 3, tile, &next, "Right", "USC at Lakeshire", &[], None)
-            .unwrap();
+        r.replace_stream(
+            NOW + 3,
+            &search,
+            &next,
+            "Right",
+            "USC at Lakeshire",
+            &[],
+            None,
+        )
+        .unwrap();
         let playing = r
             .stored
             .session
@@ -3490,12 +3536,12 @@ mod tests {
         assert!(again.skip.iter().any(|u| u.ends_with("/right.m3u8")));
         let same = stream("https://stream.example.org/right.m3u8", "Right");
         assert!(r
-            .replace_stream(NOW + 4, tile, &same, "Right", "", &[], None)
-            .is_err());
+            .replace_stream(NOW + 4, &again, &same, "Right", "", &[], None)
+            .is_err_and(|e| e.contains("already on this tile")));
         let refreshed = stream("https://stream.example.org/right.m3u8?token=new", "Right");
         assert!(r
-            .replace_stream(NOW + 5, tile, &refreshed, "Right", "", &[], None)
-            .is_err());
+            .replace_stream(NOW + 5, &again, &refreshed, "Right", "", &[], None)
+            .is_err_and(|e| e.contains("already on this tile")));
         let still = r
             .stored
             .session
@@ -5489,9 +5535,20 @@ mod tests {
             t.game_id = Some("g1".into());
             t.matched_by = Some("manual".into());
         }
+        let search = AnotherSearch {
+            tile,
+            was: TileWas {
+                game_id: Some("g1".into()),
+                source_id: Some(old),
+            },
+            game: football("g1", GameStatus::InProgress),
+            games: Vec::new(),
+            urls: Vec::new(),
+            skip: Vec::new(),
+        };
         r.replace_stream(
             NOW + 1,
-            tile,
+            &search,
             &stream("https://stream.example.org/from-b.m3u8", "From B"),
             "From B",
             "Coldwater at Ironwood",
@@ -5511,6 +5568,127 @@ mod tests {
             .unwrap();
         assert_eq!(r.stored.session.sources.entry_of(&id).unwrap().address, b);
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    // ---- A search that ends on a tile that changed (ez-075) ----
+
+    /// Tile 0 plays src-1 for "g", and a search for another stream of that game has begun. "other" is
+    /// on the board too.
+    fn searching(name: &str) -> (Runtime, PathBuf, AnotherSearch) {
+        let (mut r, d) = ranked(name);
+        let mut other = football("other", GameStatus::InProgress);
+        (other.home.name, other.home.abbr) = ("Lakeshire".into(), "LKS".into());
+        (other.away.name, other.away.abbr) = ("Ember Ridge".into(), "ERU".into());
+        on_board(&mut r, vec![football("g", GameStatus::InProgress), other]);
+        let addon = "https://addons.example.net/manifest.json";
+        save_addon(&mut r, NOW + 1, "Example", addon);
+        let search = r.another_search(NOW + 2, 0).unwrap();
+        assert_eq!(search.was, was(Some("g"), "src-1"));
+        (r, d, search)
+    }
+
+    fn was(game: Option<&str>, source: &str) -> TileWas {
+        TileWas {
+            game_id: game.map(String::from),
+            source_id: Some(source.into()),
+        }
+    }
+
+    fn found_late(r: &mut Runtime, search: &AnotherSearch) -> Result<u8, String> {
+        let found = stream("https://stream.example.org/late.m3u8", "Late");
+        r.replace_stream(NOW + 9, search, &found, "Late", "", &[], None)
+    }
+
+    fn map_to(r: &mut Runtime, game: &str) {
+        let game_id = Some(game.into());
+        let res = r.command(NOW + 4, Command::MapTile { tile: 0, game_id });
+        assert!(res.ok, "{res:?}");
+    }
+
+    /// The game and the source on tile 0, and how many streams are saved.
+    fn tile0(r: &mut Runtime) -> (Option<String>, String, usize) {
+        let snap = r.tick(NOW + 10);
+        let t = snap.tiles.iter().find(|t| t.index == 0).unwrap();
+        let source = t.source.as_ref().unwrap().id.clone();
+        (t.game_id.clone(), source, r.source_count())
+    }
+
+    #[test]
+    fn a_found_stream_goes_on_a_tile_that_has_not_changed() {
+        let (mut r, d, search) = searching("late-same");
+        assert_eq!(found_late(&mut r, &search), Ok(0));
+        let (game, source, saved) = tile0(&mut r);
+        assert_eq!((game.as_deref(), saved), (Some("g"), 4));
+        assert_ne!(source, "src-1");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_found_stream_is_dropped_when_the_tile_has_another_game() {
+        let (mut r, d, search) = searching("late-game");
+        r.assign_source(NOW + 3, 0, Some("src-2")).unwrap();
+        map_to(&mut r, "other");
+        let before = tile0(&mut r);
+        assert_eq!(before, (Some("other".into()), "src-2".into(), 3));
+        assert_eq!(found_late(&mut r, &search), Err(TILE_CHANGED.into()));
+        assert_eq!(tile0(&mut r), before, "and the stream found is not saved");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_found_stream_is_dropped_when_only_the_game_or_only_the_stream_changed() {
+        // Mapped to another game with the stream it had.
+        let (mut r, d, search) = searching("late-map");
+        map_to(&mut r, "other");
+        assert_eq!(found_late(&mut r, &search), Err(TILE_CHANGED.into()));
+        assert_eq!(tile0(&mut r).1, "src-1");
+        let _ = std::fs::remove_dir_all(d);
+        // The user chose another stream of the same game.
+        let (mut r, d, search) = searching("late-choice");
+        r.assign_source(NOW + 3, 0, Some("src-3")).unwrap();
+        assert_eq!(found_late(&mut r, &search), Err(TILE_CHANGED.into()));
+        assert_eq!(tile0(&mut r), (Some("g".into()), "src-3".into(), 3));
+        // The tile was closed.
+        r.assign_source(NOW + 11, 0, None).unwrap();
+        assert_eq!(found_late(&mut r, &search), Err(TILE_CHANGED.into()));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// The engine matches a stream to its game by itself. The session only hears of it with a later
+    /// command, so the page's word is not held against the session's.
+    #[test]
+    fn a_tile_is_compared_with_the_game_it_shows() {
+        let (mut r, d) = ranked("late-session");
+        let t = &mut r.stored.session.tiles[0];
+        (t.game_id, t.matched_by) = (None, None);
+        on_board(&mut r, vec![football("g", GameStatus::InProgress)]);
+        r.remap_if_needed(NOW);
+        assert_eq!(tile0(&mut r).0.as_deref(), Some("g"));
+        assert_eq!(r.stored.session.tiles[0].game_id, None);
+        assert_eq!(r.still_shows(0, &was(Some("g"), "src-1")), Ok(()));
+        // A tile that had no game yet is known by its stream alone.
+        assert_eq!(r.still_shows(0, &was(None, "src-1")), Ok(()));
+        for changed in [was(Some("other"), "src-1"), was(Some("g"), "src-2")] {
+            let res = r.still_shows(0, &changed);
+            assert_eq!(res, Err(TILE_CHANGED.into()), "{changed:?}");
+        }
+        assert!(r.still_shows(5, &was(None, "src-1")).is_err());
+        // The search is for that game too, and starts without a word from the session.
+        let addon = "https://addons.example.net/manifest.json";
+        save_addon(&mut r, NOW + 1, "Example", addon);
+        let search = r.another_search(NOW + 2, 0).unwrap();
+        assert_eq!(search.was, was(Some("g"), "src-1"));
+        assert!(search.skip.iter().any(|u| u.contains("a.example.org")));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_page_says_what_a_tile_showed() {
+        let read = |json: &str| serde_json::from_str::<TileWas>(json).unwrap();
+        let both = r#"{"gameId":"g","sourceId":"src-1"}"#;
+        assert_eq!(read(both), was(Some("g"), "src-1"));
+        let no_game = r#"{"gameId":null,"sourceId":"src-1"}"#;
+        assert_eq!(read(no_game), was(None, "src-1"));
     }
 
     #[test]

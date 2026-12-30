@@ -1,12 +1,18 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS } from './bridge';
+import { DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { resetDiagStore } from './lib/diagnosticsStore';
-import { resetFailedSources } from './lib/streamFallback';
+import { resetFailedSources, TILE_CHANGED } from './lib/streamFallback';
 import type { Player } from './players';
-import { mockBridge, snapshot } from './test/fixtures';
+import { game, mockBridge, snapshot } from './test/fixtures';
+import type { UiSnapshot } from './types';
 
-const state = { frozen: null as number | null, reloads: [] as number[] };
+const state = {
+  frozen: null as number | null,
+  reloads: [] as number[],
+  /** Makes the stream of a tile fail for good. */
+  fail: new Map<number, (message: string) => void>(),
+};
 
 // Tile `state.frozen` shows a picture that never moves, whatever is done to it.
 vi.mock('./players', async (orig) => ({
@@ -28,6 +34,7 @@ vi.mock('./players', async (orig) => ({
     setMuted: () => undefined,
     setVolume: () => undefined,
     setQuality: () => undefined,
+    onError: (cb) => void state.fail.set(tile, cb),
     reloadAtLiveEdge: () => {
       state.reloads.push(tile);
       return true;
@@ -54,6 +61,18 @@ function wall() {
   return { ...s, tiles };
 }
 
+/** The mock bridge, with a way to send the page a new snapshot. */
+function liveBridge(first: UiSnapshot) {
+  const bridge = mockBridge(first);
+  let cb: (s: UiSnapshot) => void = () => undefined;
+  vi.mocked(bridge.subscribe).mockImplementation((f: Parameters<Bridge['subscribe']>[0]) => {
+    cb = f;
+    f(first);
+    return () => undefined;
+  });
+  return { bridge, push: (s: UiSnapshot) => act(() => cb(s)) };
+}
+
 const settle = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 describe('a frozen stream on the desktop multiview (ez-054)', () => {
@@ -63,6 +82,7 @@ describe('a frozen stream on the desktop multiview (ez-054)', () => {
     resetFailedSources();
     state.frozen = null;
     state.reloads = [];
+    state.fail.clear();
   });
   afterEach(() => {
     cleanup();
@@ -78,7 +98,7 @@ describe('a frozen stream on the desktop multiview (ez-054)', () => {
     expect(state.reloads).toEqual([0]);
     expect(bridge.tryMirror).not.toHaveBeenCalled();
     await settle(11_000);
-    expect(bridge.tryMirror).toHaveBeenCalledWith(0);
+    expect(bridge.tryMirror).toHaveBeenCalledWith(0, { gameId: 'g1', sourceId: 's0' });
     expect(screen.getByText('Finding another stream')).toBeInTheDocument();
     expect(bridge.assignSource).not.toHaveBeenCalled();
     expect(bridge.command).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'map_tile' }));
@@ -93,7 +113,33 @@ describe('a frozen stream on the desktop multiview (ez-054)', () => {
     await screen.findByRole('slider', { name: 'Volume, all streams' });
     state.frozen = 0;
     await settle(22_000);
-    expect(bridge.findAnother).toHaveBeenCalledWith(0);
+    expect(bridge.findAnother).toHaveBeenCalledWith(0, { gameId: 'g1', sourceId: 's0' });
+    expect(screen.queryByText('No other stream for this game')).toBeNull();
+  });
+
+  it('drops the search when its tile gets another game, and says nothing (ez-075)', async () => {
+    const first = wall();
+    const { bridge, push } = liveBridge(first);
+    let gone: () => void = () => undefined;
+    vi.mocked(bridge.tryMirror).mockImplementation(
+      () => new Promise((_, reject) => (gone = () => reject(new Error('No other stream for this game')))),
+    );
+    render(<App bridge={bridge} />);
+    await screen.findByRole('slider', { name: 'Volume, all streams' });
+    // A stream that fails to load, not a frozen one: an empty search would be reported.
+    act(() => state.fail.get(0)?.('The server refused the stream (HTTP 403).'));
+    expect(bridge.tryMirror).toHaveBeenCalledTimes(1);
+    push({
+      ...first,
+      now: first.now + 1,
+      games: [...first.games, game('g5')],
+      tiles: first.tiles.map((t) => (t.index === 0 ? { ...t, gameId: 'g5' } : t)),
+    });
+    await act(async () => gone());
+    await settle(1_000);
+    expect(bridge.assignSource).not.toHaveBeenCalled();
+    expect(bridge.findAnother).not.toHaveBeenCalled();
+    expect(screen.queryByText(TILE_CHANGED)).toBeNull();
     expect(screen.queryByText('No other stream for this game')).toBeNull();
   });
 });

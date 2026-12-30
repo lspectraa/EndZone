@@ -78,7 +78,8 @@ export interface Bridge {
   /** What an add-on provides, with catalog toggles and its configure page. */
   addonDetails(id: string): Promise<AddonInfo>;
   removeSource(id: string): Promise<SourcesState>;
-  assignSource(tile: number, sourceId: string | null): Promise<SourcesState>;
+  /** With `was`, only while the tile still shows that. It rejects with `TILE_CHANGED` when not. */
+  assignSource(tile: number, sourceId: string | null, was?: TileWas): Promise<SourcesState>;
   /**
    * Find one stream for this game and put it on a tile. Looks at saved sources
    * first, then one channel in a saved add-on.
@@ -88,10 +89,13 @@ export interface Bridge {
   listLinearChannels(): Promise<LinearChannel[]>;
   /** Open one linear network on a tile. Commercial detection stays off for it. */
   watchChannel(manifestUrl: string, channelId: string, contentType: string, name: string): Promise<number>;
-  /** Swap this tile to another saved stream of the same game. */
-  tryMirror(tile: number): Promise<SourcesState>;
-  /** Search the catalogs again and replace this tile with a stream at a different address. */
-  findAnother(tile: number): Promise<number>;
+  /** Swap this tile to another saved stream of the same game. `was` as in `assignSource`. */
+  tryMirror(tile: number, was?: TileWas): Promise<SourcesState>;
+  /**
+   * Search the catalogs again and replace this tile with a stream at a different address. A tile that
+   * changes during the search keeps what it has, with or without `was`.
+   */
+  findAnother(tile: number, was?: TileWas): Promise<number>;
   getNews(query?: NewsQuery): Promise<NewsPage>;
   /** League teams, including ones with no game on this date. */
   teamCatalog(): Promise<RosterTeam[]>;
@@ -185,6 +189,16 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export class BridgeError extends Error {}
+
+/**
+ * What a tile showed when a search for another stream of its game began (ez-075). The shell compares
+ * it with the tile in the same step as the change.
+ */
+export interface TileWas {
+  /** Null is a tile that had no game yet, and is not compared. */
+  gameId: string | null;
+  sourceId: string | null;
+}
 
 /** Client-side mirror of the core's http(s) URL check (the shell re-validates). */
 export function validateHttpUrl(input: string): string | null {

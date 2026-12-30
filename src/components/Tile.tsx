@@ -28,6 +28,7 @@ import {
   clearFailedPlayback,
   failedForGame,
   fallbackWasTried,
+  isTileChanged,
   noteFallbackTried,
   noteGameSource,
   rememberFailedSource,
@@ -370,12 +371,12 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     const rememberFail = () => {
       if (gameId && (sourceId || address)) rememberFailedSource(gameId, sourceId ?? '', address);
     };
-    const show = (msg: string) => {
+    const show = (msg: string, changed = false) => {
       if (cancel || shown) return;
       shown = msg;
       setSwitching(false);
       setPlayError(msg);
-      freeze.outOfStreams();
+      if (!changed) freeze.outOfStreams();
     };
     // Ask for another source before showing the error. Tried addresses and a cap keep this
     // from looping; the overlay is for when nothing else is left.
@@ -383,6 +384,10 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       if (giveUp) {
         window.clearTimeout(giveUp);
         giveUp = 0;
+      }
+      if (freeze.failedInSearch(() => show(msg))) {
+        recordDiagEvent({ kind: 'fallback', tile: t.index, source: eventSourceName(t), reason: msg });
+        return;
       }
       const tryNext =
         (pl.backend === 'hls' || pl.backend === 'unsupported') &&
@@ -429,14 +434,17 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             reason: DIAG_TEXT.fallbackFound,
           });
         },
-        () => {
-          recordDiagEvent({
-            kind: 'fallback',
-            tile: t.index,
-            source: eventSourceName(t),
-            reason: DIAG_TEXT.fallbackNone,
-          });
-          show(msg);
+        (e: unknown) => {
+          const changed = isTileChanged(e);
+          if (!changed) {
+            recordDiagEvent({
+              kind: 'fallback',
+              tile: t.index,
+              source: eventSourceName(t),
+              reason: DIAG_TEXT.fallbackNone,
+            });
+          }
+          show(msg, changed);
         },
       );
     };

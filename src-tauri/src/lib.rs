@@ -60,6 +60,15 @@ fn arg(s: &str, what: &str) -> Result<(), String> {
     }
 }
 
+/// Refuse a change to a tile that no longer shows what the page saw there (ez-075). The caller keeps
+/// `rt` locked until it has made the change. Without `was` the viewer asked for it.
+fn unchanged(rt: &Runtime, tile: u8, was: Option<&runtime::TileWas>) -> Result<(), String> {
+    let Some(was) = was else { return Ok(()) };
+    arg(was.game_id.as_deref().unwrap_or(""), "game id")?;
+    arg(was.source_id.as_deref().unwrap_or(""), "source id")?;
+    rt.still_shows(tile, was)
+}
+
 #[derive(Clone)]
 struct AppState {
     runtime: Arc<Mutex<Runtime>>,
@@ -774,10 +783,18 @@ async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, S
 }
 
 /// Search the catalogs again and replace the stream on this tile with one whose
-/// address has not already played.
+/// address has not already played. `was` is what the page saw on the tile.
 #[tauri::command]
-async fn find_another_stream(state: State<'_, AppState>, tile: u8) -> Result<u8, String> {
-    let search = state.lock().another_search(now_ms(), tile)?;
+async fn find_another_stream(
+    state: State<'_, AppState>,
+    tile: u8,
+    was: Option<runtime::TileWas>,
+) -> Result<u8, String> {
+    let search = {
+        let mut rt = state.lock();
+        unchanged(&rt, tile, was.as_ref())?;
+        rt.another_search(now_ms(), tile)?
+    };
     let ranked = blocking({
         let urls = with_catalogs_off(state.inner(), &search.urls);
         let game = search.game.clone();
@@ -785,13 +802,14 @@ async fn find_another_stream(state: State<'_, AppState>, tile: u8) -> Result<u8,
         move || rank_channels(&urls, &game, &games)
     })
     .await?;
-    let skip = search.skip;
     let mut last = "No other stream for this game".to_string();
     for (url, channel) in ranked.into_iter().take(8) {
+        // A tile that changed needs no other stream, so the rest is not asked for.
+        state.lock().still_shows(search.tile, &search.was)?;
         let loaded = blocking({
             let url = url.clone();
             let channel = channel.clone();
-            let skip = skip.clone();
+            let skip = search.skip.clone();
             move || load_other(&url, &channel, &skip)
         })
         .await;
@@ -804,7 +822,7 @@ async fn find_another_stream(state: State<'_, AppState>, tile: u8) -> Result<u8,
         };
         match state.lock().replace_stream(
             now_ms(),
-            search.tile,
+            &search,
             &found.stream,
             &found.name,
             &found.description,
@@ -1209,25 +1227,30 @@ fn remove_source(state: State<'_, AppState>, id: String) -> Result<SourcesState,
     state.lock().remove_source(now_ms(), &id)
 }
 
+/// With `was`, only while the tile still shows that (ez-075).
 #[tauri::command]
 fn assign_source(
     state: State<'_, AppState>,
     tile: u8,
     source_id: Option<String>,
+    was: Option<runtime::TileWas>,
 ) -> Result<SourcesState, String> {
     arg(source_id.as_deref().unwrap_or(""), "source id")?;
-    state
-        .lock()
-        .assign_source(now_ms(), tile, source_id.as_deref())
+    let mut rt = state.lock();
+    unchanged(&rt, tile, was.as_ref())?;
+    rt.assign_source(now_ms(), tile, source_id.as_deref())
 }
 
+/// With `was`, only while the tile still shows that (ez-075).
 #[tauri::command]
 fn try_mirror(
     app: AppHandle,
     state: State<'_, AppState>,
     tile: u8,
+    was: Option<runtime::TileWas>,
 ) -> Result<SourcesState, String> {
     let mut rt = state.lock();
+    unchanged(&rt, tile, was.as_ref())?;
     let res = rt.try_mirror(now_ms(), tile);
     let snap = res.is_ok().then(|| rt.snapshot(now_ms()));
     drop(rt);

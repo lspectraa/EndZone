@@ -2,7 +2,12 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } fr
 import { canEmbed } from '../lib/embed';
 import { tileAriaLabel } from '../lib/format';
 import { useFreezeRecovery } from '../lib/freezeRecovery';
-import { resetFallbackTried, STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
+import {
+  isTileChanged,
+  resetFallbackTried,
+  STREAM_FALLBACK_CAP,
+  STREAM_FALLBACK_TEXT,
+} from '../lib/streamFallback';
 import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
 import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { createPlayer, DemoFieldPlayer, type CapturedFrame, type Player } from '../players';
@@ -163,16 +168,20 @@ export function MobileTile(p: Props) {
     let cancel = false;
     let giveUp = 0;
     let shown: string | null = null;
-    const show = (msg: string) => {
+    const show = (msg: string, changed = false) => {
       if (cancel || shown) return;
       shown = msg;
       setSwitching(false);
       setError(msg);
-      freeze.outOfStreams();
+      if (!changed) freeze.outOfStreams();
     };
     const fail = (msg: string) => {
       if (giveUp) window.clearTimeout(giveUp);
       giveUp = 0;
+      if (freeze.failedInSearch(() => show(msg))) {
+        recordDiagEvent({ kind: 'fallback', tile: t.index, source: eventSourceName(t), reason: msg });
+        return;
+      }
       if (!sourceId || tried.current.has(sourceId) || switches.current >= STREAM_FALLBACK_CAP) {
         recordDiagEvent({
           kind: 'fallback',
@@ -205,14 +214,17 @@ export function MobileTile(p: Props) {
             reason: DIAG_TEXT.fallbackFound,
           });
         },
-        () => {
-          recordDiagEvent({
-            kind: 'fallback',
-            tile: t.index,
-            source: eventSourceName(t),
-            reason: DIAG_TEXT.fallbackNone,
-          });
-          show(msg);
+        (e: unknown) => {
+          const changed = isTileChanged(e);
+          if (!changed) {
+            recordDiagEvent({
+              kind: 'fallback',
+              tile: t.index,
+              source: eventSourceName(t),
+              reason: DIAG_TEXT.fallbackNone,
+            });
+          }
+          show(msg, changed);
         },
       );
     };

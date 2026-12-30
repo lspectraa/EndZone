@@ -133,7 +133,13 @@ import {
 import { PageBackdrop } from './chrome';
 import { NoGamesOn } from '../components/NoGamesOn';
 import { Dock, ErrorLane, NavBar, Wall, type LaneError, type WallTile } from './stage';
-import { fallbackFailedStream, gameFindQuery, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
+import {
+  fallbackFailedStream,
+  gameFindQuery,
+  isTileChanged,
+  STREAM_FALLBACK_TEXT,
+  tileShown,
+} from '../lib/streamFallback';
 import { publishNewsArt } from '../lib/newsArtStore';
 import { sourcesLine } from '../lib/sourcesText';
 import { updatesShown } from '../updater/platform';
@@ -1388,23 +1394,18 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     [bridge],
   );
   const onPlaybackFailed = useCallback(
-    (tile: number, frozen?: boolean) =>
-      fallbackFailedStream(
-        bridge,
-        tile,
-        snapRef.current?.tiles.find((x) => x.index === tile)?.gameId ?? undefined,
-        (() => {
-          const gameId = snapRef.current?.tiles.find((x) => x.index === tile)?.gameId;
-          const game = gameId ? snapRef.current?.games.find((g) => g.id === gameId) : undefined;
-          return game ? gameFindQuery(game) : undefined;
-        })(),
-      ).then(
+    (tile: number, frozen?: boolean) => {
+      const shown = () => tileShown(snapRef.current, tile);
+      const gameId = shown()?.gameId;
+      const game = snapRef.current?.games.find((g) => g.id === gameId);
+      return fallbackFailedStream(bridge, tile, shown, game && gameFindQuery(game)).then(
         () => say(STREAM_FALLBACK_TEXT.switching),
         (e: unknown) => {
-          if (!frozen) fail(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
+          if (!frozen && !isTileChanged(e)) fail(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
           return Promise.reject(e instanceof Error ? e : new Error(STREAM_FALLBACK_TEXT.none));
         },
-      ),
+      );
+    },
     [bridge, fail, say],
   );
   const freezeCool = useRef(new Map<string, number>());

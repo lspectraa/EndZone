@@ -5,6 +5,7 @@ import type { Player } from '../players';
 import { FREEZE_AFTER_MS, FREEZE_STARTUP_GRACE_MS } from '../players/freeze';
 import { game, tile } from '../test/fixtures';
 import type { TileView } from '../types';
+import { DIAG_TEXT } from './diagnostics';
 import { getDiagSnapshot, resetDiagStore } from './diagnosticsStore';
 import { FREEZE_QUIET_MS, FREEZE_RELOAD_WAIT_MS, nextFreezeStep, type FreezeTrail } from './freezeRecovery';
 import { FREEZE_SWITCH_COOLDOWN_MS } from './freezeSwitch';
@@ -13,6 +14,7 @@ import {
   resetFailedSources,
   STREAM_FALLBACK_CAP,
   STREAM_FALLBACK_TEXT,
+  TILE_CHANGED,
 } from './streamFallback';
 
 /**
@@ -302,6 +304,133 @@ describe.each([
     render(view(hls('a'), h));
     await freeze();
     expect(h.onPlaybackFailed).toHaveBeenCalledTimes(1);
+  });
+
+  describe('while it looks for another stream (ez-075)', () => {
+    const CARD = 'Stream won’t play';
+    const NOTE = STREAM_FALLBACK_TEXT.switching;
+    const died = () => act(async () => onErr?.('The server stopped answering.'));
+
+    /** A tile whose stream froze, was reloaded, froze again, and now waits for the search. */
+    const searching = async () => {
+      let found: () => void = noop;
+      let none: (why?: string) => void = noop;
+      const h = {
+        onPlaybackFailed: vi.fn(
+          () =>
+            new Promise<void>((resolve, reject) => {
+              found = resolve;
+              none = (why = STREAM_FALLBACK_TEXT.none) => reject(new Error(why));
+            }),
+        ),
+        onStreamFrozen: vi.fn(),
+      };
+      const { rerender } = render(view(hls('a'), h));
+      await freeze();
+      await wait(FREEZE_MS);
+      expect(h.onPlaybackFailed).toHaveBeenCalledTimes(1);
+      return {
+        h,
+        show: (t: TileView) => rerender(view(t, h)),
+        found: () => act(async () => found()),
+        none: (why?: string) => act(async () => none(why)),
+      };
+    };
+
+    it('a fatal error starts no second search and takes no game', async () => {
+      const { h } = await searching();
+      await died();
+      await wait(FREEZE_SWITCH_COOLDOWN_MS);
+      expect(h.onPlaybackFailed).toHaveBeenCalledTimes(1);
+      expect(h.onStreamFrozen).not.toHaveBeenCalled();
+      expect(screen.getByText(NOTE)).toBeInTheDocument();
+      expect(screen.queryByText(CARD)).toBeNull();
+      expect(reasons()).toContain('The server stopped answering.');
+    });
+
+    it('a fatal error shows once the search finds nothing, and the game is switched once', async () => {
+      const { h, none } = await searching();
+      await died();
+      // Longer than the quiet spell: the stream had no picture all that time.
+      await wait(FREEZE_QUIET_MS + 5_000);
+      await none();
+      expect(screen.getByText(CARD)).toBeInTheDocument();
+      expect(screen.queryByText(NOTE)).toBeNull();
+      expect(h.onPlaybackFailed).toHaveBeenCalledTimes(1);
+      expect(h.onStreamFrozen).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['before', 'after'])('a fatal error %s the search found a stream shows nothing', async (when) => {
+      const { h, show, found } = await searching();
+      if (when === 'before') await died();
+      await found();
+      // The page has the new stream with the next snapshot.
+      if (when === 'after') await died();
+      expect(screen.queryByText(CARD)).toBeNull();
+      stream.stuck = false;
+      show(hls('b'));
+      await wait(5_000);
+      expect(screen.queryByText(CARD)).toBeNull();
+      expect(screen.queryByText(NOTE)).toBeNull();
+      expect(h.onPlaybackFailed).toHaveBeenCalledTimes(1);
+      expect(h.onStreamFrozen).not.toHaveBeenCalled();
+      // The new stream's own errors count.
+      await died();
+      expect(h.onPlaybackFailed).toHaveBeenCalledTimes(2);
+    });
+
+    it('a stream that was found and never comes does not leave the tile stuck', async () => {
+      const { h, found } = await searching();
+      await found();
+      await died();
+      await wait(FREEZE_MS);
+      expect(h.onPlaybackFailed).toHaveBeenCalledTimes(2);
+    });
+
+    it('its note goes away when the same stream is matched to another game', async () => {
+      const { h, show, none } = await searching();
+      show(hls('a', { gameId: 'g2' }));
+      await none();
+      expect(screen.queryByText(NOTE)).toBeNull();
+      expect(h.onStreamFrozen).not.toHaveBeenCalled();
+      // The new game has its own way out: a reload comes first.
+      expect(stream.reloads).toBe(1);
+      await wait(FREEZE_MS);
+      expect(stream.reloads).toBe(2);
+      expect(h.onStreamFrozen).not.toHaveBeenCalled();
+    });
+
+    it('a fatal error does not take the new game when the stream is matched to another one', async () => {
+      const { h, show, none } = await searching();
+      await died();
+      show(hls('a', { gameId: 'g2' }));
+      await none();
+      expect(screen.getByText(CARD)).toBeInTheDocument();
+      expect(screen.queryByText(NOTE)).toBeNull();
+      expect(h.onStreamFrozen).not.toHaveBeenCalled();
+    });
+
+    it('a search that was dropped because the tile changed takes no game', async () => {
+      const { h, none } = await searching();
+      await none(TILE_CHANGED);
+      expect(screen.queryByText(NOTE)).toBeNull();
+      expect(h.onStreamFrozen).not.toHaveBeenCalled();
+      expect(reasons()).not.toContain(DIAG_TEXT.fallbackNone);
+    });
+
+    it('a late answer leaves the stream that came back to the tile alone', async () => {
+      const { h, show, none } = await searching();
+      stream.stuck = false;
+      show(hls('b'));
+      show(hls('a'));
+      await wait(1_000);
+      await none();
+      expect(screen.queryByText(CARD)).toBeNull();
+      expect(h.onStreamFrozen).not.toHaveBeenCalled();
+      // Its own errors are not held back by the old search.
+      await died();
+      expect(screen.queryByText(CARD) ?? screen.queryByText(NOTE)).not.toBeNull();
+    });
   });
 });
 
