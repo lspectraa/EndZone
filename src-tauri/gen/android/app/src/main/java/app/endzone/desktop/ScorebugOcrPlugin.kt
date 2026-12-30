@@ -27,7 +27,8 @@ class RecognizeArgs {
 
 /**
  * Scorebug text on the phone: ML Kit Text Recognition v2 with the Latin model bundled in the
- * APK (no Play Services download, no network). Reads one gray band and answers with word boxes
+ * APK (no model download). The pictures are read on the phone; ML Kit itself sends Google usage and
+ * performance metrics (docs/SECURITY.md). Reads one gray band and answers with word boxes
  * in band pixels, like the Windows and macOS readers. The shell (ocr.rs) skips the frame when
  * this fails or is slow.
  *

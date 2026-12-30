@@ -15,6 +15,30 @@ class MediaRulesTest {
   }
 
   @Test
+  fun aServiceThatIsStillStartingIsNotStoppedFromOutside() {
+    assertTrue(MediaRules.canStopService(running = true, inForeground = true))
+    // Created, but onStartCommand hasn't taken it to the foreground: stopping it here is a crash.
+    assertFalse(MediaRules.canStopService(running = true, inForeground = false))
+    // Asked for, not created yet.
+    assertFalse(MediaRules.canStopService(running = false, inForeground = false))
+  }
+
+  @Test
+  fun backKeepsTheActivityOnAndroidVersionsThatWouldFinishIt() {
+    for (sdk in 24..30) assertTrue("API $sdk", MediaRules.backMovesTask(sdk))
+    for (sdk in 31..37) assertFalse("API $sdk", MediaRules.backMovesTask(sdk))
+  }
+
+  @Test
+  fun theFontSizeBecomesTheWebViewsTextZoom() {
+    assertEquals(100, MediaRules.textZoom(1f))
+    assertEquals(85, MediaRules.textZoom(0.85f))
+    assertEquals(130, MediaRules.textZoom(1.3f))
+    assertEquals(200, MediaRules.textZoom(2f))
+    assertEquals(100, MediaRules.textZoom(0f))
+  }
+
+  @Test
   fun autoPipNeedsTheSwitchAndAGame() {
     assertTrue(MediaRules.autoPip(pipAllowed = true, playing = true))
     assertFalse(MediaRules.autoPip(pipAllowed = true, playing = false))

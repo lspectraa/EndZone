@@ -6,9 +6,10 @@ tiles (1×N or 2×2 upright; 2×1, Focus, 1+2, 1+3 or 2×2 sideways), Live and M
 [ADR-012](adr/ADR-012-android.md).
 
 > Status: built and checked on the build machine (Rust, Vitest and Kotlin JVM tests,
-> `npm run clippy:android`, the debug APK build, browser captures of the phone UI at 412 × 915).
-> The items marked **needs a device test** below and the whole device checklist have not been
-> run on a phone yet.
+> `npm run clippy:android`, APK builds, browser captures of the phone UI at 412 × 915). Spectra ran
+> test builds on a phone in December 2026, and the ten faults found there are fixed (ez-040). The items
+> marked **needs a device test** below and most of the device checklist are still open, and no build
+> signed with a release key has run on a phone.
 
 ## What you get on the phone
 
@@ -58,6 +59,30 @@ Settings has the add-on sources on top and six groups: General (dynamic backgrou
 clips), Live & Scores (data, baseball, timing), Multiview (layout, director), Playback (this phone, stream
 delay), Notifications and About (version, updates).
 
+## Android versions
+
+| | Value | Why |
+|---|---|---|
+| Oldest (`minSdk`) | 24, so Android 7.0 or newer | Picture-in-picture needs Android 8.0. No test on an older version than the test phone's is recorded |
+| Target (`targetSdk`) | 36 (Android 16) | See below |
+| Built against (`compileSdk`) | 37 (Android 17) | |
+
+**The target stays at 36 on purpose (ez-077).** Android 17 blocks the home network for apps that target 37, until the
+user grants the `ACCESS_LOCAL_NETWORK` permission. The block covers the WebView too, and connections just time out.
+Tuners, playlists, add-ons and streams at home would stop working. Apps that target 36 or lower keep access through
+`INTERNET`, and Google says they should not declare the new permission. Moving to 37 needs the permission in the
+manifest and a prompt with an explanation first
+([Google's page](https://developer.android.com/privacy-and-security/local-network-permission)).
+
+**16 KB memory pages (ez-077).** Some phones with Android 15 or newer use them. `src-tauri/build.rs` links
+`libendzone_lib.so` for them, because NDK r27 aligns to 4 KB by default and such a phone would then run the app in a
+compatibility mode with a warning. To check a build, the `LOAD` lines should end in `0x4000`:
+
+```sh
+"$NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf -lW \
+  src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libendzone_lib.so | grep LOAD
+```
+
 ## Prerequisites (once)
 
 1. **Node 24**, **Rust stable** (`rustup`), and **Git**.
@@ -78,7 +103,7 @@ delay), Notifications and About (version, updates).
 
 Check everything with `npm run android:doctor`.
 
-### The phone (Galaxy S26 Ultra or any Android 8+ phone)
+### The phone (Galaxy S26 Ultra, or any phone with Android 7.0 or newer)
 
 1. *Settings › About phone › Software information* → tap **Build number** 7 times.
 2. *Settings › Developer options* → **USB debugging** on.
@@ -128,7 +153,7 @@ From a terminal:
 npm run android:dev            # phone on USB, live reload
 npm run android:build:debug    # arm64 debug APK
 npm run android:install        # install it on the phone
-npm run android:build          # release APK (needs keystore.properties, below)
+npm run android:build          # release APK (needs your release key, below)
 npm run android:build:sideload # release APK signed with the debug key, for your own phone
 npm run android:logcat
 ```
@@ -144,7 +169,7 @@ phones (the S26 Ultra is arm64). Debug and release are signed differently:
 | Build | Signed with | Needs |
 |---|---|---|
 | `npm run android:build:debug` | The Android debug key on this machine (`~/.android/debug.keystore`) | Nothing |
-| `npm run android:build` | Your release key from `keystore.properties` | The keystore (below). **Without it the build fails** with "No release keystore: …" |
+| `npm run android:build` | Your release key from `keystore.properties`, or from the environment | The keystore (below). **Without it the build fails** with "No release keystore: …" |
 | `npm run android:build:sideload` | The debug key, as a release build | An explicit opt-in (this script sets it) |
 
 - **Your own key (recommended for anything you keep):** create a keystore yourself (never commit
@@ -160,6 +185,21 @@ phones (the S26 Ultra is arm64). Debug and release are signed differently:
   All four keys must be set and `storeFile` must exist; otherwise the build stops and names
   what is missing (even with the opt-in below, so a broken keystore setup never turns into a
   debug-signed APK by accident). Both files are git-ignored.
+- **The same key from the environment**, for a machine where you don't want the passwords in a file.
+  It is used only when there is no `keystore.properties`:
+
+  | Variable | Same as |
+  |---|---|
+  | `ENDZONE_ANDROID_KEYSTORE_FILE` | `storeFile`, an absolute path |
+  | `ENDZONE_ANDROID_KEYSTORE_PASSWORD` | `storePassword` |
+  | `ENDZONE_ANDROID_KEY_ALIAS` | `keyAlias` |
+  | `ENDZONE_ANDROID_KEY_PASSWORD` | `keyPassword` |
+
+  The rules are the same: with one of them set, all four are needed and the keystore must exist, or the build
+  stops and names the missing variables. The file and the variables are never mixed: if the file is there, the
+  variables are ignored. An empty variable counts as not set. Gradle's configuration cache
+  (`src-tauri/gen/android/.gradle`, git-ignored) can keep what the build read, so delete that folder on a machine
+  you share.
 - **A debug-signed release, for sideloading on your own phone:** without a keystore, a release
   build is refused unless you ask for the debug key explicitly. Any of these does that:
   - `npm run android:build:sideload` (= `node scripts/android.mjs build --debug-signed`),
@@ -250,6 +290,13 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   - Screen: `set_keep_awake` sets or clears `FLAG_KEEP_SCREEN_ON` on the window while a stream plays on Multiview or
     in PiP (ez-055, `src/lib/keepAwake.ts`; off in Settings › Playback). Android drops it with the window, and the
     page clears it when the app goes to the background.
+  - No configuration change rebuilds the activity (ez-077). `configChanges` lists every one Android
+    reports, because a rebuild reloads the page and leaves the plugin on the old activity. The WebView reads
+    the font size only when it is created, so `MainActivity` passes a new one on.
+  - Back on the root screen puts the app in the background, with the streams and their notification as after
+    Home. Android 12 and newer do that themselves; on older versions `MainActivity` does it.
+  - A session that ends before the service has reached the foreground doesn't stop it from outside, which
+    Android answers with a crash. The service goes to the foreground and then stops itself.
   - Stop (notification) mutes and ends the session: the notification, the locks and background
     playback go. Turning the sound back on in the app starts a new session. Mute keeps it.
   - Focus: a call mutes and restores, unless you muted, pressed Stop or pulled the headphones
@@ -261,7 +308,9 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   the same `ScreenWord`s as the desktop's, so the game-clock rule for commercials (ADR-007, 2026-12-05) is
   the same on the phone. ML Kit finds its parts by reflection, so R8 needs the keep rule for
   `ComponentRegistrar` in `proguard-rules.pro`; without it every read in a release build fails (ez-040,
-  `src-tauri/src/android_config_tests.rs`). In logcat a failure has the tag `EndZoneOcr`.
+  `src-tauri/src/android_config_tests.rs`). In logcat a failure has the tag `EndZoneOcr`. The pictures stay
+  on the phone, but ML Kit sends Google usage and performance metrics about itself, with details of the phone and
+  the app and an installation ID (`docs/SECURITY.md`; Settings › About says it too).
 - **Network.** `network_security_config.xml` allows cleartext for all domains and trusts system
   and user CAs; the WebView allows mixed content (owner decisions, kept in release). The shell's
   own HTTP (feeds, add-ons, tuners, playlists, logos) uses rustls with the bundled
@@ -276,8 +325,10 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   GitHub release (`src-tauri/src/android_update.rs`; parsing, version compare and URL checks in
   `crates/endzone-core/src/update.rs`). **Download and install** first asks whether EndZone may
   install packages (`REQUEST_INSTALL_PACKAGES`, the "Install unknown apps" setting), downloads
-  the APK over https from github.com / `*.githubusercontent.com` only (redirects included) to
-  the app cache (`cache/updates/update.apk`), checks its SHA-256 against the manifest, and hands
+  the APK over https from this repository's releases on github.com and GitHub's two release-asset hosts,
+  `objects.githubusercontent.com` and `release-assets.githubusercontent.com`, only (redirects included) to
+  the app cache (`cache/updates/update.apk`), gives up when no data comes for 60 seconds,
+  checks its SHA-256 against the manifest, and hands
   that one file to the system installer through `ApkUpdatePlugin.kt` and a FileProvider whose
   only root is `cache/updates/`. Android shows its own install prompt; nothing installs
   silently. Updates must be signed with the same release key and raise the version.
@@ -287,7 +338,8 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
 
 ## Device checklist (S26 Ultra)
 
-Run these on the phone before relying on the app; none of them has been run on a device yet.
+Run these on the phone before relying on the app. The first phone test (December 2026, ez-040) didn't record
+which items it covered, so treat every item as open.
 
 1. Install the debug APK; the app opens on *Live* with the demo slate. Watch opens Multiview. Settings is the gear, not a tab.
 2. Add your own HLS stream (http and https) in Settings › Sources; it plays in a tile.
@@ -445,6 +497,22 @@ Added with the phone test fixes (ez-040, 2026-12-26; not run on a device yet). U
     without a stall.
 56. Set the screen timeout to 30 seconds and leave a game playing on Multiview: the screen stays on. On Live, or with
     Settings › Playback › Keep the screen on off, it dims and locks as usual (ez-055).
+
+Added with the release fixes (ez-077, 2026-12-30; not run on a device yet):
+
+57. With a game playing, change the phone's font size, then its display size, then the wallpaper: the game goes
+    on, nothing reloads, the text follows the new size, and the notification's buttons still work.
+58. Start and stop a game quickly ten times: no crash. With the last one playing, the notification is there.
+59. On Android 7 to 11: Back on Live puts the app in the background with the sound still on. The notification's
+    buttons work, and opening the app shows the same screen without a reload.
+60. On Android 17: a tuner, a playlist and a stream on the home network work, with no permission prompt.
+61. A phone with 16 KB pages opens the app without a compatibility warning.
+62. Settings › Notifications: allow the notification in the prompt, and the page says allowed at once. Turn it off
+    in the phone's settings and come back: it says not allowed.
+63. In-app update: turn the network off during the download. After a minute it ends with an error, and the
+    button works again.
+
+## Troubleshooting
 
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
   debugging authorizations* and plug in again.

@@ -125,6 +125,15 @@ class EndZoneMediaPlugin(private val activity: Activity) : Plugin(activity) {
     decor.post { ViewCompat.requestApplyInsets(decor) }
   }
 
+  /**
+   * Back from the permission prompt or the phone's settings, where the notification permission may
+   * have changed. The prompt only pauses the activity, so there is no onStart to go by.
+   */
+  override fun onResume(activity: AppCompatActivity) {
+    super.onResume(activity)
+    MediaBus.emit("notifications") { it.put("state", notifications()) }
+  }
+
   override fun onDestroy(activity: AppCompatActivity) {
     buttons.unregister(activity)
     try {

@@ -2,7 +2,8 @@
 //!
 //! The webview captures the top and bottom bands of a decoded frame. Windows reads
 //! those bands with `Windows.Media.Ocr`. macOS reads them with Vision. Android reads them
-//! with ML Kit's on-device Latin text model (bundled in the APK, no network). The core then
+//! with ML Kit's on-device Latin text model (bundled in the APK; the pictures stay on the phone,
+//! see docs/SECURITY.md for what ML Kit itself reports to Google). The core then
 //! requires both that read and a patch that held still. Other targets leave the read
 //! empty, and the core's built-in reader is used.
 //!

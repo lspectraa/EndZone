@@ -4,7 +4,9 @@ A local, ad-free **whiparound multiview for the sports you follow**, for Windows
 
 You bring your own streams. EndZone plays up to eight of them at once on a computer and up to four on a phone. A
 deterministic **director** picks the game to feature, makes it the big one, moves the sound to it and says why. When
-a game goes to a commercial, its tile mutes until play is back. There is no account, no server and no telemetry.
+a game goes to a commercial, its tile mutes until play is back. There is no account and no server, and EndZone has no
+telemetry of its own. On Android, a Google library that reads the score sends Google usage metrics
+([details](#privacy-and-what-stays-local)).
 
 ![EndZone's Multiview in demo mode: two games, two headline tiles, the side panel and the control bar](docs/screenshots/multiview-fillers-1440x900.png)
 
@@ -72,10 +74,10 @@ a game goes to a commercial, its tile mutes until play is back. There is no acco
 | macOS (Apple Silicon, Intel) | `.dmg` from Releases | Ad-hoc signed, not notarized. Updates itself |
 | Linux | Build from source | No release build and no auto updater yet |
 | Steam Deck | Build the Flatpak ([guide](docs/STEAM_DECK.md)) | Controller support; not yet checked on a real Deck |
-| Android 8 or newer | Build the APK ([guide](docs/android.md)) | Phone UI, up to four games. Releases have no APK yet |
+| Android 7.0 or newer | Build the APK ([guide](docs/android.md)) | Phone UI, up to four games. Releases have no APK yet |
 
 The phone app has the same engine with its own screens: Live, Multiview and News, upright and sideways, with
-background audio and picture-in-picture. Provider windows and MPEG-TS streams don't play on it. The
+background audio and picture-in-picture (Android 8.0 or newer). Provider windows and MPEG-TS streams don't play on it. The
 [device checklist](docs/android.md) lists what still has to be checked on a real phone.
 
 ## Install
@@ -165,10 +167,14 @@ On the phone, tap a game for the controls, double-tap to make it the main game, 
 
 ## Privacy and what stays local
 
-- **No account, server, ads or telemetry.** Sources, favorites and settings are kept in files on your device.
+- **No account, server or ads, and no telemetry of EndZone's own.** Sources, favorites and settings are kept in files on
+  your device.
 - **An optional video API key** is stored in the settings file as plain text, readable only by your user account on macOS and
   Linux. It is sent only to the video API and never shown in full or logged.
 - **Pictures of your streams stay on the device.** Reading the score and spotting commercials happen locally.
+- **On Android, the score reader is Google ML Kit.** It reads the pictures on your phone. It also sends Google usage and
+  performance metrics about itself, with details of the phone and the app and an installation ID. The desktop app
+  doesn't use it.
 - **What EndZone connects to:**
 
   | What | When |
@@ -177,6 +183,7 @@ On the phone, tap a game for the controls, double-tap to make it the main game, 
   | ESPN's site API, and the hosts of its team logos | Only with live scores turned on |
   | News feeds and their pictures, YouTube for clips | For the feeds and channels that are on; each can be turned off |
   | GitHub | To check for and download updates |
+  | Google, from ML Kit (Android only) | For the score reader's usage and performance metrics, as above |
 
   These services see your IP address, as with any website.
 

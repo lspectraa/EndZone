@@ -12,7 +12,8 @@
 //
 // The Gradle project (src-tauri/gen/android) is committed: `init` never regenerates it unless
 // you pass --regenerate (that overwrites MainActivity, the manifest and the media plugin).
-// Release APKs are signed with gen/android/keystore.properties (git-ignored). Without it a release
+// Release APKs are signed with gen/android/keystore.properties (git-ignored) or, without that file,
+// with the key the ENDZONE_ANDROID_* variables name (android-signing.mjs). Without either a release
 // build stops with a clear error, unless you ask for a debug-signed release to sideload
 // (`build --debug-signed`, which sets ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1). No keystore is created.
 import { spawnSync } from 'node:child_process';
@@ -20,6 +21,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { releaseSigning, SIGNING_ENV } from './android-signing.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const win = platform() === 'win32';
@@ -179,11 +181,16 @@ switch (cmd) {
     const debug = flag('--debug');
     const debugSigned =
       !debug && (flag('--debug-signed') || process.env.ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE === '1');
-    const keystore = existsSync(join(root, 'src-tauri', 'gen', 'android', 'keystore.properties'));
+    const { given: keystore, problem } = releaseSigning({
+      hasPropertiesFile: existsSync(join(root, 'src-tauri', 'gen', 'android', 'keystore.properties')),
+      env: process.env,
+    });
     // Same rule as gen/android/app/build.gradle.kts (checkReleaseSigning), checked before the long build.
+    if (!debug && problem) fail(`${problem} See docs/android.md (Release signing).`);
     if (!debug && !keystore && !debugSigned) {
       fail(
-        'No release keystore (src-tauri/gen/android/keystore.properties). Add one (docs/android.md, ' +
+        'No release keystore (src-tauri/gen/android/keystore.properties). Add one or set ' +
+          `${SIGNING_ENV.join(', ')} (docs/android.md, ` +
           'Release signing), build a debug APK with --debug, or a debug-signed release to sideload ' +
           'with --debug-signed.',
       );

@@ -2,6 +2,24 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Android fixes for the first phone release (ez-077, 2026-12-30)
+
+- **Tuners, playlists and add-ons at home keep working on Android 17.** The app now targets Android 16, because Android
+  17 closes the home network to newer targets unless the user allows it.
+- **A new font size or display size no longer reloads the app** in the middle of a game, and the notification's
+  buttons go on working after it.
+- **Starting and stopping a game quickly** no longer risks a crash in the playback service.
+- **On Android 7 to 11, Back on the first screen leaves the app running,** as it does on newer versions.
+- **The README, the security page and Settings › About say what Google ML Kit sends.** It reads the score on the phone
+  and reports usage and performance metrics to Google. The README and the security page said "no telemetry" before.
+- Android 7.0 is the oldest version the app installs on. The docs said Android 8.
+- The app is built for phones with 16 KB memory pages.
+- Settings › Notifications shows the answer to the permission prompt right away.
+- An update download that stands still for a minute ends with an error. Before, it could wait forever.
+- A release build can take its signing key from environment variables
+  ([docs/android.md](docs/android.md#release-signing)).
+- The add-on card in Settings › Sources and the docs say "add-on install link".
+
 ## [Unreleased] — The desktop's final-score screen on the phone, and a new README (ez-073, ez-017, 2026-12-30)
 
 - **When a game ends, the phone shows the same final-score screen as the desktop:** the two teams' colours, their
@@ -725,7 +743,7 @@ and the defaults still waiting on Spectra.
   skipped for 10 minutes.
 - **Adding only saves.** Nothing starts playing and no "Add to tile" appears. Watch from Live as before.
 - **One paste box.** It takes a link, M3U text or a dropped `.m3u` file and works out what it is: playlist, playlist
-  link, add-on (`/manifest.json` or `stremio://`), stream link or antenna tuner. A preview shows the checks, the
+  link, add-on (`/manifest.json` or an add-on install link), stream link or antenna tuner. A preview shows the checks, the
   groups to keep, the first channels and the skipped lines before anything is saved. Errors say what went wrong and
   what to try, with "Save anyway" and "pick the type".
 - **Manage views.** Playlist: channel search, hide and unhide, multi-select, hide a group, group switches, rename,

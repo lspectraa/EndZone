@@ -3,8 +3,9 @@
 This covers what the desktop shell exposes to the webview, how untrusted input is handled, and
 how API keys are kept out of logs. It records the hardening pass 1 audit (2026-11-15): each
 finding, its fix, and the test that keeps it fixed. EndZone has no server, no accounts and no
-telemetry. The threat model is a local desktop app that fetches URLs the user typed, plus
-responses from add-ons, tuners and playlists, which are untrusted input.
+telemetry of its own. On Android, Google's ML Kit sends metrics to Google (see
+[Google ML Kit on Android](#google-ml-kit-on-android)). The threat model is a local desktop app that
+fetches URLs the user typed, plus responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## Trust boundaries
 
@@ -337,9 +338,12 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
 
 - **Network.** One check per launch (1.5 s after settings load) and on "Check for updates": a GET of
   `https://github.com/lspectraa/EndZone/releases/latest/download/latest.json` (desktop) or `android-latest.json`
-  (Android), following GitHub's redirect to `*.githubusercontent.com`. The download goes to the same hosts. Nothing is
+  (Android), following GitHub's redirect to its release-asset hosts. The download goes to the same hosts. The Android
+  app accepts only `objects.githubusercontent.com` and `release-assets.githubusercontent.com` there, not other
+  `githubusercontent.com` names. Nothing is
   sent beyond what any HTTPS request carries (IP address, user agent `EndZone/<version>` on Android); no identifiers,
-  no settings, no sources. It is not telemetry, and there is no other phone-home.
+  no settings, no sources. It is not telemetry, and EndZone has no other phone-home of its own. ML Kit on Android is
+  the one library that reports to its maker (below).
 - **Desktop integrity.** The Tauri updater plugin refuses any installer whose minisign signature doesn't verify
   against the public key in `tauri.conf.json`. The private key lives only in the owner's `~/.tauri/endzone.key` and
   the `TAURI_SIGNING_PRIVATE_KEY` Actions secret; `.gitignore` blocks `*.key`, `*.jks` and `*.keystore`, and
@@ -359,6 +363,22 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
   `desktop.json` only. Android: `REQUEST_INSTALL_PACKAGES` (the user still allows "Install unknown apps" and confirms
   the system prompt) and one non-exported FileProvider whose only root is `cache/updates/`.
 - **Releases** are drafts until a person publishes them; the release workflow runs only on `v*` tags or by hand.
+
+## Google ML Kit on Android
+
+The Android app reads scorebugs with Google's ML Kit Text Recognition v2 (`ScorebugOcrPlugin.kt`). The desktop app
+doesn't contain it.
+
+- **The pictures stay on the phone.** The Latin model is in the APK, and Google states that the input is processed
+  fully on the device.
+- **ML Kit sends Google usage and performance metrics about itself.** Google's
+  [data disclosure](https://developers.google.com/ml-kit/android-data-disclosure) lists the phone's manufacturer, model
+  and OS version, the app's package name and version, an installation ID that isn't meant to identify a person or a
+  device, latency, the format, resolution and size of the input, and event and error codes. It says they are used for
+  diagnostics and usage analytics, and go over HTTPS. ML Kit may also contact Google for things like bug fixes.
+- EndZone adds nothing to it. What this app really sends has not been measured.
+- Google's [terms](https://developers.google.com/ml-kit/terms) make the app tell its users. The README, this page and
+  Settings › About on the phone do, and `android_config_tests.rs` checks that they still do.
 
 ## Accepted risks and open items
 

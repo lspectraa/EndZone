@@ -13,11 +13,31 @@ object MediaRules {
   const val FOCUS_LOSS_TRANSIENT = -2
   const val FOCUS_LOSS_TRANSIENT_CAN_DUCK = -3
 
+  /** Build.VERSION_CODES.S. */
+  private const val ANDROID_12 = 31
+
   /**
    * Keep the WebView running (no pause on onPause/onStop): while it is drawn in picture-in-picture,
    * or while a background audio session is up.
    */
   fun keepAlive(inPip: Boolean, sessionActive: Boolean): Boolean = inPip || sessionActive
+
+  /**
+   * The playback service may be stopped from outside only once it is in the foreground. Android ends
+   * an app whose service was started with startForegroundService and is stopped before it got there.
+   * One that is still starting sees the ended session in onStartCommand and stops itself.
+   */
+  fun canStopService(running: Boolean, inForeground: Boolean): Boolean = running && inForeground
+
+  /**
+   * Back with nothing left to close. Android 12 and newer send the launcher activity's task to the
+   * back. Older versions finish the activity, and the playback service could outlive it with
+   * buttons nothing answers, so there EndZone moves the task back itself.
+   */
+  fun backMovesTask(sdk: Int): Boolean = sdk < ANDROID_12
+
+  /** WebSettings.textZoom (percent) for the phone's font size. */
+  fun textZoom(fontScale: Float): Int = if (fontScale > 0f) Math.round(fontScale * 100) else 100
 
   /** Leaving the app enters picture-in-picture only when the user allows it and a game plays. */
   fun autoPip(pipAllowed: Boolean, playing: Boolean): Boolean = pipAllowed && playing

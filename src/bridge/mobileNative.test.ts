@@ -89,6 +89,10 @@ describe('parseNativeEvent', () => {
     });
     expect(parseNativeEvent({ type: 'power_save', on: true })).toEqual({ type: 'power_save', on: true });
     expect(parseNativeEvent({ type: 'power_save' })).toEqual({ type: 'power_save', on: false });
+    expect(parseNativeEvent({ type: 'notifications', state: 'granted' })).toEqual({
+      type: 'notifications',
+      state: 'granted',
+    });
     expect(parseNativeEvent({ type: 'lifecycle', state: 'background' })).toEqual({
       type: 'lifecycle',
       state: 'background',
@@ -102,6 +106,8 @@ describe('parseNativeEvent', () => {
     expect(parseNativeEvent({ type: 'media_action', action: 'skip' })).toBeNull();
     expect(parseNativeEvent({ type: 'focus', state: 'maybe' })).toBeNull();
     expect(parseNativeEvent({ type: 'lifecycle', state: 'paused' })).toBeNull();
+    expect(parseNativeEvent({ type: 'notifications', state: 'maybe' })).toBeNull();
+    expect(parseNativeEvent({ type: 'notifications' })).toBeNull();
   });
 });
 

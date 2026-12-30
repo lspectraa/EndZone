@@ -14,10 +14,12 @@ val tauriProperties = Properties().apply {
     }
 }
 
-// Release signing. Put keystore.properties (storeFile, storePassword, keyAlias, keyPassword) next
-// to settings.gradle; it and the keystore are git-ignored. Without it a release build fails, unless
-// you ask for a debug-signed release to sideload: ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1 or
-// -Pendzone.allowDebugSignedRelease=true. Debug builds never need it. See docs/android.md.
+// Release signing. The key comes from keystore.properties (storeFile, storePassword, keyAlias,
+// keyPassword) next to settings.gradle, or, when that file isn't there, from the environment
+// variables in keystoreEnv below. The file and the keystore are git-ignored. Without either a release
+// build fails, unless you ask for a debug-signed release to sideload:
+// ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1 or -Pendzone.allowDebugSignedRelease=true. Debug builds never
+// need any of it. See docs/android.md. scripts/android-signing.mjs has the same rules.
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
@@ -25,26 +27,45 @@ val keystoreProperties = Properties().apply {
     }
 }
 val keystoreKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
-val keystoreMissing = keystoreKeys.filter { keystoreProperties.getProperty(it).isNullOrBlank() }
-val keystoreStoreFile = keystoreProperties.getProperty("storeFile")?.takeIf { it.isNotBlank() }
-    ?.let { rootProject.file(it) }
-val releaseKeystoreReady = keystorePropertiesFile.exists() && keystoreMissing.isEmpty() &&
-    keystoreStoreFile?.isFile == true
+val keystoreEnv = mapOf(
+    "storeFile" to "ENDZONE_ANDROID_KEYSTORE_FILE",
+    "storePassword" to "ENDZONE_ANDROID_KEYSTORE_PASSWORD",
+    "keyAlias" to "ENDZONE_ANDROID_KEY_ALIAS",
+    "keyPassword" to "ENDZONE_ANDROID_KEY_PASSWORD",
+)
+// The file wins, also when it is incomplete: the two are never mixed.
+val keystoreFromFile = keystorePropertiesFile.exists()
+val keystoreValues: Map<String, String?> = keystoreKeys.associateWith { key ->
+    val value =
+        if (keystoreFromFile) keystoreProperties.getProperty(key)
+        else providers.environmentVariable(keystoreEnv.getValue(key)).orNull
+    value?.takeIf { it.isNotBlank() }
+}
+// One variable is enough to mean "sign it": a half-set environment is an error, not a fallback.
+val keystoreGiven = keystoreFromFile || keystoreValues.values.any { it != null }
+val keystoreMissing = keystoreKeys.filter { keystoreValues[it] == null }
+val keystoreStoreFile = keystoreValues["storeFile"]?.let { rootProject.file(it) }
+val releaseKeystoreReady = keystoreGiven && keystoreMissing.isEmpty() && keystoreStoreFile?.isFile == true
+val keystoreSource =
+    if (keystoreFromFile) "keystore.properties" else "The release signing environment"
+fun keystoreNames(keys: List<String>): String =
+    keys.joinToString { if (keystoreFromFile) it else keystoreEnv.getValue(it) }
 val allowDebugSignedRelease =
     providers.environmentVariable("ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE").orNull == "1" ||
         providers.gradleProperty("endzone.allowDebugSignedRelease").orNull == "true"
 // Why a release build can't be signed, or null when it can.
 val releaseSigningProblem: String? = when {
-    keystorePropertiesFile.exists() && keystoreMissing.isNotEmpty() ->
-        "keystore.properties is missing ${keystoreMissing.joinToString()}. It needs all of: " +
-            "${keystoreKeys.joinToString()}. See docs/android.md (Release signing)."
-    keystorePropertiesFile.exists() && keystoreStoreFile?.isFile != true ->
-        "keystore.properties points at a keystore that doesn't exist: $keystoreStoreFile. " +
+    keystoreGiven && keystoreMissing.isNotEmpty() ->
+        "$keystoreSource is missing ${keystoreNames(keystoreMissing)}. It needs all of: " +
+            "${keystoreNames(keystoreKeys)}. See docs/android.md (Release signing)."
+    keystoreGiven && keystoreStoreFile?.isFile != true ->
+        "$keystoreSource points at a keystore that doesn't exist: $keystoreStoreFile. " +
             "See docs/android.md (Release signing)."
     releaseKeystoreReady || allowDebugSignedRelease -> null
     else ->
         "No release keystore: add src-tauri/gen/android/keystore.properties (storeFile, " +
-            "storePassword, keyAlias, keyPassword), or build a debug-signed release to sideload " +
+            "storePassword, keyAlias, keyPassword), set ${keystoreEnv.values.joinToString()}, " +
+            "or build a debug-signed release to sideload " +
             "with ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1 (or -Pendzone.allowDebugSignedRelease=true). " +
             "See docs/android.md (Release signing)."
 }
@@ -62,7 +83,10 @@ android {
     defaultConfig {
         applicationId = "app.endzone.desktop"
         minSdk = 24
-        targetSdk = 37
+        // Not 37 yet: for apps that target it, Android 17 blocks the home network (tuners, playlists,
+        // add-ons, streams, the WebView's too) until the user grants ACCESS_LOCAL_NETWORK, which
+        // EndZone doesn't ask for. See docs/android.md (Android versions).
+        targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
@@ -70,9 +94,9 @@ android {
         create("release") {
             if (releaseKeystoreReady) {
                 storeFile = keystoreStoreFile
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storePassword = keystoreValues["storePassword"]
+                keyAlias = keystoreValues["keyAlias"]
+                keyPassword = keystoreValues["keyPassword"]
             }
         }
     }
@@ -145,8 +169,9 @@ dependencies {
 // Fails every release build (all ABI flavors) early with a clear message when it can't be signed.
 val checkReleaseSigning by tasks.registering {
     group = "verification"
-    description = "Fails a release build without a complete keystore.properties, unless a " +
-        "debug-signed release was asked for (ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1)."
+    description = "Fails a release build without a complete release key (keystore.properties or the " +
+        "ENDZONE_ANDROID_* variables), unless a debug-signed release was asked for " +
+        "(ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1)."
     val problem = releaseSigningProblem
     doLast {
         if (problem != null) throw GradleException(problem)

@@ -290,6 +290,34 @@ describe('the phone’s Settings (ez-033)', () => {
     expect(row(/Notifications/)).toHaveTextContent(/Playback allowed$/);
   });
 
+  it('Notifications follows the answer to the prompt, and the phone’s own settings (ez-077)', async () => {
+    const { media, emit } = android({ notifications: 'prompt' });
+    // The plugin answers while the prompt is still up, so its reply can't know the choice yet.
+    vi.mocked(media.command).mockImplementation(async (c) =>
+      parseNativeState({ notifications: c.type === 'request_notifications' ? 'denied' : 'prompt' }),
+    );
+    const { user } = await open(media);
+    await user.click(row(/Notifications/));
+    const allow = 'Allow the playback notification';
+    await user.click(await settings().findByRole('button', { name: allow }));
+    expect(settings().getByRole('button', { name: allow })).toBeInTheDocument();
+    // Allowed in the prompt: the app resumes and the plugin says so.
+    emit({ type: 'notifications', state: 'granted' });
+    expect(settings().queryByRole('button', { name: allow })).toBeNull();
+    // Turned off in the phone's settings meanwhile.
+    emit({ type: 'notifications', state: 'denied' });
+    expect(settings().getByRole('button', { name: allow })).toBeInTheDocument();
+  });
+
+  it('About says what the score reader sends to Google (ez-077)', async () => {
+    const { user } = await open();
+    await user.click(row(/About/));
+    const said = settings().getByText(/Google ML Kit/);
+    expect(said).toHaveTextContent(/reads pictures of your streams on this phone/);
+    expect(said).toHaveTextContent(/sends Google usage and performance metrics/);
+    expect(said).toHaveTextContent(/installation ID/);
+  });
+
   it('Notifications says when there is nothing to show', async () => {
     const { user } = await open();
     await user.click(row(/Notifications/));
