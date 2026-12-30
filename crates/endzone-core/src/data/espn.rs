@@ -11,7 +11,8 @@
 //!   sports still pass `dates=YYYYMMDD`. College basketball adds `groups=50` (NCAA Division I).
 //!   Without it the day's board is a short list of games that involve a ranked team. A higher
 //!   `limit` makes this host shrink the page, so it stays at 300.
-//! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability.
+//! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability. For hockey,
+//!   who is on the ice ([`hockey`]).
 //!
 //! The host is `site.web.api.espn.com`. `site.api.espn.com` serves the same routes and then
 //! answers 403 to a lot of non-browser clients.
@@ -31,6 +32,7 @@
 //! The UFC and PFL boards are the exception: an event is a card with a competition for each bout.
 //! They have a parser of their own ([`mma`]) and no summary.
 
+pub(crate) mod hockey;
 mod mma;
 mod stats;
 
@@ -1317,10 +1319,18 @@ struct AthleteRef {
 
 #[derive(Debug, Deserialize)]
 struct LastPlay {
+    #[serde(rename = "type", default)]
+    kind: Option<LastPlayKind>,
     #[serde(default)]
     text: Option<String>,
     #[serde(default)]
     probability: Option<Probability>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LastPlayKind {
+    #[serde(default)]
+    text: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2073,6 +2083,11 @@ impl DataAdapter for EspnAdapter {
                 }
                 if let Some(lp) = &s.last_play {
                     last_play_text = lp.text.clone();
+                    situation.play_stopped = lp
+                        .kind
+                        .as_ref()
+                        .and_then(|k| k.text.as_deref())
+                        .and_then(|kind| super::parse::play_stopped(sport, kind));
                     win_prob = lp
                         .probability
                         .as_ref()
@@ -2131,7 +2146,7 @@ impl DataAdapter for EspnAdapter {
     }
 
     fn plays_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
-        if !sport.is_football() {
+        if !sport.is_football() && sport != Sport::Hockey {
             return None;
         }
         let path = self.path_for_sport(sport)?;
@@ -2162,7 +2177,7 @@ impl DataAdapter for EspnAdapter {
     }
 
     fn parse_plays(&self, game_id: &str, body: &str) -> Result<PlaysUpdate, DataError> {
-        // Play-by-play is only asked for football (`plays_request_for`).
+        // Without a sport it is football's.
         self.parse_plays_for(game_id, Sport::CollegeFootball, body)
     }
 
@@ -2265,8 +2280,31 @@ impl DataAdapter for EspnAdapter {
             plays,
             win_probs,
             situation: None,
+            skaters: (sport == Sport::Hockey)
+                .then(|| hockey::skaters(body))
+                .flatten(),
             detail,
         })
+    }
+
+    /// On the host of the league lists. A typed path that is not `sport/league` has none there.
+    fn power_play_request(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        if sport != Sport::Hockey {
+            return None;
+        }
+        let path = self.path_for_sport(sport)?;
+        let (group, league) = path.split_once('/').filter(|(_, l)| !l.contains('/'))?;
+        let id = encode_query(game_id);
+        Some(HttpRequest::get(
+            CallKind::Plays,
+            format!(
+                "https://{CATALOG_HOST}/v2/sports/{group}/leagues/{league}/events/{id}/competitions/{id}/situation"
+            ),
+        ))
+    }
+
+    fn parse_power_play(&self, body: &str) -> Option<bool> {
+        hockey::power_play(body)
     }
 
     fn win_prob_request(&self, _game_id: &str) -> Option<HttpRequest> {
@@ -2710,7 +2748,9 @@ mod tests {
         assert!(urls
             .iter()
             .all(|u| !u.contains("secret") && !u.contains("://example")));
-        assert!(a.plays_request_for("h1", Sport::Hockey).is_none());
+        let ice = a.plays_request_for("h1", Sport::Hockey).unwrap();
+        assert!(ice.url.contains("/ice/club/summary?event=h1"));
+        assert!(a.plays_request_for("b1", Sport::Basketball).is_none());
         let pf = a.plays_request_for("p1", Sport::ProFootball).unwrap();
         assert!(pf.url.contains("/gridiron/pro/summary?event=p1"));
         let built_in = EspnAdapter::new(true)
@@ -3018,6 +3058,71 @@ mod tests {
         assert_eq!(games[0].home_score, 20);
         assert_eq!(games[0].away_score, 17);
         assert!(games[0].starts_at.is_some());
+    }
+
+    #[test]
+    fn the_last_plays_type_says_whether_play_is_stopped() {
+        // The shape of a live college board on 2026-12-29, with placeholder teams.
+        let board = |kind: &str| {
+            format!(
+                r#"{{"events":[{{"id":"1","competitions":[{{
+                  "status":{{"displayClock":"10:33","period":1,"type":{{"state":"in","name":"STATUS_IN_PROGRESS"}}}},
+                  "competitors":[
+                    {{"homeAway":"home","score":"9","team":{{"id":"2001","abbreviation":"IWS","displayName":"Ironwood State"}}}},
+                    {{"homeAway":"away","score":"25","team":{{"id":"2002","abbreviation":"CWT","displayName":"Coldwater Tech"}}}}],
+                  "situation":{{"lastPlay":{{"id":"9","type":{kind},"text":"Foul on R. Vale.","scoreValue":0}}}}
+                }}]}}]}}"#
+            )
+        };
+        let read = |kind: &str, sport| {
+            let games = EspnAdapter::new(true)
+                .parse_scoreboard_for(&board(kind), sport)
+                .unwrap();
+            assert_eq!(games[0].last_play_text.as_deref(), Some("Foul on R. Vale."));
+            games[0].situation.play_stopped
+        };
+        let foul = r#"{"id":"519","text":"PersonalFoul"}"#;
+        let steal = r#"{"id":"607","text":"Steal"}"#;
+        assert_eq!(read(foul, Sport::CollegeBasketball), Some(true));
+        assert_eq!(read(steal, Sport::CollegeBasketball), Some(false));
+        assert_eq!(read(r#"{"id":"1"}"#, Sport::CollegeBasketball), None);
+        assert_eq!(read("null", Sport::CollegeBasketball), None);
+        assert_eq!(read(foul, Sport::ProFootball), None);
+    }
+
+    #[test]
+    fn a_hockey_summary_tells_who_is_on_the_ice_and_a_football_one_does_not() {
+        let body = hockey::test_support::summary((5, true), (3, true));
+        let a = EspnAdapter::new(true);
+        let up = a.parse_plays_for("1", Sport::Hockey, &body).unwrap();
+        assert_eq!(up.skaters.unwrap().advantage(), Some((Side::Away, 2)));
+        assert!(
+            up.plays.is_empty(),
+            "football's play types mean nothing here"
+        );
+        let up = a.parse_plays_for("1", Sport::ProFootball, &body).unwrap();
+        assert_eq!(up.skaters, None);
+        let up = a.parse_plays_for("1", Sport::Hockey, "{}").unwrap();
+        assert_eq!(up.skaters, None);
+    }
+
+    #[test]
+    fn a_hockey_games_situation_is_a_small_request_of_its_own() {
+        let url = |a: &EspnAdapter, sport| a.power_play_request("401", sport).map(|r| r.url);
+        let a = EspnAdapter::new(true);
+        assert_eq!(
+            url(&a, Sport::Hockey).as_deref(),
+            Some("https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/401/competitions/401/situation")
+        );
+        assert_eq!(url(&a, Sport::ProFootball), None);
+        let typed = |path: &str| {
+            EspnAdapter::new(true).with_sport_paths([(Sport::Hockey, path.to_string())])
+        };
+        assert!(url(&typed("ice/club"), Sport::Hockey)
+            .unwrap()
+            .contains("/v2/sports/ice/leagues/club/events/401/"));
+        assert_eq!(url(&typed("ice"), Sport::Hockey), None);
+        assert_eq!(url(&typed("ice/club/two"), Sport::Hockey), None);
     }
 
     #[test]

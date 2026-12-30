@@ -1,5 +1,6 @@
 //! Phone-only native bridge: one IPC command (`mobile_media`) for the Android media plugin
-//! (background audio session, picture-in-picture, immersive mode, insets, system media volume).
+//! (background audio session, picture-in-picture, immersive mode, keeping the screen on, insets,
+//! system media volume).
 //!
 //! The desktop build keeps the command so the handler list is the same on every platform, but
 //! it only answers with an error there, and only the Android capability (`mobile.json`)
@@ -28,6 +29,8 @@ pub enum MediaCommand {
     EnterPip,
     /// Hide the system bars (landscape multiview / player) or bring them back.
     SetImmersive { on: bool },
+    /// Keep the screen on while a game plays on the multiview (ez-055), or let it time out again.
+    SetKeepAwake { on: bool },
     /// Picture-in-picture state, insets, system media volume, notification permission, battery
     /// saver.
     GetState,
@@ -61,6 +64,7 @@ impl MediaCommand {
             MediaCommand::SetPip { .. } => "setPip",
             MediaCommand::EnterPip => "enterPip",
             MediaCommand::SetImmersive { .. } => "setImmersive",
+            MediaCommand::SetKeepAwake { .. } => "setKeepAwake",
             MediaCommand::GetState => "getState",
             MediaCommand::SetSystemVolume { .. } => "setSystemVolume",
             MediaCommand::ReleaseFocus => "releaseFocus",
@@ -187,6 +191,11 @@ mod tests {
             serde_json::from_value(serde_json::json!({ "type": "set_pip", "allowed": true }))
                 .unwrap();
         assert_eq!(c, MediaCommand::SetPip { allowed: true });
+        let c: MediaCommand =
+            serde_json::from_value(serde_json::json!({ "type": "set_keep_awake", "on": true }))
+                .unwrap();
+        assert_eq!(c.method(), "setKeepAwake");
+        assert_eq!(c.payload(), serde_json::json!({ "on": true }));
         assert!(
             serde_json::from_value::<MediaCommand>(serde_json::json!({ "type": "open_url" }))
                 .is_err()
@@ -206,6 +215,38 @@ mod tests {
         };
         assert_eq!(s.payload()["title"], "TEX–LSU");
         assert!(s.payload().get("type").is_none());
+    }
+
+    #[test]
+    fn every_command_is_a_method_of_the_kotlin_plugin() {
+        let kotlin = include_str!(
+            "../gen/android/app/src/main/java/app/endzone/desktop/EndZoneMediaPlugin.kt"
+        );
+        for c in [
+            MediaCommand::SetSession {
+                active: false,
+                title: String::new(),
+                subtitle: String::new(),
+                muted: false,
+            },
+            MediaCommand::SetPip { allowed: false },
+            MediaCommand::EnterPip,
+            MediaCommand::SetImmersive { on: false },
+            MediaCommand::SetKeepAwake { on: false },
+            MediaCommand::GetState,
+            MediaCommand::SetSystemVolume { level: 0 },
+            MediaCommand::ReleaseFocus,
+            MediaCommand::RequestNotifications,
+        ] {
+            let method = format!("  @Command\n  fun {}(invoke: Invoke) {{", c.method());
+            assert!(kotlin.contains(&method), "{method}");
+        }
+        // The flag that keeps the screen on goes both ways.
+        for call in ["addFlags", "clearFlags"] {
+            let line =
+                format!("activity.window.{call}(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)");
+            assert!(kotlin.contains(&line), "{line}");
+        }
     }
 
     #[test]

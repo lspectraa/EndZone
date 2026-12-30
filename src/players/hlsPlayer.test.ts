@@ -177,6 +177,38 @@ describe('catchUpLive', () => {
   });
 });
 
+describe('reloadAtLiveEdge (ez-054)', () => {
+  const started = () => {
+    const player = new HlsPlayer('https://stream.example.org/live.m3u8');
+    const video = (player as unknown as { video: HTMLVideoElement }).video;
+    vi.spyOn(video, 'play').mockResolvedValue(undefined);
+    vi.spyOn(video, 'load').mockImplementation(() => undefined);
+    const hls = { stopLoad: vi.fn(), loadSource: vi.fn(), startLoad: vi.fn(), destroy: vi.fn() };
+    (player as unknown as { hls: typeof hls }).hls = hls;
+    return { player, video, hls };
+  };
+
+  it('loads the stream again from its live edge, also after a reload that brought no picture', () => {
+    const { player, hls } = started();
+    expect(player.reloadAtLiveEdge()).toBe(true);
+    expect(hls.loadSource).toHaveBeenCalledWith('https://stream.example.org/live.m3u8');
+    expect(hls.startLoad).toHaveBeenCalledWith(-1);
+    expect(player.reloadAtLiveEdge()).toBe(true);
+    expect(hls.loadSource).toHaveBeenCalledTimes(2);
+    player.destroy();
+    expect(player.reloadAtLiveEdge()).toBe(false);
+  });
+
+  it('has nothing to reload once the stream failed', () => {
+    const { player, video, hls } = started();
+    player.onError(() => undefined);
+    video.dispatchEvent(new Event('error'));
+    expect(player.reloadAtLiveEdge()).toBe(false);
+    expect(hls.loadSource).not.toHaveBeenCalled();
+    player.destroy();
+  });
+});
+
 describe('captureFrame bands (ez-006 PERF-3)', () => {
   it('skips the OCR bands when asked, and still sends the motion sample', () => {
     const ctx = {

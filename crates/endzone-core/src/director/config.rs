@@ -631,7 +631,8 @@ pub struct HockeyRules {
     /// Blowout: lead of 3 or more. Convention.
     pub blowout_margin: i32,
     /// Pull-the-goalie window used by the proactive anticipation bonus: down one with this much
-    /// of the 3rd left or less. Suggested default. (Empty net itself is not in any feed.)
+    /// of the 3rd left or less. Suggested default. The empty net itself is
+    /// `inputs::hockey_strength`.
     pub pull_window_secs: u32,
 }
 
@@ -898,8 +899,7 @@ pub struct ImminentConfig {
     pub goal_to_go: f32,
     /// Football red zone (inside the 20) or 4th down in range. Suggested default.
     pub red_zone: f32,
-    /// Hockey power play or 5-on-3. STUB input: no feed reports strength yet
-    /// (`inputs::hockey_strength`), so this never fires today.
+    /// Hockey power play or 5-on-3 in a close game (`inputs::hockey_strength`). Suggested default.
     pub power_play: f32,
     /// Baseball: a runner on third with fewer than two outs, or the bases loaded, in a close
     /// game. Suggested default.
@@ -1119,6 +1119,49 @@ impl Default for SafeguardConfig {
     }
 }
 
+/// Ordinary cuts wait for play to stop on the featured stream (ez-058, ADR-010 update 2026-12-29).
+/// Big moments, breaks, and a picture that no longer shows the game never wait. Every number is a
+/// suggested default, to tune on real slates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StoppageConfig {
+    pub enabled: bool,
+    /// The longest a cut waits. It then goes ahead in the middle of a play.
+    pub max_wait_ms: u64,
+    /// A game whose stream is showing a spot of this tier or stronger is cut to at once (1 sudden
+    /// death, 2 the final two minutes of a one-score game): it could end during the wait.
+    pub urgent_tier: u8,
+    /// The game clock on the picture has read the same time this long: it is stopped.
+    pub clock_stopped_ms: u64,
+    /// Football play-by-play stamps a play at the snap. The ball is dead from this long after it.
+    /// In six pro games on 2026-12-27, 90% of incomplete passes took 8 s or less.
+    pub play_ms: u64,
+    /// The next snap can come from here on. In the same games 2% came sooner.
+    pub next_snap_ms: u64,
+    /// A board with a new down, count or whistle shows a stoppage for this long. In fourteen
+    /// hockey games 95% of faceoffs were 23 s or more after the whistle, and a pitcher has 15 s
+    /// or more for the next pitch.
+    pub board_ms: u64,
+    /// Play stays dead this long after a score: the try and the kickoff, or the faceoff (37 s or
+    /// more after 95% of goals in those games). Basketball plays on at once and uses `board_ms`.
+    pub after_score_ms: u64,
+}
+
+impl Default for StoppageConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_wait_ms: 25_000,
+            urgent_tier: 2,
+            clock_stopped_ms: 3_000,
+            play_ms: 8_000,
+            next_snap_ms: 24_000,
+            board_ms: 12_000,
+            after_score_ms: 30_000,
+        }
+    }
+}
+
 fn default_manual_hold_ms() -> u64 {
     30_000
 }
@@ -1153,6 +1196,7 @@ pub struct DirectorConfig {
     pub leverage: LeverageConfig,
     pub rules: SituationRules,
     pub safeguards: SafeguardConfig,
+    pub stoppage: StoppageConfig,
     pub big_moment: BigMomentConfig,
     /// How long a game the user picked stays featured before the director may cut away.
     /// A commercial on that tile still leaves at once. Suggested default.
@@ -1197,6 +1241,7 @@ impl Default for DirectorConfig {
             leverage: LeverageConfig::default(),
             rules: SituationRules::default(),
             safeguards: SafeguardConfig::default(),
+            stoppage: StoppageConfig::default(),
             big_moment: BigMomentConfig::default(),
             manual_hold_ms: default_manual_hold_ms(),
             imminent: ImminentConfig::default(),

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { BACKDROP_TEXT } from '../../lib/backdrop';
+import { KEEP_AWAKE_TEXT } from '../../lib/keepAwake';
 import { MARGIN_METER } from '../../lib/settingsControls';
 import type { Settings, SlotsView } from '../../types';
 import type { NativeView } from '../lib/useNativeMedia';
@@ -299,6 +300,7 @@ export function PhonePage({
   net,
   onPrefs,
   onNewsImages,
+  onKeepAwake,
   onVolume,
   onMute,
 }: {
@@ -309,6 +311,8 @@ export function PhonePage({
   onPrefs: (p: Partial<MobilePrefs>) => void;
   /** "Pictures on mobile data" (`newsImagesOnMetered`, shared with Manage feeds). */
   onNewsImages: (on: boolean) => void;
+  /** "Keep the screen on" (`keepAwake`, shared with the desktop). */
+  onKeepAwake: (on: boolean) => void;
   onVolume: (v: number) => void;
   onMute: () => void;
 }) {
@@ -407,6 +411,15 @@ export function PhonePage({
           label="Pictures on mobile data"
           sub={METERED_SUB}
         />
+      </div>
+      <div className="m-card">
+        <Switch
+          checked={settings.keepAwake}
+          onChange={onKeepAwake}
+          label={KEEP_AWAKE_TEXT.setting}
+          sub={KEEP_AWAKE_TEXT.phoneNote}
+        />
+        {!native.available && <p className="m-hint">Keeping the screen on works in the Android app.</p>}
       </div>
       <div className="m-card">
         <CardHead title="Background & picture-in-picture" />

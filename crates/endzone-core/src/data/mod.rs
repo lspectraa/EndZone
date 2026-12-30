@@ -10,7 +10,7 @@ pub mod slate;
 
 use crate::detail::GameDetail;
 use crate::http::HttpRequest;
-use crate::model::{Board, CatalogTeam, Game, Pregame, Situation, Sport, WinProbPoint};
+use crate::model::{Board, CatalogTeam, Game, Pregame, Situation, Skaters, Sport, WinProbPoint};
 use serde::{Deserialize, Serialize};
 
 pub use crate::model::Play;
@@ -77,6 +77,8 @@ pub struct PlaysUpdate {
     pub win_probs: Vec<WinProbPoint>,
     /// Current situation if the play feed carries it (fresher than the scoreboard).
     pub situation: Option<Situation>,
+    /// Hockey: who is on the ice.
+    pub skaters: Option<Skaters>,
     /// Richer summary stats. The director does not read this.
     pub detail: Option<GameDetail>,
 }
@@ -106,15 +108,15 @@ pub trait DataAdapter: Send + Sync {
     /// Play-by-play for one game (only polled for high-leverage games, see [`budget`]).
     fn plays_request(&self, game_id: &str) -> Option<HttpRequest>;
 
-    /// Play-by-play when the game's sport is known. Non-football sports skip it: their
-    /// summaries aren't football drives, and the scoreboard is enough to feature a game.
+    /// Play-by-play when the game's sport is known. Football's has the drives, and hockey's says
+    /// who is on the ice. The others skip it: the scoreboard is enough to feature a game.
     fn plays_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
         let _ = sport;
         self.plays_request(game_id)
     }
 
     /// Summary stats for a game that is not already covered by play-by-play.
-    /// Football reuses [`Self::plays_request_for`]. The default is no extra call.
+    /// Football and hockey reuse [`Self::plays_request_for`]. The default is no extra call.
     fn detail_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
         let _ = (game_id, sport);
         None
@@ -131,6 +133,18 @@ pub trait DataAdapter: Send + Sync {
     ) -> Result<PlaysUpdate, DataError> {
         let _ = sport;
         self.parse_plays(game_id, body)
+    }
+
+    /// The small body that says whether a hockey game has a power play (ez-059), when it is a
+    /// separate call. The default has none.
+    fn power_play_request(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        let _ = (game_id, sport);
+        None
+    }
+
+    fn parse_power_play(&self, body: &str) -> Option<bool> {
+        let _ = body;
+        None
     }
 
     /// Per-play win probability, when it is a separate call.

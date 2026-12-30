@@ -95,6 +95,7 @@ these and ignores the rest.
 | `team.conferenceId` | A number as a string (`"23"`). Not a name. | Not used. Conference chips stay empty for these US boards. Names live on a groups request the app does not make. |
 | `leagues[0].abbreviation` | Present on every board. | Every board: the game's `league`, the name on Home's league chips and sections (a name in code is only the fallback when a feed sends none). Soccer also: both teams' conference becomes that abbreviation ("Premier League", "MLS", "Ligue 1", "English FA Cup", "Eredivisie"), so the conference chip can filter a typed soccer board. |
 | `broadcasts[].names` | e.g. `["CBS"]`, `["SEC Network"]` | Broadcast labels. `geoBroadcasts` is a parallel list and is not read. |
+| `situation.lastPlay.type.text` | Basketball ("JumpShot", "Full Timeout", "Personal Foul"; live boards 2026-12-29) and hockey ("Stoppage", "Face Off", "Shot"; live boards 2026-12-29). | Whether the last play stopped play, so an ordinary cut can wait for a whistle (ez-058, `parse::play_stopped`). Football's down and baseball's count say it on their own. |
 | `situation` | See each sport. | Down, distance, yards to go, red zone, possession team id, and `lastPlay.probability.homeWinPercentage` (0–1) when those keys exist. |
 | `competitions[].odds` | Often present: provider name, `details`, `spread`, `overUnder`, moneylines. Sometimes `[null]`. | The first usable row fills `Game.pregame` for the Upset alert. `spread` is the home point spread (negative = home favoured) and is kept for football and basketball captions. A moneyline (structured, or a `details` token with \|n\| ≥ 100) sets the win probability and is devigged when both sides have one. A null or unreadable row leaves no favorite. |
 | `season.type` | US sports: number 2 regular, 3 postseason. Soccer: a season id such as 14308, not 2 or 3. | 2 and 3, plus 1 for preseason (ez-019; no recorded board has one yet). Soccer stays unset, so playoff stakes do not apply to a cup. |
@@ -145,6 +146,9 @@ That means:
   clock still apply.
 - The situation bar used to print the away team's "ball" whenever possession was null. It now
   prints a ball only when the feed names a side.
+- The board's clock moves in steps of about 10 s, not every second (sampled every 5 s for four
+  minutes on 2026-12-29). A clock that stands still on the board says nothing; the clock on the
+  picture does.
 - Media timeouts stay the slate cue (clock passes a mark, then stands still). The official
   marks are unchanged. The summary's `format.regulation.clock` was 1200 and overtime 300, which
   matches the 20:00 halves and 5:00 overtime already in `Sport`.
@@ -188,7 +192,9 @@ The clock label is the minute (`18'`, `57'`, `103'`). Halftime and full time use
 
 The college week was 9 finals and 1 final in overtime (period 5). Pro football was 13 scheduled
 (1:00, 4:05, 4:25, Sunday night, Monday night) and 1 final. `situation` was null on all of
-them, so down, distance, red zone and possession were not re-checked live. The parser still
+them, so down, distance, red zone and possession were not re-checked live. On a play list, `wallclock`
+is the time of the snap, not of the whistle (six pro games of 2026-12-27: the gap between two
+stamps equals the gap on the game clock). The parser still
 reads those keys; the synthetic scoreboard covers them. Broadcasts and odds were present on
 the scheduled pro games. Odds fill the pregame favorite.
 
@@ -196,9 +202,23 @@ the scheduled pro games. Odds fill the pregame favorite.
 
 Sunday's board was all scheduled. Saturday was 10 finals (period 3) and 2 finals in overtime
 (period 4). Statistics mix a game line with a season line (`saves`, `savePct`, `goals`,
-`ytdGoals`, `assists`, `points`). There was no power play, empty net or shots-on-goal count.
-Those rows are not shown. Strength stays the stub in `docs/OPEN_QUESTIONS.md`, so the
-power-play trigger does not fire.
+`ytdGoals`, `assists`, `points`). There was no shots-on-goal count. Those rows are not shown.
+
+**Who is on the ice (ez-059, 2026-12-29).** Compared with the league's own on-ice codes, which the app does not read:
+84 finished games, and five live ones that evening.
+
+- **The board** does not say. Of 283 live boards 278 had only `lastPlay` in `situation` and five had `{}`, also during
+  power plays.
+- **The situation resource**, `https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/{id}/competitions/{id}/situation`,
+  about 400 bytes, `max-age=8`. Over two live power plays `powerPlay` was 22 s and 32 s late at the start, and 1 s and 11 s at the end.
+  `emptyNet` is not read: it was false in all 21 games that ended with a pulled goalie. A college game's has neither.
+- **The summary's `onIce`** has an entry for each side with `teamId` and `entries[].athleteid`, the goalie included. The
+  goalies are the `goalies` group of `boxscore.players[].statistics[]`. The last list of a finished game stays:
+  82 of 84 were right, all 21 empty nets among them. Live it was up to 51 s late at the start of a power play, and 65 s and 22 s at the end.
+- `plays[]` have a `strength` (701 even, 702 power play, 703 shorthanded, seen from the play's own `team`; 903 is a goal
+  into an empty net). It does not tell a 5-on-3 or an extra attacker, so it is only used for the goals on the game page.
+- A summary is about 500 KB, 49 KB compressed. The app does not ask for compression.
+- No play text says that a goalie was pulled (0 of 12,706). "Goalie Stopped" and "Puck Frozen - Goalie" are whistles.
 
 ### Baseball
 
@@ -273,7 +293,8 @@ Not used, and why:
 
 ## Summaries
 
-`GET {root}/{path}/summary?event={id}` is polled for football with the plays, and the same body
+`GET {root}/{path}/summary?event={id}` is polled for football with the plays, and for hockey games
+that are tied or one goal apart (ez-059, who is on the ice). The same body
 now also fills `GameDetail` (box score, leaders, scoring plays, venue, matchup). For any other game
 it is fetched only while that game's page or stats panel is open (`game_detail` lease: 10 minutes
 before the start, then 60 s desktop, 120 s phone on Wi-Fi, 180 s on mobile data in the foreground).
@@ -284,7 +305,7 @@ before the start, then 60 s desktop, 120 s phone on Wi-Fi, 180 s on mobile data 
 | College basketball | Flat `plays[]` (113), not drives. `winprobability` present. | Present | Detail only, on demand (box score, leaders; runs derived from scoring entries of `plays[]`). |
 | Soccer | `keyEvents`, commentary, box score, details. No `winprobability` key. | Absent | Detail only, on demand (box score, leaders; goals from `keyEvents`). |
 | Pro basketball | `predictor`. `winprobability` was an empty list on a scheduled game. | Empty that day | Detail only, on demand (box score, leaders; runs derived from scoring entries of `plays[]`). |
-| Hockey | No `winprobability` key. | Absent | Detail only, on demand (goals with strength from `plays[]`; goalie saves). |
+| Hockey | No `winprobability` key. `onIce` lists the players on the ice. | Absent | Who is on the ice, for the director. Detail (goals with strength from `plays[]`; goalie saves). |
 | MMA | None: 404 for a card. | Absent | No. The card's page shows what the board has, and nothing is asked for. |
 
 Keys `detail.rs` reads, confirmed against the trimmed fixtures recorded on 2026-12-10

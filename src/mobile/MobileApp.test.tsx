@@ -540,6 +540,58 @@ describe('MobileApp', () => {
     expect(screen.getByRole('radio', { name: 'Two by two' })).toBeInTheDocument();
   });
 
+  it('on the phone: the screen stays on over Multiview while a stream plays (ez-055)', async () => {
+    freezePlayback.tile = 99;
+    const awake: boolean[] = [];
+    let emit: (e: NativeEvent) => void = () => undefined;
+    const phone: NativeMedia = {
+      available: true,
+      lastError: null,
+      command: vi.fn(async (c: MediaCommand) => {
+        if (c.type === 'set_keep_awake') awake.push(c.on);
+        return parseNativeState({ pipSupported: true });
+      }),
+      subscribe: (f) => {
+        emit = f;
+        return () => undefined;
+      },
+    };
+    const first = five(T0, [100, 70, 50, 40, 10]);
+    first.tiles = first.tiles.map((row) => ({
+      ...row,
+      source: {
+        id: `s${row.index}`,
+        label: 'Live',
+        typeLabel: 'HLS',
+        detail: '',
+        kind: { kind: 'stream_url' as const, url: `https://example.test/${row.index}.m3u8` },
+      },
+    }));
+    const { bridge } = pushBridge(first);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<MobileApp bridge={bridge} media={phone} />);
+      const nav = await screen.findByRole('navigation', { name: 'Main' });
+      const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+      await wait(12_000);
+      // Live is in front: the phone may time out.
+      expect(awake).toEqual([false]);
+      await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+      await wait(6_000);
+      expect(awake).toEqual([false, true]);
+      act(() => emit({ type: 'lifecycle', state: 'background' }));
+      expect(awake.at(-1)).toBe(false);
+      act(() => emit({ type: 'lifecycle', state: 'foreground' }));
+      await wait(6_000);
+      expect(awake.at(-1)).toBe(true);
+      await user.click(within(nav).getByRole('button', { name: /News/ }));
+      expect(awake.at(-1)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('on the phone: no session or PiP calls while the plugin does not answer get_state', async () => {
     const sent: MediaCommand[] = [];
     const phone: NativeMedia = {
@@ -2068,6 +2120,40 @@ describe('MobileApp phone audit (ez-025)', () => {
     }
   });
 
+  /** The frozen game has no saved mirror and nothing in the catalogs. */
+  const noOtherStream = (bridge: Bridge) => {
+    const none = async () => Promise.reject(new Error('No other stream for this game'));
+    vi.mocked(bridge.tryMirror).mockImplementation(none);
+    vi.mocked(bridge.findAnother).mockImplementation(none);
+  };
+
+  it('keeps a frozen game on its tile when it has another stream (ez-054)', async () => {
+    freezePlayback.tile = 0;
+    const first = five(T0, [100, 70, 50, 40, 90]);
+    first.tiles = first.tiles.map((row) => ({
+      ...row,
+      source: {
+        id: `s${row.index}`,
+        label: 'Live',
+        typeLabel: 'HLS',
+        detail: '',
+        kind: { kind: 'stream_url' as const, url: `https://example.test/${row.index}.m3u8` },
+      },
+    }));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { bridge } = await setup(first);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      expect(bridge.tryMirror).toHaveBeenCalledWith(0);
+      expect(bridge.assignSource).not.toHaveBeenCalled();
+      expect(commands(bridge).some((cmd) => cmd.type === 'swap_slot' || cmd.type === 'feature')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('replaces a frozen featured and audio tile after handing those roles over', async () => {
     freezePlayback.tile = 0;
     const stream = {
@@ -2082,6 +2168,7 @@ describe('MobileApp phone audit (ez-025)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const { bridge, push } = await setup(first);
+      noOtherStream(bridge);
       vi.mocked(bridge.command).mockImplementation(async (cmd) => {
         if (cmd.type === 'feature') {
           push({
@@ -2145,6 +2232,7 @@ describe('MobileApp phone audit (ez-025)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const { bridge, push } = await setup(first);
+      noOtherStream(bridge);
       vi.mocked(bridge.watchGame).mockResolvedValue(5);
       vi.mocked(bridge.command).mockImplementation(async (cmd) => {
         if (cmd.type === 'feature' && cmd.tile === 5) {

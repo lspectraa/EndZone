@@ -37,6 +37,37 @@ All notable changes to EndZone. Dates are UTC.
   choose Set as default in the same menu. Tiles without their own picture follow it at once.
 - What you had picked for a stream stays, and the default stays what it was. On desktop and phone.
 
+## [Unreleased] — A frozen stream keeps its game (ez-054, 2026-12-29)
+
+- **A frozen stream no longer costs you the game.** EndZone reloads the stream at the live point first. If it
+  freezes again within two minutes, or the reload brings no picture in 20 seconds, EndZone looks for another
+  stream of the same game. Only when there is none does the tile go to another game. Before, the tile
+  went to another game right away. On desktop and phone.
+- If no other game can take the tile either, the stream is reloaded about every 30 seconds.
+
+## [Unreleased] — The screen stays on while games play (ez-055, 2026-12-29)
+
+- **Your display no longer dims, sleeps or locks during a game.** While a stream plays on Multiview, EndZone asks
+  Windows, macOS or Linux to keep the display on, and the Android app does the same. It lets go 30 seconds
+  after the last stream stops, and at once when you leave Multiview or hide the window.
+- **Keep the screen on** turns it off: Settings › Breaks & display on desktop, Settings › Playback on the
+  phone. It is on by default.
+
+## [Unreleased] — Switches wait for the whistle (ez-058, 2026-12-29)
+
+- **The director no longer leaves in the middle of a play.** When another game becomes the better one to watch,
+  the switch now waits until play stops on the game you are watching: between downs, at a whistle, a timeout
+  or a stopped clock, after a score. It waits 25 seconds at most.
+- **Big moments, commercials and close finishes do not wait.** Nor does a switch away from a replay, a lost
+  picture or a finished game. Soccer never waits, because its play has no regular stops.
+
+## [Unreleased] — Power plays and empty nets in hockey (ez-059, 2026-12-29)
+
+- **The director now sees a power play, a 5-on-3 and an empty net.** In a one-goal or tied game a power play lifts a
+  game's rating and a 5-on-3 lifts it more. A team that is one goal down in the last six minutes and has pulled
+  its goalie counts as one of the biggest moments there are. The Director list and the game's page say which it is.
+  Before, none of these moved a hockey game up. The feed can be up to a minute behind.
+
 ## [Unreleased] — All games by day (ez-070, 2026-12-29)
 
 - **All games can be grouped by day.** When the board has games on more than one day, as in a week of bowls,

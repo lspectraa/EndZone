@@ -623,8 +623,18 @@ pub struct Engine {
     stuck_commercial: BTreeMap<u8, StuckCommercial>,
     /// Successful clock reads in the current 5-minute live span, for the second scorebug reset (ez-046).
     clock_reads: BTreeMap<u8, ClockReadWindow>,
+    /// The time each picture's game clock shows, and since when (ez-058).
+    clock_stands: BTreeMap<u8, ClockStand>,
     /// Today's moments across the slate (ez-056).
     day_log: DayLog,
+}
+
+/// A game clock on the picture that has read `secs` from `since` to `seen`.
+#[derive(Debug, Clone, Copy)]
+struct ClockStand {
+    secs: u32,
+    since: Millis,
+    seen: Millis,
 }
 
 /// What a game's view is drawn from. The same again draws the same view.
@@ -977,6 +987,7 @@ impl Engine {
             top_games: TopGames::new(cfg.ranking, cfg.user),
             stuck_commercial: BTreeMap::new(),
             clock_reads: BTreeMap::new(),
+            clock_stands: BTreeMap::new(),
             day_log: DayLog::default(),
         }
     }
@@ -1120,6 +1131,7 @@ impl Engine {
             self.final_deadline.remove(&index);
             self.stuck_commercial.remove(&index);
             self.clock_reads.remove(&index);
+            self.clock_stands.remove(&index);
         }
         self.pictures
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
@@ -1155,6 +1167,25 @@ impl Engine {
         }
         let ev = self.slate.apply_plays(now, game_id, up);
         self.route(&ev);
+    }
+
+    /// Hockey: the power-play flag of a game's situation resource (ez-059).
+    pub fn ingest_power_play(&mut self, now: Millis, game_id: &str, on: bool) {
+        self.slate.apply_power_play(now, game_id, on);
+    }
+
+    /// The hockey games in play where a power play or an empty net would count now: tied, or as
+    /// close as `HockeyRules::close_margin`. Who is on the ice is not asked for any other.
+    pub fn close_hockey(&self) -> impl Iterator<Item = &GameId> {
+        let close = self.director.cfg.rules.hockey.close_margin;
+        self.slate
+            .games()
+            .filter(move |g| {
+                g.sport == Sport::Hockey
+                    && g.status == GameStatus::InProgress
+                    && g.margin(Side::Home).abs() <= close
+            })
+            .map(|g| &g.id)
     }
 
     /// Store one game's summary stats. An unchanged body does not bump [`UiSnapshot::detail_rev`].
@@ -1496,6 +1527,7 @@ impl Engine {
                     detection: t.detection,
                     watermark,
                     return_confirmed: self.detector.return_confirmed(t.index),
+                    clock_stopped_ms: self.clock_stopped_ms(t.index, now),
                 })
             })
             .collect()
@@ -1896,6 +1928,7 @@ impl Engine {
             }
         }
         self.watermark_sample(tile, now, update.mark);
+        self.note_clock(tile, now, update.clock_secs);
         // A running on-screen clock is the game, checked on every sample (about twice a
         // second, so a return is seen well inside five seconds). The feed can be ahead
         // of the stream, so it does not decide that a commercial is over.
@@ -2138,6 +2171,33 @@ impl Engine {
         if sparse {
             self.reset_scorebug(tile, now);
         }
+    }
+
+    /// Follow the game clock on the picture, to know when it stops. Only one that has been seen
+    /// running counts: another number on the screen stands still too.
+    fn note_clock(&mut self, tile: u8, now: Millis, read: Option<u32>) {
+        let clocked = |w: &PictureWatch| w.clocked();
+        let Some(secs) = read.filter(|_| self.pictures.get(&tile).is_some_and(clocked)) else {
+            return;
+        };
+        let gap = self.picture_gap_ms(tile);
+        let stand = self.clock_stands.entry(tile).or_insert(ClockStand {
+            secs,
+            since: now,
+            seen: now,
+        });
+        if stand.secs != secs || now.saturating_sub(stand.seen) >= gap {
+            (stand.secs, stand.since) = (secs, now);
+        }
+        stand.seen = now;
+    }
+
+    /// How long the game clock on the picture has stood still. None when it has not been read for
+    /// a while: a replay or a close-up covers it.
+    fn clock_stopped_ms(&self, tile: u8, now: Millis) -> Option<u64> {
+        let stand = self.clock_stands.get(&tile)?;
+        let lately = now.saturating_sub(stand.seen) < self.picture_gap_ms(tile);
+        lately.then(|| stand.seen.saturating_sub(stand.since))
     }
 
     /// Keep the tile's stream delay on the rolling average of picture readings.
@@ -2480,6 +2540,8 @@ impl Engine {
                     "On air {on_air} · big moment, holding {}s",
                     ms.div_ceil(1000)
                 )
+            } else if d.stoppage_until.is_some() {
+                format!("On air {on_air} · switching when play stops")
             } else if d.free {
                 format!("On air {on_air} · free to switch")
             } else {
@@ -2708,7 +2770,9 @@ impl Engine {
                 crate::data::budget::GamePriority {
                     game_id: g.id.clone(),
                     score,
-                    in_red_zone: g.situation.in_red_zone() || scoring_position_now(g),
+                    in_red_zone: g.situation.in_red_zone()
+                        || scoring_position_now(g)
+                        || eval.has(crate::director::Reason::PowerPlay),
                     close_and_late: eval.close_late,
                     just_scored: self.slate.last_score_as_of(&g.id, now).is_some_and(|ls| {
                         now.saturating_sub(ls.at) <= crate::data::budget::JUST_SCORED_WINDOW_MS
@@ -2920,6 +2984,48 @@ mod tests {
         assert_eq!(s.scores[0].tile, 0);
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
+    }
+
+    #[test]
+    fn the_hold_line_says_that_a_cut_is_waiting_for_play_to_stop() {
+        let mut e = engine();
+        e.ingest_scoreboard(0, vec![game("a"), game("b")]);
+        assert_eq!(e.tick(0).featured, Some(0));
+        let snap = crate::model::Play {
+            id: "a-1".into(),
+            game_id: "a".into(),
+            seq: 1,
+            period: 1,
+            clock_secs: 600,
+            play_type: PlayType::Rush,
+            offense: Some(Side::Home),
+            down: Some(1),
+            distance: Some(10),
+            yards_to_goal: Some(60),
+            home_score: 0,
+            away_score: 0,
+            text: "Rush for 4".into(),
+            wallclock: Some(40_000),
+            change_of_possession: false,
+        };
+        let mut b = game("b");
+        (b.period, b.clock_secs, b.home_score, b.away_score) = (4, 131, 20, 17);
+        b.situation.possession = Some(Side::Away);
+        (b.situation.down, b.situation.yards_to_goal) = (Some(1), Some(4));
+        b.situation.goal_to_go = true;
+        e.ingest_scoreboard(41_000, vec![b]);
+        let up = PlaysUpdate {
+            plays: vec![snap],
+            ..Default::default()
+        };
+        e.ingest_plays(41_000, "a", up);
+        let s = e.tick(42_000);
+        assert_eq!(s.featured, Some(0));
+        assert_eq!(
+            s.dwell.unwrap().label,
+            "On air 0:42 · switching when play stops"
+        );
+        assert_eq!(e.tick(48_000).featured, Some(1));
     }
 
     #[test]
@@ -5008,6 +5114,34 @@ mod tests {
     }
 
     #[test]
+    fn the_directors_candidate_says_how_long_the_stream_clock_has_stood_still() {
+        let mut e = scored(24, 21);
+        let stood = |e: &Engine, now| {
+            let tiles = e.candidates(now);
+            tiles.iter().find(|c| c.tile == 0).unwrap().clock_stopped_ms
+        };
+        let read = |e: &mut Engine, at, clock: &str| {
+            observe_words(e, at, &["3RD", clock, "CWT", "24", "IWS", "21"]);
+        };
+        // It counts only once it has been seen running: a promo's time stands still too.
+        read(&mut e, 1_000, "12:04");
+        assert_eq!(stood(&e, 1_000), None);
+        for (n, clock) in ["12:03", "12:02", "12:01", "12:00"].into_iter().enumerate() {
+            read(&mut e, 2_000 + 1_000 * n as u64, clock);
+        }
+        assert_eq!(stood(&e, 5_000), Some(0));
+        for at in [6_000, 7_000, 8_000, 9_000] {
+            read(&mut e, at, "12:00");
+        }
+        assert_eq!(stood(&e, 9_000), Some(4_000));
+        read(&mut e, 10_000, "11:59");
+        assert_eq!(stood(&e, 10_000), Some(0));
+        // Covered for a while: the last read says nothing any more.
+        assert_eq!(stood(&e, 11_000), Some(0));
+        assert_eq!(stood(&e, 10_000 + e.picture_gap_ms(0)), None);
+    }
+
+    #[test]
     fn a_missed_stream_clock_keeps_the_last_read_instead_of_the_feed() {
         let mut e = scored(24, 21);
         for n in 0..4u64 {
@@ -6829,6 +6963,44 @@ mod tests {
         next.set_day_log(e.day_log().clone());
         next.ingest_scoreboard(75_000, vec![scored("a"), scored("b")]);
         assert_eq!(next.tick(75_000).moments, snap.moments);
+    }
+
+    /// What is read about the ice between two boards (ez-059) is not a moment, and does not move one.
+    #[test]
+    fn a_power_play_goal_is_one_moment_when_the_stream_has_it() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut late = tile(0, "a");
+        late.delay_ms = 30_000;
+        e.set_tiles(vec![late], BTreeMap::new());
+        let board = |home_score| {
+            let mut g = game("a");
+            (g.sport, g.period, g.home_score) = (Sport::Hockey, 2, home_score);
+            g
+        };
+        let ice = |away, home| {
+            let side = |skaters| crate::model::OnIce {
+                skaters,
+                goalie: true,
+            };
+            let (away, home) = (side(away), side(home));
+            PlaysUpdate {
+                skaters: Some(crate::model::Skaters { away, home }),
+                ..Default::default()
+            }
+        };
+        e.ingest_scoreboard(0, vec![board(0)]);
+        e.ingest_power_play(20_000, "a", true);
+        e.ingest_plays(25_000, "a", ice(3, 5));
+        e.ingest_scoreboard(40_000, vec![board(1)]);
+        e.ingest_plays(45_000, "a", ice(4, 5));
+        e.ingest_power_play(50_000, "a", false);
+        e.ingest_plays(55_000, "a", ice(5, 5));
+        assert!(e.tick(69_000).moments.is_empty());
+        for at in [70_000, 80_000, 90_000] {
+            let moments = e.tick(at).moments;
+            assert_eq!(moments.len(), 1, "at {at}: {moments:?}");
+            assert_eq!((moments[0].at, moments[0].score), (40_000, Some([0, 1])));
+        }
     }
 
     #[test]

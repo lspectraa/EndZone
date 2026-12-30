@@ -659,8 +659,7 @@ fn hockey(
             push(t, Reason::Overtime, p.p4_overtime);
         }
     }
-    // Strength and the empty net are not in any feed (stub provider returns None).
-    if let Some(st) = inputs::hockey_strength(g) {
+    if let Some(st) = inputs::hockey_strength(g, cfg) {
         let trailing_pulled = st
             .empty_net_side
             .is_some_and(|s| g.margin(s) < 0 && margin <= 2);
@@ -1039,6 +1038,45 @@ mod tests {
         );
         b.period = 2;
         assert!(eval(&b).triggers.is_empty());
+    }
+
+    #[test]
+    fn hockey_power_play_five_on_three_and_empty_net() {
+        use crate::model::{OnIce, Skaters};
+        let on_ice = |away, home| {
+            let side = |(skaters, goalie)| OnIce { skaters, goalie };
+            Some(Skaters {
+                away: side(away),
+                home: side(home),
+            })
+        };
+        let p = DirectorConfig::default().priorities;
+        let mut h = game("h");
+        h.sport = Sport::Hockey;
+        (h.period, h.clock_secs) = (2, 700);
+        (h.home_score, h.away_score) = (2, 1);
+        assert!(eval(&h).triggers.is_empty());
+        h.situation.power_play = Some(true);
+        let e = eval(&h);
+        assert_eq!(reasons(&e), vec![Reason::PowerPlay]);
+        assert_eq!(e.triggers[0].score, p.p6_power_play);
+        h.situation.skaters = on_ice((3, true), (5, true));
+        let e = eval(&h);
+        assert_eq!(e.primary().unwrap().reason, Reason::FiveOnThree);
+        assert_eq!(e.primary().unwrap().score, p.p5_big_single_play);
+        // Not in a game that is not close.
+        h.home_score = 4;
+        assert!(eval(&h).triggers.is_empty());
+        // One down with the goalie off beats close and late. Two down does not count.
+        h.situation.skaters = on_ice((6, false), (5, true));
+        (h.period, h.clock_secs) = (3, 80);
+        (h.home_score, h.away_score) = (2, 1);
+        let e = eval(&h);
+        assert_eq!(e.primary().unwrap().reason, Reason::EmptyNet);
+        assert_eq!(e.primary().unwrap().score, p.p3_late_leverage);
+        assert!(e.has(Reason::CloseLate));
+        h.home_score = 3;
+        assert!(!eval(&h).has(Reason::EmptyNet));
     }
 
     #[test]

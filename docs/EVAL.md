@@ -98,6 +98,12 @@ replay), `held on featured` (it happened on the featured game, which was held), 
 (pin, director off or a recent click) and `missed` (its window closed behind a stronger hold or
 a break).
 
+Also reported, not gated (ez-058): **cut timing**. How many FeatureScore cuts there were, how many left
+in the middle of a football play (less than 8 s after a snap, as the stream showed it), and how many waited for
+play to stop and for how long. On the 24 football seeds 140 of 1,923 cuts land mid-play, against 473 of 2,006
+without the wait (ADR-010, update 2026-12-29). Baseball has no mid-play number, because its suite has
+boards only.
+
 ### Break detector
 
 Precision and recall are **time-based**: seconds muted while the stream really showed a break,

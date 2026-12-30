@@ -242,6 +242,9 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
     `onStop` while background audio is on or in PiP (wry pauses it otherwise); PiP params
     (16:9, auto-enter on 12+, `onUserLeaveHint` before that); PiP changes switch the UI to the
     PiP layout; closing the PiP window mutes and ends the session, as Stop does.
+  - Screen: `set_keep_awake` sets or clears `FLAG_KEEP_SCREEN_ON` on the window while a stream plays on Multiview or
+    in PiP (ez-055, `src/lib/keepAwake.ts`; off in Settings › Playback). Android drops it with the window, and the
+    page clears it when the app goes to the background.
   - Stop (notification) mutes and ends the session: the notification, the locks and background
     playback go. Turning the sound back on in the app starts a new session. Mute keeps it.
   - Focus: a call mutes and restores, unless you muted, pressed Stop or pulled the headphones
@@ -432,6 +435,8 @@ Added with the phone test fixes (ez-040, 2026-12-26; not run on a device yet). U
     restart.
 55. Upright with four games, scroll Live: the tabs stay. Watch opens Multiview, and the games play on
     without a stall.
+56. Set the screen timeout to 30 seconds and leave a game playing on Multiview: the screen stays on. On Live, or with
+    Settings › Playback › Keep the screen on off, it dims and locks as usual (ez-055).
 
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
   debugging authorizations* and plug in again.

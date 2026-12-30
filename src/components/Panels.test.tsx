@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { KEEP_AWAKE_TEXT } from '../lib/keepAwake';
 import { DEFAULT_SETTINGS } from '../bridge';
 import { game, mockBridge, snapshot } from '../test/fixtures';
 import { SettingsPanel } from './SettingsPanel';
@@ -394,6 +395,16 @@ describe('SettingsPanel', () => {
     expect(again).not.toBeChecked();
     await off.user.click(again);
     expect(off.bridge.saveSettings).toHaveBeenLastCalledWith({ dynamicBackground: true });
+  });
+
+  it('lets the display sleep while games play, or keeps it on (ez-055)', async () => {
+    const { bridge, user } = open();
+    await user.click(tab('Breaks & display'));
+    const sw = screen.getByRole('switch', { name: 'Keep the screen on' });
+    expect(sw).toBeChecked();
+    expect(sw).toHaveAccessibleDescription(KEEP_AWAKE_TEXT.note);
+    await user.click(sw);
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ keepAwake: false });
   });
 
   it('checks a scoreboard team into favorites, grouped by sport, with its logo', async () => {

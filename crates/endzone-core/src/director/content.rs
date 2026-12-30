@@ -167,6 +167,7 @@ mod tests {
                 confidence: if wm == Watermark::Unknown { 0.0 } else { 0.9 },
             },
             return_confirmed: true,
+            clock_stopped_ms: None,
         }
     }
 

@@ -7,6 +7,7 @@ mod android_update;
 mod fullscreen_win;
 mod gamepad;
 mod imgcache;
+mod keep_awake;
 mod logos;
 mod meter;
 mod mobile;
@@ -32,6 +33,7 @@ use endzone_core::sources::entries::{ChannelView, EntryKind, FoundStream};
 use endzone_core::sources::lineup::{self, Channel};
 use endzone_core::sources::url::{parse_http_url, MAX_URL_LEN};
 use fullscreen_win::window_mode;
+use keep_awake::keep_awake;
 use outbox::{Outbox, Whole};
 use runtime::Runtime;
 use serde::Serialize;
@@ -2359,6 +2361,7 @@ pub fn run() {
             save_state_now,
             get_display_mode,
             window_mode,
+            keep_awake,
             mobile_media,
             android_check_app_update,
             android_download_app_update,

@@ -131,7 +131,15 @@ struct GameTrack {
     media_due: Option<(u8, u32)>,
     /// MMA: when each knockdown was first on the board, oldest first. The feed gives them no time.
     knockdowns: Vec<Millis>,
+    /// Hockey: when a summary last said who is on the ice.
+    skaters_at: Option<Millis>,
+    /// Hockey: when the power-play flag was last read.
+    power_play_at: Option<Millis>,
 }
+
+/// Hockey: what was read longer ago than this says nothing about who is on the ice now. It is a
+/// minor penalty's length, and as long as the slowest play-by-play setting.
+const SKATERS_FRESH_MS: Millis = 120_000;
 
 #[derive(Debug, Clone)]
 struct GameSample {
@@ -341,6 +349,17 @@ impl Slate {
             })
     }
 
+    /// The newest change by `at` that says something about play, for games without play-by-play
+    /// (ez-058): when it was on the board, and whether it ended or stopped play. `None` when no
+    /// board has said anything about play.
+    pub fn play_state_as_of(&self, id: &str, at: Millis) -> Option<(Millis, bool)> {
+        let boards = self.history.get(id)?;
+        let shown = boards.iter().rposition(|s| s.at <= at)?;
+        (1..=shown)
+            .rev()
+            .find_map(|i| Some((boards[i].at, stopped(&boards[i - 1].game, &boards[i].game)?)))
+    }
+
     pub fn last_score(&self, id: &str) -> Option<LastScore> {
         let t = self.tracks.get(id)?;
         let logged = t.score_log.last().filter(|s| Some(s.at) == t.last_score_at);
@@ -542,6 +561,17 @@ impl Slate {
                 if g.starts_at.is_none() {
                     g.starts_at = prev.starts_at;
                 }
+                // Hockey's board does not say who is on the ice.
+                let track = self.tracks.get(&id);
+                let fresh = |at: Option<Millis>| {
+                    at.is_some_and(|at| now.saturating_sub(at) <= SKATERS_FRESH_MS)
+                };
+                if fresh(track.and_then(|t| t.skaters_at)) {
+                    g.situation.skaters = prev.situation.skaters;
+                }
+                if fresh(track.and_then(|t| t.power_play_at)) {
+                    g.situation.power_play = prev.situation.power_play;
+                }
                 if let Some(old) = &prev.matchup_info {
                     let started = g.status != GameStatus::Scheduled;
                     let now = g.matchup_info.take().unwrap_or_default();
@@ -623,10 +653,7 @@ impl Slate {
                 } else if g.sport == Sport::Mma {
                     g.period > 0 && round_of(&g) != round_of(prev)
                 } else {
-                    g.situation.down != prev.situation.down
-                        || g.situation.distance != prev.situation.distance
-                        || g.situation.yards_to_goal != prev.situation.yards_to_goal
-                        || g.situation.possession != prev.situation.possession
+                    ball_moved(prev, &g)
                 };
                 // Soccer stoppage time holds the clock at 0 left; the added minute still runs.
                 let clock_ran = g.period == prev.period
@@ -727,11 +754,30 @@ impl Slate {
         if let (Some(sit), Some(g)) = (up.situation, self.games.get_mut(game_id)) {
             Arc::make_mut(g).situation = sit;
         }
+        if let (Some(skaters), Some(g)) = (up.skaters, self.games.get_mut(game_id)) {
+            t.skaters_at = Some(now);
+            if g.situation.skaters != Some(skaters) {
+                Arc::make_mut(g).situation.skaters = Some(skaters);
+            }
+        }
         if !up.win_probs.is_empty() {
             self.apply_win_probs(game_id, &up.win_probs);
         }
         self.remember(game_id, now);
         ev
+    }
+
+    /// Hockey: the flag of a game's situation resource (ez-059).
+    pub fn apply_power_play(&mut self, now: Millis, game_id: &str, on: bool) {
+        let Some(g) = self.games.get_mut(game_id) else {
+            return;
+        };
+        let t = self.tracks.entry(game_id.to_string()).or_default();
+        t.power_play_at = Some(now);
+        if g.situation.power_play != Some(on) {
+            Arc::make_mut(g).situation.power_play = Some(on);
+            self.remember(game_id, now);
+        }
     }
 
     /// Replace the WP history for a game (points sorted by play number).
@@ -988,6 +1034,38 @@ fn scoring_side(prev: Option<&Play>, p: &Play) -> Option<Side> {
         Some(Side::Away)
     } else {
         None
+    }
+}
+
+/// Football: a new down, distance, spot or possession.
+fn ball_moved(prev: &Game, g: &Game) -> bool {
+    let at = |g: &Game| {
+        let s = &g.situation;
+        (s.down, s.distance, s.yards_to_goal, s.possession)
+    };
+    at(prev) != at(g)
+}
+
+/// What a board says about play next to the one before it: `Some(true)` when a play is over or
+/// a whistle stopped it, `Some(false)` when play went on, `None` when nothing about play changed.
+/// Soccer's and a fight's boards never say.
+fn stopped(prev: &Game, g: &Game) -> Option<bool> {
+    let scored = (g.away_score, g.home_score) != (prev.away_score, prev.home_score);
+    match g.sport {
+        Sport::CollegeFootball | Sport::ProFootball => {
+            (scored || ball_moved(prev, g)).then_some(true)
+        }
+        // The count, the outs, the runners or the half changed: a pitch is over.
+        Sport::Baseball => (scored || g.baseball != prev.baseball).then_some(true),
+        Sport::Basketball | Sport::CollegeBasketball | Sport::Hockey => {
+            let next = g.last_play_text != prev.last_play_text || g.clock_secs != prev.clock_secs;
+            if scored {
+                Some(true)
+            } else {
+                g.situation.play_stopped.filter(|_| next)
+            }
+        }
+        Sport::Soccer | Sport::Mma => None,
     }
 }
 
@@ -1530,5 +1608,55 @@ mod tests {
         g.status = GameStatus::Halftime;
         s.apply_scoreboard(90_000, vec![g]);
         assert!(s.bout_just_ended("g1", 90_000).is_none());
+    }
+
+    /// A hockey game with nothing about the ice, as every board has it.
+    fn ice_board() -> Game {
+        let mut g = game("h");
+        g.sport = Sport::Hockey;
+        g
+    }
+
+    fn on_ice(away: u8, home: u8) -> crate::model::Skaters {
+        let side = |skaters| crate::model::OnIce {
+            skaters,
+            goalie: true,
+        };
+        crate::model::Skaters {
+            away: side(away),
+            home: side(home),
+        }
+    }
+
+    fn summary_with(skaters: Option<crate::model::Skaters>) -> PlaysUpdate {
+        PlaysUpdate {
+            skaters,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn who_is_on_the_ice_outlives_the_boards_until_it_is_old() {
+        let five = on_ice(3, 5);
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![ice_board()]);
+        s.apply_plays(1_000, "h", summary_with(Some(five)));
+        s.apply_power_play(1_000, "h", true);
+        // A summary that says nothing changes nothing.
+        s.apply_plays(2_000, "h", summary_with(None));
+        let now = |s: &Slate| {
+            let sit = &s.game("h").unwrap().situation;
+            (sit.skaters, sit.power_play)
+        };
+        s.apply_scoreboard(121_000, vec![ice_board()]);
+        assert_eq!(now(&s), (Some(five), Some(true)));
+        s.apply_scoreboard(121_001, vec![ice_board()]);
+        assert_eq!(now(&s), (None, None));
+        // A delayed stream still has the 5-on-3 it is showing.
+        let then = s.game_as_of("h", 100_000).unwrap();
+        assert_eq!(then.situation.skaters, Some(five));
+        // A game that is not on the slate.
+        s.apply_power_play(130_000, "x", true);
+        assert!(s.game("x").is_none());
     }
 }

@@ -423,6 +423,9 @@ fn platform_only_commands_stay_on_their_platform() {
     assert!(!shared.contains("allow-window-mode"));
     assert!(!shared.contains("allow-get-display-mode"));
     assert!(!grants(&mobile).contains("allow-window-mode"));
+    // The phone holds its own screen through `mobile_media` (ez-055).
+    assert!(!shared.contains("allow-keep-awake"));
+    assert!(!grants(&mobile).contains("allow-keep-awake"));
     assert_eq!(
         desktop["platforms"],
         serde_json::json!(["linux", "macOS", "windows"])
@@ -434,6 +437,7 @@ fn platform_only_commands_stay_on_their_platform() {
             "allow-save-state-now".to_string(),
             "allow-get-display-mode".to_string(),
             "allow-window-mode".to_string(),
+            "allow-keep-awake".to_string(),
             "updater:default".to_string(),
             "process:default".to_string(),
         ])

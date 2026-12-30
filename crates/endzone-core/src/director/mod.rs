@@ -26,6 +26,8 @@
 //!    of its stream's state and its freshest state, a moment that ended in the data before the
 //!    stream showed it keeps its score until the stream catches up (`InFlight`), and a score in
 //!    the data holds the cut until the stream has shown it.
+//! 7. **Cut between plays** — a FeatureScore cut waits for play to stop on the featured stream
+//!    (`stoppage`), at most `StoppageConfig::max_wait_ms`. Big moments and breaks do not wait.
 //!
 //! ADR-018: a fight card goes through the same steps, one bout at a time. The gap between two bouts
 //! is an intermission and is left like any other, once the stream has shown the finish and the
@@ -48,6 +50,7 @@ pub mod sampling;
 pub mod score;
 pub mod situations;
 pub mod slots;
+mod stoppage;
 
 use crate::breaks::watermark::WatermarkSignal;
 use crate::breaks::Stoppage;
@@ -59,7 +62,9 @@ use crate::model::{
 };
 pub use auto_layout::AutoStyle;
 use caption::{Caption, CaptionFacts, CaptionWriter};
-pub use config::{AutoLayoutConfig, DirectorConfig, FeaturedBreakPolicy, PinMode, SlotConfig};
+pub use config::{
+    AutoLayoutConfig, DirectorConfig, FeaturedBreakPolicy, PinMode, SlotConfig, StoppageConfig,
+};
 use content::ContentTracker;
 pub use content::ContentType;
 use inputs::Swing;
@@ -71,6 +76,7 @@ pub use situations::Reason;
 use situations::{EvalCtx, SituationEval};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use stoppage::Play;
 
 /// A tile the director may feature.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -105,6 +111,10 @@ pub struct Candidate {
     /// shows the game. Older snapshots and tiles that did not just return default to ready.
     #[serde(default = "yes")]
     pub return_confirmed: bool,
+    /// How long the game clock on the picture has read the same time (0 while it runs). None when
+    /// no clock has been read lately.
+    #[serde(default)]
+    pub clock_stopped_ms: Option<u64>,
 }
 
 fn yes() -> bool {
@@ -284,6 +294,9 @@ pub struct Decision {
     pub preemptive: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub big_moment: Option<MomentCut>,
+    /// How long a FeatureScore cut waited for play to stop (ez-058).
+    #[serde(default)]
+    pub waited_ms: u64,
 }
 
 fn unknown_content() -> ContentType {
@@ -308,6 +321,9 @@ pub struct Dwell {
     /// The hold is running on through a replay of the moment.
     #[serde(default)]
     pub hold_replay: bool,
+    /// A cut is waiting for play to stop, until this time at the latest.
+    #[serde(default)]
+    pub stoppage_until: Option<Millis>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -395,6 +411,8 @@ struct Scored<'a> {
     garbage: bool,
     favorite: bool,
     lookahead_reason: Option<Reason>,
+    /// When the lookahead's situation reaches this stream.
+    lookahead_airs_at: Option<Millis>,
     /// A stronger situation in the scored state than on the stream: what it is worth and when
     /// the stream reaches it.
     in_flight: Option<InFlight>,
@@ -556,6 +574,14 @@ fn hold_moment(held: &mut Vec<InFlight>, m: InFlight) {
     held.push(m);
 }
 
+/// A FeatureScore cut away from `tile` has been waiting for play to stop since `since`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StoppageWait {
+    tile: u8,
+    since: Millis,
+    until: Millis,
+}
+
 #[derive(Debug, Clone)]
 pub struct Director {
     pub cfg: DirectorConfig,
@@ -596,6 +622,8 @@ pub struct Director {
     /// Round Start when it scores more than the game that is up, without the switch barrier, once
     /// for each gap. A pick or a pin by the user forgets them.
     left_for_gap: BTreeSet<GameId>,
+    /// The cut that is waiting for a stoppage. Gone on the first tick that does not want it.
+    waiting: Option<StoppageWait>,
 }
 
 /// A commercial, a halftime or an intermission: the pin stays, but it does not keep the picture
@@ -634,6 +662,7 @@ impl Director {
             manual_tile: None,
             moment_log: vec![],
             left_for_gap: BTreeSet::new(),
+            waiting: None,
         }
     }
 
@@ -741,6 +770,7 @@ impl Director {
             content: ContentType::Unknown,
             preemptive: false,
             big_moment: None,
+            waited_ms: 0,
         });
         self.pending_toasts.push(Toast {
             kind: ToastKind::Info,
@@ -767,6 +797,7 @@ impl Director {
             content: ContentType::Unknown,
             preemptive: false,
             big_moment: None,
+            waited_ms: 0,
         });
         self.pending_toasts.push(Toast {
             kind: ToastKind::Info,
@@ -807,6 +838,7 @@ impl Director {
             content: ContentType::Unknown,
             preemptive: false,
             big_moment: None,
+            waited_ms: 0,
         });
         self.pending_toasts.push(Toast {
             kind: ToastKind::Info,
@@ -841,6 +873,7 @@ impl Director {
             content: ContentType::Unknown,
             preemptive: false,
             big_moment: None,
+            waited_ms: 0,
         });
         self.pending_toasts.push(Toast {
             kind: ToastKind::Info,
@@ -1017,6 +1050,7 @@ impl Director {
         // that the stream does not show yet, and when it will.
         let mut lookahead = None;
         let mut lookahead_reason = None;
+        let mut lookahead_airs_at = None;
         let top = eval_ahead
             .triggers
             .iter()
@@ -1035,6 +1069,7 @@ impl Director {
                     remaining_ms: (since + c.delay_ms).saturating_sub(now),
                 });
                 lookahead_reason = Some(t.reason);
+                lookahead_airs_at = Some(since + c.delay_ms);
             }
         }
         let approaching =
@@ -1124,6 +1159,7 @@ impl Director {
             garbage,
             favorite,
             lookahead_reason,
+            lookahead_airs_at,
             in_flight,
             swing_stream,
             no_round: on_stream.game.card().is_some() && !playing(on_stream.game),
@@ -1172,6 +1208,7 @@ impl Director {
         writer: Option<&dyn CaptionWriter>,
     ) -> DirectorOutput {
         let mut toasts = std::mem::take(&mut self.pending_toasts);
+        let waited = self.waiting.take();
         let replay_max = self.cfg.big_moment.replay_hold_max_ms;
         if self.hold.as_ref().is_some_and(|h| {
             self.featured != Some(h.tile)
@@ -1439,9 +1476,8 @@ impl Director {
                     .filter(|b| b.c.tile != f.c.tile)
                     .map(|b| (b.c.tile, b.challenger.total));
                 if let Some(b) = challenger {
-                    let wins = forced.is_some()
-                        || b.challenger.total > required
-                        || returning.is_some_and(|r| r.c.tile == b.c.tile);
+                    let returns = returning.is_some_and(|r| r.c.tile == b.c.tile);
+                    let wins = forced.is_some() || b.challenger.total > required || returns;
                     if b.c.tile != f.c.tile && wins {
                         if let Some(until) = holding.filter(|_| cfg.enabled) {
                             pending = Some(Pending {
@@ -1464,6 +1500,17 @@ impl Director {
                             // Switching on the score now would land on the game without the
                             // moment, and the moment would then only hold a game it did not cut to.
                             pending = moment_pending.clone();
+                        } else if let Some(wait) = self
+                            .wait_for_stoppage(now, slate, &f, &b, waited)
+                            // The picture is not the game any more, or the next bout is on.
+                            .filter(|_| !degraded && !returns)
+                        {
+                            pending = Some(Pending {
+                                tile: b.c.tile,
+                                ready_at: wait.until,
+                                reason: b.reason,
+                            });
+                            self.waiting = Some(wait);
                         } else {
                             // Preemptive: the reason is still ahead of the target's stream, or
                             // the lookahead bonus is what cleared the bar (SPEC §3.6, §4.5).
@@ -1472,6 +1519,9 @@ impl Director {
                                 && (b.lookahead_reason == Some(b.reason)
                                     || b.challenger.total - b.challenger.anticipation <= required);
                             self.cut(now, Some(f.c.tile), &b, DecisionKind::Switch, pre);
+                            if let (Some(cut), Some(w)) = (self.log.last_mut(), waited) {
+                                cut.waited_ms = now.saturating_sub(w.since);
+                            }
                             switched = true;
                             preemptive = pre;
                             toasts.push(self.switch_toast(slate, &b, pre));
@@ -1602,6 +1652,7 @@ impl Director {
                 pressure,
                 hold_until,
                 hold_replay,
+                stoppage_until: self.waiting.map(|w| w.until),
             }
         });
 
@@ -1689,6 +1740,39 @@ impl Director {
         (at..seen).contains(&now).then_some(seen)
     }
 
+    /// The cut from `f` to `b` has to wait: play is on in the featured game, and `b` can spare the
+    /// time. None when it can go now. `waited` is the wait the last tick left.
+    fn wait_for_stoppage(
+        &self,
+        now: Millis,
+        slate: &Slate,
+        f: &Scored,
+        b: &Scored,
+        waited: Option<StoppageWait>,
+    ) -> Option<StoppageWait> {
+        let cfg = &self.cfg.stoppage;
+        if !cfg.enabled {
+            return None;
+        }
+        let urgent = b
+            .eval_stream
+            .top_tier()
+            .is_some_and(|t| t <= cfg.urgent_tier);
+        if urgent
+            || stoppage::on_stream(slate, f.stream.game, &f.c, f.content, now, cfg) != Play::On
+        {
+            return None;
+        }
+        let tile = f.c.tile;
+        let since = waited.filter(|w| w.tile == tile).map_or(now, |w| w.since);
+        let mut until = since.saturating_add(cfg.max_wait_ms);
+        // The other stream is about to show what the cut is for: be there in time.
+        if let Some(airs_at) = b.lookahead_airs_at {
+            until = until.min(airs_at);
+        }
+        (now < until).then_some(StoppageWait { tile, since, until })
+    }
+
     /// The pin does not hold the picture now: its game is off the air, or it is a fight card the
     /// feature left between two bouts and the next one has not started. The feature comes back to
     /// that at Round Start, not at the walkouts (ez-038).
@@ -1735,6 +1819,7 @@ impl Director {
             content: s.content,
             preemptive,
             big_moment: None,
+            waited_ms: 0,
         });
     }
 

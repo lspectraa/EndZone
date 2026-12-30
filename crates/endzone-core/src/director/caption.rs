@@ -376,9 +376,8 @@ fn build_clocked(reason: Reason, f: &CaptionFacts<'_>) -> (String, String) {
             )
         }
         Reason::EmptyNet => (score_head(), "Extra attacker on".into()),
-        Reason::PowerPlay | Reason::FiveOnThree => {
-            (score_head(), "Power play in a close game".into())
-        }
+        Reason::PowerPlay => (score_head(), "Power play in a close game".into()),
+        Reason::FiveOnThree => (score_head(), "5-on-3 in a close game".into()),
         Reason::OnsideKick => (drive_head(), "Onside kick".into()),
         Reason::CloseLate => {
             let head = if football { drive_head() } else { score_head() };

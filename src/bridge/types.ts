@@ -120,6 +120,8 @@ export interface Bridge {
    * pause on either (ez-006).
    */
   onWindowAway?(cb: (away: boolean) => void): () => void;
+  /** Ask the OS to keep the display on, or take that back (desktop shell; ez-055). */
+  keepAwake?(on: boolean): Promise<void>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -163,6 +165,7 @@ export const DEFAULT_SETTINGS: Settings = {
   youtubeKeyHint: 'not set',
   useMpvForTuners: false,
   dynamicBackground: true,
+  keepAwake: true,
   savedAddons: [],
   favoriteSports: [],
   favoriteTeams: [],

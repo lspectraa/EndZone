@@ -52,8 +52,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and `Display`, so they can't leak through logs or panics.
 - **Polling cadence** (`data::budget::PollPlanner`): one scoreboard call per board on the user's
   interval covers its games. Play-by-play and win probability are fetched only for high-leverage games (featured, red
-  zone, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
-  at 3 games. ESPN does not charge for calls, so the intervals do not stretch. Both intervals are Settings →
+  zone, a power play in a close game, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
+  at 3 games. Football has play-by-play; hockey has it while the board does not rule out a power
+  play. ESPN does not charge for calls, so the intervals do not stretch. Both intervals are Settings →
   Timing values (5–120 s, `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`), applied to
   the running poller. A 401, 403 or 429 still backs off and retries. From local midnight to 06:00
   the one-day boards (all but football and MMA) are also read for the previous date, and after that
@@ -122,6 +123,14 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     through, and a featured decisive spot yields only to a decisive moment. The game is then
     held for the big-moment hold (15 s, Settings → Timing), longer while its stream shows the
     replay (up to 20 s).
+  - Waiting for play to stop (ez-058, `director/stoppage.rs`): an ordinary FeatureScore cut is held
+    while a play runs on the featured stream, for `max_wait_ms` (25 s) at most. Stopped is read
+    as of what the stream shows: a break, a replay, a score less than 30 s old, a picture clock
+    that has stood still for 3 s, 8 to 24 s after a football snap, or a board whose last play is a
+    whistle. Where nothing says, as in soccer, the cut goes at once. Big moments, breaks, a
+    degraded picture, a fight that starts again and a target already in its final two minutes
+    never wait, and a wait ends early when the reason for the cut is about to air. The
+    snapshot's dwell label says "switching when play stops"; no screen draws that label today.
   - Safeguards: a tile in BREAK is never featured, and the director never cuts to a tile in
     LIKELY break. A featured tile in LIKELY break is left once its stream delay has passed. The
     hold-slate policy sits through a break but leaves a game that is over. A
@@ -130,8 +139,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     are deterministic, print numbers from data only (win probability only from the feed) and
     keep the headline to 70 characters or fewer.
   - Missing inputs are named stubs (ADR-010): leverage index (approximated), win probability
-    when the feed has none (estimated, tension only), series stakes, hockey strength and empty
-    net, onside kicks. The watermark detector is no longer a stub (ADR-011).
+    when the feed has none (estimated, tension only), series stakes, onside kicks. The
+    watermark detector (ADR-011) and hockey strength (ez-059) are no longer stubs: a power play is the
+    flag of the game's situation resource, and a 5-on-3 and an empty net are the players on the
+    ice in its summary (`data/espn/hockey.rs`).
 - **Top-game ranking** (`ranking/`, ADR-017): which games Home shows first, with every sport on
   one 0 to 1 scale. The director picks the featured tile; this orders the day's games.
   - Global score, kept for 15 s: excitement (how close, how late, the sport's special moments),
@@ -266,7 +277,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   ez-039; the rules are in [`PERFORMANCE.md`](PERFORMANCE.md)).
   Errors become rate-limited toasts (`ToastKind::Error`) with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` and the phone bridge (49, the `COMMANDS` list in
+- **Commands** mirror `src/bridge/types.ts` and the phone bridge (50, the `COMMANDS` list in
   `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
@@ -289,6 +300,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - `window_mode` (desktop only; app fullscreen: read the frame, enter or leave OS
     fullscreen, restore the previous frame. Game fullscreen enters with the layout and
     leaves only a window this session fullscreened. Not a general window API)
+  - `keep_awake` (desktop only; keep the display on or let it go, see "The screen stays on" below)
   - `mobile_media` (Android only)
   - `android_check_app_update`, `android_download_app_update`, `android_install_app_update`,
     `android_can_install_packages`, `android_open_install_permission_settings` (Android only;
@@ -306,7 +318,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Five
   capabilities, all for `main` only: `default.json` (every platform) grants the shared commands
   plus event listen/unlisten; `desktop.json` adds `open_provider_window`, `save_state_now`,
-  `get_display_mode`, `window_mode` (app fullscreen) and the desktop updater's
+  `get_display_mode`, `window_mode` (app fullscreen), `keep_awake` and the desktop updater's
   `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
   adds `mobile_media` and the five Android update commands on Android;
   `titlebar-windows.json` and `titlebar-macos.json` grant only the caption-button and
@@ -532,6 +544,17 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   one at a time on pages of its own (`SettingsSection`, below), with `touch`: buttons for the knob, which
   answers keys only. The phone lists Diagnostics under About. Session freeze and fallback events live in
   `src/lib/diagnosticsStore.ts` (a bounded ring); tiles report playing / loading / frozen / error / idle.
+- **A frozen stream (ez-045, ez-054).** `src/players/freeze.ts` calls a stream frozen when its media clock
+  stands still for 5 seconds. `src/lib/freezeRecovery.ts`, shared by the desktop and the phone tile, then takes
+  one step at a time: reload the stream at the live edge (`Player.reloadAtLiveEdge`), put another stream of the
+  same game on the tile (`fallbackFailedStream`), and only when none is left hand the tile to another game
+  (`freezeSwitch.ts`, `freezeReplace.ts`, 30-second cooldown). Two quiet minutes start it over.
+- **The screen stays on (ez-055).** `src/lib/keepAwake.ts`, shared by the desktop and the phone, looks every
+  5 seconds whether a stream the app decodes is playing on a tile while Multiview is on screen (not frozen, not
+  behind another page or a hidden window). It asks the shell's `keep_awake` or the phone's `set_keep_awake`, and
+  takes that back 30 seconds after the last stream stops, or at once when the page or the setting
+  (`Settings.keepAwake`, on by default) says so. Moments, and the game page it opens, are over Multiview with the
+  streams still playing, so the screen stays on there. Provider windows, video embeds and mpv do this themselves.
 - **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
   the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move
   up / Move down, a switch to pause, Check now / Check all, Manage and Remove (10-second Undo). One
@@ -719,7 +742,7 @@ only draws `closesAt`. Deadlines are not saved, and replay never closes a final 
 
 ## Game detail
 
-Football's plays fetch already downloads the ESPN summary, and that same body fills `GameDetail`
+The plays fetch of football and of close hockey games already downloads the ESPN summary, and that same body fills `GameDetail`
 (box score, leaders, scoring plays, venue, matchup). Any other game is fetched only while its page
 or stats panel is open: `game_detail` renews a 150 s lease, polled every 60 s on the desktop, 120 s
 on the phone over Wi-Fi, and 180 s on mobile data while the panel is in the foreground. Before the

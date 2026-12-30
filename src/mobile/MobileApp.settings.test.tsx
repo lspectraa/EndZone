@@ -218,6 +218,16 @@ describe('the phone’s Settings (ez-033)', () => {
     expect(document.querySelector('.bgd')).toBeNull();
   });
 
+  it('Playback has the Keep the screen on switch, shared with the desktop (ez-055)', async () => {
+    const { user, bridge } = await open();
+    await user.click(row(/Playback Phone/));
+    const awake = settings().getByRole('switch', { name: /^Keep the screen on/ });
+    expect(awake).toBeChecked();
+    await user.click(awake);
+    expect(bridge.saveSettings).toHaveBeenCalledWith({ keepAwake: false });
+    await waitFor(() => expect(awake).not.toBeChecked());
+  });
+
   it('Multiview has a layout for each way the phone is held, the same as in Controls (ez-040)', async () => {
     const { user } = await open();
     await user.click(row(/Multiview/));

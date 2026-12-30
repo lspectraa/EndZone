@@ -217,6 +217,7 @@ impl<'a> GameSim<'a> {
             yards_to_goal: Some(ytg),
             is_red_zone: false,
             is_try: false,
+            ..Default::default()
         };
     }
 

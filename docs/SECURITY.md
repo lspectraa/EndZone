@@ -21,7 +21,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **49 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **50 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
@@ -40,6 +40,10 @@ App fullscreen added `window_mode` (desktop only): read the frame, enter or leav
 fullscreen, and restore the previous frame. The multiview's game fullscreen uses that same
 command when it enters, and when it leaves a window this session fullscreened. A window that
 started fullscreen is left alone. It is not a general window API.
+Keeping the screen on (ez-055) added `keep_awake` (desktop only): one yes or no. The shell asks the
+OS not to dim, blank or sleep the display, or takes that back (`src-tauri/src/keep_awake.rs`).
+Nothing about what is playing is passed on: other apps that list such requests see "EndZone" and
+"Games are playing".
 The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
 and `src/bridge/mobileNative.ts`, and another checks that this page names each one):
 
@@ -61,6 +65,7 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
 - **Desktop updates:** `save_state_now` (desktop only; no arguments, saves the learned state)
 - **Display (Steam Deck Game Mode):** `get_display_mode` (desktop only)
 - **App fullscreen:** `window_mode` (desktop only; frame, fullscreen, restore)
+- **Screen stays on:** `keep_awake` (desktop only; on or off)
 - **Phone:** `mobile_media` (Android only)
 - **Android updates:** `android_check_app_update`, `android_download_app_update`,
   `android_install_app_update`, `android_can_install_packages`,
@@ -73,7 +78,7 @@ How the surface is controlled:
 - **The capabilities** apply to the `main` window only. `default.json` (every platform) grants
   the shared commands plus `core:event:allow-listen` and `core:event:allow-unlisten`;
   `desktop.json` adds `open_provider_window`, `save_state_now`, `get_display_mode`,
-  `window_mode` (app fullscreen only, not the general window API) and the desktop
+  `window_mode` (app fullscreen only, not the general window API), `keep_awake` and the desktop
   updater's `updater:default` and `process:default` (check, download and install an update, then
   relaunch; 2026-12-06,
   ADR-013) on Linux, macOS and Windows; `mobile.json` adds `mobile_media` (2026-12-04, ADR-012)
@@ -143,6 +148,7 @@ Input checks on the commands:
 | `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
 | `get_display_mode` | desktop only; no arguments. Returns whether SteamOS Game Mode was detected (from `XDG_CURRENT_DESKTOP`, `SteamOS` and `SteamGamepadUI` only, read once at startup; no other variable is read and none is logged), which of those matched, whether `--fullscreen` was passed and whether the main window is fullscreen |
 | `window_mode` | desktop only. Reads the main window's frame, enters or leaves its OS fullscreen, or restores a saved frame (maximized, or a positive width and height). Game fullscreen does not call enter or leave. No other window and no general window API. The mobile stub refuses and is never granted |
+| `keep_awake` | desktop only; one boolean. Holds or releases one display request with the OS: `SetThreadExecutionState` on Windows, an IOKit power assertion on macOS, `org.freedesktop.ScreenSaver` or the desktop portal on Linux. The reason is a fixed text. The request ends with the app, also after a crash. The mobile stub refuses and is never granted (the phone sets a window flag through `mobile_media`) |
 | `find_another_stream` | tile index only. The replacement comes from the shell's catalog search, never a URL from the UI. Refuses demo mode, a tile with no stream, a linear channel, and a game before its scheduled start |
 | `engine_command` | a tagged enum; unknown types fail to deserialize. Slot commands are bounded by the core's slot layer |
 | `android_check_app_update` | Android only; no arguments. GETs `android-latest.json` from the published GitHub release with the bundled public roots only (redirects re-checked: https, this repository's `github.com/…/releases/` path or GitHub's release-asset hosts only); the core parses it and offers only a newer version whose APK URL is exactly this repository's release asset for that version and whose SHA-256 is 64 hex characters (`endzone-core/src/update.rs`). The URL and hash are kept in the shell; the webview gets the version and notes only |

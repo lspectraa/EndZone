@@ -73,6 +73,7 @@ import {
 } from './lib/streamFallback';
 import { replaceFrozenOnDesktop } from './lib/freezeReplace';
 import { pickFreezeReplacement } from './lib/freezeSwitch';
+import { useKeepAwake } from './lib/keepAwake';
 import { usePrefersReducedMotion } from './lib/useReducedMotion';
 import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapshot } from './types';
 import { publishNewsArt } from './lib/newsArtStore';
@@ -241,6 +242,13 @@ export function App({ bridge }: { bridge: Bridge }) {
   const [windowAway, setWindowAway] = useState(false);
   useEffect(() => bridge.onWindowAway?.(setWindowAway), [bridge]);
   const away = life.pageHidden || windowAway;
+  useKeepAwake({
+    enabled: settings.keepAwake,
+    visible: screen === 'watch' && !away,
+    tiles: snap?.tiles ?? NO_TILES,
+    mpvForTuners: settings.useMpvForTuners,
+    hold: (on) => void bridge.keepAwake?.(on).catch(() => undefined),
+  });
   // Back through the screens you came from (B / Esc on a page with nothing open).
   const trail = useRef<AppScreen[]>([]);
   const [trailLen, setTrailLen] = useState(0);
@@ -1625,7 +1633,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           onRemove={removeWithToast}
           onKeep={(tile) => void keepWatching(tile)}
           onStreamFrozen={(tile) => void switchFrozen(tile)}
-          onPlaybackFailed={(tile) => {
+          onPlaybackFailed={(tile, frozen) => {
             const gameId = snap?.tiles.find((x) => x.index === tile)?.gameId ?? undefined;
             const game = gameId ? snap?.games.find((g) => g.id === gameId) : undefined;
             return fallbackFailedStream(bridge, tile, gameId, game ? gameFindQuery(game) : undefined).then(
@@ -1633,7 +1641,7 @@ export function App({ bridge }: { bridge: Bridge }) {
                 toast(STREAM_FALLBACK_TEXT.switching);
               },
               (e: unknown) => {
-                toast(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
+                if (!frozen) toast(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
                 return Promise.reject(e instanceof Error ? e : new Error(STREAM_FALLBACK_TEXT.none));
               },
             );

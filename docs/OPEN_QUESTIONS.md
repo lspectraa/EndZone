@@ -117,7 +117,7 @@ falls back to the old scorer.
 | Leverage index (`LeverageConfig::approximate_when_missing`) | Approximated from the expected win-probability swing of the next score; baseball from the run value and the base/out state | An adapter that ingests a feed LI. The approximation drives baseball's P3 and high-leverage triggers, so check it against real LI |
 | Win probability when the feed has none (`WinProbConfig::estimate_when_missing`) | Logistic estimate from margin and time left, used for tension and LI only; never printed, never used for garbage time | Nothing, if every board carries WP. Turning it off makes tension 0 for those games |
 | Series stakes and "high implication" (`inputs::stakes`) | Postseason from the feed's season type (pro football postseason = elimination); no clinch / decider multiplier, no +15 flat bonus | Series state and seeding / rivalry data on the game |
-| Hockey strength and empty net (`inputs::hockey_strength`) | Power play, 5-on-3 and empty-net triggers never fire | Strength and empty-net fields from a hockey board |
+| ~~Hockey strength and empty net~~ | **Done 2026-12-29 (ez-059).** The situation resource's power-play flag and the players on the ice in the summary (ADR-010 update) | An empty net seen live. Finished games had it right 21 of 21 times, but the list was up to 65 s behind live power plays |
 | Onside kick (`inputs::onside_kick`) | Never fires | A kickoff type on the play feed |
 
 College basketball and soccer are scored since 2026-12-06 (`Sport::CollegeBasketball`,
@@ -164,6 +164,12 @@ What they still lack:
 - **Lower-priority sports** (SPEC §5 analogs).
 - **API vs. stream desync** (SPEC §7): the director trusts the feed for anticipation, but the
   core has no log to record a discrepancy. A replay metric would be the place for it.
+- **Waiting for play to stop (ez-058, 2026-12-29).** Tuned on six pro football games, fourteen hockey games and
+  the synthetic sweep. Real slates should settle: the 25 s cap (`StoppageConfig::max_wait_ms`), the 3 s a
+  picture clock must stand still (a slow scorebug read makes it late, never early), and how far play-by-play
+  runs behind the snap. A no-huddle drive can snap inside the 24 s. Soccer never
+  waits. Only the featured tile waits: which games fill the small tiles is
+  decided as before.
 - **Cadence:** the director re-scores on every engine tick, not every 5–10 s. The shell ticks
   every `min(commercial check, 1 s)` (Settings → Timing, ADR-011). It is cheap and
   deterministic, so there was no reason to slow it down.
@@ -174,7 +180,7 @@ What they still lack:
   games, animated marks and restreams with a mark of their own.
   The network mark alone now counts as a highlight on streams where it has been seen to leave
   for commercials, for up to 30 s (ADR-011, 2026-12-05); the 3-sample trust rule and the 30 s
-  limit need checking on real broadcasts. Hockey strength is still a stub, so the power-play imminent bonus never fires.
+  limit need checking on real broadcasts.
 
 ## Live page (2026-12-06)
 
@@ -381,7 +387,7 @@ a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the word
 | Units | °F and mph, as the feed sends them |
 | Something is missing | Its row or section is left out. A game with nothing says "The feed has no matchup info for this game yet." once, on its page. The top event says nothing |
 | Loading, errors and offline | Quiet. The page opens with what the scoreboard has (records, line, weather) and keeps the last answer if a later read fails |
-| How often is it fetched? | One game at a time: the open page, or the top event when no page is open. Every 10 minutes before the start, then as before: 60 s on desktop, 120 s on the phone, 180 s on mobile data. A final is fetched once. A football game the plays poll already covers is not fetched twice |
+| How often is it fetched? | One game at a time: the open page, or the top event when no page is open. Every 10 minutes before the start, then as before: 60 s on desktop, 120 s on the phone, 180 s on mobile data. A final is fetched once. A football or close hockey game the plays poll already covers is not fetched twice |
 | The demo | A made-up matchup for every game, from an "Example Sportsbook" with placeholder players |
 | Moving around the page | Focus starts on Watch, or on the first button that can be used while Watch is off. Each section is a stop, so the arrows and a D-pad walk and scroll the page. Esc, B, Back to Live and ✕ leave it |
 

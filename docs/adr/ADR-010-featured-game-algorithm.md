@@ -141,7 +141,7 @@ documented default; nothing falls back to the old scorer.
 | Win probability when the feed has none | `WinProbConfig::estimate_when_missing = true`, `inputs::estimate_home_wp` | A logistic estimate from margin and time left feeds tension only. Captions and the garbage rules never use it. |
 | Leverage index | `LeverageConfig::approximate_when_missing = true`, `inputs::leverage_index` | No adapter ingests LI. It is approximated as the expected win-probability swing of the next score over an average one (SPEC §7); in baseball, the value of a run times the chance a run scores from the base/out state. |
 | Series stakes and high implication | `inputs::stakes` | Postseason comes from the feed's season type (pro football's postseason is elimination by rule). Elimination / clinch / deciding games in a series and the +15 high-implication bonus never apply. |
-| Hockey strength and empty net | `inputs::hockey_strength` → `None` | The power-play, 5-on-3 and empty-net triggers never fire. |
+| ~~Hockey strength and empty net~~ | **Done 2026-12-29** (`inputs::hockey_strength`, ez-059) | The situation resource's flag and the players on the ice. See the update below. |
 | Onside kick | `inputs::onside_kick` → `None` | The onside-kick trigger never fires. |
 | ~~Soccer, college basketball~~ | **Done 2026-12-06** (`CollegeBasketballRules`, `SoccerRules`) | Scored from the scoreboard: halves, clock, stoppage and extra time, close / late, garbage (college safe lead; soccer three up, or two up late). The live college basketball board has no possession, so the last-shot trigger and the ball half of the safe lead do not fire from it (`docs/ESPN_DATA.md`). No red-card, aggregate or format input (docs/OPEN_QUESTIONS.md). |
 | ~~MMA~~ | **Done 2026-12-25** (`FightRules`) | Scored by the bout that is on: its round, its place on the card, a title and a knockdown. A card between two bouts is left, and comes back at Round Start without the switch barrier ([ADR-018](../adrs/018-fight-cards.md)). |
@@ -193,3 +193,77 @@ intermission and delay stay off) are unchanged.
 Requested by Spectra (ez-050). While the pinned game is live, Auto uses 1 + n (Focus when only one game is on) on the desktop and on the phone's Auto layouts, and the pinned game stays in the featured slot. While that game is on a commercial, halftime, intermission, delay or final, Auto uses the usual score rule. Halftime still counts when commercial detection is off. When the game is live again, Auto returns to 1 + n. A layout the user picked by hand is unchanged. Pinning, unpinning, or the pinned game entering or leaving a break applies on that tick.
 
 Code anchors: `crates/endzone-core/src/director/auto_layout.rs` (`AutoLayout::tick`), `src/lib/slots.ts` (`autoBoard`), `src/mobile/lib/tileSlots.ts` (`resolveLayout`).
+
+## Update (2026-12-29): an ordinary cut waits for play to stop (ez-058)
+
+Requested by Spectra. A cut that only follows the scores used to land whenever a challenger cleared the
+barrier, one time in four in the middle of a play. It now waits for a stoppage on the stream it leaves, for
+25 s at most (`StoppageConfig`).
+
+- **Everything is read as of the stream**, not the feed: the data at `now − delay`, and the clock on the picture.
+- **Play is stopped** in a break the stream has reached, on a replay, up to 30 s after a score (basketball
+  12 s, it plays on), when the picture's clock has read the same for 3 s, from 8 s to 24 s after a football
+  snap, and for 12 s after a board whose last play is a whistle, a new count or a new down.
+- **Nothing to wait for** means no wait. Soccer has no regular stoppage, and a fight round with more than 25 s
+  left will not end in time.
+- **These never wait:** big moments, leaving a break, a featured picture that degraded, a fight that starts again,
+  and a target whose own stream already shows sudden death or the final two minutes of a one-score
+  game. A wait also ends when the situation the cut is for reaches the target's stream.
+- A better challenger during a wait takes it over without a new 25 s. If no challenger is left, the cut is dropped.
+
+Where the numbers come from (final games of 2026-12-27 and 2026-12-28, read once):
+
+| Number | Measured |
+|---|---|
+| 8 s for a football play | Six pro games. ESPN's `wallclock` is the snap. Incomplete passes: median 4–5 s, 90% within 8 s, 95% within 11 s |
+| 24 s to the next snap | Same games: 2% of snaps came sooner, 5% within 30 s, median 44 s |
+| 12 s after a whistle on the board | Fourteen hockey games: 95% of faceoffs came 23 s or more after the whistle, median 35 s |
+| 30 s after a score | Same games: 95% of faceoffs came 37 s or more after a goal. Football's next play: median 62 s |
+
+The 24-seed football sweep, with the wait off and on:
+
+| | Off | On (25 s) |
+|---|---|---|
+| FeatureScore cuts in the middle of a play | 473 of 2,006 (24%) | 140 of 1,923 (7%) |
+| Scoring plays caught live | 90.5% | 90.4% |
+| Red-zone trips featured | 90.2% | 89.9% |
+| Switches per live hour | 33.6 | 32.8 |
+
+606 cuts waited, 11.0 s on average. A cap of 15 s left 179 mid-play cuts, 20 s left 159 and 30 s left 134. The
+gate's baseline did not need a refresh. The sweep is synthetic, so the numbers still need tuning on real slates
+(`docs/OPEN_QUESTIONS.md`).
+
+Code anchors: `crates/endzone-core/src/director/stoppage.rs` (`on_stream`), `director/mod.rs` (`wait_for_stoppage`), `director/config.rs` (`StoppageConfig`), `data/parse.rs` (`play_stopped`), `engine.rs` (`note_clock`).
+
+## Update (2026-12-29): hockey strength is read (ez-059)
+
+`inputs::hockey_strength` was a stub, so the power-play (35), 5-on-3 (45) and empty-net (70) triggers and the
+power-play imminent bonus (+8) never fired. The priorities and conditions are unchanged: a power play and a 5-on-3
+count in a tied or one-goal game, an empty net when the side that trails by one pulled its goalie.
+
+The scoreboard says nothing about who is on the ice: 278 of 283 live boards had only `lastPlay` in `situation` and
+the other five nothing, also during power plays. Two other bodies do.
+
+| Input | Source | Fallback |
+|---|---|---|
+| Power play | The `powerPlay` flag of the game's situation resource (about 400 bytes) | The players on the ice |
+| 5-on-3 | The players on the ice (`onIce` in the game's summary), while there is a power play | None |
+| Empty net | The same: no goalie on the side that trails, in the last 6:00 of the 3rd (`HockeyRules::late_secs`) | A last play that says the goalie is off ("goalie pulled", "extra attacker", "empty net"), in a late one-goal game |
+
+- **Checked against the league's own on-ice codes**, which the app does not read. At the end of 84 finished games in
+  December 2026 the players on the ice were right in 82, among them all 21 that ended with a pulled goalie.
+- **The feed's `emptyNet` flag is not used.** It was false in all 21 of those games.
+- **Live, over two power plays on 2026-12-29** (read every 10 s or so): the flag was 22 s and 32 s late at the start and
+  1 s and 11 s at the end. The players on the ice were up to 51 s late at the start, and 65 s and 22 s at the end. So the
+  flag goes first.
+- **Why only late, and only the trailing side:** in 41 games the trailing side was the one without a goalie on all 112
+  events of late one-goal games. Earlier, goalies left for a few seconds on delayed penalties, often in a tied game or on the side that was ahead.
+- **An extra attacker is no power play.** One skater is taken off a side without a goalie before the sides are compared.
+- **The wording has not been seen.** None of the 12,706 ESPN plays in those 41 games mentions a pulled goalie, so the
+  fallback is there for a board that starts to say it.
+- **Polling:** only for games in play that are tied or one goal apart, at the play-by-play setting. The flag is asked for in
+  every such game. The summary is asked for as before (the three games that matter most), and a game on a power play
+  ranks with football's red zone there. What was read more than two minutes ago is not used. An open game page
+  uses the same summary.
+
+Code anchors: `crates/endzone-core/src/director/inputs.rs` (`hockey_strength`), `data/espn/hockey.rs` (`skaters`, `power_play`), `data/slate.rs` (`SKATERS_FRESH_MS`), `engine.rs` (`close_hockey`), `session.rs` (`power_play_jobs`).

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { canEmbed } from '../lib/embed';
 import { tileAriaLabel } from '../lib/format';
-import { STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
+import { useFreezeRecovery } from '../lib/freezeRecovery';
+import { resetFallbackTried, STREAM_FALLBACK_CAP, STREAM_FALLBACK_TEXT } from '../lib/streamFallback';
 import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
 import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { createPlayer, DemoFieldPlayer, type CapturedFrame, type Player } from '../players';
@@ -40,9 +41,15 @@ export interface TileHandlers {
   onKeepOut?: () => void;
   /** A decoded frame for the commercial check and the scorebug reader. */
   onFrame: (tile: number, frame: CapturedFrame) => Promise<unknown>;
-  /** The stream failed: try another source. Rejects when none is left. */
-  onPlaybackFailed: (tile: number) => Promise<void>;
-  /** The decoded stream froze for more than 5 seconds (ez-045). */
+  /**
+   * The stream failed, or `frozen` (then nothing left is not an error yet): try another source.
+   * Rejects when none is left.
+   */
+  onPlaybackFailed: (tile: number, frozen?: boolean) => Promise<void>;
+  /**
+   * The stream froze (ez-045), and neither a reload nor another stream of its game helped
+   * (ez-054). Hand the tile to another game.
+   */
   onStreamFrozen?: (tile: number) => void;
   /** The error card is up (true) or the stream is playing again (false). */
   onStreamError: (tile: number, failed: boolean) => void;
@@ -109,6 +116,7 @@ export function MobileTile(p: Props) {
     openGame.current = t.gameId;
     tried.current = new Set();
     switches.current = 0;
+    resetFallbackTried(t.index);
   }
   const cb = useRef(p);
   cb.current = p;
@@ -116,6 +124,19 @@ export function MobileTile(p: Props) {
   diagTile.current = t;
   const key = sourceKey(t);
   const blocked = unplayable(t);
+  const freeze = useFreezeRecovery({
+    tile: t,
+    watching: !blocked && role !== 'hidden',
+    reload: () => player.current?.reloadAtLiveEdge?.() ?? false,
+    findStream: (tile) => p.onPlaybackFailed(tile, true),
+    switchGame: (tile) => p.onStreamFrozen?.(tile),
+    setSwitching,
+    onFresh: () => {
+      tried.current = new Set();
+      switches.current = 0;
+      resetFallbackTried(t.index);
+    },
+  });
 
   useEffect(() => {
     const el = host.current;
@@ -144,6 +165,7 @@ export function MobileTile(p: Props) {
       shown = msg;
       setSwitching(false);
       setError(msg);
+      freeze.outOfStreams();
     };
     const fail = (msg: string) => {
       if (giveUp) window.clearTimeout(giveUp);
@@ -199,6 +221,11 @@ export function MobileTile(p: Props) {
         const v = el.querySelector('video');
         if (!v || v.readyState < 1) fail(STREAM_ERRORS.timeout);
       }, GIVE_UP_MS);
+      // Once it has started, a freeze reload has its own wait (ez-054).
+      el.querySelector('video')?.addEventListener('loadeddata', () => {
+        if (giveUp) window.clearTimeout(giveUp);
+        giveUp = 0;
+      });
     }
     return () => {
       cancel = true;
@@ -218,8 +245,9 @@ export function MobileTile(p: Props) {
     const id = window.setInterval(() => {
       const video = host.current?.querySelector('video');
       if (!video) return;
+      const now = Date.now();
       const step = freezeTick(watch, {
-        now: Date.now(),
+        now,
         currentTime: video.currentTime,
         paused: video.paused,
         readyState: video.readyState,
@@ -247,17 +275,33 @@ export function MobileTile(p: Props) {
         });
       }
       wasFrozen = step.frozen;
-      if (step.frozen) cb.current.onStreamFrozen?.(t.index);
+      const stuck = freeze.reloadStuck({
+        now,
+        readyState: video.readyState,
+        hidden: document.hidden,
+        idle: error != null || switching,
+      });
+      if (step.frozen || stuck) {
+        // What comes next gets the same time to start as a stream that was just opened.
+        watch = emptyFreezeWatch();
+        freeze.frozen(video);
+      }
     }, FREEZE_POLL_MS);
     return () => window.clearInterval(id);
-  }, [blocked, role, key, t.index, error, switching, attempt, t.source?.kind.kind]);
+  }, [blocked, role, key, t.index, error, switching, attempt, t.source?.kind.kind, freeze]);
 
   useEffect(() => {
     cb.current.onStreamError(t.index, error != null);
     return () => cb.current.onStreamError(t.index, false);
   }, [error, t.index]);
 
-  useEffect(() => () => clearTilePlayback(t.index), [t.index]);
+  useEffect(
+    () => () => {
+      clearTilePlayback(t.index);
+      resetFallbackTried(t.index);
+    },
+    [t.index],
+  );
   const hasSource = t.source != null;
   const decoded = t.source?.kind.kind === 'stream_url' || t.source?.kind.kind === 'tuner';
   useEffect(() => {
