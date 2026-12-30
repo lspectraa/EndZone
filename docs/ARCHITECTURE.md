@@ -631,9 +631,10 @@ ADR-012; build and run steps in [`android.md`](android.md).
   screen, edge to edge. Watch on Live opens Multiview. Settings is not a tab: the gear opens it as a page,
   and the tabs stay. `MobileApp.tsx` is the orchestrator. `stage.tsx` has the one persistent wall, ordered
   with CSS `order` so streams never remount, the four quick controls, the tabs and the error lane;
-  `MobileTile.tsx` a tile's player and overlays; `overlays.tsx` the Controls sheet, the tile menu and the
-  swap sheet; `chrome.tsx` the frosted top bar, the rail of chips under it, the on-screen bar and section
-  heads. There is no page for one stream: a double tap focuses that game on the wall, and the others stay
+  `MobileTile.tsx` a tile's player and overlays; `overlays.tsx` the Controls sheet and the swap sheet;
+  `RotaryMenu.tsx` the tile menu (ez-072: `lib/rotary.ts` is its geometry, pure; `lib/useRotaryPlace.ts`
+  measures the tile to pick the corner and the lift; `src/styles/rotary.css` draws it); `chrome.tsx` the
+  frosted top bar, the rail of chips under it, the on-screen bar and section heads. There is no page for one stream: a double tap focuses that game on the wall, and the others stay
   on screen. Tokens in `src/theme/mobile.css`, layout in `src/styles/mobile.css`.
 - **Sideways (ez-040).** With a game on screen the wall is the whole screen, the page can't scroll, and there
   is no navigation. The controls take their own strip under the wall for as long as they are up. With no game

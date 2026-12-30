@@ -35,13 +35,18 @@ game (It's back, Keep watching, Close now, Not a break) only does its own job: i
 them.
 
 Double-tap a game to make it the program and give it the audio; the other games stay on screen.
-Long-press for its menu, which has the
+Long-press for its menu, a quarter disc in a bottom corner (ez-072): the left one for a tile in the left
+column, the right one for any other. Its entries are on a ring that turns with the finger, one for each 18°,
+with a light tick from phones that have one. A tap runs the entry it is on, in the middle or not; a press
+that moves 8 px or more turns the ring and runs nothing. Back is the last entry. It has the
 desktop tile menu's actions under the same conditions: Listen or Mute, Show only this game, Pin
 (the director pin: a commercial yields the picture, and play returning takes it back with the audio; the slot pin keeps the tile on screen),
 Not a break, It's back, Keep watching and Swap in a live game (finals), Swap game (trade places
 with a tile on screen, or pick a game off screen), Picture (Use default, Fit, Fill, Stretch, Zoom, 4:3, 16:9, for that stream only, and Set as default),
-Score sync for that tile, Reset scorebug, commercial detection off/on, Find another stream,
-Remove tile and Sources. Sideways it also has Add a game, because the board isn't there. Remove and Swap work on the audio or program tile too: its audio moves
+Score sync for that tile, Reset scorebug, commercial detection off/on, Find another stream
+and Sources. Remove tile (Close final) is not on the ring: it is a red chip under the names that has to be
+held for 0.6 s. With a keyboard, a controller or TalkBack it asks "Remove tile?" instead, with Cancel first.
+Sideways the menu also has Add a game, because the board isn't there. Remove and Swap work on the audio or program tile too: its audio moves
 to the next best game (or the one you picked) first. With the director off, Listen and Mute are in
 the tile menu, and the bottom Audio control mutes everything.
 
@@ -288,6 +293,9 @@ Run these on the phone before relying on the app; none of them has been run on a
 2. Add your own HLS stream (http and https) in Settings › Sources; it plays in a tile.
 3. Multiview: every layout, both ways round; controls hide after ~4 s; a tap brings them back;
    double-tap focuses that game and leaves the others on screen; long-press opens the tile menu.
+   In the tile menu: the ring turns with the finger and ticks once for each entry, a tap runs any entry in
+   sight, Remove tile needs the hold, and the disc is in the corner on the tile's side, clear of the
+   navigation bar.
 4. Director: a promotion has its stamp and **Keep**, which puts the old game back and it stays back for
    about 20 s. A pinned tile and the tile you hear are never taken off; a new tile stays at least
    20 s; a big moment (ADR-011) comes on at once.

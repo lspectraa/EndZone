@@ -17,8 +17,12 @@ report proposed several options; Spectra decided the points below, and they over
    (`mobile_media`, Android only). The app identifier is unchanged.
 2. **A separate phone UI** (`src/mobile`), chosen at boot (`src/mobile/boot.ts`: Android app, or
    `?mobile=1` / `localStorage` `endzone.ui`). The desktop UI is unchanged. Floodlight tokens in
-   `src/theme/mobile.css`, angular slab menus with readable type, reduced motion respected, real
+   `src/theme/mobile.css`, angular menus with readable type, reduced motion respected, real
    logos with the monogram fallback.
+
+   *Amended 2026-12-29 (ez-072):* a tile's menu is a rotary disc in a bottom corner, not a full-screen
+   list of slabs. Taking a tile off has to be held, or confirmed with a keyboard, a controller or a screen
+   reader. The manifest asks for `VIBRATE`, which the ring's ticks need in a WebView.
 
    *Amended 2026-12-26 (ez-040):* the player for one stream is gone. Watch on Live opens Multiview, and a
    double tap focuses that game and leaves the others on screen. Sideways the games fill the screen and there is no
