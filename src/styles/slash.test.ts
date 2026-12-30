@@ -154,10 +154,12 @@ describe('the locked tokens (ez-067)', () => {
       '--sl-tray': 'rgba(10, 13, 19, 0.94)',
       '--sl-card': 'rgba(18, 23, 33, 0.96)',
       '--sl-chrome': 'rgba(13, 16, 22, 0.92)',
+      // The phone's rotary tile menu (ez-072).
+      '--sl-menu': 'rgba(18, 23, 33, 0.96)',
       '--sl-tray-blur': 'none',
       '--sl-card-blur': 'none',
     });
-    for (const name of ['--sl-tray', '--sl-card', '--sl-chrome', '--sl-ticker'])
+    for (const name of ['--sl-tray', '--sl-card', '--sl-chrome', '--sl-ticker', '--sl-menu'])
       expect(color(solid![name]).a, name).toBeGreaterThanOrEqual(0.92);
     for (const name of ['--sl-twill', '--sl-grain', '--sl-beams', '--sl-scan', '--sl-dots', '--sl-satin'])
       expect(solid, name).not.toHaveProperty(name);

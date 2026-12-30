@@ -6,6 +6,7 @@ import { MobileApp } from './MobileApp';
 import { applyInsets } from './lib/useNativeMedia';
 import '../theme/mobile.css';
 import '../styles/mobile.css';
+import '../styles/rotary.css';
 import '../styles/slashPhone.css';
 
 /** Boots the phone UI into #root (the desktop CSS is already loaded by main.tsx). */

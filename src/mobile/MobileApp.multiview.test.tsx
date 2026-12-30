@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bridge } from '../bridge';
 import { NoNativeMedia, parseNativeState, type MediaCommand, type NativeMedia } from '../bridge/mobileNative';
 import { game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
+import { removeByKeys } from '../test/rotary';
 import type { SlotsView, TileView, UiSnapshot } from '../types';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
@@ -558,7 +559,8 @@ describe('the bottom of the screen is for errors only (ez-040)', () => {
 
   it('a refused command is an error; the same one done is not', async () => {
     const { bridge, user } = await open();
-    await user.click((await tileMenu(user, 3)).getByRole('button', { name: /^Remove tile/ }));
+    await tileMenu(user, 3);
+    await removeByKeys(user);
     expect(await screen.findByText(/^CCC–HOM off screen/)).toHaveClass('sr-only');
     expect(lane()).toBeEmptyDOMElement();
     vi.mocked(bridge.command).mockResolvedValue({ ok: false, message: 'Unpin a tile first' });

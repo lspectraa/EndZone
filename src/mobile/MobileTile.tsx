@@ -16,6 +16,7 @@ import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../l
 import { useStable } from '../lib/useStable';
 import { breakKind, BREAK_KINDS } from '../lib/multiview';
 import type { PictureMode } from '../lib/picture';
+import type { Rise } from './lib/rotary';
 import { swallowRelease } from './lib/swallowRelease';
 import { breakClock, isCommercial, isFootball, UNPLAYABLE_TEXT, unplayable } from './lib/view';
 
@@ -87,6 +88,8 @@ interface Props extends TileHandlers {
   crop: PictureMode | null;
   /** Closed captions on the stream that is heard. */
   captions: boolean;
+  /** Its menu is open: it lifts out of the disc's way (ez-072). */
+  rise?: Rise | null;
   /** The best live game to listen to during this tile's break. It is not drawn. */
   listenTo?: { tile: number; label: string } | null;
 }
@@ -364,7 +367,7 @@ export function MobileTile(p: Props) {
     return () => window.clearInterval(id);
   }, [tellPlayer]);
 
-  // ---- gestures: tap, long-press (the slab menu) ----
+  // ---- gestures: tap, long-press (the rotary menu) ----
   const press = useRef<{ timer: number; fired: boolean; x: number; y: number } | null>(null);
   const down = (e: PointerEvent) => {
     if ((e.target as HTMLElement).closest('button, a')) return;
@@ -413,9 +416,11 @@ export function MobileTile(p: Props) {
   ]
     .filter(Boolean)
     .join(' ');
+  const rise = role === 'hidden' ? null : p.rise;
   const style = {
     order: p.position,
     ...(size ? { '--tile-w': `${size.w}px`, '--tile-h': `${size.h}px` } : {}),
+    ...(rise ? { '--m-rise': `${-rise.up}px` } : {}),
   } as CSSProperties;
   const bk = breakKind(t);
 
@@ -427,6 +432,8 @@ export function MobileTile(p: Props) {
       data-tile={t.index}
       data-pos={p.position}
       data-crop={p.crop ?? undefined}
+      data-rise={rise ? (rise.clear ? 'over' : 'under') : undefined}
+      data-wide={rise?.wide ? '1' : undefined}
       role={role === 'hidden' ? undefined : 'button'}
       tabIndex={role === 'hidden' || role === 'pip' ? -1 : 0}
       aria-hidden={role === 'hidden' ? true : undefined}

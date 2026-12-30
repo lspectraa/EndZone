@@ -11,6 +11,7 @@ import { steady } from '../lib/steady';
 import { useGlide } from '../lib/useGlide';
 import { choiceText, nextChoice, type LayoutChoice, type Orientation } from './lib/tileSlots';
 import { gameFor, reasonFor, scoreLine, statusLine } from './lib/view';
+import type { Rise } from './lib/rotary';
 
 // ---------------------------------------------------------------------------------------------
 // Wall: every shown tile, always mounted in tile order. Screens only change roles and CSS order,
@@ -57,6 +58,8 @@ export function Wall({
     captions: boolean;
     /** Sideways Multiview keeps clocks and scores on every tile. */
     landscape?: boolean;
+    /** The tile whose menu is open, and how it lifts (ez-072). */
+    risen?: (Rise & { tile: number }) | null;
   };
 }) {
   const sorted = [...items].sort((a, b) => a.tile.index - b.tile.index);
@@ -94,6 +97,7 @@ export function Wall({
           landscape={common.landscape}
           scorebug={common.scorebug}
           captions={common.captions}
+          rise={common.risen?.tile === w.tile.index ? common.risen : null}
           onTap={common.onTap}
           onLongPress={common.onLongPress}
           onItsBack={common.onItsBack}
