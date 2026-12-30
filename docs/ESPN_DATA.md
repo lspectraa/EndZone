@@ -207,14 +207,14 @@ Sunday's board was all scheduled. Saturday was 10 finals (period 3) and 2 finals
 **Who is on the ice (ez-059, 2026-12-29).** Compared with the league's own on-ice codes, which the app does not read:
 84 finished games, and five live ones that evening.
 
-- **The board** does not say. Of 163 live boards 158 had only `lastPlay` in `situation` and five had `{}`, also during
+- **The board** does not say. Of 283 live boards 278 had only `lastPlay` in `situation` and five had `{}`, also during
   power plays.
 - **The situation resource**, `https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/{id}/competitions/{id}/situation`,
-  about 400 bytes, `max-age=8`. `powerPlay` was 22 s and 32 s late when a power play began, and 1 s late when the first one ended.
+  about 400 bytes, `max-age=8`. Over two live power plays `powerPlay` was 22 s and 32 s late at the start, and 1 s and 11 s at the end.
   `emptyNet` is not read: it was false in all 21 games that ended with a pulled goalie. A college game's has neither.
 - **The summary's `onIce`** has an entry for each side with `teamId` and `entries[].athleteid`, the goalie included. The
   goalies are the `goalies` group of `boxscore.players[].statistics[]`. The last list of a finished game stays:
-  82 of 84 were right, all 21 empty nets among them. Live it was about 50 s late at the start of a power play and 65 s at the end.
+  82 of 84 were right, all 21 empty nets among them. Live it was up to 51 s late at the start of a power play, and 65 s and 22 s at the end.
 - `plays[]` have a `strength` (701 even, 702 power play, 703 shorthanded, seen from the play's own `team`; 903 is a goal
   into an empty net). It does not tell a 5-on-3 or an extra attacker, so it is only used for the goals on the game page.
 - A summary is about 500 KB, 49 KB compressed. The app does not ask for compression.

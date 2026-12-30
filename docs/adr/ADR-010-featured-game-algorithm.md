@@ -241,7 +241,7 @@ Code anchors: `crates/endzone-core/src/director/stoppage.rs` (`on_stream`), `dir
 power-play imminent bonus (+8) never fired. The priorities and conditions are unchanged: a power play and a 5-on-3
 count in a tied or one-goal game, an empty net when the side that trails by one pulled its goalie.
 
-The scoreboard says nothing about who is on the ice: 158 of 163 live boards had only `lastPlay` in `situation` and
+The scoreboard says nothing about who is on the ice: 278 of 283 live boards had only `lastPlay` in `situation` and
 the other five nothing, also during power plays. Two other bodies do.
 
 | Input | Source | Fallback |
@@ -253,8 +253,9 @@ the other five nothing, also during power plays. Two other bodies do.
 - **Checked against the league's own on-ice codes**, which the app does not read. At the end of 84 finished games in
   December 2026 the players on the ice were right in 82, among them all 21 that ended with a pulled goalie.
 - **The feed's `emptyNet` flag is not used.** It was false in all 21 of those games.
-- **Live, on the evening of 2026-12-29:** the flag was 22 s and 32 s late when a power play began and 1 s late when the
-  first one ended. The players on the ice were about 50 s late at the start and 65 s at the end, so the flag goes first.
+- **Live, over two power plays on 2026-12-29** (read every 10 s or so): the flag was 22 s and 32 s late at the start and
+  1 s and 11 s at the end. The players on the ice were up to 51 s late at the start, and 65 s and 22 s at the end. So the
+  flag goes first.
 - **Why only late, and only the trailing side:** in 41 games the trailing side was the one without a goalie on all 112
   events of late one-goal games. Earlier, goalies left for a few seconds on delayed penalties, often in a tied game or on the side that was ahead.
 - **An extra attacker is no power play.** One skater is taken off a side without a goalie before the sides are compared.
