@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
-import { breakdown, snapshot } from '../test/fixtures';
+import { breakdown, moment, snapshot } from '../test/fixtures';
 import { Rail } from './Rail';
 
 // Fictional placeholder data only.
@@ -156,5 +156,48 @@ describe('Rail with a followed list (ez-031)', () => {
     first.focus();
     await user.keyboard('{ArrowUp}');
     expect(first).toHaveFocus();
+  });
+});
+
+describe('Rail moments (ez-056)', () => {
+  const momentActions = {
+    games: snapshot().games,
+    isOpen: () => true,
+    isFinding: () => false,
+    show: vi.fn(),
+    openPlays: vi.fn(),
+  };
+
+  it('has the newest three after the director, and opens the rest', async () => {
+    const onMoments = vi.fn();
+    const moments = [1, 2, 3, 4].map((id) => moment(id, { label: `Play ${id}` }));
+    show({ moments, momentActions, onMoments });
+    const part = screen.getByRole('region', { name: /^Moments/ });
+    expect(part).toHaveTextContent('newest first');
+    expect(
+      within(part)
+        .getAllByRole('listitem')
+        .map((li) => li.querySelector('b')?.textContent),
+    ).toEqual(['Play 4', 'Play 3', 'Play 2']);
+    const director = screen.getByRole('heading', { name: /Director/ });
+    expect(director.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const user = userEvent.setup();
+    await user.click(within(part).getAllByRole('button', { name: /^Show this game/ })[0]!);
+    expect(momentActions.show).toHaveBeenCalledWith(momentActions.games[0]);
+    await user.click(within(part).getByRole('button', { name: 'All moments' }));
+    expect(onMoments).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the day summary on its button once the day is over (ez-065)', () => {
+    show({ moments: [moment(1)], momentActions, daySummary: true });
+    expect(screen.getByRole('button', { name: 'Day summary and all moments' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'All moments' })).toBeNull();
+  });
+
+  it('says what it is for before there is one', () => {
+    show({ momentActions });
+    const part = screen.getByRole('region', { name: /^Moments/ });
+    expect(part).toHaveTextContent('none yet');
+    expect(within(part).queryByRole('button')).toBeNull();
   });
 });

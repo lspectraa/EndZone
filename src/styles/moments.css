@@ -1,0 +1,203 @@
+/*
+ * The Moments timeline (ez-056): the desktop's panel, the side panel's section, What you missed on Live
+ * and the phone's sheet. One row is a time, what happened, where, and its two buttons.
+ */
+.mo-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mo {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 9px 0;
+  box-shadow: inset 0 -1px 0 var(--sl-row-line, var(--line));
+}
+.mo-t {
+  color: var(--mut);
+  font: 600 12px/1.2 var(--f-num);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mo-b {
+  min-width: 0;
+}
+.mo-l,
+.mo-p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mo-l {
+  color: var(--ink);
+  font: 500 13.5px/1.3 var(--f-ui);
+}
+.mo-l b {
+  font-weight: 700;
+}
+.mo-l span {
+  margin-left: 7px;
+  color: var(--ink-2);
+  font: 700 12px/1 var(--f-num);
+}
+/* A decisive one. */
+.mo[data-tier='1'] .mo-l b {
+  color: var(--amber);
+}
+.mo-p {
+  margin-top: 2px;
+  color: var(--mut);
+  font: 500 12px/1.3 var(--f-num);
+}
+.mo-a {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.mo-btn {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--ink);
+  font: 600 12px/1.2 var(--f-ui);
+  white-space: nowrap;
+}
+.mo-btn:hover:not(:disabled) {
+  border-color: var(--mut);
+}
+.mo-btn:disabled {
+  color: var(--mut);
+}
+.mo-none {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+/* ---------- the desktop's panel ---------- */
+.panel.mo-panel {
+  width: min(620px, 100vw);
+}
+.mo-panel-x svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- the side panel ---------- */
+.mo-rail .mo {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+}
+.mo-rail .mo-t {
+  grid-area: 1 / 2;
+  align-self: start;
+  font-size: 11px;
+}
+.mo-rail .mo-b {
+  grid-area: 1 / 1;
+}
+.mo-rail .mo-l {
+  font-size: 12px;
+}
+.mo-rail .mo-p {
+  font-size: 11px;
+}
+.mo-rail .mo-a {
+  grid-column: 1 / 3;
+  justify-content: flex-start;
+  margin-top: 5px;
+}
+.mo-rail .mo-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.mo-rail .mo-all {
+  margin-top: 10px;
+}
+
+/* ---------- the end-of-day summary (ez-065) ---------- */
+.ds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 18px 28px;
+}
+.ds-part {
+  min-width: 0;
+}
+.ds h3 {
+  margin: 0;
+  color: var(--ink-2);
+  font: 700 12px/1.2 var(--f-ui);
+}
+.ds-row {
+  display: flex;
+  gap: 4px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 0;
+  box-shadow: inset 0 -1px 0 var(--sl-row-line, var(--line));
+}
+.ds-row .mo-btn {
+  flex: none;
+}
+.ds-block {
+  margin-bottom: 22px;
+}
+.ds-t {
+  margin: 0 0 12px;
+  color: var(--amber);
+  font: 700 15px/1.2 var(--f-ui);
+}
+.ds-t small {
+  margin-left: 6px;
+  color: var(--mut);
+  font: 500 12px/1.2 var(--f-num);
+}
+/* The panel is one column wide. */
+.mo-panel .ds {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- the phone's sheet ---------- */
+.m-sheet :is(.mo-list, .mo-none, .ds-block) {
+  padding: 0 12px;
+}
+.m-sheet .m-sheet-scroll > .ds-t {
+  padding: 0 12px;
+}
+.m-sheet .ds-block .mo-list {
+  padding: 0;
+}
+.m-sheet :is(.mo, .ds-row) {
+  padding: 12px 0;
+}
+.m-sheet .mo-l {
+  font-size: 15px;
+}
+.m-sheet .mo-p {
+  font-size: 13px;
+}
+.m-sheet .mo-btn {
+  min-height: 44px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+/* Upright, the buttons go under the words. */
+@media (max-width: 639px) {
+  .m-sheet .mo {
+    align-items: start;
+    grid-template-columns: 62px minmax(0, 1fr);
+  }
+  .m-sheet .mo-t {
+    padding-top: 3px;
+  }
+  .m-sheet .mo-a {
+    grid-column: 2;
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
+}

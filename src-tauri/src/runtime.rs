@@ -400,6 +400,10 @@ impl Runtime {
         }
         let mut engine = Engine::new(EngineMode::Live, cfg);
         engine.set_slot_layer(slots);
+        // So does the day's Moments list, from one live engine to the next (ez-056).
+        if let Mode::Live { engine: old, .. } = &self.mode {
+            engine.set_day_log(old.day_log().clone());
+        }
         let poller = self.live_adapter().map(|kind| {
             let adapter: Box<dyn DataAdapter> = match kind {
                 AdapterKind::Espn => Box::new(
@@ -1414,7 +1418,10 @@ impl Runtime {
             Mode::Demo { driver, started } => {
                 driver.snapshot_at(started.elapsed().as_millis() as u64)
             }
-            Mode::Live { engine, .. } => engine.tick(now),
+            Mode::Live { engine, .. } => {
+                engine.set_local_offset(local_offset_secs());
+                engine.tick(now)
+            }
         };
         if self.close_expired_finals(now) {
             snap = match &mut self.mode {
@@ -3298,6 +3305,27 @@ mod tests {
         );
         let after = r.tick(NOW + 4).data_status.as_ref().map(|s| s.kind);
         assert_eq!(after, before);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_days_moments_outlive_a_rebuild_for_new_settings() {
+        let (mut r, d) = rt("moments");
+        assert!(!r.tick(NOW).moments.is_empty(), "the demo has its own");
+        espn_on(&mut r);
+        assert!(r.tick(NOW).moments.is_empty(), "and they stay in the demo");
+        let mut game = football("g", GameStatus::InProgress);
+        for (at, score) in [(NOW, 0), (NOW + 15_000, 7)] {
+            game.away_score = score;
+            let Mode::Live { engine, .. } = &mut r.mode else {
+                panic!("live")
+            };
+            engine.ingest_scoreboard(at, vec![game.clone()]);
+        }
+        let before = r.tick(NOW + 15_000).moments.clone();
+        assert_eq!(before.len(), 1);
+        r.rebuild(NOW + 16_000);
+        assert_eq!(r.tick(NOW + 17_000).moments, before);
         let _ = std::fs::remove_dir_all(d);
     }
 

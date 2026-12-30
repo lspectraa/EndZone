@@ -46,6 +46,7 @@ export function PhoneGameSheet({
   atStartNote = null,
   dynamicBackground = false,
   still = false,
+  atPlays = false,
   onClose,
 }: {
   game: GameView;
@@ -67,6 +68,8 @@ export function PhoneGameSheet({
   dynamicBackground?: boolean;
   /** The phone's battery saver is on: that scene keeps still. */
   still?: boolean;
+  /** Opened from a scoring play (ez-056): its numbers start on the scoring. */
+  atPlays?: boolean;
   onClose: () => void;
 }) {
   const sportId = sportIdOf(game);
@@ -154,7 +157,7 @@ export function PhoneGameSheet({
           ) : null}
         </div>
         <div className="m-gsheet-page" style={teamVars(game)}>
-          {counted ? <GameNumbersTabs detail={detail} /> : null}
+          {counted ? <GameNumbersTabs detail={detail} start={atPlays ? 'scoring' : 'box'} /> : null}
           {empty ? <p className="mu-none">{empty}</p> : null}
           {(game.fightCard ? cardParts(game.fightCard) : []).map((part) => (
             <CardSection

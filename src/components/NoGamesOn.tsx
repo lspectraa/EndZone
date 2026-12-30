@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SUMMARY_TEXT } from '../lib/daySummary';
 import type { NoGamesCause } from '../lib/useNoGamesCause';
 import { Heading } from './Heading';
 
@@ -8,6 +9,8 @@ interface Props {
   parked: number;
   firstRun: boolean;
   onHome: () => void;
+  /** The day is over: opens its summary (ez-065). */
+  onSummary?: () => void;
   /** Set when the multiview just emptied while on screen; unset when the user navigated here. */
   cause?: NoGamesCause;
 }
@@ -21,7 +24,7 @@ function holdsFocus(el: Element | null): boolean {
  * The multiview when nothing is live and nothing is waiting out a commercial. Phone and
  * landscape keep the same panel, sized for the stage, and the action goes to Live.
  */
-export function NoGamesOn({ variant = 'desktop', parked, firstRun, onHome, cause }: Props) {
+export function NoGamesOn({ variant = 'desktop', parked, firstRun, onHome, onSummary, cause }: Props) {
   const home = useRef<HTMLButtonElement>(null);
   const entry = useRef(cause);
   const [said, setSaid] = useState('');
@@ -66,6 +69,11 @@ export function NoGamesOn({ variant = 'desktop', parked, firstRun, onHome, cause
         >
           {variant === 'desktop' ? 'Go to Home' : 'Go to Live'}
         </button>
+        {onSummary && (
+          <button type="button" className={variant === 'desktop' ? 'fbtn' : 'm-btn'} onClick={onSummary}>
+            {SUMMARY_TEXT.title}
+          </button>
+        )}
         {firstRun && (
           <p className="nogames-n">
             {variant === 'desktop'

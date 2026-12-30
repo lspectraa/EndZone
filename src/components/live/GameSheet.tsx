@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../../bridge/types';
 import type { GameDetail, GameView, LinearChannel, NewsCard, TileScore } from '../../types';
 import { ADD_AT_START } from '../../lib/addAtStart';
@@ -37,6 +37,9 @@ export type PageBar = (page: { controls: ReactNode; onHome: () => void }) => Rea
 /** The two ways back, in the top bar. */
 const BACK_TEXT = { back: 'Back to Live', close: 'Close game page' } as const;
 
+/** The scoring module, which a link from the Moments timeline opens the page at (ez-056). */
+const PLAYS = 'plays';
+
 /** This game's numbers: the line score and team stats on the left, leaders and scoring on the right. */
 function numbersOf(game: GameView, detail: GameDetail | null): { left: ReactNode; right: ReactNode[] } {
   const stats = detail?.teamStats.length ? detail.teamStats : boardStats(game);
@@ -51,7 +54,12 @@ function numbersOf(game: GameView, detail: GameDetail | null): { left: ReactNode
     );
   if (detail && detail.timeline.kind !== 'none' && hasTimeline(detail))
     right.push(
-      <PageSection key="timeline" title={timelineTitle(detail.timeline.kind)} meta={TEXT.inOrder}>
+      <PageSection
+        key="timeline"
+        title={timelineTitle(detail.timeline.kind)}
+        meta={TEXT.inOrder}
+        part={PLAYS}
+      >
         <Timeline detail={detail} />
       </PageSection>,
     );
@@ -97,6 +105,9 @@ export function GameSheet({
   now = Date.now(),
   dynamicBackground = false,
   bar,
+  atPlays = false,
+  backText = BACK_TEXT.back,
+  layer = BACK.gameSheet,
 }: {
   game: GameView;
   watching: boolean;
@@ -126,6 +137,12 @@ export function GameSheet({
   dynamicBackground?: boolean;
   /** The app's top bar. Without one the page has a plain bar with its own controls. */
   bar?: PageBar;
+  /** Opened from a scoring play (ez-056): the page starts at them, once they are there. */
+  atPlays?: boolean;
+  /** The way back, when it is not to Live. */
+  backText?: string;
+  /** Its place in the back stack, when it opens over something else than Live. */
+  layer?: number;
 }) {
   const desk = useRef<HTMLDivElement>(null);
   const detail = useGameDetail(bridge, game.id, detailRev) ?? held;
@@ -140,10 +157,20 @@ export function GameSheet({
       : '.gp-back',
   );
 
+  // The plays come with the summary, a moment after the page.
+  const toPlays = useRef(atPlays);
+  useEffect(() => {
+    const plays = toPlays.current && desk.current?.querySelector<HTMLElement>(`[data-part="${PLAYS}"]`);
+    if (!plays) return;
+    toPlays.current = false;
+    plays.scrollIntoView?.({ block: 'start' });
+    plays.focus({ preventScroll: true });
+  });
+
   const controls = (
     <>
       <button type="button" className="gp-back" onClick={onClose}>
-        <span aria-hidden="true">←</span> {BACK_TEXT.back}
+        <span aria-hidden="true">←</span> {backText}
       </button>
       <button type="button" className="gp-x" aria-label={BACK_TEXT.close} onClick={onClose}>
         <CloseIcon />
@@ -165,7 +192,7 @@ export function GameSheet({
       onClose={onClose}
       surface="game-page"
       scrim={false}
-      backLayer={BACK.gameSheet}
+      backLayer={layer}
       initialFocus={focusFirst}
     >
       {dynamicBackground ? <Backdrop page={desk} top={sceneOf(game)} /> : null}
