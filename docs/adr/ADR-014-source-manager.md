@@ -30,7 +30,7 @@ is `endzone-sources/2026-12-07/v2/NOTES.md` (flags F1–F17).
 5. **Adding only saves.** No add path calls `place()`/`hold()`, and nothing says "Add to tile". Watching stays on
    Live (watch a game or channel, swap, retry).
 6. **One paste box.** `sources/detect.rs` is pure and tested. It recognises M3U text or a dropped file, a playlist
-   link, an add-on manifest or `stremio://` link, a stream link, or a tuner address. The shell fetches what the
+   link, an add-on manifest or add-on install link, a stream link, or a tuner address. The shell fetches what the
    preview needs, and channels are saved only from that shell-held preview, so copy-protected channels are still
    refused. Errors give the reason and a next step, with "Save anyway" (for an address that did not answer) and
    "pick the type".

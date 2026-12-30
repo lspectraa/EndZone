@@ -15,7 +15,7 @@ pub enum DetectedKind {
     M3uText,
     /// The address of a playlist (`.m3u`, or a playlist-style query).
     PlaylistUrl,
-    /// An add-on manifest address, or a `stremio://` link turned into one.
+    /// An add-on manifest address, or an add-on install link turned into one.
     Addon,
     /// One stream address.
     StreamLink,
@@ -87,7 +87,7 @@ pub const NO_GROUP: &str = "No group";
 #[serde(rename_all = "camelCase")]
 pub struct Detection {
     pub kind: DetectedKind,
-    /// The cleaned address (manifest URL for a `stremio://` link, `host[:port]` for a tuner).
+    /// The cleaned address (manifest URL for an add-on install link, `host[:port]` for a tuner).
     /// Empty for playlist text.
     pub address: String,
     /// Host shown in the preview ("example.com").
