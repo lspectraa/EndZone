@@ -68,8 +68,10 @@ import { usePlaybackLife } from './lib/usePlaybackLife';
 import {
   fallbackFailedStream,
   gameFindQuery,
+  isTileChanged,
   pruneFailedSlate,
   STREAM_FALLBACK_TEXT,
+  tileShown,
 } from './lib/streamFallback';
 import { replaceFrozenOnDesktop } from './lib/freezeReplace';
 import { pickFreezeReplacement } from './lib/freezeSwitch';
@@ -1634,14 +1636,16 @@ export function App({ bridge }: { bridge: Bridge }) {
           onKeep={(tile) => void keepWatching(tile)}
           onStreamFrozen={(tile) => void switchFrozen(tile)}
           onPlaybackFailed={(tile, frozen) => {
-            const gameId = snap?.tiles.find((x) => x.index === tile)?.gameId ?? undefined;
-            const game = gameId ? snap?.games.find((g) => g.id === gameId) : undefined;
-            return fallbackFailedStream(bridge, tile, gameId, game ? gameFindQuery(game) : undefined).then(
+            const shown = () => tileShown(snapRef.current, tile);
+            const gameId = shown()?.gameId;
+            const game = snapRef.current?.games.find((g) => g.id === gameId);
+            return fallbackFailedStream(bridge, tile, shown, game && gameFindQuery(game)).then(
               () => {
                 toast(STREAM_FALLBACK_TEXT.switching);
               },
               (e: unknown) => {
-                if (!frozen) toast(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
+                if (!frozen && !isTileChanged(e))
+                  toast(e instanceof Error ? e.message : STREAM_FALLBACK_TEXT.none);
                 return Promise.reject(e instanceof Error ? e : new Error(STREAM_FALLBACK_TEXT.none));
               },
             );

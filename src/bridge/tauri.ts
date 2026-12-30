@@ -28,7 +28,7 @@ import type {
 } from '../types';
 import type { PadSnapshot } from '../lib/input/gamepad';
 import { SnapshotFeed, type Update, type Whole } from './patch';
-import { BridgeError, type Bridge } from './types';
+import { BridgeError, type Bridge, type TileWas } from './types';
 
 /** What to say when this platform's capability doesn't grant a command (desktop-only, phone-only). */
 const NOT_HERE: Record<string, string> = {
@@ -180,8 +180,8 @@ export class TauriBridge implements Bridge {
   removeSource(id: string): Promise<SourcesState> {
     return call('remove_source', { id });
   }
-  assignSource(tile: number, sourceId: string | null): Promise<SourcesState> {
-    return call('assign_source', { tile, sourceId });
+  assignSource(tile: number, sourceId: string | null, was?: TileWas): Promise<SourcesState> {
+    return call('assign_source', { tile, sourceId, was: was ?? null });
   }
   watchGame(gameId: string): Promise<number> {
     return call('watch_game', { gameId });
@@ -199,11 +199,11 @@ export class TauriBridge implements Bridge {
   watchChannel(manifestUrl: string, channelId: string, contentType: string, name: string): Promise<number> {
     return call('watch_channel', { manifestUrl, channelId, contentType, name });
   }
-  tryMirror(tile: number): Promise<SourcesState> {
-    return call('try_mirror', { tile });
+  tryMirror(tile: number, was?: TileWas): Promise<SourcesState> {
+    return call('try_mirror', { tile, was: was ?? null });
   }
-  findAnother(tile: number): Promise<number> {
-    return call('find_another_stream', { tile });
+  findAnother(tile: number, was?: TileWas): Promise<number> {
+    return call('find_another_stream', { tile, was: was ?? null });
   }
   getNews(query?: NewsQuery): Promise<NewsPage> {
     return call('get_news', { query: query ?? null });

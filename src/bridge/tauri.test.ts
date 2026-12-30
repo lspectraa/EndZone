@@ -36,6 +36,28 @@ describe('tauri bridge', () => {
   });
 });
 
+describe('a search for another stream (ez-075)', () => {
+  it('tells the shell what the tile showed, so a late stream does not go on another game', async () => {
+    tauri.invoke.mockReset();
+    tauri.invoke.mockResolvedValue(undefined);
+    const bridge = new TauriBridge();
+    const was = { gameId: 'g1', sourceId: 's1' };
+    await bridge.tryMirror(0, was);
+    await bridge.assignSource(0, 's2', was);
+    await bridge.findAnother(0, was);
+    // The viewer's own picks compare nothing.
+    await bridge.assignSource(0, null);
+    await bridge.findAnother(0);
+    expect(tauri.invoke.mock.calls).toEqual([
+      ['try_mirror', { tile: 0, was }],
+      ['assign_source', { tile: 0, sourceId: 's2', was }],
+      ['find_another_stream', { tile: 0, was }],
+      ['assign_source', { tile: 0, sourceId: null, was: null }],
+      ['find_another_stream', { tile: 0, was: null }],
+    ]);
+  });
+});
+
 describe('snapshots (ez-039)', () => {
   it('reads the whole one, then follows the events until it is closed', async () => {
     tauri.invoke.mockResolvedValue({ seq: 1, snapshot: { now: 1, games: [{ id: 'a' }] } });

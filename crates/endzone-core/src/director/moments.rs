@@ -22,8 +22,8 @@ use crate::data::slate::{LastScore, Slate};
 use crate::model::{Game, GameId, Millis, Play, PlayType, Side, Sport};
 use serde::{Deserialize, Serialize};
 
-/// Two log entries for the same side this close together are one moment (the scoreboard saw the
-/// score, then play-by-play posted the play with an earlier clock).
+/// Two log entries for the same side this close together can be one moment (the scoreboard saw the
+/// score, then play-by-play posted the play with an earlier clock). See `same_score`.
 pub const SAME_MOMENT_MS: Millis = 45_000;
 
 /// What kind of play a big moment is.
@@ -518,9 +518,32 @@ pub fn classify(
     })
 }
 
-/// Big moments for `game_id` whose play happened in `from..=to`, oldest first. Two entries for
-/// the same side within [`SAME_MOMENT_MS`] are one moment (the earlier one, with the play type
-/// if either entry had it).
+/// `s` is the score `prev` again, not one of its own.
+///
+/// Football has a score twice, on the board and in the play-by-play, and its try right after it, so
+/// one side's entries within [`SAME_MOMENT_MS`] are one moment. Every other sport has the board only.
+/// There a side can score again that soon (ez-075), and only the same points are the same score.
+fn same_score(game: &Game, prev: &LastScore, s: &LastScore) -> bool {
+    soon_after(prev, s) && (game.sport.is_football() || prev.same_points(s))
+}
+
+/// Baseball: the board can count the runs of one hit in two polls. Its text is then still the same.
+fn same_hit(slate: &Slate, game: &Game, prev: &LastScore, s: &LastScore) -> bool {
+    let text = |s: &LastScore| {
+        let board = slate.game_at_or_after(&game.id, s.at)?;
+        board.last_play_text.as_deref().filter(|t| !t.is_empty())
+    };
+    game.sport.is_baseball()
+        && soon_after(prev, s)
+        && text(prev).is_some_and(|t| text(s) == Some(t))
+}
+
+fn soon_after(prev: &LastScore, s: &LastScore) -> bool {
+    prev.side == s.side && s.at.saturating_sub(prev.at) <= SAME_MOMENT_MS
+}
+
+/// Big moments for `game_id` whose play happened in `from..=to`, oldest first. Two entries of the
+/// same score are one moment (the earlier one, with the play type if either entry had it).
 pub fn detect(
     slate: &Slate,
     game_id: &str,
@@ -528,15 +551,14 @@ pub fn detect(
     to: Millis,
     cfg: &DirectorConfig,
 ) -> Vec<BigMoment> {
+    let Some(game) = slate.game(game_id) else {
+        return Vec::new();
+    };
     let mut log = slate.scores_between(game_id, from, to);
     log.sort_by_key(|s| s.at);
     let mut out: Vec<(LastScore, BigMoment)> = Vec::new();
     for s in log {
-        if let Some((prev, kept)) = out
-            .iter_mut()
-            .rev()
-            .find(|(p, _)| p.side == s.side && s.at.saturating_sub(p.at) <= SAME_MOMENT_MS)
-        {
+        if let Some((prev, kept)) = out.iter_mut().rev().find(|(p, _)| same_score(game, p, &s)) {
             // The later entry may know the play type the earlier one didn't.
             if prev.play_type.is_none() && s.play_type.is_some() {
                 let merged = LastScore {
@@ -551,7 +573,12 @@ pub fn detect(
             }
             continue;
         }
-        if let Some(m) = classify(slate, game_id, &s, cfg) {
+        let Some(m) = classify(slate, game_id, &s, cfg) else {
+            continue;
+        };
+        // The rest of a hit that is a moment already adds nothing, unless it changed the lead.
+        let more = !m.go_ahead && !m.tying && out.iter().any(|(p, _)| same_hit(slate, game, p, &s));
+        if !more {
             out.push((s, m));
         }
     }
@@ -748,6 +775,111 @@ mod tests {
         let v = detect(&s, "f", 0, u64::MAX, &DirectorConfig::default());
         assert_eq!(v.len(), 1, "{v:?}");
         assert_eq!((v[0].at, v[0].kind), (14_000, MomentKind::Touchdown));
+    }
+
+    fn boards(polls: &[(Millis, &Game)]) -> Vec<BigMoment> {
+        let mut s = Slate::new();
+        for (at, g) in polls {
+            s.apply_scoreboard(*at, vec![Game::clone(g)]);
+        }
+        detect(&s, &polls[0].1.id, 0, u64::MAX, &DirectorConfig::default())
+    }
+
+    /// ez-075: the second one was dropped, first by the slate's log, then here.
+    #[test]
+    fn two_goals_within_a_minute_are_two_moments() {
+        for sport in [Sport::Hockey, Sport::Soccer] {
+            for second in [Side::Home, Side::Away] {
+                let mut g = game("h");
+                (g.sport, g.period) = (sport, 2);
+                let one = scored(g.clone(), Side::Home, 1);
+                let two = scored(one.clone(), second, 1);
+                let v = boards(&[(0, &g), (10_000, &one), (40_000, &two)]);
+                let found: Vec<_> = v.iter().map(|m| (m.at, m.side, m.tying)).collect();
+                let tying = second == Side::Away;
+                let goals = [(10_000, Side::Home, false), (40_000, second, tying)];
+                assert_eq!(found, goals, "{sport:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn both_sides_scoring_between_two_polls_are_two_moments() {
+        let mut g = game("h");
+        (g.sport, g.period) = (Sport::Hockey, 2);
+        let both = scored(scored(g.clone(), Side::Home, 1), Side::Away, 1);
+        let v = boards(&[(0, &g), (15_000, &both)]);
+        assert_eq!(v.len(), 2, "{v:?}");
+        assert!(v.iter().all(|m| m.tying), "which was first is not known");
+    }
+
+    #[test]
+    fn a_go_ahead_basket_right_after_another_basket_is_a_moment() {
+        let mut g = game("k");
+        (g.sport, g.period, g.clock_secs) = (Sport::Basketball, 4, 60);
+        (g.away_score, g.home_score) = (98, 99);
+        // Home adds two, then Away's three ties it and its next basket wins it.
+        let up = scored(g.clone(), Side::Home, 2);
+        let tied = scored(up.clone(), Side::Away, 3);
+        let won = scored(tied.clone(), Side::Away, 2);
+        let v = boards(&[(0, &g), (10_000, &up), (35_000, &tied), (50_000, &won)]);
+        let found: Vec<_> = v.iter().map(|m| (m.at, m.label(), m.tier)).collect();
+        assert_eq!(
+            found,
+            [
+                (35_000, "Tying basket".to_string(), 1),
+                (50_000, "Go-ahead basket".to_string(), 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_goal_that_an_old_board_hides_for_a_poll_is_one_moment() {
+        let mut g = game("h");
+        (g.sport, g.period) = (Sport::Hockey, 2);
+        let up = scored(g.clone(), Side::Home, 1);
+        let v = boards(&[(0, &g), (10_000, &up), (25_000, &g), (40_000, &up)]);
+        assert_eq!(v.len(), 1, "{v:?}");
+    }
+
+    #[test]
+    fn the_runs_of_one_hit_are_one_moment_until_they_change_the_lead() {
+        let text = |mut g: Game, text: &str| {
+            g.last_play_text = Some(text.into());
+            g
+        };
+        let mut g = baseball_game("b");
+        (g.period, g.away_score, g.home_score) = (3, 0, 4);
+        let homer = "Two-run home run to left";
+        let one = text(scored(g.clone(), Side::Away, 1), homer);
+        let two = scored(one.clone(), Side::Away, 1);
+        let v = boards(&[(0, &g), (15_000, &one), (30_000, &two)]);
+        assert_eq!(v.len(), 1, "{v:?}");
+        // The next batter hits one too.
+        let next = text(two.clone(), "Solo home run to right");
+        let next = scored(next, Side::Away, 1);
+        let v = boards(&[(0, &g), (15_000, &one), (30_000, &two), (45_000, &next)]);
+        assert_eq!(v.len(), 2, "{v:?}");
+        // Bottom of the 9th, down one: the first run ties it, the second ends it.
+        (g.period, g.away_score, g.home_score) = (9, 5, 4);
+        g.baseball.as_mut().unwrap().half = InningHalf::Bottom;
+        let tied = text(scored(g.clone(), Side::Home, 1), "Double to deep center");
+        let won = scored(tied.clone(), Side::Home, 1);
+        let v = boards(&[(0, &g), (15_000, &tied), (30_000, &won)]);
+        let labels: Vec<_> = v.iter().map(BigMoment::label).collect();
+        assert_eq!(labels, ["Tying run", "Walk-off run"]);
+    }
+
+    /// Football keeps its rule: the try, on the board or in the play-by-play, is part of the touchdown.
+    #[test]
+    fn a_touchdown_and_its_try_are_one_moment() {
+        let mut g = game("f");
+        g.period = 2;
+        let td = scored(g.clone(), Side::Away, 6);
+        let two = scored(td.clone(), Side::Away, 2);
+        let v = boards(&[(0, &g), (10_000, &td), (40_000, &two)]);
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert_eq!((v[0].at, v[0].kind), (10_000, MomentKind::Touchdown));
     }
 
     #[test]

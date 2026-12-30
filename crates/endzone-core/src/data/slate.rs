@@ -118,7 +118,7 @@ struct GameTrack {
     last_scoring_type: Option<PlayType>,
     last_scoring_wp: Option<(f32, f32)>,
     /// Scores in order, so a delayed stream can still see an earlier one.
-    score_log: Vec<LastScore>,
+    score_log: Vec<Logged>,
     /// Baseball: a runner has reached base for (home, away) at some point this game.
     reached: [bool; 2],
     /// Baseball: the game has been watched since the 1st inning, so "nobody has reached" is
@@ -140,6 +140,20 @@ struct GameTrack {
 /// Hockey: what was read longer ago than this says nothing about who is on the ice now. It is a
 /// minor penalty's length, and as long as the slowest play-by-play setting.
 const SKATERS_FRESH_MS: Millis = 120_000;
+
+/// Football posts a score twice, on the board and in the play-by-play. This long after one, the
+/// board's next score is taken for the same one.
+const SCORE_POSTED_TWICE_MS: Millis = 60_000;
+
+/// A score in a game's log.
+#[derive(Debug, Clone, Copy)]
+struct Logged {
+    score: LastScore,
+    /// It came within [`SCORE_POSTED_TWICE_MS`] of the one before it (never in football). The
+    /// moments need every score (ez-075). [`Slate::last_score`] is paced: in basketball there would
+    /// always be a new one, which says play has stopped and raises the game's polls.
+    close: bool,
+}
 
 #[derive(Debug, Clone)]
 struct GameSample {
@@ -183,6 +197,16 @@ impl LastScore {
             Side::Away => (away.saturating_sub(self.points), home),
             Side::Home => (away, home.saturating_sub(self.points)),
         }
+    }
+
+    /// Both are of the same points: one side's, and the scores they went through overlap.
+    pub fn same_points(&self, other: &LastScore) -> bool {
+        let through = |s: &LastScore| match s.side {
+            Side::Away => (s.score_before().0, s.score_after.0),
+            Side::Home => (s.score_before().1, s.score_after.1),
+        };
+        let ((from, to), (other_from, other_to)) = (through(self), through(other));
+        self.side == other.side && from.max(other_from) < to.min(other_to)
     }
 }
 
@@ -362,7 +386,10 @@ impl Slate {
 
     pub fn last_score(&self, id: &str) -> Option<LastScore> {
         let t = self.tracks.get(id)?;
-        let logged = t.score_log.last().filter(|s| Some(s.at) == t.last_score_at);
+        let paced = t.score_log.iter().rev().find(|l| !l.close);
+        let logged = paced
+            .map(|l| l.score)
+            .filter(|s| Some(s.at) == t.last_score_at);
         Some(LastScore {
             at: t.last_score_at?,
             side: t.last_scoring_side?,
@@ -373,17 +400,19 @@ impl Slate {
         })
     }
 
-    /// Latest score that had already happened by `at`.
+    /// Latest score that had already happened by `at`. One that followed another within a minute is
+    /// left out ([`Slate::scores_between`] has it).
     pub fn last_score_as_of(&self, id: &str, at: Millis) -> Option<LastScore> {
         let t = self.tracks.get(id)?;
-        if let Some(s) = t.score_log.iter().rev().find(|s| s.at <= at) {
-            return Some(*s);
+        let paced = t.score_log.iter().rev().filter(|l| !l.close);
+        if let Some(s) = paced.map(|l| l.score).find(|s| s.at <= at) {
+            return Some(s);
         }
         let ls = self.last_score(id)?;
         (ls.at <= at).then_some(ls)
     }
 
-    /// Scores in the log with `from <= at <= to`, oldest first (the log keeps
+    /// Every score in the log with `from <= at <= to`, oldest first (the log keeps
     /// [`MAX_STREAM_DELAY_MS`] of them).
     pub fn scores_between(&self, id: &str, from: Millis, to: Millis) -> Vec<LastScore> {
         self.tracks
@@ -391,8 +420,8 @@ impl Slate {
             .map(|t| {
                 t.score_log
                     .iter()
+                    .map(|l| l.score)
                     .filter(|s| s.at >= from && s.at <= to)
-                    .copied()
                     .collect()
             })
             .unwrap_or_default()
@@ -587,22 +616,27 @@ impl Slate {
                             points,
                         });
                         let t = self.tracks.entry(id.clone()).or_default();
-                        // Only record if play-by-play didn't already (avoid double counting).
-                        if t.last_score_at
-                            .is_none_or(|a| now.saturating_sub(a) > 60_000)
-                        {
+                        let close = t
+                            .last_score_at
+                            .is_some_and(|a| now.saturating_sub(a) <= SCORE_POSTED_TWICE_MS);
+                        if !close {
                             t.last_score_at = Some(now);
                             t.last_scoring_side = Some(side);
                             t.last_scoring_type = None;
                             t.last_scoring_wp = None;
-                            t.log_score(LastScore {
+                        }
+                        // Football's play-by-play can have this score already. Every other sport
+                        // has only the board, so there it is a score of its own.
+                        if !(close && g.sport.is_football()) {
+                            let score = LastScore {
                                 at: now,
                                 side,
                                 play_type: None,
                                 wp: None,
                                 points,
                                 score_after: (g.away_score, g.home_score),
-                            });
+                            };
+                            t.log_score(score, close);
                         }
                     }
                 }
@@ -737,14 +771,15 @@ impl Slate {
                 t.last_scoring_wp = None;
                 if let Some(side) = side {
                     let points = scoring_points(prev, &p, side);
-                    t.log_score(LastScore {
+                    let score = LastScore {
                         at,
                         side,
                         play_type: Some(p.play_type),
                         wp: None,
                         points,
                         score_after: (p.away_score, p.home_score),
-                    });
+                    };
+                    t.log_score(score, false);
                 }
             }
             t.last_activity_at = Some(t.last_activity_at.map_or(at, |a| a.max(at)));
@@ -865,8 +900,8 @@ impl Slate {
     pub fn set_last_score_wp(&mut self, game_id: &str, before: f32, after: f32) {
         if let Some(t) = self.tracks.get_mut(game_id) {
             t.last_scoring_wp = Some((before, after));
-            if let Some(last) = t.score_log.last_mut() {
-                last.wp = Some((before, after));
+            if let Some(last) = t.score_log.iter_mut().rev().find(|l| !l.close) {
+                last.score.wp = Some((before, after));
             }
         }
     }
@@ -1000,10 +1035,10 @@ fn baseball_diff(prev: &Game, g: &Game, seen: Option<(u8, InningHalf)>) -> (Vec<
 }
 
 impl GameTrack {
-    fn log_score(&mut self, score: LastScore) {
+    fn log_score(&mut self, score: LastScore, close: bool) {
         let floor = score.at.saturating_sub(MAX_STREAM_DELAY_MS);
-        self.score_log.push(score);
-        self.score_log.retain(|s| s.at >= floor);
+        self.score_log.push(Logged { score, close });
+        self.score_log.retain(|l| l.score.at >= floor);
     }
 }
 
@@ -1416,6 +1451,48 @@ mod tests {
         fg.win_prob = Some(crate::model::WinProb::new(0.7));
         f.apply_scoreboard(10_000, vec![fg]);
         assert!(f.wp_history("f").is_empty());
+    }
+
+    /// ez-075: every sport but football has only the board, so no score may be lost there. What asks
+    /// for the last score still gets at most one a minute.
+    #[test]
+    fn quick_scores_are_all_logged_outside_football() {
+        let board = |sport, away, home| {
+            let mut g = game("g");
+            (g.sport, g.away_score, g.home_score) = (sport, away, home);
+            vec![g]
+        };
+        let sides = |s: &Slate| -> Vec<(Side, u16)> {
+            let log = s.scores_between("g", 0, 60_000);
+            log.iter().map(|l| (l.side, l.points)).collect()
+        };
+        for sport in [
+            Sport::Hockey,
+            Sport::Soccer,
+            Sport::Baseball,
+            Sport::Basketball,
+            Sport::CollegeBasketball,
+        ] {
+            let mut s = Slate::new();
+            s.apply_scoreboard(0, board(sport, 1, 1));
+            // Both sides between two polls, then one of them again.
+            s.apply_scoreboard(15_000, board(sport, 2, 3));
+            s.apply_scoreboard(30_000, board(sport, 3, 3));
+            let all = [(Side::Home, 2), (Side::Away, 1), (Side::Away, 1)];
+            assert_eq!(sides(&s), all, "{sport:?}");
+            let last = s.last_score_as_of("g", 60_000).unwrap();
+            assert_eq!((last.at, last.side), (15_000, Side::Home), "{sport:?}");
+            assert_eq!(s.last_score("g"), Some(last), "{sport:?}");
+            // A minute after that one, the next is the last score.
+            s.apply_scoreboard(76_000, board(sport, 3, 4));
+            assert_eq!(s.last_score_as_of("g", 80_000).unwrap().at, 76_000);
+        }
+        // Football's play-by-play has the second one, when there is one.
+        let mut f = Slate::new();
+        f.apply_scoreboard(0, board(Sport::ProFootball, 0, 0));
+        f.apply_scoreboard(15_000, board(Sport::ProFootball, 6, 0));
+        f.apply_scoreboard(45_000, board(Sport::ProFootball, 8, 0));
+        assert_eq!(sides(&f), [(Side::Away, 6)]);
     }
 
     #[test]

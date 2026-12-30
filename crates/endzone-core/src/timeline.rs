@@ -809,6 +809,46 @@ mod tests {
         assert_eq!(kick.score, Some([7, 3]));
     }
 
+    /// ez-075.
+    #[test]
+    fn goals_and_late_baskets_close_together_are_all_there() {
+        let mut day = Day::default();
+        let sport = |id, sport| {
+            let mut g = at_clock(game(id), 2, 300);
+            g.sport = sport;
+            g
+        };
+        let mut h = sport("g1", Sport::Hockey);
+        let mut k = at_clock(sport("g2", Sport::Basketball), 4, 90);
+        (k.away_score, k.home_score) = (98, 99);
+        day.board(0, &[h.clone(), k.clone()]);
+        // Two goals of one side, then one of the other.
+        for (n, side) in [Side::Away, Side::Away, Side::Home].into_iter().enumerate() {
+            h = scored(h, side, 1);
+            // A basket each time, too: the lead changes hands.
+            let basket = if n % 2 == 0 { Side::Away } else { Side::Home };
+            k = scored(k, basket, 2);
+            day.board(15_000 * (n as Millis + 1), &[h.clone(), k.clone()]);
+        }
+        let of = |id: &str| -> Vec<(Millis, &str, [u16; 2])> {
+            let all = day.log.moments().iter().filter(|m| m.game_id == id);
+            all.map(|m| (m.at, m.label.as_str(), m.score.unwrap()))
+                .collect()
+        };
+        let goals = [
+            (15_000, "Go-ahead goal", [1, 0]),
+            (30_000, "Goal", [2, 0]),
+            (45_000, "Goal", [2, 1]),
+        ];
+        assert_eq!(of("g1"), goals);
+        let baskets = [
+            (15_000, "Go-ahead basket", [100, 99]),
+            (30_000, "Go-ahead basket", [100, 101]),
+            (45_000, "Go-ahead basket", [102, 101]),
+        ];
+        assert_eq!(of("g2"), baskets);
+    }
+
     #[test]
     fn a_play_that_did_not_score_is_logged_once() {
         let mut day = Day::default();

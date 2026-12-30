@@ -2,6 +2,17 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Fixes to stream recovery and Moments (ez-075, 2026-12-30)
+
+- **A frozen stream that then fails completely waits for the search.** EndZone was already looking for another
+  stream of the game, and the error could start a second search or give the tile to another game too early. The error
+  now shows only when the search finds nothing. On desktop and phone.
+- **A stream found for one game no longer lands on another.** When a tile changes its game or its stream during the
+  search, the search is dropped and the tile keeps what it has.
+- **Moments has goals and late baskets that come within a minute of another score.** Before, the second one was
+  missing from the list.
+- "Finding another stream" goes away when the search ends, also when the tile was matched to another game meanwhile.
+
 ## [Unreleased] — A tile menu under your thumb on the phone (ez-072, 2026-12-29)
 
 - **Holding a game in Multiview opens a dial in the corner,** not a list over the whole screen. The game you held

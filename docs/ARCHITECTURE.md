@@ -113,7 +113,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     the barrier only after 8 s, and a challenger must also be within the barrier of its
     live-picture score, so a replay never costs two cuts.
   - Big moments (ADR-011, `director/moments.rs`): a touchdown, field goal, safety, goal, home
-    run, run or lead-changing basket in the score log is a moment with a tier. Football also
+    run, run or lead-changing basket in the score log is a moment with a tier. The log has every
+    score of a sport with no play-by-play, also two within a minute (ez-075). Football also
     cuts to interceptions, fumbles, blocked kicks, turnovers on downs, 4th-down stops, big
     sacks and explosive plays; baseball to a triple play; soccer to a red card (ez-048). The cut is
     scheduled for `air − 10 s`, where `air` is the data time plus the tile's stream delay (its
@@ -549,6 +550,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   one step at a time: reload the stream at the live edge (`Player.reloadAtLiveEdge`), put another stream of the
   same game on the tile (`fallbackFailedStream`), and only when none is left hand the tile to another game
   (`freezeSwitch.ts`, `freezeReplace.ts`, 30-second cooldown). Two quiet minutes start it over.
+  A stream that fails for good during that search starts no second one: its error waits, and shows only when the
+  search finds nothing (`failedInSearch`, ez-075).
+- **A search for another stream belongs to one game (ez-075).** It takes seconds, and the tile can change
+  meanwhile. The page sends what the tile showed when the search began (`TileWas`: game and source) with
+  `try_mirror`, `assign_source` and `find_another_stream`. The shell compares it under the lock it makes the change
+  with (`Runtime::still_shows`), and refuses with `TILE_CHANGED`. The page then drops the search without a message.
+  A tile's game is the engine's, because the saved session learns of a new match later.
 - **The screen stays on (ez-055).** `src/lib/keepAwake.ts`, shared by the desktop and the phone, looks every
   5 seconds whether a stream the app decodes is playing on a tile while Multiview is on screen (not frozen, not
   behind another page or a hidden window). It asks the shell's `keep_awake` or the phone's `set_keep_awake`, and

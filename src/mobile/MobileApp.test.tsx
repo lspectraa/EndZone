@@ -19,7 +19,11 @@ import { MobileApp } from './MobileApp';
 
 const { failPlayback, freezePlayback } = vi.hoisted(() => ({
   failPlayback: { tile: null as number | null },
-  freezePlayback: { tile: null as number | null },
+  freezePlayback: {
+    tile: null as number | null,
+    /** Makes the stream of a tile fail for good. */
+    fail: new Map<number, (message: string) => void>(),
+  },
 }));
 
 vi.mock('../players', async () => {
@@ -51,6 +55,7 @@ vi.mock('../players', async () => {
           setMuted: () => undefined,
           setVolume: () => undefined,
           setQuality: () => undefined,
+          onError: (cb: (message: string) => void) => void freezePlayback.fail.set(tile, cb),
           destroy: () => undefined,
         };
       }
@@ -2146,12 +2151,44 @@ describe('MobileApp phone audit (ez-025)', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(12_000);
       });
-      expect(bridge.tryMirror).toHaveBeenCalledWith(0);
+      expect(bridge.tryMirror).toHaveBeenCalledWith(0, { gameId: 'g0', sourceId: 's0' });
       expect(bridge.assignSource).not.toHaveBeenCalled();
       expect(commands(bridge).some((cmd) => cmd.type === 'swap_slot' || cmd.type === 'feature')).toBe(false);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('drops the search when its tile gets another game, and reports no error (ez-075)', async () => {
+    freezePlayback.tile = 99;
+    const first = five(T0, [100, 70, 50, 40, 90]);
+    first.tiles = first.tiles.map((row) => ({
+      ...row,
+      source: {
+        id: `s${row.index}`,
+        label: 'Live',
+        typeLabel: 'HLS',
+        detail: '',
+        kind: { kind: 'stream_url' as const, url: `https://example.test/${row.index}.m3u8` },
+      },
+    }));
+    const { bridge, push } = await setup(first);
+    let gone: () => void = () => undefined;
+    vi.mocked(bridge.tryMirror).mockImplementation(
+      () => new Promise((_, reject) => (gone = () => reject(new Error('No other stream for this game')))),
+    );
+    // It fails to load. An empty search for a stream like that is reported.
+    act(() => freezePlayback.fail.get(0)?.('The server refused the stream (HTTP 403).'));
+    expect(bridge.tryMirror).toHaveBeenCalledTimes(1);
+    push({
+      ...first,
+      now: first.now + 1,
+      tiles: first.tiles.map((row) => (row.index === 0 ? { ...row, gameId: 'g4' } : row)),
+    });
+    await act(async () => gone());
+    expect(bridge.assignSource).not.toHaveBeenCalled();
+    expect(bridge.findAnother).not.toHaveBeenCalled();
+    expect(lane()).toBeEmptyDOMElement();
   });
 
   it('replaces a frozen featured and audio tile after handing those roles over', async () => {

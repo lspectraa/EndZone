@@ -5,7 +5,7 @@ import { DIAG_TEXT, eventSourceName, type DiagEventKind } from './diagnostics';
 import { recordDiagEvent } from './diagnosticsStore';
 import { rememberFailedSource } from './failedSources';
 import { FREEZE_SWITCH_COOLDOWN_MS } from './freezeSwitch';
-import { noteFallbackTried, STREAM_FALLBACK_CAP } from './streamFallback';
+import { isTileChanged, noteFallbackTried, STREAM_FALLBACK_CAP } from './streamFallback';
 
 /**
  * What a frozen tile does, in order (ez-054): reload the same stream at the live edge, then put
@@ -108,6 +108,25 @@ export interface FreezeRecovery {
   reloadStuck: (s: { now: number; readyState: number; hidden: boolean; idle: boolean }) => boolean;
   /** This game's streams all failed to load. During freeze recovery the tile goes to another game. */
   outOfStreams: () => void;
+  /**
+   * The stream failed for good. True while the search for another one decides what the tile does next:
+   * the error card (`show`) then waits, and comes up only when the search finds nothing (ez-075).
+   */
+  failedInSearch: (show: () => void) => boolean;
+}
+
+/** One stay of a stream on the tile. The same stream back after another one is a new stay. */
+interface Stay {
+  streamKey: string;
+}
+
+/** The last search for another stream, and the stream it is to replace. */
+interface Search {
+  stay: Stay;
+  /** It found one. The tile has it with the next snapshot. */
+  found: boolean;
+  /** The error card of a stream that failed in the meantime. */
+  show: (() => void) | null;
 }
 
 const streamKeyOf = (t: TileView): string => (t.source ? JSON.stringify(t.source.kind) : 'none');
@@ -116,6 +135,8 @@ const streamKeyOf = (t: TileView): string => (t.source ? JSON.stringify(t.source
 export function useFreezeRecovery(io: FreezeRecoveryIo): FreezeRecovery {
   const live = useRef(io);
   live.current = io;
+  const stay = useRef<Stay>({ streamKey: streamKeyOf(io.tile) });
+  if (stay.current.streamKey !== streamKeyOf(io.tile)) stay.current = { streamKey: streamKeyOf(io.tile) };
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -127,13 +148,15 @@ export function useFreezeRecovery(io: FreezeRecoveryIo): FreezeRecovery {
     let trail: FreezeTrail | null = null;
     /** A reload was asked for and no frame has come back yet. */
     let waiting: { streamKey: string; since: number; polledAt: number } | null = null;
+    let searching: Search | null = null;
 
     const note = (tile: TileView, kind: DiagEventKind, reason: string) =>
       recordDiagEvent({ kind, tile: tile.index, source: eventSourceName(tile), reason });
 
     const search = async (video: { currentTime: number }) => {
       const start = live.current.tile;
-      const streamKey = streamKeyOf(start);
+      const mine: Search = { stay: stay.current, found: false, show: null };
+      searching = mine;
       const stuckAt = video.currentTime;
       const source = start.source;
       if (source) {
@@ -145,29 +168,39 @@ export function useFreezeRecovery(io: FreezeRecoveryIo): FreezeRecovery {
       }
       note(start, 'fallback', `${DIAG_TEXT.fallbackTrying}: ${DIAG_TEXT.freezeReason}`);
       live.current.setSwitching(true);
-      let found = false;
+      let left = false;
       try {
         const pending = live.current.findStream(start.index);
         if (pending) {
           await pending;
-          found = true;
+          mine.found = true;
         }
-      } catch {
-        // No other stream for this game.
+      } catch (e) {
+        // No other stream for this game, or the tile shows something else by now.
+        left = isTileChanged(e);
       }
       if (!mounted.current) return;
-      note(start, 'fallback', found ? DIAG_TEXT.fallbackFound : DIAG_TEXT.fallbackNone);
-      const now = live.current.tile;
-      // The tile moved on during the search. Its own stream decides what the tile shows now.
-      if (streamKeyOf(now) !== streamKey || now.gameId !== start.gameId) return;
+      if (!left) note(start, 'fallback', mine.found ? DIAG_TEXT.fallbackFound : DIAG_TEXT.fallbackNone);
+      // Another stream is on the tile. Its player took the note down, and decides what comes next.
+      if (stay.current !== mine.stay) return;
       live.current.setSwitching(false);
-      if (found) return;
-      if (trail) trail = { ...trail, emptyAt: Date.now() };
+      if (mine.found) return;
+      searching = null;
+      const now = Date.now();
+      // The same stream can be on another game by now. That game has not frozen yet.
+      if (left || live.current.tile.gameId !== start.gameId) trail = null;
+      // A stream that failed as well has nothing left, however long the search took.
+      else if (trail) trail = { ...trail, at: mine.show ? now : trail.at, emptyAt: now };
+      // The card asks for another game itself (`outOfStreams`).
+      if (mine.show) mine.show();
       // The picture may have come back during the search. Only a stuck stream loses its game.
-      if (live.current.watching && Math.abs(video.currentTime - stuckAt) <= STILL_STUCK_S) frozen(video);
+      else if (trail && live.current.watching && Math.abs(video.currentTime - stuckAt) <= STILL_STUCK_S)
+        frozen(video);
     };
 
     const frozen = (video: { currentTime: number }) => {
+      // A player that was started again (after a suspend) can freeze while the search still runs.
+      if (searching?.stay === stay.current && !searching.found) return;
       const { tile } = live.current;
       const now = Date.now();
       const f: Frozen = { gameId: tile.gameId ?? null, streamKey: streamKeyOf(tile), now };
@@ -206,6 +239,11 @@ export function useFreezeRecovery(io: FreezeRecoveryIo): FreezeRecovery {
         const { tile, watching } = live.current;
         if (!watching || !recent(trail, { gameId: tile.gameId ?? null, now: Date.now() })) return;
         live.current.switchGame(tile.index);
+      },
+      failedInSearch: (show) => {
+        if (searching?.stay !== stay.current) return false;
+        searching.show = show;
+        return true;
       },
     };
   }, []);

@@ -1,5 +1,5 @@
-import type { Bridge } from '../bridge';
-import type { FoundStream, SourcesState } from '../types';
+import type { Bridge, TileWas } from '../bridge';
+import type { FoundStream, SourcesState, TileView } from '../types';
 import {
   bindSourceEntries,
   clearFailedForGame,
@@ -58,6 +58,30 @@ export const STREAM_FALLBACK_TEXT = {
   switching: 'Finding another stream',
   none: 'No other stream for this game',
 } as const;
+
+/**
+ * Why a search left a tile alone: it shows another game or stream than when the search began
+ * (ez-075). The shell's own words (`TILE_CHANGED` in `src-tauri/src/runtime.rs`).
+ */
+export const TILE_CHANGED = 'This tile changed, so its stream was left alone';
+
+/** The search is over because the tile moved on. The viewer sees that, so it needs no message. */
+export function isTileChanged(e: unknown): boolean {
+  return e instanceof Error && e.message === TILE_CHANGED;
+}
+
+/** What a tile of this snapshot shows, to compare after a search. Undefined once the tile is gone. */
+export function tileShown(
+  snap: { tiles: readonly Pick<TileView, 'index' | 'gameId' | 'source'>[] } | null,
+  tile: number,
+): TileWas | undefined {
+  const t = snap?.tiles.find((x) => x.index === tile);
+  return t && { gameId: t.gameId ?? null, sourceId: t.source?.id ?? null };
+}
+
+function sameTile(was: TileWas, now: TileWas | undefined): boolean {
+  return now?.sourceId === was.sourceId && (was.gameId == null || now.gameId === was.gameId);
+}
 
 type FallbackBridge = Pick<Bridge, 'tryMirror' | 'findAnother'> &
   Partial<Pick<Bridge, 'listSources' | 'assignSource' | 'findStreams'>>;
@@ -146,31 +170,44 @@ export async function rankedFallbackIds(
 /**
  * After a stream fails to open: try a saved mirror of the same game, then walk the ranked
  * candidates (unfailed first, failed last), then search the catalogs.
+ *
+ * All of it is for the game and the stream the tile has now. `shown` reads them, and reads them again
+ * after each wait. The shell compares them once more as it makes a change. When they differ the search
+ * stops and rejects with `TILE_CHANGED`: its stream would be the wrong game's (ez-075).
  */
 export async function fallbackFailedStream(
   bridge: FallbackBridge,
   tile: number,
-  gameId?: string,
+  shown: () => TileWas | undefined,
   gameQuery?: string,
 ): Promise<void> {
+  const was = shown();
+  if (!was) throw new Error(TILE_CHANGED);
+  const check = () => {
+    if (!sameTile(was, shown())) throw new Error(TILE_CHANGED);
+  };
   try {
-    await bridge.tryMirror(tile);
+    await bridge.tryMirror(tile, was);
     return;
-  } catch {
+  } catch (e) {
+    if (isTileChanged(e)) throw e;
     // Saved mirrors for this game are gone; walk ranked candidates.
   }
-  if (gameId && bridge.assignSource) {
-    const ranked = await rankedFallbackIds(bridge, tile, gameId, gameQuery);
+  if (was.gameId && bridge.assignSource) {
+    const ranked = await rankedFallbackIds(bridge, tile, was.gameId, gameQuery);
     for (const sourceId of ranked) {
       if (fallbackWasTried(tile, sourceId)) continue;
+      check();
       try {
-        await bridge.assignSource(tile, sourceId);
+        await bridge.assignSource(tile, sourceId, was);
         return;
-      } catch {
+      } catch (e) {
+        if (isTileChanged(e)) throw e;
         // This candidate is gone or already on another tile.
         noteFallbackTried(tile, sourceId);
       }
     }
   }
-  await bridge.findAnother(tile);
+  check();
+  await bridge.findAnother(tile, was);
 }
