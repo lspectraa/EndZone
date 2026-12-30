@@ -2,6 +2,18 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — The desktop's final-score screen on the phone, and a new README (ez-073, ez-017, 2026-12-30)
+
+- **When a game ends, the phone shows the same final-score screen as the desktop:** the two teams' colours, their
+  marks and scores with the winner's on paper, and the countdown with Keep watching and Close now. The phone's own
+  box and the small Final plate are gone.
+- It is on every game on screen and fits its size. On the smallest tiles the teams and the score are in the score bug
+  above it.
+- **A hidden result stays hidden.** The phone's old box gave the margin away. A postponed game now says Postponed.
+- Keep watching shows "Keeping it open" for 6 seconds, then the Final tag, as on the desktop. Swap in a live game and
+  Close final are in the game's menu.
+- The README describes the app as it is now.
+
 ## [Unreleased] — Fixes to stream recovery and Moments (ez-075, 2026-12-30)
 
 - **A frozen stream that then fails completely waits for the search.** EndZone was already looking for another

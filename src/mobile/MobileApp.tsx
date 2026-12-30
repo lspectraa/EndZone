@@ -1870,7 +1870,6 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
             onItsBack: (tile) => void send({ type: 'its_back', tile }),
             onKeep: (tile) => void keepWatching(tile),
             onKeepOut: keepOut,
-            onSwapLive: (tile) => setOverlay({ kind: 'swap', tile, liveOnly: true }),
             onRemove: removeFromScreen,
             onNotBreak: (tile) => void send({ type: 'not_a_break', tile }),
             onAudio: toggleAudio,

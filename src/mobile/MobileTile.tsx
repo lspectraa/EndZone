@@ -16,10 +16,11 @@ import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze'
 import type { GameView, TileView } from '../types';
 import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
-import { boutTag, cardSlot, sidesNow, winnerSide } from '../lib/fightCard';
-import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
+import { FinalCard, KeptFinalTag } from '../components/TileOverlays';
+import { boutTag, sidesNow, winnerSide } from '../lib/fightCard';
+import { useKeptCard } from '../lib/useKeptCard';
 import { useStable } from '../lib/useStable';
-import { breakKind, BREAK_KINDS } from '../lib/multiview';
+import { breakKind, BREAK_KINDS, tileSize } from '../lib/multiview';
 import type { PictureMode } from '../lib/picture';
 import type { Rise } from './lib/rotary';
 import { swallowRelease } from './lib/swallowRelease';
@@ -33,7 +34,6 @@ export interface TileHandlers {
   onLongPress: (tile: number) => void;
   onItsBack: (tile: number) => void;
   onKeep: (tile: number) => void;
-  onSwapLive: (tile: number) => void;
   onRemove: (tile: number) => void;
   /** "Not a break" on a likely break. */
   onNotBreak: (tile: number) => void;
@@ -103,6 +103,9 @@ const LONG_PRESS_MS = 500;
 const TELL_PLAYER_MS = 1000;
 
 const GIVE_UP_MS = 20_000;
+
+/** At or under either, the final-score screen is one line and its buttons (2×2 upright, 1+3 sideways). */
+const TIGHT_FINAL = { w: 240, h: 160 } as const;
 
 function sourceKey(t: TileView): string {
   return t.source ? JSON.stringify(t.source.kind) : 'none';
@@ -411,6 +414,13 @@ export function MobileTile(p: Props) {
   };
 
   const heard = t.audible && !p.masterMuted && !error;
+  // The desktop's final-score screen, on every tile that is drawn (ez-073).
+  const over = st === 'final' && role !== 'pip' && role !== 'hidden';
+  const kept = st === 'final' && !!t.kept;
+  const keptCard = useKeptCard(kept);
+  const cardUp = over && !kept;
+  const bands = tileSize(size?.w ?? null, size?.h ?? null);
+  const tight = over && size != null && (size.w <= TIGHT_FINAL.w || size.h <= TIGHT_FINAL.h);
   // Portrait bench and grid tiles are small. Sideways every tile keeps the clock, scores and matchup.
   const small = !p.landscape && (role === 'bench' || role === 'grid');
   const cls = [
@@ -423,6 +433,7 @@ export function MobileTile(p: Props) {
     commercial && 'is-break',
     p.pinned && 'is-pinned',
     st === 'final' && 'is-final',
+    kept && 'kept',
     p.promoted && 'promoted',
     error && 'is-error',
   ]
@@ -446,6 +457,7 @@ export function MobileTile(p: Props) {
       data-crop={p.crop ?? undefined}
       data-rise={rise ? (rise.clear ? 'over' : 'under') : undefined}
       data-wide={rise?.wide ? '1' : undefined}
+      data-tight={tight ? '1' : undefined}
       role={role === 'hidden' ? undefined : 'button'}
       tabIndex={role === 'hidden' || role === 'pip' ? -1 : 0}
       aria-hidden={role === 'hidden' ? true : undefined}
@@ -531,30 +543,33 @@ export function MobileTile(p: Props) {
       {role !== 'pip' && st === 'likely_break' && (
         <LikelyBreak t={t} small={small} onNotBreak={() => p.onNotBreak(t.index)} />
       )}
-      {role === 'main' && st === 'final' && g && (
-        <FinalCard t={t} g={g} now={p.now} onKeep={p.onKeep} onSwap={p.onSwapLive} onRemove={p.onRemove} />
+      {cardUp && (
+        <FinalCard
+          touch
+          tile={t}
+          game={g}
+          size={bands}
+          now={p.now}
+          soundBack={p.listening || !!t.hadAudio}
+          onKeep={() => p.onKeep(t.index)}
+          onRemove={() => p.onRemove(t.index)}
+        />
       )}
-      {small && st === 'final' && (
-        <span className="m-finplate">
-          {t.kept
-            ? 'Final · kept'
-            : t.closesAt != null
-              ? `Final · ${countdownLabel(remaining(p.now, t.closesAt))}`
-              : 'Final'}
-          {(t.kept || t.closesAt != null) && (
-            <button type="button" onClick={() => p.onRemove(t.index)}>
-              {t.kept ? 'Close' : 'Close now'}
-              <span className="sr-only">, tile {t.index + 1}</span>
-            </button>
-          )}
-        </span>
+      {over && kept && (
+        <KeptFinalTag
+          soundOn={heard}
+          compact={bands.compact}
+          expanded={keptCard.open}
+          onClose={() => p.onRemove(t.index)}
+        />
       )}
-      {switching && !error && (
+      {/* As on the desktop, a final's score is over its stream's error. */}
+      {switching && !error && !cardUp && (
         <div className="m-note" role="status">
           <b>{STREAM_FALLBACK_TEXT.switching}</b>
         </div>
       )}
-      {error && (
+      {error && !cardUp && (
         <div className="m-note err" role="status">
           <b>Stream won’t play</b>
           <span>{error}</span>
@@ -589,7 +604,7 @@ export function MobileTile(p: Props) {
 function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean; score: boolean }) {
   const hide = !!g.scorePending || g.status === 'scheduled';
   const st = t.brk.state;
-  const clock = st === 'final' ? 'FINAL' : t.screenClock || g.clockLabel;
+  const clock = st !== 'final' ? t.screenClock || g.clockLabel : g.status === 'postponed' ? 'PPD' : 'FINAL';
   const { away, home } = sidesNow(g);
   const won = winnerSide(g);
   const team = (side: 'away' | 'home', tm: GameView['home'], s: number, o: number) => (
@@ -652,63 +667,6 @@ function LikelyBreak({ t, small, onNotBreak }: { t: TileView; small: boolean; on
       <button type="button" className="m-l3-b" onClick={onNotBreak}>
         Not a break<span className="sr-only">, tile {t.index + 1}</span>
       </button>
-    </div>
-  );
-}
-
-/** Final card on the big tile (inside the tile, so it never covers the error lane or the dock). */
-function FinalCard({
-  t,
-  g,
-  now,
-  onKeep,
-  onSwap,
-  onRemove,
-}: {
-  t: TileView;
-  g: GameView;
-  now: number;
-  onKeep: (tile: number) => void;
-  onSwap: (tile: number) => void;
-  onRemove: (tile: number) => void;
-}) {
-  const win = g.homeScore === g.awayScore ? null : g.homeScore > g.awayScore ? g.home : g.away;
-  const by = Math.abs(g.homeScore - g.awayScore);
-  const line = g.fightCard ? cardSlot(g)?.lead : win ? `${win.abbr} by ${by}` : 'Tied';
-  const left = t.closesAt != null && !t.kept ? remaining(now, t.closesAt) : null;
-  const clock = left != null ? countdownLabel(left) : null;
-  return (
-    <div className="m-final" role="group" aria-label={`Final, tile ${t.index + 1}`}>
-      <div className="m-final-h">
-        <b>Final</b>
-        <span>{line}</span>
-        {clock && left != null && (
-          <span role="timer" aria-live="off" aria-label={`Closes in ${spokenCountdown(left)}`}>
-            <span aria-hidden="true">{clock}</span>
-          </span>
-        )}
-      </div>
-      <span className="sr-only" aria-live="polite">
-        {lastMinuteLine(t.index, left)}
-      </span>
-      <p>
-        {t.kept
-          ? 'You kept this stream on.'
-          : 'The stream is still playing. Keep watching brings the sound back.'}
-      </p>
-      <div className="m-final-a">
-        {!t.kept && (
-          <button type="button" className="m-btn pri sm" onClick={() => onKeep(t.index)}>
-            Keep watching
-          </button>
-        )}
-        <button type="button" className="m-btn sm" onClick={() => onSwap(t.index)}>
-          Swap in live
-        </button>
-        <button type="button" className="m-btn sm ghost" onClick={() => onRemove(t.index)}>
-          {clock ? 'Close now' : 'Remove'}
-        </button>
-      </div>
     </div>
   );
 }

@@ -119,7 +119,6 @@ const phone = (t: TileView, h: Handlers): ReactElement => (
     onLongPress={noop}
     onItsBack={noop}
     onKeep={noop}
-    onSwapLive={noop}
     onRemove={noop}
     onNotBreak={noop}
     onAudio={noop}

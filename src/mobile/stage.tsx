@@ -103,7 +103,6 @@ export function Wall({
           onItsBack={common.onItsBack}
           onKeep={common.onKeep}
           onKeepOut={common.onKeepOut}
-          onSwapLive={common.onSwapLive}
           onRemove={common.onRemove}
           onNotBreak={common.onNotBreak}
           onAudio={common.onAudio}

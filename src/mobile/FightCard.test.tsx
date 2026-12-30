@@ -253,7 +253,6 @@ describe('a card on the phone’s tiles', () => {
     onLongPress: noop,
     onItsBack: noop,
     onKeep: noop,
-    onSwapLive: noop,
     onRemove: noop,
     onNotBreak: noop,
     onAudio: noop,
@@ -281,9 +280,10 @@ describe('a card on the phone’s tiles', () => {
     expect(alder).not.toHaveClass('trail');
     expect(marchetti).toHaveTextContent(/Marchetti$/);
     expect(marchetti).toHaveClass('trail');
-    const final = screen.getByRole('group', { name: 'Final, tile 2' });
-    expect(final.querySelector('.m-final-h')).toHaveTextContent('FinalAlder won');
-    expect(final).not.toHaveTextContent('Tied');
+    const final = document.querySelector('.ov.fin')!;
+    expect(final).toHaveAccessibleName(/^Tile 2 final: UFC 900: Alder vs\. Marchetti, Alder won/);
+    expect(final.querySelector('.fmid')).toHaveTextContent('Alder won');
+    expect(final.querySelector('.sc')).toBeNull();
   });
 });
 

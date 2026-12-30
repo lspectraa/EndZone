@@ -596,9 +596,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     [STEAM_DECK.md](STEAM_DECK.md) and [CONTROLLER.md](CONTROLLER.md).
   - Breaks: a lower-third band over the visible stream (`TileOverlays.tsx`); the picture is
     never dimmed. The "collapse to a bar" presentation was removed on 2026-11-18.
-  - Finals: a final card (Keep watching / Swap in a live game / Remove tile); nothing closes
-    on its own (`FINAL_CLOSE_MS` removed 2026-11-18). A kept final is audible when it holds
-    the audio tile (rule R11 in `engine.rs`).
+  - Finals: a final-score card (Keep watching / Close now) with a 1-minute countdown (see Finals
+    auto-close). Swap in a live game is in the tile's menu. The phone draws the same card
+    (`FinalCard` in `TileOverlays.tsx`, ez-073). A kept final is audible when it holds the audio
+    tile (rule R11 in `engine.rs`).
 - **Players** (`src/players`):
   - hls.js loads lazily and is capped at 720p on small tiles.
   - Demo tiles draw a canvas field.

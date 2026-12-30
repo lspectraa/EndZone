@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { vi } from 'vitest';
 import type { Player } from '../players';
-import { game, tile } from '../test/fixtures';
+import { game, liveBrk, tile } from '../test/fixtures';
 import { STREAM_FALLBACK_CAP } from '../lib/streamFallback';
 import type { TileView } from '../types';
 
@@ -57,7 +57,6 @@ function props(t: TileView, over: Partial<Props> = {}): Props {
     onLongPress: noop,
     onItsBack: noop,
     onKeep: noop,
-    onSwapLive: noop,
     onRemove: noop,
     onNotBreak: noop,
     onAudio: noop,
@@ -86,7 +85,11 @@ describe('MobileTile stream fallback', () => {
     const message = "Couldn't load the stream. Check the URL, or whether the server is up and reachable.";
     made.length = 0;
     const swapped = vi.fn(() => Promise.resolve());
-    const { unmount } = render(<MobileTile {...props(hls('src-1', 'https://stream.example.org/a.m3u8'), { onPlaybackFailed: swapped })} />);
+    const { unmount } = render(
+      <MobileTile
+        {...props(hls('src-1', 'https://stream.example.org/a.m3u8'), { onPlaybackFailed: swapped })}
+      />,
+    );
     await act(async () => {
       made[0]!.onErr!(message);
     });
@@ -96,13 +99,36 @@ describe('MobileTile stream fallback', () => {
 
     made.length = 0;
     const none = vi.fn(() => Promise.reject(new Error('No other stream for this game')));
-    render(<MobileTile {...props(hls('src-1', 'https://stream.example.org/a.m3u8'), { onPlaybackFailed: none })} />);
+    render(
+      <MobileTile
+        {...props(hls('src-1', 'https://stream.example.org/a.m3u8'), { onPlaybackFailed: none })}
+      />,
+    );
     await act(async () => {
       made[0]!.onErr!(message);
     });
     expect(screen.getByText('Stream won’t play')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sources' })).toBeInTheDocument();
+  });
+
+  it('a final keeps its score when its stream has ended; kept, it shows the error (ez-073)', async () => {
+    made.length = 0;
+    const none = () => Promise.reject(new Error('No other stream for this game'));
+    const over = (kept: boolean) => {
+      const t = hls('src-1', 'https://stream.example.org/a.m3u8');
+      const brk = { ...liveBrk, state: 'final' as const, muted: true };
+      return <MobileTile {...props({ ...t, brk, kept }, { onPlaybackFailed: none })} />;
+    };
+    const { rerender } = render(over(false));
+    await act(async () => {
+      made[0]!.onErr!('The stream stopped answering.');
+    });
+    expect(document.querySelector('.ov.fin')).toBeInTheDocument();
+    expect(screen.queryByText('Stream won’t play')).toBeNull();
+    rerender(over(true));
+    expect(document.querySelector('.ov.fin')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('cycles untried sources and stops when the fallback is exhausted', async () => {
@@ -114,7 +140,9 @@ describe('MobileTile stream fallback', () => {
       return n < 2 ? Promise.resolve() : Promise.reject(new Error('No other stream for this game'));
     });
     const { rerender } = render(
-      <MobileTile {...props(hls('src-1', 'https://stream.example.org/a.m3u8'), { onPlaybackFailed: fallback })} />,
+      <MobileTile
+        {...props(hls('src-1', 'https://stream.example.org/a.m3u8'), { onPlaybackFailed: fallback })}
+      />,
     );
     await act(async () => {
       made[0]!.onErr!(message);
@@ -122,7 +150,9 @@ describe('MobileTile stream fallback', () => {
     expect(fallback).toHaveBeenCalledTimes(1);
     made.length = 0;
     rerender(
-      <MobileTile {...props(hls('src-2', 'https://stream.example.org/b.m3u8'), { onPlaybackFailed: fallback })} />,
+      <MobileTile
+        {...props(hls('src-2', 'https://stream.example.org/b.m3u8'), { onPlaybackFailed: fallback })}
+      />,
     );
     await act(async () => {
       made[0]!.onErr!(message);
@@ -136,14 +166,18 @@ describe('MobileTile stream fallback', () => {
     made.length = 0;
     const fallback = vi.fn(() => Promise.resolve());
     const { rerender } = render(
-      <MobileTile {...props(hls('src-0', 'https://stream.example.org/0.m3u8'), { onPlaybackFailed: fallback })} />,
+      <MobileTile
+        {...props(hls('src-0', 'https://stream.example.org/0.m3u8'), { onPlaybackFailed: fallback })}
+      />,
     );
     for (let i = 0; i < STREAM_FALLBACK_CAP; i++) {
       if (i > 0) {
         made.length = 0;
         rerender(
           <MobileTile
-            {...props(hls(`src-${i}`, `https://stream.example.org/${i}.m3u8`), { onPlaybackFailed: fallback })}
+            {...props(hls(`src-${i}`, `https://stream.example.org/${i}.m3u8`), {
+              onPlaybackFailed: fallback,
+            })}
           />,
         );
       }
@@ -155,9 +189,12 @@ describe('MobileTile stream fallback', () => {
     made.length = 0;
     rerender(
       <MobileTile
-        {...props(hls(`src-${STREAM_FALLBACK_CAP}`, `https://stream.example.org/${STREAM_FALLBACK_CAP}.m3u8`), {
-          onPlaybackFailed: fallback,
-        })}
+        {...props(
+          hls(`src-${STREAM_FALLBACK_CAP}`, `https://stream.example.org/${STREAM_FALLBACK_CAP}.m3u8`),
+          {
+            onPlaybackFailed: fallback,
+          },
+        )}
       />,
     );
     await act(async () => {

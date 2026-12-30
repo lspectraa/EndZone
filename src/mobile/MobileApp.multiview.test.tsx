@@ -214,10 +214,18 @@ describe('Multiview, upright (ez-040)', () => {
     expect(liveTitle()).toBeInTheDocument();
   });
 
-  it('a final offers its choices once, wherever it is', async () => {
-    await open(board({}, { 0: 'final', 1: 'final' }));
-    // Tile 1 is the big game: on its card. Tile 2 is small: its menu has them.
-    expect(screen.getAllByRole('button', { name: /^Keep watching/ })).toHaveLength(1);
+  it('every final on screen has the shared final-score screen, and its buttons act on it (ez-073)', async () => {
+    const { bridge, user } = await open(board({}, { 0: 'final', 1: 'final' }));
+    const cards = [...document.querySelectorAll<HTMLElement>('.m-tile .ov.fin')];
+    expect(cards.map((c) => c.closest<HTMLElement>('.m-tile')!.dataset.tile)).toEqual(['0', '1']);
+    for (const card of cards) {
+      expect(within(card).getAllByRole('button', { name: 'Keep watching' })).toHaveLength(1);
+      expect(within(card).getAllByRole('button', { name: /^Close tile \d now$/ })).toHaveLength(1);
+    }
+    await user.click(within(cards[1]!).getByRole('button', { name: 'Keep watching' }));
+    expect(sent(bridge)).toContainEqual({ type: 'keep_stream', tile: 1 });
+    await user.click(screen.getByRole('button', { name: 'Close tile 2 now' }));
+    expect(sent(bridge)).toContainEqual({ type: 'remove_slot', tile: 1 });
   });
 });
 

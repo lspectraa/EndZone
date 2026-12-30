@@ -222,6 +222,8 @@ interface FinalProps {
   /** Keep watching will bring the sound back (the tile holds, or held, the audio). */
   soundBack: boolean;
   now?: number;
+  /** The phone: Close now stays on the smallest tiles, which have no hover controls, and no key is named. */
+  touch?: boolean;
   onKeep: () => void;
   onRemove: () => void;
 }
@@ -232,6 +234,7 @@ interface FinalProps {
  * follows if the number itself would clip, so the logo is what remains.
  * Closes on its own after 1:00 unless the user keeps watching. Close now takes it down.
  * Swap lives in the tile menu.
+ * The desktop tile and the phone's (`src/mobile/MobileTile.tsx`) both draw this one (ez-073).
  */
 export function FinalCard(p: FinalProps) {
   const g = p.game;
@@ -307,11 +310,16 @@ export function FinalCard(p: FinalProps) {
         </div>
         {g && <FinalSide which="home" game={g} hidden={hidden} logoSize={logoSize} showName={!p.size.mid} />}
         <div className="facts">
-          <button type="button" className="fbtn pri sm" aria-keyshortcuts={KEY.keep} onClick={p.onKeep}>
+          <button
+            type="button"
+            className="fbtn pri sm"
+            aria-keyshortcuts={p.touch ? undefined : KEY.keep}
+            onClick={p.onKeep}
+          >
             <EyeIcon />
             {p.size.tiny ? 'Keep' : 'Keep watching'}
           </button>
-          {!p.size.tiny && (
+          {(p.touch || !p.size.tiny) && (
             <button
               type="button"
               className="fbtn sm rmb"
@@ -319,7 +327,7 @@ export function FinalCard(p: FinalProps) {
               onClick={p.onRemove}
             >
               <CloseIcon />
-              Close now
+              {p.size.tiny ? 'Close' : 'Close now'}
             </button>
           )}
         </div>

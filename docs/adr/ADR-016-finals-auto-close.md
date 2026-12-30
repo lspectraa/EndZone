@@ -26,6 +26,9 @@ on desktop, Android, demo, and tests.
 5. The card shows the countdown, Keep watching, and Close now. Swap moves to the tile menu.
    When nothing is in play and nothing is in a commercial, the multiview shows "No games on
    right now" and Go to Home. A kept final still counts as a game on the layout.
+6. The phone draws the desktop's card and kept tag (`FinalCard`, `KeptFinalTag` in
+   `src/components/TileOverlays.tsx`), fitted in `src/styles/mobile.css` (ez-073, 2026-12-30). It keeps
+   Close now on the smallest tiles, because a phone tile has no hover controls.
 
 ## Consequences
 
@@ -46,4 +49,4 @@ Rust `final_closes_after_auto_close_ms`, `keep_stream_clears_the_deadline`,
 `auto_close_bound_is_pinned`, `a_demo_final_closes_when_its_countdown_ends`; runtime
 `expired_final_is_unassigned_and_persisted`, `kept_final_never_expires`,
 `a_kept_final_is_still_there_after_a_restart`; vitest `FinalCard`, `multiviewState`, `Stage`
-(no games on) and `finals` (the pinned 60 000 ms).
+(no games on), `finals` (the pinned 60 000 ms) and `finalScreen` (the desktop and the phone).

@@ -48,6 +48,7 @@ import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
 import { BACK, useBackLayer } from '../lib/backStack';
 import { isPadEvent } from '../lib/input/focusNav';
+import { useKeptCard } from '../lib/useKeptCard';
 import { useStable } from '../lib/useStable';
 import {
   CheckIcon,
@@ -317,16 +318,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const swapBtn = useRef<HTMLButtonElement>(null);
   const [loudnessActive, setLoudnessActive] = useState<boolean | undefined>(undefined);
   const keptFinal = t.brk.state === 'final' && !!t.kept;
-  const [keptCard, setKeptCard] = useState(keptFinal);
-  useEffect(() => {
-    if (!keptFinal) {
-      setKeptCard(false);
-      return;
-    }
-    setKeptCard(true);
-    const id = window.setTimeout(() => setKeptCard(false), 6_000);
-    return () => window.clearTimeout(id);
-  }, [keptFinal]);
+  const keptCard = useKeptCard(keptFinal);
 
   // Streams the app decodes itself can be stopped and reconnected (Steam Deck Game Mode, ez-002).
   const decoded =
@@ -965,11 +957,11 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         )}
       </div>
       {kept && (
-        <div onPointerLeave={() => setKeptCard(false)}>
+        <div onPointerLeave={keptCard.dismiss}>
           <KeptFinalTag
             soundOn={heard}
             compact={size.compact}
-            expanded={keptCard}
+            expanded={keptCard.open}
             onClose={() => p.onRemove(t.index)}
           />
         </div>
