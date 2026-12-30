@@ -73,6 +73,17 @@ describe('GameNumbersTabs', () => {
     expect(screen.getByRole('tab', { name: 'BOX SCORE' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('starts on the scoring from a moment, or on the first tab when there is none (ez-056)', () => {
+    const goal = { period: '1', clock: '2:00', teamId: 'a', text: 'Arm', strength: '', away: 1, home: 0 };
+    const { unmount } = render(
+      <GameNumbersTabs start="scoring" detail={detail('hockey', { kind: 'goals', goals: [goal] })} />,
+    );
+    expect(screen.getByRole('tab', { name: 'GOALS' })).toHaveAttribute('aria-selected', 'true');
+    unmount();
+    render(<GameNumbersTabs start="scoring" detail={detail('hockey', { kind: 'goals', goals: [] })} />);
+    expect(screen.getByRole('tab', { name: 'BOX SCORE' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('has the numbers, not only the names', async () => {
     const user = userEvent.setup();
     render(

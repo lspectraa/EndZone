@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { beforeStart, startsText } from '../lib/beforeStart';
 import { FOLLOW_TEXT, sameScope, type ListScope } from '../lib/followList';
+import { momentsNote, MOMENTS_TEXT, NO_MOMENTS } from '../lib/moments';
 import { QUALITIES, type Quality } from '../lib/multiview';
 import { PICTURE_MODES, PICTURE_TEXT, pictureHint, pictureLabel, type PictureMode } from '../lib/picture';
 import type { ListFollow } from '../lib/useFollowList';
@@ -41,6 +42,7 @@ export function ControlsSheet({
   onCaptions,
   follow = null,
   onList,
+  onMoments,
 }: {
   snap: UiSnapshot;
   settings: Settings;
@@ -68,7 +70,10 @@ export function ControlsSheet({
    */
   follow?: ListFollow | null;
   onList?: () => void;
+  /** Catch me up: the Moments timeline (ez-056). */
+  onMoments?: () => void;
 }) {
+  const moments = snap.moments ?? NO_MOMENTS;
   const pickList = useRef<HTMLButtonElement>(null);
   const lt = snap.tiles.find((t) => t.index === listening);
   const lg = gameFor(snap, lt);
@@ -156,6 +161,20 @@ export function ControlsSheet({
                 {FOLLOW_TEXT.stop}
               </button>
             )}
+          </div>
+        </div>
+      )}
+      {onMoments && (
+        <div className="m-card" data-card="moments">
+          <div className="m-card-h">
+            <b>{MOMENTS_TEXT.title}</b>
+            <small>{momentsNote(moments, snap.now)}</small>
+          </div>
+          {moments.length === 0 ? <p className="m-hint">{MOMENTS_TEXT.emptyShort}</p> : null}
+          <div className="m-row2">
+            <button type="button" className="m-btn sm" onClick={onMoments}>
+              {MOMENTS_TEXT.open}
+            </button>
           </div>
         </div>
       )}

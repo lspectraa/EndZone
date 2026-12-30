@@ -48,6 +48,8 @@ export interface PreviewParams {
   finalCountdown: boolean;
   /** `nogames=1`: every tile is at halftime, so Multiview shows the empty state. */
   nogames: boolean;
+  /** `wrap=1`: the day's last game has just ended, so there is a day summary (ez-065). */
+  wrap: boolean;
   /** `slate=multi`: append fictional games in other sports. */
   slate: boolean;
   /** `slate=week`: those, and fictional games on the days around today (ez-070). */
@@ -122,6 +124,7 @@ export function previewParams(search: string): PreviewParams {
     })(),
     finalCountdown: q.get('final') === 'countdown',
     nogames: q.get('nogames') === '1',
+    wrap: q.get('wrap') === '1',
     slate: q.get('slate') === 'multi' || q.get('slate') === 'week',
     week: q.get('slate') === 'week',
     champs: q.get('champs') === 'demo',

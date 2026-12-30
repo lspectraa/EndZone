@@ -203,7 +203,7 @@ it yet: wiring it into the workflow is the owner's call.
 in `localStorage` as `endzone.ui`). Preview switches used by the captures:
 `&tab=home|multiview|news|feeds`, `&settings=1`, `&pip=1`, `&saver=1` (battery saver on), `&layout=auto|single|1p3|grid` (both ways round),
 `&fill=1|2|3` (that many games are on), `&mma=round` (a fight card), `&chrome=hidden`,
-`&sheet=controls|slab|swap|picture`, `&page=` (with `settings=1`: `sources`, `look`, `fav`, `news`, `data`,
+`&sheet=controls|slab|swap|picture|moments`, `&page=` (with `settings=1`: `sources`, `look`, `fav`, `news`, `data`,
 `bb`, `time`, `director`, `dir`, `phone`, `delay`, `alerts`, `about`), `&insets=s26`, `&freeze=1`,
 `&logos=demo`, `&promo=1` (a director promotion, with its stamp and Keep button) and `&provider=N` (tile N becomes a
 provider-window tile).

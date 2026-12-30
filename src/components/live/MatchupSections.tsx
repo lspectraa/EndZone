@@ -36,6 +36,7 @@ export function PageSection({
   kicker,
   tone,
   className = '',
+  part,
   children,
 }: {
   title: string;
@@ -46,11 +47,19 @@ export function PageSection({
   /** Amber for the box score. Without one it is slate. */
   tone?: CardTone;
   className?: string;
+  /** Names the module for a page that opens at it. */
+  part?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
-    <section className={`mu-sec ${className}`.trim()} data-card-tone={tone} tabIndex={0} aria-labelledby={id}>
+    <section
+      className={`mu-sec ${className}`.trim()}
+      data-card-tone={tone}
+      data-part={part}
+      tabIndex={0}
+      aria-labelledby={id}
+    >
       <div className="mu-top">
         <h3 className="mu-h" id={id}>
           {title}

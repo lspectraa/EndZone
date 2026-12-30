@@ -1,9 +1,20 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import { matchup } from '../lib/format';
+import { MOMENTS_SHOWN, MOMENTS_TEXT, NO_MOMENTS } from '../lib/moments';
 import { directorLine, reasonFamily } from '../lib/reasons';
 import { leagueMatchup } from '../lib/sportTabs';
-import type { BreakState, GameStatus, GameView, NewsCard, Sport, TileScore, TileView } from '../types';
+import type {
+  BreakState,
+  GameStatus,
+  GameView,
+  Moment,
+  NewsCard,
+  Sport,
+  TileScore,
+  TileView,
+} from '../types';
 import { steady } from '../lib/steady';
+import { MomentList, type MomentActions } from './moments/MomentList';
 import { HeadlineRows } from './news/HeadlineRows';
 
 const Headlines = steady(HeadlineRows);
@@ -19,6 +30,12 @@ interface Props {
   games: GameView[];
   /** The followed Recommended today list, first in the panel (ez-031). Multiview only. */
   list?: ReactNode;
+  /** Today's big plays (ez-056). The panel has the newest few and opens the rest. */
+  moments?: readonly Moment[];
+  momentActions?: MomentActions | null;
+  onMoments?: () => void;
+  /** The day is over, and its summary is above the whole list (ez-065). */
+  daySummary?: boolean;
   onShow: (tile: number) => void;
   onRemove: (tile: number) => void;
   onOpen: (id: string) => void;
@@ -90,7 +107,7 @@ function scoreLabel(n: number): string {
 /** The Director's scores have four colours, best first. Every row after the third has the last one. */
 const SCORE_STEPS = 4;
 
-/** Right rail: the followed list, open tiles, the director list, and headlines that open a summary. */
+/** Right rail: the followed list, open tiles, the director list, the latest moments, and headlines. */
 export function Rail({
   now,
   scores,
@@ -100,6 +117,10 @@ export function Rail({
   tiles,
   games,
   list,
+  moments = NO_MOMENTS,
+  momentActions = null,
+  onMoments,
+  daySummary = false,
   onShow,
   onRemove,
   onOpen,
@@ -214,6 +235,23 @@ export function Rail({
           featured
         </p>
       </section>
+      {momentActions && (
+        <section className="mo-rail" aria-labelledby="mo-h">
+          <h2 id="mo-h">
+            <b>{MOMENTS_TEXT.title}</b> <span>{moments.length > 0 ? 'newest first' : 'none yet'}</span>
+          </h2>
+          {moments.length > 0 ? (
+            <MomentList moments={moments} limit={MOMENTS_SHOWN.rail} actions={momentActions} />
+          ) : (
+            <p className="rules">{MOMENTS_TEXT.emptyShort}</p>
+          )}
+          {moments.length > 0 || daySummary ? (
+            <button type="button" className="btn mo-all" onClick={onMoments}>
+              {daySummary ? MOMENTS_TEXT.allAndSummary : MOMENTS_TEXT.all}
+            </button>
+          ) : null}
+        </section>
+      )}
       <section className="news-sec" aria-labelledby="news-h">
         <h2 id="news-h">
           <b>News</b> <span>headlines</span>

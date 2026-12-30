@@ -522,3 +522,50 @@ describe('browser preview switches', () => {
     stop();
   });
 });
+
+describe('the preview’s moments (ez-056)', () => {
+  it('are of games on its board that have started, in the order they happened', async () => {
+    const { snap, stop } = await open('slate=multi');
+    const { moments = [], games } = snap();
+    expect(moments.length).toBeGreaterThan(5);
+    for (const m of moments) {
+      const g = games.find((x) => x.id === m.gameId);
+      expect(g, m.label).toBeDefined();
+      expect(g!.status).not.toBe('scheduled');
+      if (g!.sport !== 'mma') expect(m.matchup).toBe(`${g!.away.abbr}–${g!.home.abbr}`);
+    }
+    const times = moments.map((m) => m.at);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(new Set(moments.map((m) => m.id)).size).toBe(moments.length);
+    stop();
+  });
+});
+
+describe('the preview’s day summary (ez-065)', () => {
+  it('is there once every game is over, and says what the board says', async () => {
+    const { snap, stop } = await open('slate=multi&wrap=1&favs=demo');
+    const { daySummary, games, tiles, moments = [] } = snap();
+    expect(tiles).toEqual([]);
+    expect(games.every((g) => g.status === 'final')).toBe(true);
+    expect(daySummary!.finals).toBe(games.length);
+    const rows = [...daySummary!.swings, ...daySummary!.upsets, ...daySummary!.favorites];
+    expect(rows.length).toBeGreaterThan(5);
+    for (const { gameId, sides } of rows) {
+      const g = games.find((x) => x.id === gameId)!;
+      const board = [
+        [g.away.name, g.awayScore],
+        [g.home.name, g.homeScore],
+      ].sort((a, b) => Number(b[1]) - Number(a[1]));
+      expect(sides.map((s) => [s.name, s.score])).toEqual(board);
+    }
+    // The last score of each game in the list is one the final can have.
+    for (const m of moments) {
+      const g = games.find((x) => x.id === m.gameId)!;
+      if (m.score) expect(m.score[0] <= g.awayScore && m.score[1] <= g.homeScore, m.label).toBe(true);
+    }
+    stop();
+    const plain = await open('slate=multi');
+    expect(plain.snap().daySummary).toBeUndefined();
+    plain.stop();
+  });
+});
