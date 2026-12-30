@@ -90,6 +90,7 @@ import { sampleEveryMs } from './lib/sampling';
 import { useAutoHide } from './lib/useAutoHide';
 import { hintAnchor, type HintAnchor } from './lib/hintAnchor';
 import { useLandscape } from './lib/useLandscape';
+import { useRotaryPlace } from './lib/useRotaryPlace';
 import { useNativeMedia } from './lib/useNativeMedia';
 import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } from './lib/focusPolicy';
 import { BACK, androidBack, useBackLayer } from '../lib/backStack';
@@ -109,7 +110,8 @@ import { steadyScene } from './lib/scene';
 import type { SportTab } from '../lib/sportTabs';
 import { PAGE_SECTION, pageAbove, pageOfSection, settingsPage, type SettingsPage } from './lib/settingsPages';
 import type { TileRole } from './MobileTile';
-import { ControlsSheet, ListSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
+import { ControlsSheet, ListSheet, PictureSheet, SwapSheet } from './overlays';
+import { RotaryMenu, type RotaryItem } from './RotaryMenu';
 import { LandscapeRail } from './LandscapeRail';
 import { clipStrip, type OpenClip } from '../lib/clips';
 import { ClipSheet } from './ClipSheet';
@@ -139,7 +141,11 @@ import { updatesShown } from '../updater/platform';
 type Overlay =
   /** `tile`: the tile menu's Score sync opened it for that tile. */
   | { kind: 'controls'; tile?: number }
-  | { kind: 'slab'; tile: number }
+  /**
+   * A tile's rotary menu (ez-072). Each opening has its own `id`. While it is `closing` it is on its way
+   * out: Back and the tiles are free again.
+   */
+  | { kind: 'menu'; tile: number; id: number; closing?: boolean }
   | { kind: 'picture'; tile: number }
   /** Watch a Recommended today list (ez-027). */
   | { kind: 'list' }
@@ -324,6 +330,16 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   /** Only the program is drawn, whatever the layout (double tap). It is not saved. */
   const [one, setOne] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const menuSeq = useRef(0);
+  const openMenu = useCallback((tile: number) => {
+    menuSeq.current += 1;
+    setOverlay({ kind: 'menu', tile, id: menuSeq.current });
+  }, []);
+  /** The tile menu plays its way out first. Anything else is gone at once. */
+  const closeOverlay = useCallback(
+    () => setOverlay((cur) => (cur?.kind === 'menu' ? { ...cur, closing: true } : null)),
+    [],
+  );
   /** The game page a row of the Moments timeline opened, over that sheet (ez-056). */
   const [playsOf, setPlaysOf] = useState<GameView | null>(null);
   const [page, setPage] = useState<SettingsPage | null>(preview.page);
@@ -581,7 +597,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   // nothing left to show: close it, or it keeps the controls away and takes the next Back.
   const overlayLost =
     snap != null &&
-    (overlay?.kind === 'slab' || overlay?.kind === 'picture' || overlay?.kind === 'swap') &&
+    (overlay?.kind === 'menu' || overlay?.kind === 'picture' || overlay?.kind === 'swap') &&
     overlay.tile != null &&
     !snap.tiles.some((t) => t.index === overlay.tile && (overlay.kind !== 'picture' || hasPicture(t)));
   useEffect(() => {
@@ -594,10 +610,10 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     if (sheetDone.current || !preview.sheet || order.length === 0) return;
     sheetDone.current = true;
     if (preview.sheet === 'controls' || preview.sheet === 'moments') setOverlay({ kind: preview.sheet });
-    else if (preview.sheet === 'slab') setOverlay({ kind: 'slab', tile: order[1] ?? order[0] ?? 0 });
+    else if (preview.sheet === 'slab') openMenu(order[1] ?? order[0] ?? 0);
     else if (preview.sheet === 'picture') setOverlay({ kind: 'picture', tile: order[0] ?? 0 });
     else setOverlay({ kind: 'swap', tile: order[order.length - 1] ?? null, liveOnly: false });
-  }, [preview.sheet, order]);
+  }, [preview.sheet, order, openMenu]);
 
   // ---- native media (Android) ----
   const lt = snap?.tiles.find((t) => t.index === listening);
@@ -685,7 +701,8 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   }, []);
   const viewRef = useRef(view);
   viewRef.current = view;
-  useBackLayer(overlay != null, () => setOverlay(null), BACK.overlay);
+  const menu = overlay?.kind === 'menu' ? overlay : null;
+  useBackLayer(overlay != null && !menu?.closing, closeOverlay, BACK.overlay);
   useBackLayer(playsOf != null, () => setPlaysOf(null), BACK.overlay);
   // Settings itself is a layer of its dialog's.
   useBackLayer(
@@ -715,6 +732,15 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
       delete w.__endzoneBack;
     };
   }, []);
+  const place = useRotaryPlace(menu, `${view} ${orientation} ${layout} ${order.join(',')}`);
+  /** The tile the menu is for stands over the page, and is back in its place as the menu goes. */
+  const risen = useMemo(
+    () =>
+      menu && place.rise && view === 'mv'
+        ? { tile: menu.tile, ...place.rise, ...(menu.closing ? { up: 0 } : {}) }
+        : null,
+    [menu, place.rise, view],
+  );
   // A page that was scrolled down when the phone turned would leave the games above the screen.
   useLayoutEffect(() => {
     if (landscapeWatch && stage.current) stage.current.scrollTop = 0;
@@ -1557,20 +1583,19 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   const clipList = clipStrip({ clips: snap.clips, mode: snap.mode, sources: settings.clipSources });
   const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
 
-  const slabTile = overlay?.kind === 'slab' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
-  const slabItems: SlabItem[] = slabTile ? tileMenu(slabTile) : [];
+  const menuTile = menu ? snap.tiles.find((t) => t.index === menu.tile) : undefined;
   const pictureTile =
     overlay?.kind === 'picture' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
 
   /** The long-press menu: the desktop tile menu's actions, under the same conditions. */
-  function tileMenu(t: TileView): SlabItem[] {
+  function tileMenu(t: TileView): RotaryItem[] {
     const st = t.brk.state;
     const slotPinned = !!slots?.pins.includes(t.index);
     const directorPinned = snap!.pinned === t.index;
     const pinned = slotPinned || directorPinned;
     const later = (next: Overlay) => () => setTimeout(() => setOverlay(next), 0);
     const crop = cropFor(t);
-    const items: SlabItem[] = [];
+    const items: RotaryItem[] = [];
     if (t.audible) {
       items.push({
         id: 'mute',
@@ -1721,7 +1746,6 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
             : 'The next best game fills the screen',
         icon: 'remove',
         run: () => removeFromScreen(t.index),
-        sep: true,
         danger: true,
       },
       { id: 'sources', label: 'Sources', sub: 'Add or fix streams', icon: 'plug', run: openSources },
@@ -1795,6 +1819,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
       data-toast={laneError && !sheetUp ? '1' : undefined}
       data-landscape={landscapeWatch ? '1' : undefined}
       data-rail={showRail ? '1' : undefined}
+      data-menu={menu ? (menu.closing ? 'closing' : 'open') : undefined}
       onPointerDownCapture={secondTap}
     >
       <main
@@ -1839,7 +1864,8 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
             scorebug: prefs.scorebug,
             captions,
             onTap,
-            onLongPress: (tile) => setOverlay({ kind: 'slab', tile }),
+            risen,
+            onLongPress: openMenu,
             onItsBack: (tile) => void send({ type: 'its_back', tile }),
             onKeep: (tile) => void keepWatching(tile),
             onKeepOut: keepOut,
@@ -2153,12 +2179,21 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
           }}
         />
       )}
-      {overlay?.kind === 'slab' && slabTile && (
-        <SlabMenu
-          tile={slabTile}
-          game={gameFor(snap, slabTile)}
-          items={slabItems}
-          onClose={() => setOverlay(null)}
+      {menu && menuTile && (
+        <RotaryMenu
+          key={menu.id}
+          tile={menuTile}
+          game={gameFor(snap, menuTile)}
+          items={tileMenu(menuTile)}
+          corner={place.corner}
+          closing={menu.closing === true}
+          // An entry may have opened something else in its place by now (Swap game, Sources).
+          onClose={() =>
+            setOverlay((cur) =>
+              cur?.kind === 'menu' && cur.id === menu.id ? { ...cur, closing: true } : cur,
+            )
+          }
+          onClosed={() => setOverlay((cur) => (cur?.kind === 'menu' && cur.id === menu.id ? null : cur))}
         />
       )}
       {overlay?.kind === 'picture' && pictureTile && hasPicture(pictureTile) && (

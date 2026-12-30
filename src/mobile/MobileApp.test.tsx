@@ -9,6 +9,7 @@ import {
   type NativeMedia,
 } from '../bridge/mobileNative';
 import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
+import { removeByKeys } from '../test/rotary';
 import { DEFAULT_SETTINGS, type Bridge } from '../bridge';
 import { localDay } from '../lib/format';
 import type { NewsPage, NewsView, SlotsView, TileScore, UiSnapshot } from '../types';
@@ -360,7 +361,7 @@ describe('MobileApp', () => {
     });
   });
 
-  it('long-press (context-menu key) opens the slab menu; Escape closes it', async () => {
+  it('long-press (context-menu key) opens the tile menu; Escape closes it', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const t2 = screen.getByRole('button', { name: /^Tile 3:/ });
@@ -468,9 +469,7 @@ describe('MobileApp', () => {
     const t3 = screen.getByRole('button', { name: /^Tile 3:/ });
     t3.focus();
     await user.keyboard('{ContextMenu}');
-    await user.click(
-      within(screen.getByRole('dialog', { name: /Tile 3/ })).getByRole('button', { name: /Remove tile/ }),
-    );
+    await removeByKeys(user);
     expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 2 });
     expect(await screen.findByText('CCC–HOM off screen · the next best game fills it')).toBeInTheDocument();
   });
@@ -660,7 +659,7 @@ describe('MobileApp', () => {
       name: /Remove tile/,
     });
     expect(remove).toBeEnabled();
-    await user.click(remove);
+    await removeByKeys(user);
     await waitFor(() =>
       expect(commands(bridge)).toContainEqual({ type: 'set_slots', capacity: 4, unplayable: [0] }),
     );
@@ -750,9 +749,10 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
       'Reset scorebug',
       'Turn off commercial detection',
       'Find another stream',
-      'Remove tile',
       'Sources',
-      '',
+      'Back',
+      // Not on the ring (ez-072).
+      'Remove tile',
     ]);
   });
 
@@ -820,8 +820,8 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     const { user, menu, bridge, push } = await menuFor(1);
     const remove = within(menu).getByRole('button', { name: /Remove tile/ });
     expect(remove).toBeEnabled();
-    expect(remove).toHaveTextContent('Its audio moves to the next best game');
-    await user.click(remove);
+    expect(remove).toHaveAccessibleDescription('Its audio moves to the next best game');
+    await removeByKeys(user);
     expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 1 });
     expect(commands(bridge).some((c) => c.type === 'remove_slot')).toBe(false);
     // The core sees the hand-off on the next tick; then tile 1 can leave.
@@ -840,14 +840,14 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     s.tiles = s.tiles.map((t) => ({ ...t, featured: t.index === 1 }));
     // With the director off, the audio hands over with set_audio_tile and the program with feature.
     s.directorOn = false;
-    const { user, menu, bridge, push } = await menuFor(1, s);
-    await user.click(within(menu).getByRole('button', { name: /Remove tile/ }));
+    const { user, bridge, push } = await menuFor(1, s);
+    await removeByKeys(user);
     expect(commands(bridge)).toContainEqual({ type: 'set_audio_tile', tile: 1 });
     const removeTile = async (n: number) => {
       screen.getByRole('button', { name: new RegExp(`^Tile ${n}:`) }).focus();
       await user.keyboard('{ContextMenu}');
-      const m = screen.getByRole('dialog', { name: new RegExp(`Tile ${n}`) });
-      await user.click(within(m).getByRole('button', { name: /Remove tile/ }));
+      expect(screen.getByRole('dialog', { name: new RegExp(`Tile ${n}`) })).toBeInTheDocument();
+      await removeByKeys(user);
     };
     // Before the next snapshot, the program is refused with a message instead of overwriting
     // tile 1's leave.

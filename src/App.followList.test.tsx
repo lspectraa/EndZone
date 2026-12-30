@@ -7,6 +7,7 @@ import { NoNativeMedia } from './bridge/mobileNative';
 import { MobileApp } from './mobile/MobileApp';
 import type { PadSnapshot } from './lib/input/gamepad';
 import { game, mockBridge, slotsView, snapshot, tile } from './test/fixtures';
+import { removeByKeys } from './test/rotary';
 import type { Command, GameView, UiSnapshot } from './types';
 
 /** Watch a Recommended today list in the multiview (ez-027), through both whole apps. */
@@ -546,7 +547,8 @@ describe('Watch a list on the phone', () => {
     // The menu of the fourth tile.
     screen.getByRole('button', { name: /^Tile 4:/ }).focus();
     await user.keyboard('{ContextMenu}');
-    await user.click(await screen.findByRole('button', { name: /^Remove/ }));
+    await screen.findByRole('button', { name: /^Remove/ });
+    await removeByKeys(user);
     // "f" is on the list once "e" has ended.
     await shell.push([live('a', 1), live('b', 2), live('d', 3), live('f', 4), live('e', 5)]);
     for (let i = 0; i < 3; i += 1) await shell.push();

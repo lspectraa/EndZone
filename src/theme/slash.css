@@ -156,6 +156,29 @@
   --sl-dots-size: 6px 6px;
   --sl-sweep: linear-gradient(90deg, #ffb547 0%, #ffe2b0 70%, #ffffff 100%);
 
+  /* the phone's rotary tile menu (ez-072, FINAL-R3) */
+  --sl-menu: rgba(13, 18, 27, 0.82);
+  --sl-menu-rim: rgba(255, 255, 255, 0.12);
+  --sl-menu-scrim: rgba(4, 6, 10, 0.62);
+  --sl-menu-solid: rgba(18, 23, 33, 0.96);
+  --sl-menu-shade: 0 0 64px 12px rgba(0, 0, 0, 0.55);
+  --sl-menu-mark: rgba(226, 236, 250, 0.32);
+  --sl-menu-icon: #c9d4e4;
+  --sl-menu-satin: linear-gradient(
+    118deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.1) 34%,
+    rgba(255, 255, 255, 0) 54%
+  );
+  --sl-menu-spec: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --sl-menu-glow: 0 0 24px rgba(255, 181, 71, 0.35);
+  --sl-menu-halo: 0 0 0 6px rgba(255, 181, 71, 0.16);
+  --sl-menu-flash-rim: #ffe9a8;
+  --sl-danger: #1b1820;
+  --sl-danger-rim: rgba(255, 82, 71, 0.72);
+  --sl-danger-track: rgba(255, 143, 135, 0.3);
+  --sl-danger-sub: #f3bcb8;
+
   /* motion */
   --sl-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --sl-t-glide: 180ms;
@@ -180,6 +203,8 @@
   --sl-card-rim: rgba(255, 255, 255, 0.13);
   --sl-chrome: rgba(13, 16, 22, 0.92);
   --sl-ticker: #080a0f;
+  --sl-menu: rgba(18, 23, 33, 0.96);
+  --sl-menu-scrim: rgba(4, 6, 10, 0.8);
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -192,5 +217,7 @@
     --sl-card-rim: rgba(255, 255, 255, 0.13);
     --sl-chrome: rgba(13, 16, 22, 0.92);
     --sl-ticker: #080a0f;
+    --sl-menu: rgba(18, 23, 33, 0.96);
+    --sl-menu-scrim: rgba(4, 6, 10, 0.8);
   }
 }

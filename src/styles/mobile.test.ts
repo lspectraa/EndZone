@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { HOLD_REMOVE_MS } from '../mobile/lib/rotary';
 
 // jsdom applies no stylesheets, so the layout rules behind the phone fixes are read from the CSS.
 const here = dirname(fileURLToPath(import.meta.url));
@@ -9,6 +10,8 @@ const read = (name: string) => readFileSync(join(here, name), 'utf8').replace(/\
 const phone = read('mobile.css');
 /** Live's look (ez-067). It loads after mobile.css. */
 const slash = read('slashPhone.css');
+/** The tile menu (ez-072). */
+const rotary = read('rotary.css');
 const LOOK = "html:root[data-theme][data-cards='hybrid-cb']";
 const theme = read('../theme/mobile.css');
 const news = read('news.css');
@@ -174,8 +177,10 @@ describe('phone stylesheet: messages and sheets (ez-025)', () => {
 
   it('with a sheet open the message lane is on top of it, and presses go through to the sheet', () => {
     const over = rule(phone, ".m-lane[data-over='1']");
-    for (const surface of ['.m-sheet', '.m-slab', "[data-ui='mobile'] .m-app .panel"])
+    for (const surface of ['.m-sheet', "[data-ui='mobile'] .m-app .panel"])
       expect(Number(over['z-index']), surface).toBeGreaterThan(z(surface));
+    for (const surface of ['.m-rot-scrim', '.m-rot', '.m-tile[data-rise]'])
+      expect(Number(over['z-index']), surface).toBeGreaterThan(Number(rule(rotary, surface)['z-index']));
     expect(over['pointer-events']).toBe('none');
     expect(over.bottom).toBe('var(--m-bot)');
   });
@@ -184,13 +189,53 @@ describe('phone stylesheet: messages and sheets (ez-025)', () => {
     expect(rule(phone, ".m-app[data-view='pip'] > :not(.m-stage)").display).toBe('none');
   });
 
-  it('hints, the story and the tile menu keep the sheet’s margins, and clear the cut-out sideways', () => {
+  it('hints and the story keep the sheet’s margins', () => {
     expect(rule(phone, '.m-listhint').margin).toBe('12px var(--m-pad)');
     expect(rule(phone, '.m-nsheet .news-summary').padding).toBe('4px var(--m-pad) 8px');
     expect(rule(phone, '.m-nsheet .news-summary .fbtn')['min-height']).toBe('44px');
-    expect(rule(phone, '.m-slab-body').padding).toBe(
-      '12px calc(var(--m-right) + var(--m-pad)) calc(var(--m-bot) + 16px) calc(var(--m-left) + var(--m-pad))',
+  });
+});
+
+describe('phone stylesheet: the rotary tile menu (ez-072)', () => {
+  it('stands in its corner inside the system bars, and its surface goes on under them', () => {
+    expect(rule(rotary, '.m-rot-disc').bottom).toBe('var(--m-bot)');
+    expect(rule(rotary, ".m-rot[data-corner='right'] .m-rot-disc").right).toBe('var(--m-right)');
+    expect(rule(rotary, ".m-rot[data-corner='left'] .m-rot-disc").left).toBe('var(--m-left)');
+    expect(rule(rotary, '.m-rot-face').bottom).toBe('calc(var(--m-bot) * -1)');
+  });
+
+  it('has the lifted tile over the menu, and one that is too tall under the disc', () => {
+    const z = (selector: string) => Number(rule(rotary, selector)['z-index']);
+    expect(z('.m-tile[data-rise]')).toBeGreaterThan(z('.m-rot'));
+    expect(z(".m-tile[data-rise='under']")).toBeGreaterThan(z('.m-rot-scrim'));
+    expect(z(".m-tile[data-rise='under']")).toBeLessThan(z('.m-rot'));
+    expect(rule(rotary, '.m-app[data-menu] .m-stage')['z-index']).toBe('auto');
+  });
+
+  it('keeps a finger on the disc from scrolling the page', () => {
+    for (const part of ['.m-rot-scrim', '.m-rot-face', '.m-rot-b', '.m-rot-rm'])
+      expect(rule(rotary, part)['touch-action'], part).toBe('none');
+  });
+
+  it('gives every control at least 44 px', () => {
+    const px = (selector: string, key: string) => parseFloat(rule(rotary, selector)[key] ?? '0');
+    for (const part of ['.m-rot-b', '.m-rot-rm']) {
+      expect(px(part, 'width'), part).toBeGreaterThanOrEqual(44);
+      expect(px(part, 'height'), part).toBeGreaterThanOrEqual(44);
+    }
+    expect(rule(rotary, '.m-rot-ask')['grid-template']).toBe('24px 44px / 1fr 1fr');
+  });
+
+  it('fills the chip’s ring for as long as the hold takes', () => {
+    expect(rule(rotary, '.m-rot-rm[data-hold] .g .p').transition).toContain(
+      `stroke-dashoffset ${HOLD_REMOVE_MS}ms linear`,
     );
+  });
+
+  it('draws the disc with the two tokens the solid fallback replaces (slash.test.ts)', () => {
+    const face = rule(rotary, '.m-rot-face');
+    expect(face.background).toBe('var(--sl-menu)');
+    expect(face['backdrop-filter']).toBe('var(--sl-card-blur)');
   });
 });
 

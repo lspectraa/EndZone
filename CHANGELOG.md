@@ -2,6 +2,18 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — A tile menu under your thumb on the phone (ez-072, 2026-12-29)
+
+- **Holding a game in Multiview opens a dial in the corner,** not a list over the whole screen. The game you held
+  lifts out of its way, and the others stay in view. It opens at the bottom left for a game in the left column
+  and at the bottom right for any other.
+- **Swipe along it to turn it, and tap any action you see.** The action does not have to be in the middle first.
+  It has the same actions as before, and Back.
+- **Remove tile has to be held** for a bit more than half a second, so a slip can't take a game off. With a
+  keyboard, a controller or TalkBack it asks first.
+- The dial ticks lightly as it turns, on phones that can. The app asks for the vibration permission for this;
+  Android does not show a prompt for it.
+
 ## [Unreleased] — A cleaner title bar on the desktop (ez-074, 2026-12-29)
 
 - **The title bar is plain.** The grainy noise texture over it is gone.

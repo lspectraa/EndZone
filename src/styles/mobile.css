@@ -3069,8 +3069,7 @@ button.m-mvbar-o::after {
   flex-direction: column;
   justify-content: flex-end;
 }
-.m-sheet-scrim,
-.m-slab-scrim {
+.m-sheet-scrim {
   position: absolute;
   inset: 0;
   background: var(--sheet-scrim);
@@ -3173,125 +3172,6 @@ button.m-mvbar-o::after {
 }
 .m-swap-foot {
   margin: 14px var(--m-pad) 0;
-}
-.m-slab {
-  position: fixed;
-  inset: 0;
-  z-index: 110;
-  display: flex;
-  align-items: flex-end;
-}
-.m-slab-body {
-  position: relative;
-  width: 100%;
-  max-height: calc(100% - var(--m-top));
-  overflow-y: auto;
-  box-sizing: border-box;
-  padding: 12px calc(var(--m-right) + var(--m-pad)) calc(var(--m-bot) + 16px)
-    calc(var(--m-left) + var(--m-pad));
-  background: linear-gradient(180deg, var(--sheet-1), var(--sheet-2));
-}
-.m-slab-body > .kick {
-  margin: 0 0 10px;
-}
-.m-slab ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-}
-.m-slab li {
-  animation: m-slab-in calc(var(--k, 1) * 0.32s) var(--snap) both;
-  animation-delay: calc(var(--k, 1) * var(--i) * 0.035s);
-}
-@keyframes m-slab-in {
-  from {
-    transform: translateX(-30px) skewX(-8deg);
-    opacity: 0;
-  }
-}
-.m-slab-i {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 56px;
-  padding: 6px 16px 6px 10px;
-  border: 0;
-  background: none;
-  text-align: left;
-  color: var(--ink);
-  isolation: isolate;
-}
-.m-slab-i::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--surf-2);
-  border-left: 4px solid var(--amber);
-  transform: skewX(-10deg);
-}
-.m-slab-i:focus-visible::before,
-.m-slab-i:active::before {
-  background: var(--paper);
-}
-.m-slab-i:focus-visible,
-.m-slab-i:active {
-  color: var(--on-paper);
-}
-.m-slab-i:disabled {
-  opacity: 0.5;
-}
-.m-slab-i .n {
-  font: 900 22px var(--f-disp);
-  color: var(--amber);
-  width: 20px;
-}
-.m-slab-i .t {
-  display: grid;
-}
-.m-slab-i .t b {
-  font: 900 18px var(--f-disp);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-.m-slab-i .t small {
-  font-size: 11.5px;
-  opacity: 0.8;
-}
-.m-slab-back {
-  display: flex;
-  margin: 12px 0 0 auto;
-}
-/* The full tile menu (15 items with a final or a likely break) fits a phone screen. */
-.m-slab[data-dense] ol {
-  gap: 4px;
-}
-.m-slab[data-dense] .m-slab-i {
-  min-height: 48px;
-  padding-block: 3px;
-}
-.m-slab[data-dense] .m-slab-i .t b {
-  font-size: 16.5px;
-}
-.m-slab-i .n {
-  min-width: 20px;
-  width: auto;
-}
-.m-slab li.sep {
-  margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-.m-slab-i.danger .t b {
-  color: var(--tally-ink);
-}
-.m-slab-i.danger:focus-visible .t b,
-.m-slab-i.danger:active .t b {
-  color: inherit;
 }
 
 /* ---------- the desktop's Settings sections, on a page of the phone's ---------- */
@@ -4348,13 +4228,6 @@ button.m-mvbar-o::after {
   .m-likely.sm:hover::before {
     background: var(--surf-3);
     filter: brightness(1.25);
-  }
-  .m-slab-i:hover:not(:disabled)::before {
-    background: var(--surf-3);
-  }
-  /* Focused or pressed it is paper with dark text already. */
-  .m-slab-i:is(:focus-visible, :active):hover:not(:disabled)::before {
-    background: var(--paper-2);
   }
   /* outlined boxes */
   .m-gtabs [role='tab']:hover:not(:disabled),

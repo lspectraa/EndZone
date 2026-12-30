@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { beforeStart, startsText } from '../lib/beforeStart';
 import { FOLLOW_TEXT, sameScope, type ListScope } from '../lib/followList';
 import { momentsNote, MOMENTS_TEXT, NO_MOMENTS } from '../lib/moments';
@@ -6,7 +6,7 @@ import { QUALITIES, type Quality } from '../lib/multiview';
 import { PICTURE_MODES, PICTURE_TEXT, pictureHint, pictureLabel, type PictureMode } from '../lib/picture';
 import type { ListFollow } from '../lib/useFollowList';
 import type { GameView, Settings, SlotsView, TileView, UiSnapshot } from '../types';
-import { Icon, Marks, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
+import { Icon, Marks, Meter, Segmented, Sheet, Switch } from './parts';
 import type { NativeView } from './lib/useNativeMedia';
 import {
   layoutChoices,
@@ -292,102 +292,6 @@ export function LayoutCard({
         onChange={onLayout}
         options={layoutChoices(orientation)}
       />
-    </div>
-  );
-}
-
-export interface SlabItem {
-  id: string;
-  label: string;
-  sub: string;
-  icon: IconName;
-  run: () => void;
-  disabled?: boolean;
-  /** Starts the leave group (Remove, Sources), as the desktop menu's rule does. */
-  sep?: boolean;
-  danger?: boolean;
-}
-
-/** Long-press menu: Persona-style slabs, keyboard navigable. */
-export function SlabMenu({
-  tile,
-  game,
-  items,
-  onClose,
-}: {
-  tile: TileView;
-  game: GameView | undefined;
-  items: SlabItem[];
-  onClose: () => void;
-}) {
-  const first = useRef<HTMLButtonElement>(null);
-  const prev = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    prev.current = document.activeElement as HTMLElement | null;
-    first.current?.focus();
-    return () => prev.current?.focus?.();
-  }, []);
-  const name = tileName(tile, game);
-  return (
-    <div
-      className="m-slab"
-      data-dense={items.length > 8 ? '1' : undefined}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="m-slab-t"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          onClose();
-        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          const bs = Array.from(
-            e.currentTarget.querySelectorAll<HTMLButtonElement>('.m-slab-i:not(:disabled)'),
-          );
-          const i = bs.indexOf(document.activeElement as HTMLButtonElement);
-          bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length]?.focus();
-        }
-      }}
-    >
-      <div className="m-slab-scrim" onClick={onClose} aria-hidden="true" />
-      <div className="m-slab-body">
-        <p className="kick" aria-hidden="true">
-          <span className="m">{name}</span>
-        </p>
-        <h2 id="m-slab-t" className="sr-only">
-          Tile {tile.index + 1}, {name}
-        </h2>
-        <ol>
-          {items.map((it, i) => (
-            <li key={it.id} style={{ ['--i' as string]: i }} className={it.sep ? 'sep' : undefined}>
-              <button
-                ref={i === 0 ? first : undefined}
-                type="button"
-                className={`m-slab-i${it.danger ? ' danger' : ''}`}
-                data-item={it.id}
-                disabled={it.disabled}
-                onClick={() => {
-                  it.run();
-                  onClose();
-                }}
-              >
-                <span className="n" aria-hidden="true">
-                  {i + 1}
-                </span>
-                <Icon name={it.icon} />
-                <span className="t">
-                  <b>{it.label}</b>
-                  <small>{it.sub}</small>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
-        <button type="button" className="m-btn ghost m-slab-back" onClick={onClose}>
-          <Icon name="close" />
-          Back
-        </button>
-      </div>
     </div>
   );
 }

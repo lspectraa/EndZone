@@ -1,0 +1,544 @@
+/*
+ * ez-072 R3 · Corner Radial: the phone's rotary tile menu (src/mobile/RotaryMenu.tsx) and the lift of the
+ * tile it is for. The colours, textures and times are the ez-067 tokens in theme/slash.css; the solid
+ * fallback (battery saver, reduced transparency) is there too. The disc is a full circle around a point in
+ * the corner, inside the system bars, so its surface goes on under them.
+ *
+ * `--m` is 1 for the right corner and -1 for the left: positions and rotation are mirrored, the text, the
+ * icons and the lean of the plate are not.
+ */
+
+/* ---------- layers ---------- */
+.m-rot-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: var(--sl-menu-scrim);
+  touch-action: none;
+  animation: m-rot-fade var(--sl-t-hero) var(--sl-ease) backwards;
+}
+.m-rot {
+  position: fixed;
+  inset: 0;
+  z-index: 112;
+  overflow: hidden;
+  outline: none;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.m-rot-disc {
+  position: absolute;
+  bottom: var(--m-bot);
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  animation: m-rot-open var(--sl-t-hero) var(--sl-ease) backwards;
+}
+.m-rot[data-corner='right'] .m-rot-disc {
+  --m: 1;
+  right: var(--m-right);
+}
+.m-rot[data-corner='left'] .m-rot-disc {
+  --m: -1;
+  left: var(--m-left);
+}
+/* Each part fades by itself. A fade on the whole disc would leave the frosted face nothing to blur. */
+.m-rot-face,
+.m-rot-rim,
+.m-rot-plate,
+.m-rot-ring,
+.m-rot-read,
+.m-rot-rm {
+  animation: m-rot-fade var(--sl-t-hero) var(--sl-ease) backwards;
+}
+
+/* ---------- the disc ---------- */
+/* A quarter, not a circle with the rest off the screen: Chrome leaves the blur out of one that starts
+   left of the screen. It goes on under the system bars. */
+.m-rot-face {
+  --rx: calc(var(--r) + var(--m-right));
+  position: absolute;
+  right: calc(var(--m-right) * -1);
+  bottom: calc(var(--m-bot) * -1);
+  width: var(--rx);
+  height: calc(var(--r) + var(--m-bot));
+  box-sizing: border-box;
+  border: 0 solid var(--sl-menu-rim);
+  border-width: 1px 0 0 1px;
+  border-radius: var(--r) 0 0;
+  background: var(--sl-menu);
+  -webkit-backdrop-filter: var(--sl-card-blur);
+  backdrop-filter: var(--sl-card-blur);
+  box-shadow: var(--sl-menu-shade);
+  pointer-events: auto;
+  touch-action: none;
+}
+.m-rot[data-corner='left'] .m-rot-face {
+  --rx: calc(var(--r) + var(--m-left));
+  right: auto;
+  left: calc(var(--m-left) * -1);
+  border-width: 1px 1px 0 0;
+  border-radius: 0 var(--r) 0 0;
+}
+.m-rot-rim {
+  position: absolute;
+  top: calc(var(--r) * -1);
+  left: calc(var(--r) * -1);
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
+  fill: none;
+  stroke: var(--sl-menu-mark);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 0 6.5;
+  opacity: 0.65;
+}
+
+/* The slot. It stays where it is while the entries go through it. */
+.m-rot-plate {
+  position: absolute;
+  top: -32px;
+  left: -32px;
+  width: 64px;
+  height: 64px;
+  transform: rotate(calc(var(--a) * var(--m))) translateX(calc(var(--arc) * var(--m) * -1))
+    rotate(calc(var(--a) * var(--m) * -1)) skewX(var(--sl-shear));
+  background: var(--sl-menu-satin) var(--sl-on);
+  box-shadow: var(--sl-menu-spec), var(--sl-menu-glow);
+}
+.m-rot-plate[data-off] {
+  opacity: 0.5;
+}
+
+/* ---------- the entries ---------- */
+.m-rot-ring {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.m-rot-ring li {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transition: opacity var(--sl-t-hover) var(--sl-ease);
+}
+.m-rot-tick {
+  position: absolute;
+  top: -0.75px;
+  left: -4px;
+  width: 8px;
+  height: 1.5px;
+  background: var(--sl-menu-mark);
+  transform: rotate(calc(var(--a) * var(--m))) translateX(calc(348px * var(--m) * -1));
+}
+.m-rot-b {
+  position: absolute;
+  top: -23px;
+  left: -23px;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sl-menu-icon);
+  isolation: isolate;
+  pointer-events: auto;
+  touch-action: none;
+  transform: rotate(calc(var(--a) * var(--m))) translateX(calc(var(--arc) * var(--m) * -1))
+    rotate(calc(var(--a) * var(--m) * -1));
+}
+/* 18deg on the way to the next detent: along the arc, as the two turns of the transform cancel out. */
+.m-rot-b,
+.m-rot-tick {
+  transition: transform var(--sl-t-glide) var(--sl-ease);
+}
+.m-rot-ring[data-drag] :is(.m-rot-b, .m-rot-tick) {
+  transition: none;
+}
+.m-rot-b::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
+  box-shadow: inset 0 0 0 1px var(--sl-btn-rim);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  transition: opacity var(--sl-t-hover) var(--sl-ease);
+}
+.m-rot-b .m-i {
+  width: 21px;
+  height: 21px;
+}
+.m-rot-ring li[data-away] .m-rot-b {
+  pointer-events: none;
+}
+.m-rot-b:disabled .m-i {
+  opacity: 0.45;
+}
+/* In the slot: the plate is its ground, and all of the plate can be pressed. */
+.m-rot-b[data-on]::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+.m-rot-b[data-plate] {
+  color: var(--sl-on-ink);
+}
+.m-rot-b[data-plate]::before {
+  opacity: 0;
+}
+.m-rot-b[data-plate] .m-i {
+  width: 26px;
+  height: 26px;
+}
+/* The focus moves into the menu on open, also after a touch: its ring shows for keys only. */
+.m-rot .m-rot-disc :focus-visible {
+  outline: none;
+}
+.m-rot[data-keys] .m-rot-disc :is(.m-rot-b:not([data-on]), .m-rot-rm):focus {
+  outline: 2px solid var(--sl-on);
+  outline-offset: 3px;
+}
+/* Around the plate, with its lean. */
+.m-rot[data-keys] .m-rot-b[data-on]:focus::after {
+  transform: skewX(var(--sl-shear));
+  box-shadow:
+    0 0 0 3px var(--sl-menu-solid),
+    0 0 0 5px var(--sl-ink);
+}
+/* A neighbour that was tapped. */
+.m-rot-b[data-flash] {
+  color: var(--sl-on-ink);
+}
+.m-rot-b[data-flash]::before {
+  background: var(--sl-menu-satin) var(--sl-on);
+  box-shadow:
+    var(--sl-menu-spec),
+    inset 0 0 0 1.5px var(--sl-menu-flash-rim);
+}
+
+/* ---------- the readout ---------- */
+.m-rot-read {
+  position: absolute;
+  bottom: 74px;
+  display: flex;
+  flex-direction: column;
+  width: 202px;
+  color: var(--sl-ink);
+}
+.m-rot[data-corner='right'] :is(.m-rot-read, .m-rot-rm, .m-rot-ask) {
+  right: 18px;
+}
+.m-rot[data-corner='left'] :is(.m-rot-read, .m-rot-rm, .m-rot-ask) {
+  left: 18px;
+}
+.m-rot[data-corner='right'] .m-rot-read {
+  text-align: right;
+}
+.m-rot-read .k {
+  overflow: hidden;
+  font: 700 10px/1.2 var(--f-num);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-rot-read b {
+  margin: 4px 0 1px;
+  color: var(--sl-lead);
+  font: 900 24px/1 var(--f-disp);
+  text-transform: uppercase;
+}
+.m-rot-read b[data-long] {
+  margin: 5px 0 0;
+  font-size: 20px;
+}
+.m-rot-read b[data-off] {
+  opacity: 0.55;
+}
+.m-rot-read .pair {
+  display: grid;
+  gap: 3px;
+  margin-top: 6px;
+  color: var(--sl-ink-2);
+  font: 900 16px/1 var(--f-disp);
+  text-transform: uppercase;
+}
+.m-rot-read small {
+  margin-top: 4px;
+  color: var(--sl-ink-2);
+  font: 400 11.5px/1.25 var(--f-ui);
+}
+.m-rot-read .n {
+  margin: 6px 0 -1px;
+  color: var(--sl-slate);
+  font: 600 11px/1 var(--f-num);
+  letter-spacing: 0.04em;
+}
+.m-rot-read .n i {
+  color: var(--sl-on);
+  font-style: normal;
+}
+
+/* ---------- Remove tile: held, never tapped ---------- */
+.m-rot-rm {
+  position: absolute;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 168px;
+  height: 46px;
+  padding: 0 7px;
+  border: 0;
+  background: none;
+  color: var(--tally-ink);
+  text-align: left;
+  isolation: isolate;
+  pointer-events: auto;
+  touch-action: none;
+}
+.m-rot-rm::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-danger);
+  box-shadow: inset 0 0 0 1px var(--sl-danger-rim);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+.m-rot-rm:disabled {
+  opacity: 0.5;
+}
+.m-rot-rm .g {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+}
+.m-rot-rm .g .m-i {
+  width: 16px;
+  height: 16px;
+}
+.m-rot-rm .g svg:first-child {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: var(--sl-danger-track);
+  stroke-width: 2.5;
+}
+/* Clockwise from the top, amber to red. Let go, and it is empty at once. */
+.m-rot-rm .g .p {
+  opacity: 0;
+  stroke: var(--sl-on);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.m-rot-rm[data-hold] .g .p {
+  opacity: 1;
+  stroke: var(--tally);
+  stroke-dashoffset: 0;
+  /* HOLD_REMOVE_MS. It says how long is left, so reduced motion keeps it. */
+  transition:
+    stroke-dashoffset 600ms linear,
+    stroke 600ms linear !important;
+}
+.m-rot-rm .t {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.m-rot-rm b {
+  font: 900 17px/1 var(--f-disp);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.m-rot-rm small {
+  color: var(--sl-danger-sub);
+  font: 400 10.5px/1 var(--f-ui);
+}
+.m-rot-rm small[data-mono] {
+  font: 700 9.5px/1.1 var(--f-num);
+  text-transform: uppercase;
+}
+
+/* Asked for with keys, a controller or a screen reader. In the place of the readout and the chip. */
+.m-rot-ask {
+  position: absolute;
+  bottom: 16px;
+  display: grid;
+  grid-template: 24px 44px / 1fr 1fr;
+  gap: 12px 8px;
+  box-sizing: border-box;
+  width: 220px;
+  height: 104px;
+  padding: 12px;
+  isolation: isolate;
+  pointer-events: auto;
+  animation: m-rot-fade var(--sl-t-still) linear backwards;
+}
+.m-rot-ask::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sl-scan) var(--sl-menu-solid);
+  box-shadow: inset 0 0 0 1px var(--sl-btn-rim);
+  clip-path: var(--sl-clip);
+}
+.m-rot-ask h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--sl-ink);
+  font: 900 24px/1 var(--f-disp);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.m-rot-ask button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--sl-ink);
+  font: 700 14px/1 var(--f-ui);
+  isolation: isolate;
+}
+.m-rot-ask button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sl-twill) 0 0 / var(--sl-twill-size) var(--sl-btn);
+  box-shadow: inset 0 0 0 1px var(--sl-btn-rim);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+.m-rot-ask button.go {
+  color: var(--sl-on-ink);
+}
+.m-rot-ask button.go::before {
+  background: var(--tally);
+  box-shadow: var(--sl-menu-spec);
+}
+/* The ring is inside the plate, so it has the plate's cut corners. */
+.m-rot-ask button:focus::before {
+  box-shadow: inset 0 0 0 2px var(--sl-on);
+}
+.m-rot-ask button.go:focus::before {
+  box-shadow: inset 0 0 0 2px var(--sl-ink);
+}
+
+/* ---------- the tile the menu is for ---------- */
+/* The games' page lets go of its layer, so one of its tiles can stand over the scrim. */
+.m-app[data-menu] .m-stage {
+  z-index: auto;
+}
+.m-tile[data-rise] {
+  z-index: 113;
+  translate: 0 var(--m-rise, 0px);
+  outline: 2px solid var(--sl-on);
+  outline-offset: 0;
+  box-shadow: var(--sl-menu-halo);
+  /* A tap on it is a tap outside the menu. */
+  pointer-events: none;
+  transition: translate var(--sl-t-hero) var(--sl-ease);
+}
+.m-app[data-menu='closing'] .m-tile[data-rise] {
+  transition-duration: var(--sl-t-hover);
+}
+/* Too tall to go above the disc: under it, or it would cover the entries. */
+.m-tile[data-rise='under'] {
+  z-index: 111;
+}
+/* From one side of the screen to the other: the outline would be off the screen. */
+.m-tile[data-rise][data-wide] {
+  outline: none;
+}
+.m-tile[data-rise][data-wide]::after {
+  inset: 2px;
+  border: 2px solid var(--sl-on);
+  box-shadow: none;
+}
+
+/* ---------- motion ---------- */
+@keyframes m-rot-open {
+  from {
+    transform: scale(0.2);
+  }
+}
+@keyframes m-rot-shut {
+  to {
+    transform: scale(0.2);
+  }
+}
+@keyframes m-rot-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes m-rot-gone {
+  to {
+    opacity: 0;
+  }
+}
+/* The same again under another name: a change of name starts it over. */
+@keyframes m-rot-beat {
+  from {
+    opacity: 0;
+  }
+}
+.m-rot[data-closing] .m-rot-disc {
+  animation: m-rot-shut var(--sl-t-hover) var(--sl-ease) forwards;
+}
+.m-rot[data-closing]
+  :is(.m-rot-face, .m-rot-rim, .m-rot-plate, .m-rot-ring, .m-rot-read, .m-rot-rm, .m-rot-ask),
+.m-rot-scrim[data-closing] {
+  animation: m-rot-gone var(--sl-t-hover) var(--sl-ease) forwards;
+}
+
+/* Reduced motion, from the system or the preview: crossfades of 120ms and nothing that travels. The
+   phone's stylesheet stops every animation then, so these say it louder. */
+.m-rot[data-still] .m-rot-disc {
+  animation: none !important;
+}
+.m-rot[data-still] :is(.m-rot-b, .m-rot-tick) {
+  transition: none !important;
+}
+.m-rot[data-still] :is(.m-rot-face, .m-rot-rim, .m-rot-plate, .m-rot-read, .m-rot-rm, .m-rot-ask),
+.m-rot-scrim[data-still][data-still] {
+  animation: m-rot-fade var(--sl-t-still) linear backwards !important;
+}
+.m-rot[data-still] .m-rot-ring[data-beat='0'] {
+  animation: m-rot-fade var(--sl-t-still) linear backwards !important;
+}
+.m-rot[data-still] .m-rot-ring[data-beat='1'] {
+  animation: m-rot-beat var(--sl-t-still) linear backwards !important;
+}
+.m-rot[data-still][data-closing]
+  :is(.m-rot-face, .m-rot-rim, .m-rot-plate, .m-rot-ring[data-beat], .m-rot-read, .m-rot-rm, .m-rot-ask),
+.m-rot-scrim[data-still][data-closing] {
+  animation: m-rot-gone var(--sl-t-still) linear forwards !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .m-rot-b:hover:not(:disabled)::before,
+  .m-rot-ask button:not(.go):hover::before {
+    background: var(--sl-twill-hot) 0 0 / var(--sl-twill-size) var(--sl-btn-hot);
+  }
+  .m-rot-b[data-flash]:hover:not(:disabled)::before {
+    background: var(--sl-menu-satin) var(--sl-on);
+  }
+  .m-rot-rm:hover:not(:disabled)::before {
+    background: var(--sl-twill-hot) 0 0 / var(--sl-twill-size) var(--sl-danger);
+  }
+  .m-rot-ask button.go:hover::before {
+    background: var(--tally-ink);
+  }
+}
