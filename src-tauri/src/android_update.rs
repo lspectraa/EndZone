@@ -33,6 +33,11 @@ pub const DOWNLOAD_PROGRESS_EVENT: &str = "android-update-download-progress";
 #[cfg(any(test, target_os = "android"))]
 const CHUNK: usize = 64 * 1024;
 
+/// Longest wait for the next bytes of the APK. A slow download goes on; one that stands still ends
+/// with an error, so the banner offers the button again.
+#[cfg(any(test, target_os = "android"))]
+const APK_STALL: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Most redirects followed (github.com → the release asset host is one or two).
 #[cfg(any(test, target_os = "android"))]
 const MAX_REDIRECTS: usize = 5;
@@ -97,6 +102,23 @@ fn copy_and_hash(
         .map(|b| format!("{b:02x}"))
         .collect();
     Ok((copied, hex))
+}
+
+/// What a failed copy says to the user. reqwest's own text for a stall is about decoding.
+#[cfg(any(test, target_os = "android"))]
+fn copy_error(e: &std::io::Error) -> String {
+    let stalled = e
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<reqwest::Error>())
+        .is_some_and(reqwest::Error::is_timeout);
+    if stalled {
+        format!(
+            "The download stopped: no data came for {} seconds. Check your connection and try again.",
+            APK_STALL.as_secs()
+        )
+    } else {
+        format!("Failed to download APK: {e}")
+    }
 }
 
 /// The APK a previous download left in the cache is this exact update: hash it again before it
@@ -230,7 +252,10 @@ pub async fn open_install_permission_settings(app: AppHandle) -> Result<(), Stri
 
 #[cfg(target_os = "android")]
 pub mod android {
-    use super::{cached_apk_matches, copy_and_hash, redirect_ok, update_paths, DownloadProgress};
+    use super::{
+        cached_apk_matches, copy_and_hash, copy_error, redirect_ok, update_paths, DownloadProgress,
+        APK_STALL,
+    };
     use endzone_core::update::{
         check_outcome, manifest_status_outcome, parse_manifest, CheckOutcome, ANDROID_MANIFEST_URL,
         MAX_MANIFEST_BYTES,
@@ -264,9 +289,10 @@ pub mod android {
     }
 
     /// Blocking client with the bundled public roots only (`net::tls_roots_public_only`: no device
-    /// or user-added CA), TM2's timeouts (10 s to connect; `total` for the whole request, none for
-    /// the APK download) and release-only redirects.
-    fn client(total: Option<Duration>) -> Result<reqwest::blocking::Client, String> {
+    /// or user-added CA), 10 s to connect, and release-only redirects. `wait` is reqwest's blocking
+    /// timeout: the longest wait for the response, and then for each read of its body, not a limit on
+    /// the whole transfer.
+    fn client(wait: Duration) -> Result<reqwest::blocking::Client, String> {
         let policy = reqwest::redirect::Policy::custom(|attempt| {
             if redirect_ok(attempt.previous().len(), attempt.url().as_str()) {
                 attempt.follow()
@@ -277,7 +303,7 @@ pub mod android {
         let builder = reqwest::blocking::Client::builder()
             .user_agent(concat!("EndZone/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
-            .timeout(total)
+            .timeout(wait)
             .redirect(policy);
         crate::net::tls_roots_public_only(builder)
             .build()
@@ -317,7 +343,7 @@ pub mod android {
     }
 
     pub fn check(current: &str) -> Result<CheckOutcome, String> {
-        let client = client(Some(Duration::from_secs(20)))?;
+        let client = client(Duration::from_secs(20))?;
         let resp = send(&client, ANDROID_MANIFEST_URL, "update manifest")?;
         // A release without android-latest.json (404) is "no build for this device", not an error.
         if let Some(outcome) = manifest_status_outcome(resp.status().as_u16(), current)? {
@@ -354,7 +380,7 @@ pub mod android {
             std::fs::create_dir_all(dir)
                 .map_err(|e| format!("Failed to create updates directory: {e}"))?;
         }
-        let client = client(None)?;
+        let client = client(APK_STALL)?;
         let resp = get(&client, url, "APK download")?;
         let total = resp.content_length();
         let file = std::fs::File::create(&tmp)
@@ -366,7 +392,7 @@ pub mod android {
             Ok((_, hex)) => hex,
             Err(e) => {
                 let _ = std::fs::remove_file(&tmp);
-                return Err(format!("Failed to download APK: {e}"));
+                return Err(copy_error(&e));
             }
         };
         if actual != expected {
@@ -415,6 +441,56 @@ mod tests {
         assert_eq!(
             hex,
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+
+    /// Serves one response that promises six bytes and sends `sent` with `gap` before each, then
+    /// keeps the connection open until the client hangs up.
+    fn drip(sent: &'static [u8], gap: std::time::Duration) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.apk", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let _ = s.read(&mut [0u8; 2048]);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n");
+            for b in sent {
+                std::thread::sleep(gap);
+                let _ = s.write_all(&[*b]);
+            }
+            let _ = s.read(&mut [0u8; 16]);
+        });
+        url
+    }
+
+    #[test]
+    fn a_download_that_stands_still_ends_and_a_slow_one_does_not() {
+        use std::time::Duration;
+        // The same setting `android::client` uses, with a shorter wait.
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_millis(1500))
+            .build()
+            .unwrap();
+        // 6 × 400 ms is longer than the wait, but no single gap is.
+        let resp = client
+            .get(drip(b"abcdef", Duration::from_millis(400)))
+            .send()
+            .unwrap();
+        let (n, _) = copy_and_hash(resp, std::io::sink(), |_| {}).unwrap();
+        assert_eq!(n, 6);
+        // Half the file, then nothing.
+        let resp = client.get(drip(b"abc", Duration::ZERO)).send().unwrap();
+        let mut got = 0;
+        let err = copy_and_hash(resp, std::io::sink(), |n| got = n).unwrap_err();
+        assert_eq!(got, 3);
+        assert_eq!(
+            copy_error(&err),
+            "The download stopped: no data came for 60 seconds. Check your connection and try again."
+        );
+        // Any other failure keeps its own text.
+        assert_eq!(
+            copy_error(&std::io::Error::other("disk full")),
+            "Failed to download APK: disk full"
         );
     }
 
