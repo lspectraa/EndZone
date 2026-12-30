@@ -28,6 +28,7 @@ pub mod secret;
 pub mod session;
 pub mod sim;
 pub mod sources;
+pub mod timeline;
 pub mod tracked;
 pub mod update;
 

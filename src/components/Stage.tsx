@@ -94,6 +94,8 @@ interface Props extends TileActions {
   /** Empty multiview. Games and commercial-only boards leave this unset or set to another kind. */
   board?: MultiviewState;
   onHome?: () => void;
+  /** The day is over: its summary, from the empty multiview (ez-065). */
+  onDaySummary?: () => void;
 }
 
 const place = (r: Rect | undefined): CSSProperties =>
@@ -296,6 +298,7 @@ export function Stage(p: Props) {
           parked={p.board.parked}
           firstRun={p.board.firstRun}
           onHome={p.onHome ?? (() => undefined)}
+          onSummary={p.onDaySummary}
           cause={noGamesCause}
         />
       </main>

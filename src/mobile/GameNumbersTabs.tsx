@@ -35,8 +35,15 @@ function tabsOf(detail: GameDetail): { id: TabId; label: string }[] {
  * Phone stats: box score, leaders, and the scoring timeline on separate tabs. A tab the summary has
  * nothing for is not there. The arrow keys move between the tabs, and Down goes to the tab's cards.
  */
-export function GameNumbersTabs({ detail }: { detail: GameDetail | null }) {
-  const [picked, setPicked] = useState<TabId>('box');
+export function GameNumbersTabs({
+  detail,
+  start = 'box',
+}: {
+  detail: GameDetail | null;
+  /** The tab that is open first. */
+  start?: TabId;
+}) {
+  const [picked, setPicked] = useState<TabId>(start);
   const id = useId();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   if (!hasNumbers(detail)) return null;

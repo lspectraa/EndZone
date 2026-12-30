@@ -36,6 +36,7 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  clips/     clip channels: presets, addresses, public feeds, schedule, mix    │
 │  news/      feeds: parse, sanitize, dedup, rank, store, schedule; built-ins   │
 │  detail.rs  ESPN summary → box score, leaders, scoring timeline               │
+│  timeline.rs   today's moments, from every game on the slate; the day summary │
 │  matchup.rs records, results, line, weather, injuries before a game           │
 │  sim.rs · demo.rs · replay/   deterministic slate, demo driver, eval harness  │
 └───────────────────────────────────────────────────────────────────────────────┘
@@ -413,6 +414,27 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   belongs to today, and so does a final with no start time. Day is offered while the whole board, before any
   filter, has games on more than one day (`hasManyDays`). On a one-day board a saved Day shows Start time
   (`shownGroup`). In a browser, `?slate=week` puts made-up games on the days around today.
+- **The Moments timeline (ez-056).** `timeline::DayLog` in the core keeps the big moments of every game on the
+  slate, not only those on tiles: what `director/moments.rs` finds, and a fight card's knockdowns and finishes.
+  `Engine::tick` updates it from the games as the screen shows them (`Shown`), so a moment of a delayed stream is
+  listed when the stream gets there, and a score when the score on screen has it. An overturned score leaves the
+  list. The board's text and the play-by-play of one play are one entry. It is one local day's list, at most 240
+  entries. The next day starts with that day's first game, not at midnight. It is `UiSnapshot.moments`, and
+  `patch.rs` sends only new entries. A settings rebuild keeps it; it is not saved, so a restart starts a new one.
+  Desktop: Catch me up beside the headlines and All moments open the panel (`components/moments/`), and
+  the side panel and What you missed on Live have the newest few. Phone: `MomentsSheet`, from Live and from the
+  multiview's Controls. A row can put its game on the multiview (`play`, `showMoment`) or open its game page at
+  the scoring plays (`atPlays`). The words are in `src/lib/moments.ts`; the preview's made-up rows are in
+  `src/bridge/demoMoments.ts`.
+- **The day summary (ez-065).** `timeline/summary.rs` sums the log's day up once none of its games is on or still
+  to come, and it has looked that way for a minute. `DayLog` notes each game's course as its boards go by. A swing
+  is a win by a side that had a 15% chance or less while it was behind, by the feed's win probability, or by
+  `inputs::home_wp`'s estimate when the feed's is from before a score. An estimate is never shown as a number. An
+  upset is a win at or under `UpsetConfig::underdog_max_pregame_wp` before the game, or by an unranked team over
+  a ranked one. Favorites are in the user's order; a starred fighter has their bout. It is
+  `UiSnapshot.daySummary`, absent while there is nothing to tell. It leaves when the next day's first game starts.
+  It is first under the top event on Live, above the list in the Moments panel and sheet, and behind Day summary on
+  the empty multiview. The sentences are in `src/lib/daySummary.ts`. In a browser, `?wrap=1` ends the day.
 - **Picture per tile (ez-071).** `src/lib/picture.ts` saves one default and a picture for each stream that was
   given one (`endzone.picture`: `mode` and `bySource`, the shape it always had). A tile without its own follows
   the default, also while it is on screen (`usePictures`). A pick changes only its stream; Set as default is the

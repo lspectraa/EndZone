@@ -3,7 +3,7 @@ import { sportLabel } from '../../lib/format';
 import { storyFor } from '../../lib/story';
 import { KickerLine } from '../Heading';
 
-/** The story beside the hero. Catch me up is wired when the digest exists. */
+/** The story beside the hero. */
 export function StoryCard({ game }: { game: GameView }) {
   const story = storyFor(game);
   return (

@@ -2,6 +2,27 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Day summary (ez-065, 2026-12-29)
+
+- **When the day's last game ends, a short summary comes up:** the biggest swings (wins from far behind), the
+  upsets, and how your teams and fighters did. Each result can open its game page at the scoring plays.
+- It is first under the top event on Live and at the top of Moments, on desktop and phone. When the multiview is
+  empty, Day summary is next to the button that leaves it. It stays until the next day's first game starts.
+- A swing needs EndZone to have been open while it happened. A day with no swings, no upsets and none of your
+  teams has no summary.
+
+## [Unreleased] — Moments: what happened across the slate (ez-056, 2026-12-29)
+
+- **Catch me up opens Moments,** a list of today's big moments from every game on the board, newest first:
+  touchdowns, field goals, goals, lead changes, turnovers, explosive plays, and the knockdowns and finishes of a
+  fight card. Each has the game, the clock, the score and the time. Before, the button opened the top game.
+- **Show this game** puts the game on the multiview, or makes it the main one when it is already there.
+  **Scoring plays** opens its page at them, and Back returns to the list.
+- On the desktop it is on Live and in the multiview's side panel, and What you missed on Live has the newest
+  five. On the phone it is on Live and in the multiview's Controls.
+- A game on a tile adds its moments when its stream gets there, not before. The list is for one day, and starts
+  again with the next day's first game or when EndZone is restarted.
+
 ## [Unreleased] — A picture setting for each tile (ez-071, 2026-12-29)
 
 - **Picture is in the tile menu,** next to Mute and Pin, with Fit, Fill, Stretch, Zoom, 4:3 and 16:9. What you

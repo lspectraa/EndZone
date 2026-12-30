@@ -23,6 +23,8 @@ import { busyText } from '../lib/addAtStart';
 import { tooEarly } from '../lib/beforeStart';
 import { matchup } from '../lib/format';
 import { loadSettings } from '../lib/loadSettings';
+import { canShow, MOMENTS_TEXT, NO_MOMENTS } from '../lib/moments';
+import type { MomentActions } from '../components/moments/MomentList';
 import { gameOpener } from '../lib/gameOpener';
 import { replaceFrozenOnMobile } from '../lib/freezeReplace';
 import { pickFreezeReplacement } from '../lib/freezeSwitch';
@@ -111,6 +113,8 @@ import { ControlsSheet, ListSheet, PictureSheet, SlabMenu, SwapSheet, type SlabI
 import { LandscapeRail } from './LandscapeRail';
 import { clipStrip, type OpenClip } from '../lib/clips';
 import { ClipSheet } from './ClipSheet';
+import { PhoneGameSheet } from './GameSheet';
+import { MomentsSheet } from './MomentsSheet';
 import { FeedStatusSheet, NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
 import { Feeds } from './screens/Feeds';
@@ -139,6 +143,8 @@ type Overlay =
   | { kind: 'picture'; tile: number }
   /** Watch a Recommended today list (ez-027). */
   | { kind: 'list' }
+  /** Catch me up (ez-056). */
+  | { kind: 'moments' }
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
@@ -234,7 +240,7 @@ interface MobilePreview {
   pip: boolean;
   /** `saver=1`: as if the phone's battery saver were on. */
   saver: boolean;
-  sheet: 'controls' | 'slab' | 'swap' | 'picture' | null;
+  sheet: 'controls' | 'slab' | 'swap' | 'picture' | 'moments' | null;
   page: SettingsPage | null;
   layout: string | null;
   chrome: 'hidden' | null;
@@ -261,7 +267,14 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
     settings: get('settings') === '1' || tab === 'settings',
     pip: get('pip') === '1',
     saver: get('saver') === '1',
-    sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' || sheet === 'picture' ? sheet : null,
+    sheet:
+      sheet === 'controls' ||
+      sheet === 'slab' ||
+      sheet === 'swap' ||
+      sheet === 'picture' ||
+      sheet === 'moments'
+        ? sheet
+        : null,
     page: settingsPage(get('page')),
     layout: get('layout'),
     chrome: get('chrome') === 'hidden' ? 'hidden' : null,
@@ -311,6 +324,8 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   /** Only the program is drawn, whatever the layout (double tap). It is not saved. */
   const [one, setOne] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  /** The game page a row of the Moments timeline opened, over that sheet (ez-056). */
+  const [playsOf, setPlaysOf] = useState<GameView | null>(null);
   const [page, setPage] = useState<SettingsPage | null>(preview.page);
   const [quality, setQuality] = useState<Quality>('auto');
   const [errors, setErrors] = useState<LaneError[]>([]);
@@ -578,7 +593,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   useEffect(() => {
     if (sheetDone.current || !preview.sheet || order.length === 0) return;
     sheetDone.current = true;
-    if (preview.sheet === 'controls') setOverlay({ kind: 'controls' });
+    if (preview.sheet === 'controls' || preview.sheet === 'moments') setOverlay({ kind: preview.sheet });
     else if (preview.sheet === 'slab') setOverlay({ kind: 'slab', tile: order[1] ?? order[0] ?? 0 });
     else if (preview.sheet === 'picture') setOverlay({ kind: 'picture', tile: order[0] ?? 0 });
     else setOverlay({ kind: 'swap', tile: order[order.length - 1] ?? null, liveOnly: false });
@@ -671,6 +686,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   const viewRef = useRef(view);
   viewRef.current = view;
   useBackLayer(overlay != null, () => setOverlay(null), BACK.overlay);
+  useBackLayer(playsOf != null, () => setPlaysOf(null), BACK.overlay);
   // Settings itself is a layer of its dialog's.
   useBackLayer(
     settingsOpen && page != null,
@@ -792,6 +808,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     (tile: number) => {
       if (snapRef.current?.featured !== tile) void send({ type: 'feature', tile });
       setOverlay(null);
+      setPlaysOf(null);
       showWall();
     },
     [send, showWall],
@@ -1138,7 +1155,12 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   /** Nothing has been opened over the board since the tap, so a found stream may be the program. */
   const onBoard = useRef(false);
   onBoard.current =
-    tab === 'home' && view === 'mv' && overlay == null && !settingsOpen && storyId == null && clip == null;
+    view === 'mv' &&
+    !settingsOpen &&
+    storyId == null &&
+    clip == null &&
+    // Show this game in the Moments timeline is such a tap, on either tab.
+    (overlay?.kind === 'moments' || (tab === 'home' && overlay == null));
   /** Add at game start (ez-020): empty screens only. A full phone gets an error. */
   const freeHere = (s: UiSnapshot, placed: ReadonlySet<number>) => freeScreens(s.slots, s.tiles, placed);
   const startAdds = useAddAtStart({
@@ -1426,7 +1448,8 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     void send({ type: 'keep_slot', id: last.id });
   };
   // Under a sheet, a menu or Settings an error can't be seen, so the lane moves on top of it.
-  const sheetUp = overlay != null || settingsOpen || storyId != null || clip != null || feedStatusShown;
+  const sheetUp =
+    overlay != null || playsOf != null || settingsOpen || storyId != null || clip != null || feedStatusShown;
   const error = errors[0] ?? null;
   const laneError = view === 'pip' ? null : error;
   useEffect(() => {
@@ -1457,6 +1480,21 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     }),
     onGoWatch: showWall,
   });
+  /** Show this game (ez-056): the program when it has a tile, else once its stream is found. */
+  const showMoment = useStable((g: GameView) => {
+    const tile = snap?.tiles.find((t) => t.gameId === g.id && t.source);
+    if (tile) watchTile(tile.index);
+    else playGame(g);
+  });
+  const momentActions: MomentActions = {
+    games: snap?.games ?? [],
+    isOpen: (id) => !!snap?.tiles.some((t) => t.gameId === id && t.source),
+    isFinding: (id) => looking.has(id),
+    show: showMoment,
+    openPlays: setPlaysOf,
+  };
+  /** The game that page is about, as the board has it now. */
+  const playsGame = playsOf && (snap?.games.find((g) => g.id === playsOf.id) ?? playsOf);
   const newsWall = useSameList(
     (snap?.tiles ?? NO_TILES).flatMap((t) => (t.source && t.gameId ? [t.gameId] : [])),
   );
@@ -1823,6 +1861,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
             parked={snap.games.filter((g) => g.status === 'halftime').length}
             firstRun={sourceCount === 0}
             onHome={() => setTab('home')}
+            onSummary={snap.daySummary ? () => setOverlay({ kind: 'moments' }) : undefined}
             cause={emptied}
           />
         )}
@@ -1910,6 +1949,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
               onToggleChannel={toggleChannel}
               onRemoveTile={removeFromScreen}
               onQueuePick={watchTile}
+              onMoments={() => setOverlay({ kind: 'moments' })}
               onDataSettings={() => {
                 setSettingsOpen(true);
                 setPage('data');
@@ -2063,6 +2103,43 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
           onQuality={setQuality}
           follow={follow}
           onList={() => setOverlay({ kind: 'list' })}
+          onMoments={() => setOverlay({ kind: 'moments' })}
+        />
+      )}
+      {overlay?.kind === 'moments' && (
+        <MomentsSheet
+          moments={snap.moments ?? NO_MOMENTS}
+          summary={snap.daySummary}
+          now={snap.now}
+          actions={momentActions}
+          onClose={() => setOverlay(null)}
+        />
+      )}
+      {playsGame && (
+        <PhoneGameSheet
+          key={playsGame.id}
+          game={playsGame}
+          snap={snap}
+          bridge={bridge}
+          atPlays
+          headlines={snap.news}
+          favorites={settings.favoriteTeams}
+          onToggleTeam={settingsReady ? toggleTeam : undefined}
+          action={
+            canShow(playsGame, momentActions.isOpen(playsGame.id)) ? (
+              <button
+                type="button"
+                className="m-btn sm"
+                disabled={looking.has(playsGame.id)}
+                onClick={() => showMoment(playsGame)}
+              >
+                {looking.has(playsGame.id) ? MOMENTS_TEXT.finding : MOMENTS_TEXT.show}
+              </button>
+            ) : null
+          }
+          dynamicBackground={settings.dynamicBackground}
+          still={native.powerSave}
+          onClose={() => setPlaysOf(null)}
         />
       )}
       {overlay?.kind === 'list' && (
