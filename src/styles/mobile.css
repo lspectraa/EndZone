@@ -2678,11 +2678,8 @@ button.m-mvbar-o::after {
   background: var(--m-art-plate);
   color: var(--ink);
 }
-/* The scores stand beside the marks, level with them (GameThumb's `CORNER`), and the clock is under
-   them. The narrow face: a three-digit score fits between its mark and the middle. */
+/* Each score is under its own mark (slashPhone.css), and the clock is under both. */
 .m-tv .mq-sc {
-  top: 61%;
-  bottom: auto;
   font: 800 26px/1 var(--f-disp);
   text-shadow:
     -1px -1px 0 var(--m-art-ink),
@@ -2690,14 +2687,6 @@ button.m-mvbar-o::after {
     -1px 1px 0 var(--m-art-ink),
     1px 1px 0 var(--m-art-ink),
     0 2px 6px var(--m-art-ink);
-  transform: translateY(-50%);
-}
-.m-tv .mq-sc.l {
-  left: 25.5%;
-}
-.m-tv .mq-sc.r {
-  right: 25.5%;
-  left: auto;
 }
 /* An MMA card (ez-038): the round and the clock, over whose bout it is. */
 .m-tv .mq-bout {

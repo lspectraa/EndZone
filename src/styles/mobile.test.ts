@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { PHONE_MARKS } from '../lib/thumb/sizes';
 import { HOLD_REMOVE_MS } from '../mobile/lib/rotary';
 
 // jsdom applies no stylesheets, so the layout rules behind the phone fixes are read from the CSS.
@@ -341,6 +342,29 @@ describe('phone stylesheet: Live (ez-025)', () => {
     expect(league).toMatchObject({ overflow: 'hidden', 'text-overflow': 'ellipsis' });
     // The league gives way first, then the clock.
     expect(Number(league['flex-shrink'])).toBeGreaterThan(1);
+  });
+
+  it('each score is centred under its own mark, with room for the clock under both (ez-081)', () => {
+    const card = `${LOOK} .m-home .m-tv`;
+    const score = rule(slash, `${card} .mq-sc`);
+    expect(score).toMatchObject({
+      top: 'calc(var(--mk-y) + var(--mk-size) / 2 + 1px)',
+      transform: 'translateX(-50%)',
+    });
+    expect(rule(slash, `${card} .mq-sc.l`).left).toBe('var(--mk-away)');
+    // The desktop's card holds it by its right edge.
+    expect(rule(slash, `${card} .mq-sc.r`)).toMatchObject({ left: 'var(--mk-home)', right: 'auto' });
+
+    // Badges, marks, scores and clock are one under the other, so no width makes them meet. The thicker
+    // rim of a starred team takes 2px off the art.
+    const px = (value = '') => parseFloat(value.replace('calc(', ''));
+    const art = px(rule(slash, `${card} .thumb-art`).height) - 2;
+    const badges = px(rule(slash, `${card} .mq-top`).top) + 14;
+    const mark = (art * PHONE_MARKS.y) / 100;
+    expect(mark - PHONE_MARKS.size / 2).toBeGreaterThan(badges);
+    const clock = rule(slash, `${card} .mq-ov > .mq-time`);
+    const clockTop = art - px(clock.bottom) - px(clock.height);
+    expect(mark + PHONE_MARKS.size / 2 + 1 + px(score['font-size'])).toBeLessThan(clockTop);
   });
 
   it('the top bar, the filters and the picked games cover the cards that scroll under them', () => {

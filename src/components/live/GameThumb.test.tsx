@@ -79,7 +79,7 @@ describe('GameThumb', () => {
     const left = (i: 0 | 1) => (fit ? `var(--mk-x${i}, ${marks.x[i]}%)` : `${marks.x[i]}%`);
     expect(away).toEqual({ left: left(0), top: `${marks.y}%`, width: size, height: size });
     expect(home).toEqual({ ...away, left: left(1) });
-    // Mirrored about the middle, so a score can stand beside each, facing in.
+    // Mirrored about the middle, so a score can stand beside each (desktop) or under it (phone).
     expect(marks.x[0] + marks.x[1]).toBe(100);
     // With no place given, each is in the middle of its half and grows with the art.
     expect(at()[0]!.width).toContain('cqw');

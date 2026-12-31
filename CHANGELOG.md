@@ -2,6 +2,13 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Scores under the logos on the phone (ez-081, 2026-12-31)
+
+- **Each team's score is right below its own logo** on the phone's game cards: on Live, in Your teams, in Recommended
+  today and in All games. The two scores stood between the logos and ran into each other, sooner with a larger font size.
+- Three-digit scores fit on the narrowest cards, and the clock has a line of its own under both scores.
+- The pictures on these cards are 8px taller. The desktop's cards are as they were.
+
 ## [Unreleased] — Auto layout focuses on one game (ez-080, 2026-12-31)
 
 - **Auto shows one game alone when it matters.** With several games on, it goes to the Focus layout while the featured
