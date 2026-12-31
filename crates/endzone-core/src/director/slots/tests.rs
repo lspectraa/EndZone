@@ -844,6 +844,7 @@ fn row(content: ContentType, score: f32, excluded: bool, state: BreakState) -> T
         excluded,
         break_state: state,
         breakdown: breakdown(score),
+        moment_next: false,
     }
 }
 

@@ -192,6 +192,22 @@ impl Reason {
         })
     }
 
+    /// One play can score here: football close to the goal line or on a deciding down, or a hockey
+    /// man advantage. Baseball's tying run at the plate is not one, because in a one-run game that
+    /// is most of the last three innings.
+    fn scoring_chance(self) -> bool {
+        matches!(
+            self,
+            Reason::RedZone
+                | Reason::GoalToGo
+                | Reason::FourthDown
+                | Reason::TwoPointTry
+                | Reason::OnsideKick
+                | Reason::PowerPlay
+                | Reason::FiveOnThree
+        )
+    }
+
     /// Triggers that are part of this one's own definition, so they do not add a secondary
     /// contribution on top of it (a two-minute drill in the red zone is already a red-zone trip).
     pub fn subsumes(self, other: Reason) -> bool {
@@ -257,6 +273,14 @@ impl SituationEval {
     /// Strongest tier active (1 is strongest).
     pub fn top_tier(&self) -> Option<u8> {
         self.triggers.iter().filter_map(|t| t.reason.tier()).min()
+    }
+
+    /// The next play can decide the game, so a big moment is coming up (ez-080): a situation of
+    /// `tier` or stronger, or a scoring chance in a close game late. A scoring chance earlier in the
+    /// game is not one, since on a full slate some game nearly always has one.
+    pub fn decides_next(&self, tier: u8) -> bool {
+        self.top_tier().is_some_and(|t| t <= tier)
+            || (self.close_late && self.triggers.iter().any(|t| t.reason.scoring_chance()))
     }
 }
 
@@ -927,6 +951,54 @@ mod tests {
         assert_eq!(eval(&g).primary().unwrap().score, 100.0);
         g.sport = Sport::ProFootball;
         assert_eq!(eval(&g).primary().unwrap().reason, Reason::Overtime);
+    }
+
+    /// What Auto counts as a big moment coming up (ez-080).
+    #[test]
+    fn the_next_play_decides_a_close_game_late_and_any_overtime() {
+        let tier = DirectorConfig::default().auto_layout.focus.situation_tier;
+        let next = |g: &Game| eval(g).decides_next(tier);
+        // A red-zone trip in the 1st quarter is a scoring chance, not the game.
+        let mut g = game("f");
+        g.period = 1;
+        g.home_score = 7;
+        g.away_score = 7;
+        g.situation.possession = Some(Side::Away);
+        g.situation.down = Some(1);
+        g.situation.distance = Some(10);
+        g.situation.yards_to_goal = Some(12);
+        assert!(eval(&g).has(Reason::RedZone) && !next(&g));
+        // The same trip with 4:00 left in a one-score game is.
+        g.period = 4;
+        g.clock_secs = 240;
+        assert!(eval(&g).has(Reason::RedZone) && next(&g));
+        // So is a 4th down there, and a plain 2nd down in midfield is not.
+        g.situation.yards_to_goal = Some(38);
+        g.situation.down = Some(4);
+        g.situation.distance = Some(2);
+        assert!(eval(&g).has(Reason::FourthDown) && next(&g));
+        g.situation.down = Some(2);
+        assert!(eval(&g).has(Reason::CloseLate) && !next(&g));
+        // Three scores apart, nothing decides it.
+        g.home_score = 28;
+        g.situation.yards_to_goal = Some(4);
+        assert!(!next(&g));
+
+        // The two-minute drill, overtime and the two-point rounds, by tier alone.
+        let mut drill = q4(105, 24, 20);
+        drill.situation.possession = Some(Side::Away);
+        drill.situation.down = Some(3);
+        drill.situation.yards_to_goal = Some(12);
+        assert!(eval(&drill).has(Reason::TwoMinuteDrill) && next(&drill));
+        let mut ot = q4(0, 28, 28);
+        ot.period = 5;
+        assert!(eval(&ot).has(Reason::Overtime) && next(&ot));
+        assert!(
+            !eval(&ot).decides_next(3),
+            "overtime is P4: a stricter config leaves it out"
+        );
+        ot.period = 7;
+        assert!(next(&ot));
     }
 
     #[test]
