@@ -63,6 +63,19 @@ describe('listNow and listLabel', () => {
     expect(listNow({ ...NOW_LIST, list: 'morning' }, games, [], NOW, 6)).toBeNull();
   });
 
+  it('has a favorite team’s game that the cap would leave out, as the row does (ez-078)', () => {
+    const mine = live('mine', 9);
+    const games = [live('a', 1), live('b', 2), live('c', 3), mine];
+    const favorites = [{ id: mine.home.id, name: mine.home.name, abbr: mine.home.abbr, sport: 'hockey' }];
+    const others = games.slice(0, 3).map((g) => ({ ...g, home: { ...g.home, id: `${g.id}-home` } }));
+    const list = listNow(NOW_LIST, [...others, mine], favorites, NOW, 2);
+    expect(list?.games.map((g) => g.id)).toEqual(['a', 'mine']);
+    // With a free tile it opens in its turn, like the rest of the list.
+    const follow = followed({ games: list!.games.map((g) => g.id) });
+    const snap = board([...others, mine], [tile(0, 'a')]);
+    expect(move(input({ follow, snap }))).toEqual({ add: 'mine', drop: null });
+  });
+
   it('names the chips that narrow it', () => {
     expect(listLabel(NOW_LIST)).toBe('On now');
     expect(listLabel({ list: 'evening', sport: 'hockey', conf: 'mine' })).toBe(
@@ -340,6 +353,16 @@ describe('listChoices', () => {
     expect(labels(null)).toEqual(['On now', 'This evening']);
     expect(labels(EVENING)).toEqual(['On now', 'This evening']);
     expect(labels({ ...NOW_LIST, sport: 'hockey' })).toEqual(['On now · NHL', 'On now', 'This evening']);
+  });
+
+  it('counts a list as the row does when it holds more favorites than the cap (ez-078)', () => {
+    const games = ['a', 'b', 'c', 'd'].map((id) => {
+      const g = live(id);
+      return { ...g, away: { ...g.away, id } };
+    });
+    const favorites = ['a', 'c', 'd'].map((id) => ({ id, name: id, abbr: id, sport: 'hockey' }));
+    expect(listChoices(games, NOW, 2, null).map((c) => c.detail)).toEqual(['2 of 4 games']);
+    expect(listChoices(games, NOW, 2, null, favorites).map((c) => c.detail)).toEqual(['3 of 4 games']);
   });
 });
 

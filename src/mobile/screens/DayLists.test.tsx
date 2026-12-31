@@ -144,6 +144,22 @@ describe('Recommended today on the phone', () => {
     expect(shown()).toEqual([[`This evening ${DAY_LIST_CAP.phone} of ${n} games`, first]]);
   });
 
+  it('has every game of a starred team, however full the list is (ez-078)', () => {
+    const n = DAY_LIST_CAP.phone + 3;
+    const nfl = Array.from({ length: n }, (_, i) =>
+      soon(`nfl${i}`, at(19), { topRank: i + 5, sport: 'pro_football' }),
+    );
+    const games = [...nfl, soon('mine', at(18), { topRank: 1, sport: 'hockey' })];
+    const favoriteTeams = [{ id: 'mine-a', name: 'mine away', abbr: 'MINE', sport: 'hockey' }];
+    const title = `This evening ${DAY_LIST_CAP.phone} of ${n + 1} games`;
+    const abbrs = (count: number) => nfl.slice(0, count).map((g) => g.away.abbr);
+    const { rerender } = render(page(games));
+    expect(shown()).toEqual([[title, abbrs(DAY_LIST_CAP.phone)]]);
+    rerender(page(games, { settings: { ...DEFAULT_SETTINGS, favoriteTeams } }));
+    expect(shown()).toEqual([[title, [...abbrs(DAY_LIST_CAP.phone - 1), 'MINE']]]);
+    expect(document.getElementById('m-sec-teams')).toHaveTextContent('mine away');
+  });
+
   it('follows the sport chips; the status list belongs to All games', async () => {
     const user = userEvent.setup();
     render(page(DAY));

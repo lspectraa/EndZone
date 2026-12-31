@@ -233,6 +233,77 @@ describe('dayLists', () => {
     expect(dayListCount(evening!)).toBe('8 of 11 games');
   });
 
+  describe('a favorite team’s game (ez-078)', () => {
+    const star = (id: string, sport = 'pro_basketball') => ({ id, name: id, abbr: id, sport });
+    /** A game the starred team `team` plays away. */
+    const theirs = (id: string, team: string, over: Partial<GameView> = {}) => {
+      const g = soon(id, at(19), { sport: 'basketball', ...over });
+      return { ...g, away: { ...g.away, id: team } };
+    };
+    const nfl = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        soon(`nfl${i}`, at(19), { sport: 'pro_football', topRank: 10 + i }),
+      );
+
+    it('stays on a full list, in the place of the last game that is not one', () => {
+      // The core ranks it first, but NFL games lead the list and would fill it.
+      const games = [
+        ...nfl(5),
+        theirs('mine', 'gulls', { topRank: 1 }),
+        soon('other', at(19), { topRank: 2 }),
+      ];
+      const [evening] = dayLists(games, NOON, 4, [star('gulls')]);
+      expect(evening!.games.map((g) => g.id)).toEqual(['nfl0', 'nfl1', 'nfl2', 'mine']);
+      expect(evening!.total).toBe(7);
+      expect(dayListCount(evening!)).toBe('4 of 7 games');
+      expect(dayLists(games, NOON, 4)[0]!.games.map((g) => g.id)).toEqual(['nfl0', 'nfl1', 'nfl2', 'nfl3']);
+    });
+
+    it('is ordered like any other game: ranked last, or with no place at all, it is still last', () => {
+      const games = [
+        theirs('unplaced', 'wolves'),
+        theirs('low', 'gulls', { topRank: 90 }),
+        soon('a', at(19), { sport: 'basketball', topRank: 1 }),
+        soon('b', at(19), { sport: 'basketball', topRank: 2 }),
+        soon('c', at(19), { sport: 'basketball', topRank: 3 }),
+      ];
+      const [evening] = dayLists(games, NOON, 3, [star('gulls'), star('wolves')]);
+      expect(evening!.games.map((g) => g.id)).toEqual(['a', 'low', 'unplaced']);
+    });
+
+    it('changes nothing when it already has a place, and is listed once', () => {
+      const games = [theirs('mine', 'gulls', { topRank: 1 }), ...nfl(2), theirs('mine', 'gulls')];
+      const plain = dayLists(games, NOON, 3);
+      expect(plain[0]!.games.map((g) => g.id)).toEqual(['nfl0', 'nfl1', 'mine']);
+      expect(dayLists(games, NOON, 3, [star('gulls')])).toEqual(plain);
+    });
+
+    it('makes the list longer only when there are more of them than it holds', () => {
+      const mine = ['gulls', 'wolves', 'aces'].map((team, i) => theirs(team, team, { topRank: i + 1 }));
+      const [evening] = dayLists(
+        [...nfl(4), ...mine],
+        NOON,
+        2,
+        ['gulls', 'wolves', 'aces'].map((id) => star(id)),
+      );
+      expect(evening!.games.map((g) => g.id)).toEqual(['gulls', 'wolves', 'aces']);
+      expect(dayListCount(evening!)).toBe('3 of 7 games');
+    });
+
+    it('is still a game of today that is on or to come, of that team and not another league’s', () => {
+      const games = [
+        ...nfl(3),
+        theirs('sunday', 'gulls', { startsAt: at(19, 0, 27) }),
+        theirs('over', 'gulls', { status: 'final' }),
+        theirs('dropped', 'gulls', { offBoard: true }),
+        theirs('namesake', 'gulls', { sport: 'hockey', topRank: 1 }),
+      ];
+      const [evening, ...more] = dayLists(games, NOON, 2, [star('gulls')]);
+      expect(evening!.games.map((g) => g.id)).toEqual(['nfl0', 'nfl1']);
+      expect(more).toEqual([]);
+    });
+  });
+
   it('moves a game along as the day goes on, one list at a time', () => {
     const g = (over: Partial<GameView>) => [soon('g', at(16, 30), over)];
     expect(ids(g({}))).toEqual([['afternoon', ['g']]]);

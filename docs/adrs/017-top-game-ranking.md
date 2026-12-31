@@ -96,7 +96,7 @@ desktop and the phone share it, and the tick already is a background worker with
 - `crates/endzone-core/src/session.rs` — `Prefs::engine_config`: whose teams and leagues
 - `src/types.ts` — `GameView.topRank`
 - `src/lib/recommend.ts` — `inRankOrder` and `topGame`
-- `src/lib/dayLists.ts` — Recommended today (ez-021): the order inside each part of the day, with NFL games first (ez-052)
+- `src/lib/dayLists.ts` — Recommended today (ez-021): the order inside each part of the day, with NFL games first (ez-052) and a favorite team's game never cut by the cap (ez-078)
 - `src/components/Home.tsx`, `src/mobile/lib/scene.ts` (`topEvent`, the phone) — the hero
 
 ## Consequences

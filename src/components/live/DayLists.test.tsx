@@ -166,6 +166,24 @@ describe('Recommended today on the desktop Live page', () => {
     expect(shown()).toEqual([['This evening 2 games', ['seven', 'six']]]);
   });
 
+  it('has every game of a starred team, however full the list is (ez-078)', () => {
+    const n = DAY_LIST_CAP.desktop + 3;
+    const nfl = Array.from({ length: n }, (_, i) =>
+      soon(`nfl${i}`, at(19), { topRank: i + 5, sport: 'pro_football' }),
+    );
+    const games = [...nfl, soon('mine', at(18), { topRank: 1, sport: 'hockey' })];
+    const favorites = [{ id: 'mine-h', name: 'mine home', abbr: 'HOM', sport: 'hockey' }];
+    const title = `This evening ${DAY_LIST_CAP.desktop} of ${n + 1} games`;
+    const ids = (count: number) => nfl.slice(0, count).map((g) => g.id);
+    const { rerender } = render(page(games));
+    expect(shown()).toEqual([[title, ids(DAY_LIST_CAP.desktop)]]);
+    rerender(page(games, { favorites }));
+    expect(shown()).toEqual([[title, [...ids(DAY_LIST_CAP.desktop - 1), 'mine']]]);
+    // Your teams has it too, as before.
+    const teams = screen.getByRole('region', { name: 'Your teams' });
+    expect(within(teams).getByRole('listitem', { name: 'mine away at mine home' })).toBeInTheDocument();
+  });
+
   it('follows the sport, status and conference chips', async () => {
     const user = userEvent.setup();
     const lakes = (g: GameView): GameView => ({ ...g, away: { ...g.away, conference: 'Lakes' } });

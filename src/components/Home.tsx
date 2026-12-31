@@ -288,7 +288,7 @@ export function Home({
   // game page with a summary of its own; the hero stops asking while it is open.
   const asks = hero && !hero.game.fightCard ? hero.game.id : undefined;
   const detail = useGameDetail(bridge, asks ?? null, detailRev, sheet != null);
-  const todayLists = dayLists(listed, now, DAY_LIST_CAP.desktop);
+  const todayLists = dayLists(listed, now, DAY_LIST_CAP.desktop, favorites);
   const summary = liveSummary(base);
   const soon = base.filter((g) => g.status === 'scheduled').length;
   const extra = [summary.line2, soon > 0 ? `${soon} upcoming` : null]

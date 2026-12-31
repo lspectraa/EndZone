@@ -1,7 +1,8 @@
 import type { GameView } from '../types';
 import { isFootball, isNfl, showsOnBoard } from './boards';
+import type { FavoriteTeam } from './favorites';
 import { DAY_WINDOW_STARTS, DAY_WINDOW_TITLES, type DayWindowId } from './liveConfig';
-import { statusOf } from './liveFilters';
+import { isFavoriteGame, statusOf } from './liveFilters';
 import { inRankOrder } from './recommend';
 
 /**
@@ -9,7 +10,8 @@ import { inRankOrder } from './recommend';
  * core's order stands (`topRank`, ADR-017, docs/adrs/017-top-game-ranking.md), with NFL
  * games ahead of every other league (ez-052). This file splits the day and applies that
  * league rule; favorite-team and live-priority places stay as the core ranked them
- * within NFL and within the other leagues.
+ * within NFL and within the other leagues. A list has a cap, and a favorite team's game is
+ * always one of the games it keeps (ez-078).
  */
 
 /** One part of the day with its best games: NFL first, then the core's order. */
@@ -95,11 +97,29 @@ export function ranksAhead(a: GameView, b: GameView): boolean {
 }
 
 /**
+ * The games of a ranked list that fit under `cap`, still in that order. A favorite team's game is
+ * always in (ez-078): it takes the place of the last games that are not, and only more favorites
+ * than `cap` make the list longer.
+ */
+function withinCap(ranked: readonly GameView[], cap: number, favorites: readonly FavoriteTeam[]): GameView[] {
+  if (ranked.length <= cap) return [...ranked];
+  const starred = new Set(ranked.filter((g) => isFavoriteGame(g, favorites)));
+  let room = cap - starred.size;
+  return ranked.filter((g) => starred.has(g) || room-- > 0);
+}
+
+/**
  * The day's lists in time order, each capped at `cap`. A part of the day with no game is left out.
  * The feed's game id is the same on every board, so a repeated id is one game. NFL games
- * lead each list, then the cap keeps the first `cap` (ez-052).
+ * lead each list, then the cap keeps the first `cap` (ez-052) and every game of a favorite team
+ * (`withinCap`).
  */
-export function dayLists(games: readonly GameView[], now: number, cap: number): DayList[] {
+export function dayLists(
+  games: readonly GameView[],
+  now: number,
+  cap: number,
+  favorites: readonly FavoriteTeam[] = [],
+): DayList[] {
   const byWindow = new Map<DayWindowId, GameView[]>();
   const seen = new Set<string>();
   for (const game of inRankOrder([...games].sort(byStart))) {
@@ -114,7 +134,14 @@ export function dayLists(games: readonly GameView[], now: number, cap: number): 
     const list = byWindow.get(id);
     if (!list) return [];
     const ranked = nflFirst(list);
-    return [{ id, title: DAY_WINDOW_TITLES[id], games: ranked.slice(0, cap), total: ranked.length }];
+    return [
+      {
+        id,
+        title: DAY_WINDOW_TITLES[id],
+        games: withinCap(ranked, cap, favorites),
+        total: ranked.length,
+      },
+    ];
   });
 }
 

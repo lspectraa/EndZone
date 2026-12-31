@@ -365,8 +365,8 @@ export function useFollowList({
   // The parts of the day, which the lists are split by, begin on a full minute.
   const minute = snap ? Math.floor(clock(snap) / 60_000) * 60_000 : 0;
   const choices = useCallback(
-    () => (games ? listChoices(games, minute, cap, follow) : []),
-    [games, minute, cap, follow],
+    () => (games ? listChoices(games, minute, cap, follow, favorites) : []),
+    [games, minute, cap, follow, favorites],
   );
   const spare = useStable((s: UiSnapshot, placed: ReadonlySet<number>) => {
     const f = followRef.current;
