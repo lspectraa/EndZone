@@ -2,6 +2,17 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Auto layout focuses on one game (ez-080, 2026-12-31)
+
+- **Auto shows one game alone when it matters.** With several games on, it goes to the Focus layout while the featured
+  game scores far above every other one, or a big moment is coming up in it: the two-minute drill, overtime, a scoring
+  chance in a close game late, or a score that is about to reach the stream. Then your usual Auto layout is back.
+- It stays for at least 20 seconds and waits 15 before the next time, so the layout doesn't jump.
+- Every game stays in view while you have one pinned, while another game has a big moment of its own, and while a final
+  is counting down. A layout you picked yourself never changes.
+- On the phone it works held sideways. Upright, the games are already as wide as the screen.
+- **Focus on one game** in Settings › Director turns it off. On the phone it is in Settings › Multiview.
+
 ## [Unreleased] — Your teams in Recommended today, and the top of Live (ez-078, 2026-12-31)
 
 - **Your teams' games are always in Recommended today,** on desktop and on the phone. A full list left them out, for

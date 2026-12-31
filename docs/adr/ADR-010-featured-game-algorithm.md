@@ -267,3 +267,64 @@ the other five nothing, also during power plays. Two other bodies do.
   uses the same summary.
 
 Code anchors: `crates/endzone-core/src/director/inputs.rs` (`hockey_strength`), `data/espn/hockey.rs` (`skaters`, `power_play`), `data/slate.rs` (`SKATERS_FRESH_MS`), `engine.rs` (`close_hockey`), `session.rs` (`power_play_jobs`).
+
+## Update (2026-12-31): Auto shows one game alone (ez-080)
+
+Requested by Spectra. With two or more scored games in play, Auto can now give the whole stage to the featured
+game: the Focus layout, which Auto used only when one game was on. The core sends it as a third shape,
+`AutoStyle::Focus`, on top of the grid and 1 + n rule, which runs on unchanged underneath. The layout that comes
+back is the one Auto would have had anyway.
+
+**Two reasons.**
+
+- **A standout.** Its FeatureScore leads *every* other game in play by more than the switch margin plus
+  `enter_lead` (30), so by more than 42 with the default margin of 12, and is at least `min_score` (60). 1 + n
+  still needs only the margin. Garbage time is never a standout. A second stream of the same game is not another
+  game, and a stream nobody decodes is compared at its score on a live picture.
+- **A big moment coming up** (`TileScore::moment_next`), which needs no lead. From 20 s before the stream reaches it
+  (`lead_ms`) until the stream has shown it:
+  - a P1–P4 situation: sudden death, a walk-off chance, the two-minute drill, a one-possession game in the final
+    2:00, a last shot, an empty net, high leverage late, any overtime;
+  - a scoring chance in a close game late: the red zone, goal to go, 4th down, a two-point try, an onside kick, a
+    power play. Earlier in a game these do not count, because on a full slate some game nearly always has one;
+  - a scoring play the feed has and the stream has not shown, of tier 1 or 2 (ADR-011). Field goals do not count.
+
+**Only the featured game,** so the picture and the audio stay on one game. A standout the director has not cut to
+waits for that cut.
+
+**In and out.**
+
+| | |
+|---|---|
+| In | At once for a big moment, and for a standout when the director cuts to it. A featured game that pulls away has to stay a standout for the Auto layout wait (8 s) |
+| Stay | While the lead is over the margin plus `exit_lead` (15; 27 in all), a moment is coming up, or the director holds the game for one. The others going to commercial changes nothing |
+| Out | When none of that has held for the Auto layout wait, and after `hold_ms` (20 s) at the earliest |
+| Out at once | A pin, the director or the setting turned off, a stream added, the featured game off the air, or the feature moving to a game with no reason of its own |
+| Rest | The usual layout stays for `rest_ms` (15 s) before the next Focus. A cut from one such game to another stays in Focus |
+
+**What it gives way to.** A pinned game, in any state, and a screen pinned on the phone (ez-050). Another game with a big
+moment of its own coming up: both stay in view. A final on the board, whose countdown has to be seen (ADR-016). A
+layout the user picked by hand is not Auto's, so none of this applies to it.
+
+**On the phone** it applies held sideways. Upright every game in the stack is already as wide as the phone, so one
+alone would be no larger, and the stack stays.
+
+**The setting** is Settings → Director → Focus on one game (`autoLayoutFocus`, on by default); on the phone also under
+Multiview. The thresholds are in `AutoFocusConfig`, not in Settings.
+
+Where the numbers come from, over 8 football and 8 baseball synthetic slates (share of the time with two or more
+games in play; finals taken down after their minute):
+
+| | Football: time in Focus | per hour | median | Baseball: time in Focus | per hour | median |
+|---|---|---|---|---|---|---|
+| Lead 20, stay 10 | 23.5% | 14.6 | 40 s | 22.9% | 8.6 | 41 s |
+| **Lead 30, stay 15** | **17.7%** | **12.8** | **31 s** | **21.6%** | **8.6** | **38 s** |
+| Lead 40, stay 20 | 13.1% | 10.8 | 27 s | 18.0% | 7.9 | 31 s |
+| Lead 30, no wait, hold or rest, one threshold | 16.0% | 15.0 | 23 s | 19.3% | 10.0 | 23 s |
+
+Of football's 12.8 an hour, 6.0 were for a play about to air, 5.4 for a standout and 1.4 for a situation. The last
+row also came back within 15 s of leaving 62 times in football, against 28 with only the rest removed. The shape
+changed 50 times an hour instead of 33.5. The slates are synthetic, so the numbers still need tuning on real ones
+(`docs/OPEN_QUESTIONS.md`).
+
+Code anchors: `crates/endzone-core/src/director/auto_layout.rs` (`focus_case`, `FocusGate`), `director/mod.rs` (`decides_soon`, `moment_step`), `director/situations.rs` (`decides_next`), `director/config.rs` (`AutoFocusConfig`), `src/lib/slots.ts` (`autoBoard`), `src/mobile/lib/tileSlots.ts` (`resolveLayout`).

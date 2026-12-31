@@ -135,12 +135,14 @@ export function layoutInfo(id: NamedLayout): LayoutInfo {
  * The layout used until the user picks one, sized for the games on. The core decides the shape
  * from the director's scores (`snap.autoStyle`, `director/auto_layout.rs`): `main_plus` when one
  * game leads the others by more than the switch margin, `grid` when they are close. A pinned
- * game that is still live keeps `main_plus` so Auto stays on 1 + n (ez-050). One game is Focus either way. Two
+ * game that is still live keeps `main_plus` so Auto stays on 1 + n (ez-050). `focus` is the
+ * featured game alone, however many are on: it leads by a lot, or a big moment is coming up
+ * (ez-080). One game is Focus either way. Two
  * games use the 4-tile layouts (1 + 3 or Quad); the spare slots take games in commercial, else
  * stay empty.
  */
 export function autoLayout(count: number, style: AutoStyle = 'main_plus'): NamedLayout {
-  if (count <= 1) return 'focus';
+  if (count <= 1 || style === 'focus') return 'focus';
   const grid = style === 'grid';
   if (count <= 4) return grid ? 'quad' : 'main3';
   if (count <= 6) return grid ? 'grid6' : 'main5';
@@ -193,10 +195,7 @@ export function pinHoldsMainPlus(tiles: readonly AutoTile[]): boolean {
 
 export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty' {
   if (t.source == null) return 'empty';
-  if (
-    t.pinned &&
-    (t.brk.state === 'break' || t.brk.state === 'halftime' || t.brk.state === 'intermission')
-  ) {
+  if (t.pinned && (t.brk.state === 'break' || t.brk.state === 'halftime' || t.brk.state === 'intermission')) {
     return 'commercial';
   }
   switch (t.brk.state) {
@@ -225,7 +224,8 @@ export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty
  * raise the count. Any other intermission, halftime, or delay stays off (the panel still lists
  * it). A final stays up.
  * One game on is Focus until another is on. When every game is in a
- * commercial, the layout follows those.
+ * commercial, the layout follows those. The core's own Focus needs its featured game on: without
+ * it the shape is 1 + n, so Auto never leaves some other game alone on screen.
  *
  * `settledOn`, when the snapshot has one, is the core's waited set (`autoOn`). A tile in that
  * set that is in a commercial does not size the grid: commercials are bypassed, then fill a
@@ -266,8 +266,11 @@ export function autoBoard(
   }
   const count = on.length > 0 ? on.length : commercial.length;
   if (count === 0) return { layout: 'focus', order: [] };
-  // ADR-010 / ez-050: a live pinned game keeps Auto on 1 + n. See docs/adr/ADR-010-featured-game-algorithm.md
-  const layout = autoLayout(count, pinHoldsMainPlus(tiles) ? 'main_plus' : style);
+  // ADR-010 / ez-050: a live pinned game keeps Auto on 1 + n. ez-080: Focus is only ever the
+  // featured game. See docs/adr/ADR-010-featured-game-algorithm.md
+  const alone = featured != null && on.includes(featured);
+  const mainPlus = pinHoldsMainPlus(tiles) || (style === 'focus' && !alone);
+  const layout = autoLayout(count, mainPlus ? 'main_plus' : style);
   const spare = Math.max(0, layoutInfo(layout).tiles - (on.length > 0 ? on.length : 0));
   const sparePool = commercial.filter((i) => !on.includes(i));
   const pinIds = new Set(tiles.filter((t) => t.pinned).map((t) => t.index));

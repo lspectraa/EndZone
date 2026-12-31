@@ -235,7 +235,7 @@ export function layoutsFitDisplay(width: number, height: number, gap = 8): boole
       return true;
     });
   };
-  const styles: AutoStyle[] = ['main_plus', 'grid'];
+  const styles: AutoStyle[] = ['main_plus', 'grid', 'focus'];
   for (const layout of NAMED_LAYOUTS) {
     if (!inside(layout.id)) return false;
   }

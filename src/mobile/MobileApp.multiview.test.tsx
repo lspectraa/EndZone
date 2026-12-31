@@ -419,6 +419,48 @@ describe('sideways it is the games only (ez-040)', () => {
     expect(wall()).toHaveAttribute('data-view', 'p13');
   });
 
+  it('Auto goes to the program alone for the core’s Focus, and back (ez-080)', async () => {
+    const turn = hold(true);
+    const { push, bridge } = await open();
+    const focus = (program: number): UiSnapshot => ({
+      ...board(),
+      featured: program,
+      audioTile: program,
+      autoStyle: 'focus',
+    });
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    push(focus(2));
+    expect(wall()).toHaveAttribute('data-view', 'single');
+    expect(seen()).toEqual([2]);
+    // Upright the games stay stacked.
+    turn(false);
+    expect(wall()).toHaveAttribute('data-view', 'stack');
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    turn(true);
+    expect(wall()).toHaveAttribute('data-view', 'single');
+    push(board());
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    expect(seen()).toEqual([0, 1, 2, 3]);
+    // A program that is not on this phone's screens leaves nobody else alone there.
+    push(focus(4));
+    expect(wall()).toHaveAttribute('data-view', 'p13');
+    // The other games kept their screens all along, and no layout was saved.
+    const screens = sent(bridge).flatMap((c) => (c.type === 'set_slots' ? [c.capacity] : []));
+    expect(new Set(screens)).toEqual(new Set([4]));
+    expect(JSON.stringify(saved().layouts ?? {})).not.toContain('focus');
+  });
+
+  it('a chosen layout stays through the core’s Focus (ez-080)', async () => {
+    const layouts = { portrait: 'grid', landscape: 'grid' };
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ layouts }));
+    hold(true);
+    const { push } = await open();
+    expect(wall()).toHaveAttribute('data-view', 'grid');
+    push({ ...board(), autoStyle: 'focus' });
+    expect(wall()).toHaveAttribute('data-view', 'grid');
+    expect(seen()).toEqual([0, 1, 2, 3]);
+  });
+
   it('Auto keeps every game up when they are all in a commercial', async () => {
     hold(true);
     const { push } = await open();

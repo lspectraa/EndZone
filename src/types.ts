@@ -570,6 +570,8 @@ export interface TileScore {
   excluded: boolean;
   breakState: BreakState;
   breakdown: FeatureBreakdown;
+  /** A big moment is coming up on this game's stream (core `TileScore::moment_next`, ez-080). */
+  momentNext?: boolean;
 }
 
 export interface ToastView {
@@ -730,8 +732,9 @@ export interface UiSnapshot {
   /** The phone's screens (core `director/slots.rs`). Absent until the phone sends `set_slots`. */
   slots?: SlotsView | null;
   /**
-   * The desktop's Auto layout shape (core `director/auto_layout.rs`): `grid` when no game in play
-   * leads the others by more than the switch margin, else `main_plus`. Absent on old snapshots.
+   * Auto's layout shape (core `director/auto_layout.rs`): `grid` when no game in play leads the
+   * others by more than the switch margin, else `main_plus`; `focus` while the featured game is
+   * shown alone, for a big lead or a big moment coming up (ez-080). Absent on old snapshots.
    */
   autoStyle?: AutoStyle;
   /**
@@ -820,8 +823,8 @@ export interface LeagueMark {
   logoDark?: string | null;
 }
 
-/** Auto's shape: a main tile plus the rest, or equal tiles. */
-export type AutoStyle = 'main_plus' | 'grid';
+/** Auto's shape: a main tile plus the rest, equal tiles, or the featured game alone. */
+export type AutoStyle = 'main_plus' | 'grid' | 'focus';
 
 // ---- the phone's screens (crates/endzone-core/src/director/slots.rs) ----
 
@@ -1049,6 +1052,8 @@ export interface Settings {
   defaultStreamDelayMs: number;
   /** How long Auto must want a new shape before the grid changes (0–60000). */
   autoLayoutSettleMs: number;
+  /** Auto shows a standout, or a game with a big moment coming up, alone (ez-080). */
+  autoLayoutFocus: boolean;
   /**
    * First-run setup was finished or skipped (Blitz ez-007). False only on a fresh install (no
    * settings file yet); setup then opens by itself once. Settings › Run setup again leaves it.

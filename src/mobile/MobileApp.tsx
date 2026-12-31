@@ -77,6 +77,7 @@ import {
   isRequired,
   layoutChoice,
   layoutTiles,
+  phoneAutoStyle,
   pinnedGameHoldsLayout,
   resolveLayout,
   type LayoutChoice,
@@ -570,7 +571,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     one ? 'single' : prefs.layouts[orientation],
     landscape,
     shownCount,
-    snap?.autoStyle,
+    phoneAutoStyle(snap?.autoStyle, program, shownOrder ?? []),
     pinnedGameHoldsLayout(snap),
   );
   const setLayout = useCallback(
@@ -2294,6 +2295,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
                 layouts={prefs.layouts}
                 onLayout={setLayout}
                 onMargin={setMargin}
+                onAutoFocus={(on) => saveSetting('autoLayoutFocus', on)}
                 onDirector={(on) => void send({ type: 'set_director', on })}
                 onMore={() => setPage('dir')}
               />

@@ -192,6 +192,14 @@ export const AUTO_LAYOUT_SETTLE_METER: TimingSpec = {
   defaultMs: 8_000,
 };
 
+/** Auto's Focus on one game (core `AutoFocusConfig`, ez-080). The phone does it held sideways. */
+export const AUTO_FOCUS_TEXT = {
+  setting: 'Focus on one game',
+  note: 'Auto layout shows one game alone when it scores far above the rest or a big moment is coming up, then goes back',
+  phoneNote:
+    'Held sideways, Auto shows one game alone when it scores far above the rest or a big moment is coming up, then goes back.',
+} as const;
+
 export const TIMING_METERS: TimingSpec[] = [
   COMMERCIAL_CHECK_METER,
   SCOREBOARD_POLL_METER,
