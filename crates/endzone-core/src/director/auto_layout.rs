@@ -231,7 +231,8 @@ impl FocusCase {
 fn focus_case(snap: &UiSnapshot, cfg: &DirectorConfig) -> Option<FocusCase> {
     let focus = &cfg.auto_layout.focus;
     let tile = snap.featured?;
-    // ADR-010 / ez-050: a pin keeps its game in view. The phone's own pins do too.
+    // ADR-010 / ez-080: Focus gives way to a pin (ez-050), and to the phone's own pins, which keep
+    // their games in view. See docs/adr/ADR-010-featured-game-algorithm.md
     let kept = snap
         .slots
         .as_ref()

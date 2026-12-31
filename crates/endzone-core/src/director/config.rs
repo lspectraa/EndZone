@@ -1049,7 +1049,7 @@ impl Default for AutoLayoutConfig {
 /// When Auto shows the featured game alone (`auto_layout.rs`, ez-080). The leads count on top of
 /// the switch margin, so Focus always asks for more than 1 + n does, whatever that setting is.
 /// Every number is a suggested default, measured on the synthetic slates (ADR-010, update
-/// 2026-12-31).
+/// 2026-12-31). See docs/adr/ADR-010-featured-game-algorithm.md
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AutoFocusConfig {
