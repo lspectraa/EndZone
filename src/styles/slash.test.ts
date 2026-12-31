@@ -258,3 +258,53 @@ describe('a picked card on the desktop', () => {
     expect(bottom).toBeGreaterThan(300 * Math.sin(Math.PI / 180) + 4);
   });
 });
+
+describe('the top of the desktop Live page (ez-078)', () => {
+  const PAGE = '.fl-home.home';
+  /** One declaration of the last rule for exactly this selector, in a sheet. */
+  const value = (sheet: string, selector: string, prop: string) => {
+    const last = rules(read(sheet))
+      .filter((r) => split(r.selector).includes(selector))
+      .flatMap((r) => r.body.split(';').map(tidy))
+      .filter((d) => d.startsWith(`${prop}: `))
+      .at(-1);
+    return last?.slice(prop.length + 2);
+  };
+
+  it('has the filter bar with the section links flush with it, before the page scrolls and after', () => {
+    // The page's own space would show over the bar until it had scrolled away.
+    expect(value('floodlight.css', PAGE, 'padding')?.split(' ')[0]).toBe('0');
+    expect(value('slash.css', `${PREFIX} ${PAGE}`, 'padding')?.split(' ')[0]).toBe('0');
+    expect(value('floodlight.css', '.fbar', 'position')).toBe('sticky');
+    expect(value('floodlight.css', '.fbar', 'top')).toBe('0');
+    expect(value('slash.css', `${PREFIX} .fbar`, 'top')).toBe('0');
+    expect(value('slash.css', `${PREFIX} .fbar`, 'margin')?.split(' ')[0]).toBe('0');
+    // A section link stops under the bar, as tall as it is now (`--fbar-h`, Home.tsx).
+    expect(value('floodlight.css', "[id^='sec-']", 'scroll-margin-top')).toBe('var(--fbar-h, 96px)');
+  });
+
+  it('has no gap over the phone’s top bar either', () => {
+    expect(value('mobile.css', '.m-chrome', 'position')).toBe('sticky');
+    expect(value('mobile.css', '.m-chrome', 'top')).toBe('0');
+  });
+
+  it('draws the rim of the featured banner around its art, not under it', () => {
+    const desk = '.fl-home .hero-card';
+    const width = 'var(--sl-rw, 1px)';
+    const all = rules(read('slash.css'));
+    const rim = all.find(
+      (r) => r.selector.includes(`${desk},`) && r.selector.endsWith(')::before') && /border: /.test(r.body),
+    );
+    expect(rim?.body).toContain(`inset: calc(-1 * ${width});`);
+    // The tab hangs under the banner. The rim's last edge is past the art, over the tab's first pixels.
+    expect(value('slash.css', `${PREFIX} ${desk}:has(> .hero-tab)::before`, 'bottom')).toBe(
+      `calc(var(--hero-tab-h) - ${width})`,
+    );
+    // The phone's hero has no tab: its rim is outside on every side.
+    expect(rim?.selector).toContain('.m-home .m-hero.billboard');
+    expect(read('slashPhone.css')).not.toMatch(/\.m-hero\.billboard[^{},]*::before/);
+    const fav = all.find((r) => r.body === '--sl-rw: 2px; --sl-rim: var(--ez-fav);');
+    for (const banner of [`${desk}:has(.billboard.is-fav)`, '.m-home .m-hero.billboard.is-fav'])
+      expect(fav?.selector).toContain(banner);
+  });
+});

@@ -176,8 +176,9 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hero-card::before {
   -webkit-backdrop-filter: var(--sl-card-blur);
   backdrop-filter: var(--sl-card-blur);
 }
+/* The rim is around the banner, not under its art: its bottom edge is on the tab's first pixels (ez-078). */
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home .hero-card:has(> .hero-tab)::before {
-  bottom: var(--hero-tab-h);
+  bottom: calc(var(--hero-tab-h) - var(--sl-rw, 1px));
 }
 /* A starred team's card (ez-053): 2px of amber, all the way round. */
 html:root[data-theme][data-cards='hybrid-cb']
@@ -583,7 +584,8 @@ html:root[data-theme][data-cards='hybrid-cb'] .app[data-screen='home'] {
   --rail-w: 310px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .fl-home.home {
-  padding: 12px 3px 72px 24px;
+  /* None at the top: the filter bar is flush there before the page scrolls too (ez-078). */
+  padding: 0 3px 72px 24px;
   scrollbar-gutter: stable;
   scrollbar-color: var(--sl-btn) transparent;
 }
@@ -601,7 +603,7 @@ html:root[data-theme][data-cards='hybrid-cb'] .fl-home > .empty-note {
 
 /* ---------- filter bar ---------- */
 html:root[data-theme][data-cards='hybrid-cb'] .fbar {
-  top: -12px;
+  top: 0;
   display: block;
   margin: 0 -3px 12px -24px;
   padding: 10px 24px 8px;
