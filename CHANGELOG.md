@@ -2,6 +2,16 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Your teams in Recommended today, and the top of Live (ez-078, 2026-12-31)
+
+- **Your teams' games are always in Recommended today,** on desktop and on the phone. A full list left them out, for
+  example under eight NFL games. They keep their place in the order, the list stays at 8 games, and Watch in multiview
+  opens them like the rest.
+- **The gold outline goes all the way around the featured game** when it is one of your teams'. On the desktop its lower
+  edge was hidden under the picture.
+- **The filter bar and the section links are at the very top of the desktop's Live page** before you scroll, too. There
+  was a gap above them.
+
 ## [Unreleased] — Android fixes for the first phone release (ez-077, 2026-12-30)
 
 - **Tuners, playlists and add-ons at home keep working on Android 17.** The app now targets Android 16, because Android

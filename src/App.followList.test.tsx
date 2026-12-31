@@ -1,8 +1,8 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import type { Bridge } from './bridge';
+import { DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { NoNativeMedia } from './bridge/mobileNative';
 import { MobileApp } from './mobile/MobileApp';
 import type { PadSnapshot } from './lib/input/gamepad';
@@ -160,6 +160,14 @@ afterEach(() => vi.useRealTimers());
 
 const DAY = [live('a', 1), live('b', 2), later('c', 3), live('nba', 4, { sport: 'basketball' })];
 
+/** A full list of NFL games, and a starred NHL team's game that they would push off it (ez-078). */
+const NFL = Array.from({ length: 9 }, (_, i) => `n${i + 1}`);
+const starTheTeamOf = (shell: Shell, id: string) =>
+  vi.mocked(shell.bridge.getSettings).mockResolvedValue({
+    ...DEFAULT_SETTINGS,
+    favoriteTeams: [{ id, name: `${id} away`, abbr: id.toUpperCase(), sport: 'hockey' }],
+  });
+
 describe('Watch a list on the desktop', () => {
   it('from On now: opens its games in rank order, says so in the panel, and adds a game as it starts', async () => {
     const shell = new Shell(DAY);
@@ -178,6 +186,21 @@ describe('Watch a list on the desktop', () => {
     expect(shell.on()).toEqual(['a', 'b', 'nba', 'c']);
     expect(words(followed())).toContain('4 games on');
     expect(screen.getByText('C–HOM started · tile 4')).toBeInTheDocument();
+  });
+
+  it('has a favorite team’s game on a full list, and opens it with the rest (ez-078)', async () => {
+    const nfl = NFL.map((id, i) => live(id, i + 2, { sport: 'pro_football' }));
+    const shell = new Shell([...nfl, live('star', 1)]);
+    starTheTeamOf(shell, 'star');
+    const { user } = await desktop(shell);
+    await waitFor(() => expect(row('On now')).toHaveTextContent('star away'));
+    expect(row('On now')).toHaveTextContent('8 of 10 games');
+    await user.click(within(today()).getByRole('button', { name: /^Watch in multiview/ }));
+    for (let i = 0; i < 2; i += 1) await shell.push();
+    expect(shell.on()).toEqual([...NFL.slice(0, 7), 'star']);
+    expect(words(followed())).toContain('8 games on');
+    // It is a tile like the others: not featured, pinned or heard by itself.
+    expect(new Set(shell.commands())).toEqual(new Set(['map_tile']));
   });
 
   it('from This evening: waits on the multiview, then opens each game when it starts', async () => {
@@ -520,6 +543,21 @@ describe('Watch a list on the phone', () => {
     await shell.push([live('a', 1), live('b', 2), live('c', 3), DAY[3]!, live('d', 5)]);
     for (let i = 0; i < 3; i += 1) await shell.push();
     expect(shell.onScreen()).toEqual(['a', 'b', 'nba', 'c']);
+  });
+
+  it('a favorite team’s game on a full list opens when it starts (ez-078)', async () => {
+    const nfl = NFL.map((id, i) => later(id, i + 2, { sport: 'pro_football' }));
+    const shell = new Shell([...nfl, later('star', 1)], { phone: true });
+    starTheTeamOf(shell, 'star');
+    const { user } = await phone(shell);
+    await waitFor(() => expect(row('This evening')).toHaveTextContent('star away'));
+    expect(row('This evening')).toHaveTextContent('8 of 10 games');
+    await user.click(within(row('This evening')).getByRole('button', { name: /^Watch in multiview/ }));
+    // The ninth NFL game is not on the list, so it does not open.
+    const started = nfl.map((g) => (g.id === 'n9' ? live('n9', 10, { sport: 'pro_football' }) : g));
+    await shell.push([...started, live('star', 1)]);
+    for (let i = 0; i < 2; i += 1) await shell.push();
+    expect(shell.onScreen()).toEqual(['star']);
   });
 
   it('waits for the old game to leave the screen, when the engine takes a moment', async () => {

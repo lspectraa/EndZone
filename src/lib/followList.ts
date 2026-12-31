@@ -1,6 +1,14 @@
 import type { GameView, TileView, UiSnapshot } from '../types';
 import { isOpen, startPhase } from './addAtStart';
-import { dayEnd, dayListCount, dayLists, nflFirst, ranksAhead, recommendedOrder, type DayList } from './dayLists';
+import {
+  dayEnd,
+  dayListCount,
+  dayLists,
+  nflFirst,
+  ranksAhead,
+  recommendedOrder,
+  type DayList,
+} from './dayLists';
 import type { FavoriteTeam } from './favorites';
 import { kickoffLabel, matchup } from './format';
 import { DAY_WINDOW_TITLES, type DayWindowId } from './liveConfig';
@@ -60,7 +68,7 @@ export function listNow(
   cap: number,
 ): DayList | null {
   const base = slate(games, { sport: scope.sport, status: 'all', conf: scope.conf }, favorites, now);
-  return dayLists(base, now, cap).find((l) => l.id === scope.list) ?? null;
+  return dayLists(base, now, cap, favorites).find((l) => l.id === scope.list) ?? null;
 }
 
 const ids = (games: readonly GameView[]) => games.map((g) => g.id);
@@ -276,9 +284,7 @@ export function nextMove(m: MoveInput): ListMove | null {
   for (const g of waiting) {
     const justStarted = m.started.has(g.id);
     if (free > owed && (justStarted || held < m.cap)) return { add: g, drop: null };
-    const drop = givesUp.find(
-      (t) => t.spent || (justStarted && (t.game == null || ranksAhead(g, t.game))),
-    );
+    const drop = givesUp.find((t) => t.spent || (justStarted && (t.game == null || ranksAhead(g, t.game))));
     if (drop) return { add: g, drop: drop.tile };
     if (free <= owed && extra) return { add: null, drop: extra };
   }
@@ -370,16 +376,16 @@ export function listChoices(
   now: number,
   cap: number,
   followed: ListScope | null,
+  favorites: readonly FavoriteTeam[] = [],
 ): ListChoice[] {
-  const all = dayLists(slate(games, { sport: 'all', status: 'all', conf: 'all' }, [], now), now, cap).map(
-    (l): ListChoice => {
-      const scope: ListScope = { list: l.id, sport: 'all', conf: 'all' };
-      const starts = l.games.map((g) => g.startsAt).filter((at) => at != null);
-      const from =
-        l.id !== 'now' && starts.length > 0 ? ` · from ${kickoffLabel(Math.min(...starts), now)}` : '';
-      return { scope, label: listLabel(scope), detail: `${dayListCount(l)}${from}` };
-    },
-  );
+  const board = slate(games, { sport: 'all', status: 'all', conf: 'all' }, favorites, now);
+  const all = dayLists(board, now, cap, favorites).map((l): ListChoice => {
+    const scope: ListScope = { list: l.id, sport: 'all', conf: 'all' };
+    const starts = l.games.map((g) => g.startsAt).filter((at) => at != null);
+    const from =
+      l.id !== 'now' && starts.length > 0 ? ` · from ${kickoffLabel(Math.min(...starts), now)}` : '';
+    return { scope, label: listLabel(scope), detail: `${dayListCount(l)}${from}` };
+  });
   if (!followed || all.some((c) => sameScope(c.scope, followed))) return all;
   return [{ scope: followed, label: listLabel(followed), detail: 'Followed now' }, ...all];
 }

@@ -259,7 +259,7 @@ export function Home({
   const sportBoard = slate(snap.games, { ...active, conf: 'all', status: 'all' }, favorites, now);
   // The status list is All games' own (its rail). The sport and the conference apply to both views.
   const listed = withStatus(base, active.status);
-  const todayLists = dayLists(base, now, DAY_LIST_CAP.phone);
+  const todayLists = dayLists(base, now, DAY_LIST_CAP.phone, favorites);
   const strip = clipStrip({
     clips: snap.clips,
     mode: snap.mode,

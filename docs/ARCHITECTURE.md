@@ -363,7 +363,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Recommended today (ez-021).** `dayLists` (`src/lib/dayLists.ts`) splits today's board into On now
   (every live status) and the later parts of the day by local start time. Inside each part the
   core's `topRank` order stands, with NFL games ahead of every other league (ez-052). Hours, titles
-  and caps are in `src/lib/liveConfig.ts`. The day ends
+  and caps are in `src/lib/liveConfig.ts`. A favorite team's game is never cut by the cap: it takes the
+  place of the last game that is not one, in its own place in the order, and only more favorites than
+  the cap make a list longer (`withinCap`, ez-078). The page, the followed list and the multiview's
+  picker all read `dayLists`, so they show the same games. The day ends
   at 06:00 local, as the core's midnight carry-over does. Finals, postponed games and `offBoard`
   games are left out, and an empty part is hidden. With no start time, a game is under Time TBD,
   except football: its board is a week, so the game may be on another day and is not listed.

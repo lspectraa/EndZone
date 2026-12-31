@@ -262,7 +262,7 @@ the caps are constants in `src/lib/liveConfig.ts`.
 | Question | Shipped default |
 |---|---|
 | When does each part of the day start? | Morning 06:00, afternoon 12:00, evening 17:00, late night 21:00 to 06:00, local time |
-| How many games in each list? | 8 on desktop and on the phone (ez-052) |
+| How many games in each list? | 8 on desktop and on the phone (ez-052). A favorite team's game is always one of them, in place of the last game that is not; a list with more than 8 favorites has them all (ez-078) |
 | Do NFL games lead other leagues? | Yes. Inside each Recommended today list, NFL games come first; each league group keeps the core's order (ez-052) |
 | Where does the section go? | After Your teams, before All games |
 | Show games that just ended? | No. The lists are what to watch now and later; finals are in All games |
