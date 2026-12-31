@@ -455,6 +455,8 @@ fn settings_patches_from_the_ui_are_clamped() {
         "newsOnLive",
         "newsFillTiles",
         "newsImagesOnMetered",
+        "autoLayoutSettleMs",
+        "autoLayoutFocus",
         "clipPlaylists",
         "clipSources",
         "youtubeKeyHint",

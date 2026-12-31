@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { BACKDROP_TEXT } from '../../lib/backdrop';
 import { KEEP_AWAKE_TEXT } from '../../lib/keepAwake';
-import { MARGIN_METER } from '../../lib/settingsControls';
+import { AUTO_FOCUS_TEXT, MARGIN_METER } from '../../lib/settingsControls';
 import type { Settings, SlotsView } from '../../types';
 import type { NativeView } from '../lib/useNativeMedia';
 import type { MobilePrefs, NetKind } from '../lib/prefs';
@@ -201,6 +201,7 @@ export function MultiviewPage({
   layouts,
   onLayout,
   onMargin,
+  onAutoFocus,
   onDirector,
   onMore,
 }: {
@@ -210,6 +211,7 @@ export function MultiviewPage({
   layouts: Layouts;
   onLayout: (held: Orientation, l: LayoutChoice) => void;
   onMargin: (v: number) => void;
+  onAutoFocus: (on: boolean) => void;
   onDirector: (on: boolean) => void;
   onMore: () => void;
 }) {
@@ -226,6 +228,14 @@ export function MultiviewPage({
           onLayout={(l) => onLayout(held, l)}
         />
       ))}
+      <div className="m-card">
+        <Switch
+          checked={settings.autoLayoutFocus}
+          onChange={onAutoFocus}
+          label={AUTO_FOCUS_TEXT.setting}
+          sub={AUTO_FOCUS_TEXT.phoneNote}
+        />
+      </div>
       <div className="m-card">
         <Switch
           checked={directorOn}

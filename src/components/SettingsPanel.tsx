@@ -28,6 +28,7 @@ import { BACK } from '../lib/backStack';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
 import {
+  AUTO_FOCUS_TEXT,
   AUTO_LAYOUT_SETTLE_METER,
   BIG_MOMENT_HOLD_METER,
   COMMERCIAL_CHECK_METER,
@@ -754,6 +755,14 @@ function useSections({
               games changes the layout with the audio. Adding or removing a stream still changes the layout at
               once.
             </p>
+          </Box>
+          <Box span>
+            <BigSwitch
+              label={AUTO_FOCUS_TEXT.setting}
+              description={AUTO_FOCUS_TEXT.note}
+              checked={s.autoLayoutFocus}
+              onChange={(on) => void save({ autoLayoutFocus: on })}
+            />
           </Box>
           <Box title="Stickiness" aside="bonus the featured game keeps · 0–20">
             <Meter

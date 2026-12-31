@@ -2034,3 +2034,77 @@ fn one_moment_on_two_tiles_cuts_to_the_live_picture() {
     );
     assert_eq!(d.moment_log().len(), 1, "one moment, not one per tile");
 }
+
+// ---------- a big moment coming up (Auto's Focus, ez-080) ----------
+
+#[test]
+fn a_deciding_situation_marks_its_row_and_garbage_time_never_does() {
+    let mut early = red_zone("e");
+    early.period = 1;
+    let s = slate_of(vec![red_zone("a"), early, close_late("c"), blowout("d")]);
+    let cands = vec![cand(0, "a"), cand(1, "e"), cand(2, "c"), cand(3, "d")];
+    let out = Director::new(DirectorConfig::default()).tick(0, &s, &cands);
+    assert!(row(&out, 0).moment_next, "goal to go, down 3, 2:11 left");
+    assert!(!row(&out, 1).moment_next, "goal to go in the 1st quarter");
+    assert!(!row(&out, 2).moment_next, "close and late at midfield");
+    assert!(row(&out, 3).garbage && !row(&out, 3).moment_next);
+    // The rail's JSON carries the mark only where it is set.
+    let json = |tile| serde_json::to_value(row(&out, tile)).unwrap();
+    assert_eq!(json(0)["momentNext"], true);
+    assert!(json(1).get("momentNext").is_none());
+    let read: TileScore = serde_json::from_value(json(1)).unwrap();
+    assert!(!read.moment_next);
+}
+
+#[test]
+fn a_delayed_stream_keeps_the_mark_until_it_has_shown_the_situation() {
+    // Down 3 in the final five minutes: at midfield, then goal to go, then stopped. The stream is
+    // 45 s behind, so it gets to the goal line after the data has left it.
+    let mut s = slate_of(vec![quiet("q"), close_late("d")]);
+    let mut delayed = cand(1, "d");
+    delayed.delay_ms = 45_000;
+    let cands = vec![cand(0, "q"), delayed];
+    let mut d = Director::new(DirectorConfig::default());
+    let mut next = |s: &Slate, t| row(&d.tick(t, s, &cands), 1).moment_next;
+    assert!(!next(&s, 0));
+    update(&mut s, 20_000, red_zone("d"));
+    assert!(!next(&s, 20_000), "45 s before the stream gets there");
+    assert!(!next(&s, 44_000));
+    assert!(next(&s, 45_000), "20 s before");
+    let mut stopped = close_late("d");
+    stopped.clock_secs = 100;
+    stopped.situation.possession = Some(Side::Home);
+    update(&mut s, 50_000, stopped);
+    assert!(next(&s, 51_000), "over in the data, and still to come here");
+    assert!(next(&s, 66_000) && next(&s, 90_000), "the stream is in it");
+    assert!(!next(&s, 96_000), "the stream has shown the stop");
+}
+
+#[test]
+fn a_reported_score_marks_its_row_until_the_stream_shows_it() {
+    let mut s = moment_slate();
+    let cands = moment_cands(40_000);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    // b: a go-ahead touchdown at 10 s, on the stream at 50 s. c: a field goal, a tier-3 play.
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    update(&mut s, 11_000, second_quarter("c", 6, 0));
+    for t in (11_000..70_000).step_by(1_000) {
+        let out = d.tick(t, &s, &cands);
+        assert_eq!(
+            row(&out, 1).moment_next,
+            (30_000..50_000).contains(&t),
+            "20 s ahead, until it airs: t={t}"
+        );
+        assert!(!row(&out, 2).moment_next, "a field goal: t={t}");
+    }
+    // With no delay the feed is not ahead of the picture: there is nothing to wait for.
+    let mut s = moment_slate();
+    let cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    for t in (10_000..30_000).step_by(1_000) {
+        assert!(!row(&d.tick(t, &s, &cands), 1).moment_next, "t={t}");
+    }
+}

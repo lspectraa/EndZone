@@ -583,7 +583,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Layout: Auto until the user picks one (persisted); `G` cycles. Auto sizes by the games on
     and takes its shape from the core (`snap.autoStyle`, `director/auto_layout.rs`): an equal
     grid when no game leads the others by more than the switch margin, else 1 + n (ADR-010
-    update 2026-12-05). A pinned game that is live keeps Auto on 1 + n; a pinned commercial or intermission uses the usual Auto shape (ez-050). Tiles past the layout's count stay mounted off-screen, muted and inert.
+    update 2026-12-05). A pinned game that is live keeps Auto on 1 + n; a pinned commercial or intermission uses the usual Auto shape (ez-050). While the featured game scores far above
+    the rest, or a big moment is coming up on it, the shape is `focus`: that game alone (ez-080, `AutoFocusConfig`,
+    the `autoLayoutFocus` setting). Tiles past the layout's count stay mounted off-screen, muted and inert.
     Positions animate unless reduced motion is on.
   - Slots: in 1 + N layouts the featured tile takes slot 0 and the old main takes its slot, so
     nothing else moves; equal layouts (Quad, Six, Eight) don't reorder.

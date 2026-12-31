@@ -276,6 +276,9 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   `set_slots` and reads `snap.slots`; Keep, pin, swap, trade places, add and remove are engine
   commands. Pin sends `toggle_pin` with `pin_slot`, so a pinned game that goes to a commercial
   yields the feature and takes it back, with the audio, when play returns. The swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
+- **Focus on one game** (ez-080). Sideways, Auto shows the program alone while the core's Auto shape is `focus`: it
+  scores far above the rest, or a big moment is coming up. Upright the stack stays, because a game there is already as
+  wide as the phone. The switch is in Settings › Multiview.
 - **One wall.** All playing tiles live in one grid ordered with CSS `order`, so a stream never
   reloads when you turn the phone, change the layout, show one game or go to PiP.
 - **Native media plugin** (`src-tauri/gen/android/.../EndZoneMediaPlugin.kt`), reached only

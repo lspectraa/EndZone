@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { KEEP_AWAKE_TEXT } from '../lib/keepAwake';
+import { AUTO_FOCUS_TEXT } from '../lib/settingsControls';
 import { DEFAULT_SETTINGS } from '../bridge';
 import { game, mockBridge, snapshot } from '../test/fixtures';
 import { SettingsPanel } from './SettingsPanel';
@@ -296,6 +297,16 @@ describe('SettingsPanel', () => {
     expect(screen.queryByRole('slider', { name: 'Director sensitivity' })).toBeNull();
     expect(screen.queryByRole('slider', { name: 'Minimum dwell' })).toBeNull();
     expect(screen.queryByRole('switch', { name: 'Red-zone lock' })).toBeNull();
+  });
+
+  it('turns off Auto’s focus on one game (ez-080)', async () => {
+    const { bridge, user } = open();
+    await user.click(tab('Director'));
+    const sw = screen.getByRole('switch', { name: 'Focus on one game' });
+    expect(sw).toBeChecked();
+    expect(sw).toHaveAccessibleDescription(AUTO_FOCUS_TEXT.note);
+    await user.click(sw);
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ autoLayoutFocus: false });
   });
 
   it('steps the switch margin by 1, 5 with PgUp/PgDn, within 0–40', async () => {

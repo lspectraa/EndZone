@@ -689,13 +689,15 @@ mod tests {
 
     /// The snapshot's Auto shape is the rail's: 1 + n while one game leads the runner-up by more
     /// than the switch margin, the equal grid once the top games are within it. The demo has
-    /// both (a 27-point lead early, 9.9 points later). A wider margin makes it all grid.
+    /// both (a 27-point lead early, 9.9 points later). A wider margin makes it all grid. Focus is
+    /// off here, because it comes on top of this rule.
     #[test]
     fn auto_style_follows_the_rail_and_the_switch_margin() {
         use crate::director::auto_layout::{in_play, style_for};
         use crate::director::AutoStyle;
         let mut cfg = EngineConfig::default();
         cfg.director.auto_layout.settle_ms = 0;
+        cfg.director.auto_layout.focus.enabled = false;
         let mut d = DemoDriver::new(DEMO_SEED, cfg.clone());
         let mut seen = std::collections::BTreeSet::new();
         for k in 0..=60u64 {
@@ -719,6 +721,28 @@ mod tests {
             let s = wide.snapshot_at(k * 2_000);
             assert_eq!(s.auto_style, AutoStyle::Grid, "frame {k}");
         }
+    }
+
+    /// The demo's big play is on screen alone, and the usual layout is back after it (ez-080).
+    #[test]
+    fn the_demo_goes_to_focus_and_back() {
+        use crate::director::AutoStyle;
+        let mut d = DemoDriver::new(DEMO_SEED, EngineConfig::default());
+        let styles: Vec<AutoStyle> = (0..=150u64)
+            .map(|k| {
+                let s = d.snapshot_at(k * 2_000);
+                if s.auto_style == AutoStyle::Focus {
+                    let tile = s.featured.expect("Focus shows the featured game");
+                    assert_eq!(s.audio_tile, Some(tile), "frame {k}");
+                    assert!(s.auto_on.contains(&tile) && s.auto_on.len() > 1, "{k}");
+                }
+                s.auto_style
+            })
+            .collect();
+        let first = styles.iter().position(|s| *s == AutoStyle::Focus);
+        let first = first.expect("the demo has a moment");
+        assert!(first > 0, "the demo opens on the board");
+        assert!(styles[first..].iter().any(|s| *s != AutoStyle::Focus));
     }
 
     /// The shell starts from an empty engine and hands its phone screens to the demo's (ez-039). A

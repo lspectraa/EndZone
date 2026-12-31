@@ -247,6 +247,16 @@ describe('the phone’s Settings (ez-033)', () => {
     expect(screen.getByRole('radio', { name: 'Two by two' })).toBeChecked();
   });
 
+  it('Multiview has the Focus on one game switch, shared with the desktop (ez-080)', async () => {
+    const { user, bridge } = await open();
+    await user.click(row(/Multiview/));
+    const focus = settings().getByRole('switch', { name: /^Focus on one game/ });
+    expect(focus).toBeChecked();
+    await user.click(focus);
+    expect(bridge.saveSettings).toHaveBeenCalledWith({ autoLayoutFocus: false });
+    await waitFor(() => expect(focus).not.toBeChecked());
+  });
+
   it('the scorebug switch takes the score off the pictures', async () => {
     const { user } = await open();
     const bug = settings().getByRole('switch', { name: /^Lower-third scorebug/ });

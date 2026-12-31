@@ -491,6 +491,42 @@ describe('Stage', () => {
     expect(stage).toHaveAttribute('data-layout', 'main5');
   });
 
+  it('gives the stage to the featured game while Auto is on focus, and back (ez-080)', () => {
+    const s = eight();
+    const six = s.tiles.slice(0, 6);
+    const shown = () => document.querySelectorAll('.tile[data-tile]:not(.offscreen)');
+    const at = (autoStyle: 'main_plus' | 'grid' | 'focus') => (
+      <Stage {...base} tiles={six} games={s.games} featured={2} autoStyle={autoStyle} />
+    );
+    const { rerender } = render(at('grid'));
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(stage).toHaveAttribute('data-layout', 'grid6');
+    rerender(at('focus'));
+    expect(stage).toHaveAttribute('data-layout', 'focus');
+    expect(shown()).toHaveLength(1);
+    expect(tileEl(3)).not.toHaveClass('offscreen');
+    expectRect(tileEl(3), layoutGeometry('focus', 1416, 700, 8).rects[0]!);
+    // The others stay mounted, so none has to start again.
+    expect(document.querySelectorAll('.tile[data-tile]')).toHaveLength(6);
+    rerender(at('grid'));
+    expect(stage).toHaveAttribute('data-layout', 'grid6');
+    expect(shown()).toHaveLength(6);
+    // A layout the user picked is not Auto's to change.
+    rerender(
+      <Stage
+        {...base}
+        tiles={six}
+        games={s.games}
+        featured={2}
+        autoStyle="focus"
+        layout="quad"
+        layoutAuto={false}
+      />,
+    );
+    expect(stage).toHaveAttribute('data-layout', 'quad');
+    expect(shown()).toHaveLength(4);
+  });
+
   it('hides an intermission in Auto and keeps it on a chosen layout', () => {
     const s = snapshot();
     const tiles = s.tiles.map((t) =>

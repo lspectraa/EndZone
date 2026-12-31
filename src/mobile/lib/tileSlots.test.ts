@@ -11,6 +11,7 @@ import {
   layoutChoice,
   MAX_MOBILE_TILES,
   nextChoice,
+  phoneAutoStyle,
   PORTRAIT_CHOICES,
   pinnedGameHoldsLayout,
   resolveLayout,
@@ -61,9 +62,7 @@ describe('tileSlots adapter', () => {
     expect(pinnedGameHoldsLayout({ tiles: [livePin, tile(1, 'g1')] })).toBe(true);
     expect(pinnedGameHoldsLayout({ tiles: [adPin, tile(1, 'g1')] })).toBe(false);
     expect(pinnedGameHoldsLayout({ tiles: [halfPin, tile(1, 'g1')] })).toBe(false);
-    expect(resolveLayout('auto', true, 4, 'grid', pinnedGameHoldsLayout({ tiles: [adPin] }))).toBe(
-      'grid',
-    );
+    expect(resolveLayout('auto', true, 4, 'grid', pinnedGameHoldsLayout({ tiles: [adPin] }))).toBe('grid');
     expect(resolveLayout('stack', false, 4)).toBe('stack');
     expect(resolveLayout('grid', false, 4)).toBe('grid');
     expect(resolveLayout('focus', true, 4)).toBe('single');
@@ -72,6 +71,29 @@ describe('tileSlots adapter', () => {
     expect(resolveLayout('main2', true, 4)).toBe('main2');
     expect(resolveLayout('main3', true, 4)).toBe('one_plus_three');
     expect(resolveLayout('quad', true, 4)).toBe('grid');
+  });
+
+  it('Auto shows the program alone sideways while the core says focus (ez-080)', () => {
+    expect(resolveLayout('auto', true, 4, 'focus')).toBe('single');
+    expect(resolveLayout('auto', true, 2, 'focus')).toBe('single');
+    // Upright a game is as wide as the phone already, so the stack stays.
+    expect(resolveLayout('auto', false, 4, 'focus')).toBe('stack');
+    // A live pin keeps 1+3 (ez-050), and a chosen layout is not Auto's to change.
+    expect(resolveLayout('auto', true, 4, 'focus', true)).toBe('one_plus_three');
+    for (const [choice, layout] of [
+      ['quad', 'grid'],
+      ['side', 'side'],
+      ['main2', 'main2'],
+      ['main3', 'one_plus_three'],
+    ] as const) {
+      expect(resolveLayout(choice, true, 4, 'focus')).toBe(layout);
+    }
+    // The core's Focus is about the program. Off this phone's screens, it is 1+3 here.
+    expect(phoneAutoStyle('focus', 2, [0, 1, 2])).toBe('focus');
+    expect(phoneAutoStyle('focus', 5, [0, 1, 2])).toBe('main_plus');
+    expect(phoneAutoStyle('focus', null, [0, 1, 2])).toBe('main_plus');
+    expect(phoneAutoStyle('grid', 5, [0, 1, 2])).toBe('grid');
+    expect(phoneAutoStyle(undefined, 0, [0])).toBeUndefined();
   });
 
   it('Auto hides commercials when a live game is still on, and keeps them when every game is in one', () => {
@@ -91,7 +113,14 @@ describe('tileSlots adapter', () => {
 
   it('offers portrait 1×N and 2×2, and 2×1 plus the desktop modes sideways', () => {
     expect(PORTRAIT_CHOICES.map((c) => c.value)).toEqual(['auto', 'stack', 'grid']);
-    expect(LANDSCAPE_CHOICES.map((c) => c.value)).toEqual(['auto', 'focus', 'side', 'main2', 'main3', 'quad']);
+    expect(LANDSCAPE_CHOICES.map((c) => c.value)).toEqual([
+      'auto',
+      'focus',
+      'side',
+      'main2',
+      'main3',
+      'quad',
+    ]);
     expect(LANDSCAPE_CHOICES.find((c) => c.value === 'side')?.label).toBe('2×1');
     let portrait: LayoutChoice = 'auto';
     const seenP: LayoutChoice[] = [];

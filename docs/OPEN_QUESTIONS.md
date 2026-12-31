@@ -170,6 +170,9 @@ What they still lack:
   runs behind the snap. A no-huddle drive can snap inside the 24 s. Soccer never
   waits. Only the featured tile waits: which games fill the small tiles is
   decided as before.
+- **Focus on one game in Auto (ez-080, 2026-12-31).** Tuned on synthetic football and baseball slates. Real slates should
+  settle: the lead of 30 past the switch margin, the 20 s hold and the 15 s rest (`AutoFocusConfig`), and whether a
+  touchdown about to air in the 3rd quarter should hide another game's 4th and goal.
 - **Cadence:** the director re-scores on every engine tick, not every 5–10 s. The shell ticks
   every `min(commercial check, 1 s)` (Settings → Timing, ADR-011). It is cheap and
   deterministic, so there was no reason to slow it down.

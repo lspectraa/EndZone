@@ -1023,6 +1023,8 @@ pub struct AutoLayoutConfig {
     /// been wanted this long, so a brief lead can't resize the board. A change in which games are
     /// in play applies at once.
     pub settle_ms: u64,
+    /// One game over the whole stage, for a standout or a big moment (ez-080).
+    pub focus: AutoFocusConfig,
 }
 
 impl AutoLayoutConfig {
@@ -1039,6 +1041,52 @@ impl Default for AutoLayoutConfig {
     fn default() -> Self {
         Self {
             settle_ms: Self::SETTLE.default,
+            focus: AutoFocusConfig::default(),
+        }
+    }
+}
+
+/// When Auto shows the featured game alone (`auto_layout.rs`, ez-080). The leads count on top of
+/// the switch margin, so Focus always asks for more than 1 + n does, whatever that setting is.
+/// Every number is a suggested default, measured on the synthetic slates (ADR-010, update
+/// 2026-12-31). See docs/adr/ADR-010-featured-game-algorithm.md
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutoFocusConfig {
+    /// Settings → Director → "Focus on one game".
+    pub enabled: bool,
+    /// A standout leads every other game in play by more than the switch margin plus this.
+    pub enter_lead: f32,
+    /// In Focus, the standout stays one while its lead is more than the switch margin plus this.
+    pub exit_lead: f32,
+    /// A standout scores at least this. A quiet game among blowouts is not worth the whole screen.
+    pub min_score: f32,
+    /// A situation of this tier or stronger is a big moment coming up: P1–P3, the line that the
+    /// delayed-stream lookahead draws too, and any overtime (P4).
+    pub situation_tier: u8,
+    /// So is a play the feed reported and the stream has not shown, of this tier or stronger
+    /// (`moments.rs`: 2 is a touchdown, a goal, a home run or a lead change).
+    pub play_tier: u8,
+    /// Either counts from this long before the stream reaches it, until the stream has shown it.
+    pub lead_ms: u64,
+    /// Focus lasts at least this long, unless its game leaves the feature or goes off the air.
+    pub hold_ms: u64,
+    /// After Focus, the usual layout lasts at least this long.
+    pub rest_ms: u64,
+}
+
+impl Default for AutoFocusConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            enter_lead: 30.0,
+            exit_lead: 15.0,
+            min_score: 60.0,
+            situation_tier: 4,
+            play_tier: 2,
+            lead_ms: 20_000,
+            hold_ms: 20_000,
+            rest_ms: 15_000,
         }
     }
 }

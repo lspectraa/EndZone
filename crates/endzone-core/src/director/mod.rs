@@ -146,6 +146,11 @@ pub struct TileScore {
     pub excluded: bool,
     pub break_state: BreakState,
     pub breakdown: FeatureBreakdown,
+    /// A big moment is coming up on this game's stream: its next play can decide the game, or the
+    /// feed has a big play that the stream is about to show. Auto shows the game alone for it
+    /// (`auto_layout`, ez-080).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moment_next: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -430,6 +435,17 @@ struct Scored<'a> {
     cut_ok: bool,
 }
 
+/// The stretches of one game, in data time, whose next play could decide it. A delayed stream gets
+/// to a short one after the data has left it, so the two current states alone would miss it.
+#[derive(Debug, Clone, Default)]
+struct Deciding {
+    game_id: GameId,
+    /// First and last tick of each, oldest first.
+    spans: Vec<(Millis, Millis)>,
+    /// The last of them is still going on.
+    open: bool,
+}
+
 impl Scored<'_> {
     fn margin(&self) -> i32 {
         self.eval_fresh.margin
@@ -610,6 +626,10 @@ pub struct Director {
     moments: BTreeMap<(GameId, Millis), MomentState>,
     /// The big-moment hold on the featured tile.
     hold: Option<MomentHold>,
+    /// When each tile's game had a situation that decides it, in the data (ez-080).
+    deciding: BTreeMap<u8, Deciding>,
+    /// Tiles with a big moment coming up on this tick ([`TileScore::moment_next`]).
+    moments_next: BTreeSet<u8>,
     /// A click (manual feature) holds this tile until this time. Big moments become
     /// suggestions, and a challenger cannot cut in. A game that goes off (a commercial,
     /// halftime, an intermission, a delay or the final) still leaves.
@@ -658,6 +678,8 @@ impl Director {
             pending_toasts: vec![],
             moments: BTreeMap::new(),
             hold: None,
+            deciding: BTreeMap::new(),
+            moments_next: BTreeSet::new(),
             manual_until: 0,
             manual_tile: None,
             moment_log: vec![],
@@ -991,6 +1013,36 @@ impl Director {
         }
     }
 
+    /// A situation that decides the game is on this stream, or gets there within
+    /// [`config::AutoFocusConfig::lead_ms`].
+    fn decides_soon(&mut self, now: Millis, s: &Scored<'_>) -> bool {
+        let focus = &self.cfg.auto_layout.focus;
+        let decides = |eval: &SituationEval| !s.garbage && eval.decides_next(focus.situation_tier);
+        let delay = s.c.delay_ms;
+        let log = self.deciding.entry(s.c.tile).or_default();
+        if log.game_id != s.c.game_id {
+            *log = Deciding {
+                game_id: s.c.game_id.clone(),
+                ..Default::default()
+            };
+        }
+        let on = decides(&s.eval_fresh);
+        if on {
+            match log.spans.last_mut().filter(|_| log.open) {
+                Some((_, to)) => *to = s.fresh.at.max(*to),
+                None => log.spans.push((s.fresh.at, s.fresh.at)),
+            }
+        }
+        log.open = on;
+        log.spans.retain(|(_, to)| to.saturating_add(delay) >= now);
+        s.c.clock_ready
+            && (decides(&s.eval_stream)
+                || log
+                    .spans
+                    .iter()
+                    .any(|(from, _)| from.saturating_add(delay) <= now + focus.lead_ms))
+    }
+
     fn score_candidate<'s>(
         &mut self,
         now: Millis,
@@ -1209,6 +1261,7 @@ impl Director {
     ) -> DirectorOutput {
         let mut toasts = std::mem::take(&mut self.pending_toasts);
         let waited = self.waiting.take();
+        self.moments_next.clear();
         let replay_max = self.cfg.big_moment.replay_hold_max_ms;
         if self.hold.as_ref().is_some_and(|h| {
             self.featured != Some(h.tile)
@@ -1220,11 +1273,15 @@ impl Director {
         let tiles: Vec<u8> = cands.iter().map(|c| c.tile).collect();
         self.content.retain(|t| tiles.contains(&t));
         self.fresh_since.retain(|(t, _), _| tiles.contains(t));
+        self.deciding.retain(|t, _| tiles.contains(t));
 
         // 1. Score every tile.
         let mut scored: Vec<Scored> = Vec::new();
         for c in cands {
             if let Some(s) = self.score_candidate(now, slate, c) {
+                if self.decides_soon(now, &s) {
+                    self.moments_next.insert(c.tile);
+                }
                 scored.push(s);
             }
         }
@@ -1621,6 +1678,7 @@ impl Director {
                     excluded: !s.eligible,
                     break_state: s.c.break_state,
                     breakdown: b.rounded(),
+                    moment_next: self.moments_next.contains(&s.c.tile),
                 }
             })
             .collect();
@@ -1935,6 +1993,7 @@ impl Director {
             self.hold = None;
             return MomentStep::Idle;
         }
+        let focus = self.cfg.auto_layout.focus.clone();
         let window = bm.late_window_ms.max(bm.hold_ms);
         let floor = now.saturating_sub(MAX_STREAM_DELAY_MS.saturating_add(window));
         self.moments.retain(|(_, at), _| *at >= floor);
@@ -1965,10 +2024,18 @@ impl Director {
                     self.moments.insert(key.clone(), st);
                 }
                 let st = self.moments[&key];
+                let air_at = m.at.saturating_add(delay);
+                // Also one the featured game is already held for: its stream has yet to show it.
+                if m.preempts()
+                    && m.tier <= focus.play_tier
+                    && air_at > now
+                    && air_at - now <= focus.lead_ms
+                {
+                    self.moments_next.insert(s.c.tile);
+                }
                 if st.done {
                     continue;
                 }
-                let air_at = m.at.saturating_add(delay);
                 let cut_at = st.seen_at.max(air_at.saturating_sub(bm.pre_roll_ms));
                 due.push(DueMoment {
                     idx,

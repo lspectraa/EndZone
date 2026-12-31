@@ -69,6 +69,18 @@ describe('Multiview keys', () => {
     expect(screen.getByRole('button', { name: 'Layout: Auto, Quad' })).toBeInTheDocument();
   });
 
+  it('goes to Focus on Auto when the snapshot says so, and not on a picked layout (ez-080)', async () => {
+    const { user } = await setup({ ...snapshot(), autoStyle: 'focus' });
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(stage).toHaveAttribute('data-layout', 'focus');
+    expect(document.querySelectorAll('.tile[data-tile]:not(.offscreen)')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Layout: Auto, Focus' })).toBeInTheDocument();
+    // G leaves Auto for the next layout. The snapshot still says focus, and the pick stays.
+    await user.keyboard('g');
+    expect(localStorage.getItem('endzone.layout')).toBe('main3');
+    expect(stage).toHaveAttribute('data-layout', 'main3');
+  });
+
   it('treats a saved Side by side pick as Auto and offers no Side by side', async () => {
     localStorage.removeItem('endzone.rail');
     localStorage.removeItem('endzone.dock');

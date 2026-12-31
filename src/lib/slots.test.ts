@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planSpareRects } from './stageFill';
-import type { NewsCard } from '../types';
+import type { BreakState, NewsCard } from '../types';
 import {
   arrangeOrder,
   autoBoard,
@@ -127,6 +127,34 @@ describe('named layouts', () => {
     expect(autoBoard([], null, [], 'grid')).toEqual({ layout: 'focus', order: [] });
   });
 
+  it('shows the featured game alone while the core says focus (ez-080)', () => {
+    const at = (index: number, state: BreakState = 'live', pinned = false) => ({
+      index,
+      source: {},
+      pinned,
+      brk: { state, halftime: false },
+    });
+    for (const n of [2, 4, 6, 8]) {
+      expect(autoLayout(n, 'focus')).toBe('focus');
+      const tiles = Array.from({ length: n }, (_, i) => at(i));
+      const b = autoBoard(tiles, 1, [], 'focus');
+      expect(b.layout).toBe('focus');
+      expect(b.order[0]).toBe(1);
+      expect(b.order).toHaveLength(n);
+    }
+    const four = [at(0), at(1), at(2), at(3)];
+    // The way back is the usual shape, with every game where it was.
+    const before = autoBoard(four, 2, [], 'main_plus').order;
+    const during = autoBoard(four, 2, before, 'focus').order;
+    expect(autoBoard(four, 2, during, 'main_plus').order).toEqual(before);
+    // Never another game alone: with no featured game on, it is 1 + n.
+    expect(autoBoard(four, null, [], 'focus').layout).toBe('main3');
+    expect(autoBoard([at(0, 'break'), at(1), at(2)], 0, [], 'focus').layout).toBe('main3');
+    // A live pin keeps 1 + n, whichever game it is on (ez-050).
+    expect(autoBoard([at(0, 'live', true), at(1), at(2)], 1, [], 'focus').layout).toBe('main3');
+    expect(autoBoard([at(0, 'live', true), at(1), at(2)], 0, [], 'focus').layout).toBe('main3');
+  });
+
   it('keeps Auto on 1 + n while a game is pinned', () => {
     const on = (index: number, pinned = false) => ({
       index,
@@ -149,10 +177,7 @@ describe('named layouts', () => {
       source: {},
       brk: { state: 'live' as const, halftime: false },
     });
-    const held = (
-      index: number,
-      state: 'break' | 'halftime' | 'intermission',
-    ) => ({
+    const held = (index: number, state: 'break' | 'halftime' | 'intermission') => ({
       index,
       source: {},
       pinned: true,
@@ -163,9 +188,7 @@ describe('named layouts', () => {
     expect(autoBoard([held(0, 'halftime'), ...live], 1, [], 'grid').layout).toBe('quad');
     expect(autoBoard([held(0, 'intermission'), ...live], 1, [], 'grid').layout).toBe('quad');
     expect(autoBoard([held(0, 'break'), ...live], 1, [], 'main_plus').layout).toBe('main3');
-    expect(
-      autoBoard([{ ...on(0), pinned: true }, on(1), on(2), on(3)], 0, [], 'grid').layout,
-    ).toBe('main3');
+    expect(autoBoard([{ ...on(0), pinned: true }, on(1), on(2), on(3)], 0, [], 'grid').layout).toBe('main3');
     expect(
       autoBoard(
         [

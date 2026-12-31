@@ -1,4 +1,4 @@
-//! The desktop's Auto layout style: an equal grid, or a main tile plus the rest (1 + n).
+//! The Auto layout style: an equal grid, a main tile plus the rest (1 + n), or one game (Focus).
 //!
 //! The desktop UI sizes Auto by how many games are on (`src/lib/slots.ts` `autoBoard`: live,
 //! likely break and final tiles count; commercials only fill spare slots; halftime,
@@ -38,6 +38,32 @@
 //! hold 1 + n. One game on is still Focus.
 //! A layout the user picked by hand is unchanged.
 //!
+//! **Focus (ez-080).** With two or more scored games in play, Auto shows the featured game alone
+//! ([`AutoStyle::Focus`]) for one of two reasons:
+//!
+//! - *a standout*: its score leads every other game in play by more than the switch margin plus
+//!   [`AutoFocusConfig::enter_lead`], and is at least [`AutoFocusConfig::min_score`];
+//! - *a big moment coming up*: the director marks its row [`super::TileScore::moment_next`].
+//!
+//! Only the featured game, so the picture and the audio stay on one game. A standout the director
+//! has not cut to yet waits for that cut. A game with a big moment of its own coming up is never
+//! hidden: with one of those elsewhere there is no Focus. A final is not hidden either, because its
+//! countdown has to be seen (ADR-016). A pin, on any game and in any state, rules Focus out, and so
+//! does turning the director off.
+//!
+//! - **In:** on the tick for a big moment, and for a standout when the director cuts to it. A
+//!   featured game that becomes a standout has to stay one for the settle time.
+//! - **Out:** when neither reason has held for the settle time, and after
+//!   [`AutoFocusConfig::hold_ms`] at the earliest. A standout stays one down to
+//!   [`AutoFocusConfig::exit_lead`], and a big moment lasts through the director's hold on it. A
+//!   pin, the director turned off, a stream added to the board, the feature moving to a game with
+//!   no reason of its own, and the game going off the air all end it on the tick.
+//! - **Between:** the usual layout stays for [`AutoFocusConfig::rest_ms`] before the next Focus. A
+//!   cut from one game in Focus to another with a reason of its own does not change the layout.
+//!
+//! The usual rule runs on underneath, so the layout Focus gives way to is the one Auto would have
+//! had anyway.
+//!
 //! **Settle.** A new style, and a game leaving the grid (a commercial, while the featured game
 //! stays the same), shows only after it has been wanted for [`AutoLayoutConfig::settle_ms`].
 //! Pinning, unpinning, or the pinned game entering or leaving a break applies on that tick.
@@ -47,7 +73,8 @@
 //! together. Adding or removing a stream applies at once (the board itself changed). Pure and
 //! deterministic, on the engine clock.
 
-use super::config::{AutoLayoutConfig, DirectorConfig};
+use super::config::{AutoFocusConfig, AutoLayoutConfig, DirectorConfig};
+use super::{ContentType, Reason, TileScore};
 use crate::engine::UiSnapshot;
 use crate::model::{BreakState, Millis};
 use serde::{Deserialize, Serialize};
@@ -61,6 +88,8 @@ pub enum AutoStyle {
     MainPlus,
     /// Equal tiles: Quad, Six, Eight.
     Grid,
+    /// The featured game alone, however many are on (ez-080).
+    Focus,
 }
 
 /// Score or margin in tenths of a point. Non-finite or negative margins count as 0.
@@ -169,12 +198,173 @@ fn pin_holds_main_plus(snap: &UiSnapshot) -> bool {
     })
 }
 
-/// Per-engine state for the settle time.
+/// Why the featured game could be on screen alone right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FocusCase {
+    tile: u8,
+    /// Its picture is the game, not a likely break, and there is another scored game in play.
+    ready: bool,
+    /// It scores enough and leads by enough to start Focus.
+    standout: bool,
+    /// It still leads by enough to stay in Focus, or the others are all off the air for now.
+    leads: bool,
+    /// A big moment is coming up on it.
+    moment: bool,
+    /// The director holds it for a big moment, until that has played out.
+    playing_out: bool,
+    /// Another game has to stay in view: a big moment coming up, or a final.
+    shared: bool,
+}
+
+impl FocusCase {
+    fn starts(&self) -> bool {
+        self.ready && !self.shared && (self.moment || self.standout)
+    }
+
+    fn stays(&self) -> bool {
+        !self.shared && (self.moment || self.playing_out || self.leads)
+    }
+}
+
+/// What the featured game has going for it, or `None` when Focus is out of the question on this
+/// tick (see the module docs).
+fn focus_case(snap: &UiSnapshot, cfg: &DirectorConfig) -> Option<FocusCase> {
+    let focus = &cfg.auto_layout.focus;
+    let tile = snap.featured?;
+    // ADR-010 / ez-080: Focus gives way to a pin (ez-050), and to the phone's own pins, which keep
+    // their games in view. See docs/adr/ADR-010-featured-game-algorithm.md
+    let kept = snap
+        .slots
+        .as_ref()
+        .is_some_and(|s| s.pins.iter().any(|p| *p != tile));
+    if !focus.enabled || !snap.director_on || snap.pinned.is_some() || kept {
+        return None;
+    }
+    let playing: Vec<u8> = in_play(snap).into_iter().map(|(tile, _)| tile).collect();
+    if !playing.contains(&tile) {
+        return None;
+    }
+    let live = snap
+        .tiles
+        .iter()
+        .any(|t| t.index == tile && t.layout_state() == BreakState::Live);
+    let own = snap.scores.iter().find(|r| r.tile == tile)?;
+    // A second stream of the same game is not another game.
+    let others: Vec<&TileScore> = snap
+        .scores
+        .iter()
+        .filter(|r| playing.contains(&r.tile) && r.game_id != own.game_id)
+        .collect();
+    let lead = others
+        .iter()
+        .map(|r| tenths(on_live_picture(r)))
+        .max()
+        .map(|best| tenths(own.score) - best);
+    let margin = tenths(cfg.hysteresis.margin).max(0);
+    let past = |points: f32| margin + tenths(points).max(0);
+    let final_on = snap
+        .tiles
+        .iter()
+        .any(|t| t.source.is_some() && t.brk.state == BreakState::Final);
+    Some(FocusCase {
+        tile,
+        ready: live && lead.is_some(),
+        standout: !own.garbage
+            && own.score >= focus.min_score
+            && lead.is_some_and(|l| l > past(focus.enter_lead)),
+        leads: lead.is_none_or(|l| l > past(focus.exit_lead)),
+        moment: own.moment_next,
+        playing_out: own.reason == Reason::BigMoment,
+        shared: final_on || others.iter().any(|r| r.moment_next),
+    })
+}
+
+/// A stream nobody decodes scores less because its picture is unknown. That discount must not make
+/// the featured game a standout, least of all on the phone, where most games are off screen.
+fn on_live_picture(row: &TileScore) -> f32 {
+    if row.content == ContentType::Unknown {
+        row.breakdown.with_content(1.0)
+    } else {
+        row.score
+    }
+}
+
+/// When Focus starts and ends.
+#[derive(Debug, Clone, Default)]
+struct FocusGate {
+    /// The game on screen alone, and since when.
+    on: Option<(u8, Millis)>,
+    /// The featured game has been a standout since this time.
+    standing_out: Option<(u8, Millis)>,
+    /// The game in Focus has had no reason for it since this time.
+    ending: Option<Millis>,
+    /// When the last Focus ended.
+    ended: Option<Millis>,
+}
+
+impl FocusGate {
+    /// Whether the featured game is on screen alone. `cut`: the feature moved on this tick.
+    fn tick(
+        &mut self,
+        now: Millis,
+        case: Option<FocusCase>,
+        cut: bool,
+        settle: u64,
+        cfg: &AutoFocusConfig,
+    ) -> bool {
+        let Some(case) = case else {
+            self.end(now);
+            self.standing_out = None;
+            return false;
+        };
+        self.standing_out = match self.standing_out {
+            _ if !case.standout => None,
+            Some((tile, since)) if tile == case.tile => Some((tile, since)),
+            _ => Some((case.tile, now)),
+        };
+        if let Some((_, since)) = self.on.filter(|(tile, _)| *tile == case.tile) {
+            if case.stays() {
+                self.ending = None;
+                return true;
+            }
+            let ending = *self.ending.get_or_insert(now);
+            if now.saturating_sub(ending) >= settle && now.saturating_sub(since) >= cfg.hold_ms {
+                self.end(now);
+            }
+            return self.on.is_some();
+        }
+        let led = self
+            .standing_out
+            .is_some_and(|(_, since)| cut || now.saturating_sub(since) >= settle);
+        // Focus on another game goes straight over to this one: the layout stays the same.
+        let rested = self.on.is_some()
+            || self
+                .ended
+                .is_none_or(|at| now.saturating_sub(at) >= cfg.rest_ms);
+        if case.starts() && (case.moment || led) && rested {
+            self.on = Some((case.tile, now));
+            self.ending = None;
+        } else {
+            self.end(now);
+        }
+        self.on.is_some()
+    }
+
+    fn end(&mut self, now: Millis) {
+        if self.on.take().is_some() {
+            self.ended = Some(now);
+        }
+        self.ending = None;
+    }
+}
+
+/// Per-engine state for the settle time and Focus.
 #[derive(Debug, Clone, Default)]
 pub struct AutoLayout {
     shown: Option<Shown>,
     /// A different style or sizing set, wanted since this time, for the same streams.
     pending: Option<(AutoStyle, Vec<u8>, Millis)>,
+    focus: FocusGate,
 }
 
 /// Tiles that have a stream, in tile order.
@@ -234,6 +424,26 @@ impl AutoLayout {
 
     /// The style and the tiles that size the grid for this snapshot.
     pub fn tick(&mut self, snap: &UiSnapshot, cfg: &DirectorConfig) -> AutoLayoutPick {
+        let cut = self
+            .shown
+            .as_ref()
+            .is_none_or(|s| s.featured != snap.featured);
+        let added = self
+            .shown
+            .as_ref()
+            .is_some_and(|s| board_of(snap).iter().any(|t| !s.board.contains(t)));
+        let mut pick = self.usual(snap, cfg);
+        let settle = AutoLayoutConfig::SETTLE.clamp(cfg.auto_layout.settle_ms);
+        let case = focus_case(snap, cfg).filter(|_| !added);
+        let focus = &cfg.auto_layout.focus;
+        if self.focus.tick(snap.now, case, cut, settle, focus) {
+            pick.style = AutoStyle::Focus;
+        }
+        pick
+    }
+
+    /// The grid or 1 + n, by the scores and the pin.
+    fn usual(&mut self, snap: &UiSnapshot, cfg: &DirectorConfig) -> AutoLayoutPick {
         let board = board_of(snap);
         let want_on = sizing_on(snap);
         let scores: Vec<f32> = in_play(snap).iter().filter_map(|(_, s)| *s).collect();
@@ -387,7 +597,10 @@ mod tests {
                 margin,
                 ..Default::default()
             },
-            auto_layout: AutoLayoutConfig { settle_ms },
+            auto_layout: AutoLayoutConfig {
+                settle_ms,
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
@@ -454,6 +667,7 @@ mod tests {
                     excluded: *st != BreakState::Live,
                     break_state: *st,
                     breakdown: FeatureBreakdown::default(),
+                    moment_next: false,
                 })
             })
             .collect();
@@ -888,5 +1102,507 @@ mod tests {
             AutoStyle::Grid,
             "halftime wins over commercial detection being off"
         );
+    }
+
+    /// Focus with short, round numbers: a standout needs a lead over 42 (12 + 30), and stays one
+    /// down to 27 (12 + 15).
+    fn focus_cfg() -> DirectorConfig {
+        let c = cfg(M, 5_000);
+        assert_eq!(
+            c.auto_layout.focus,
+            AutoFocusConfig {
+                enabled: true,
+                enter_lead: 30.0,
+                exit_lead: 15.0,
+                min_score: 60.0,
+                situation_tier: 4,
+                play_tier: 2,
+                lead_ms: 20_000,
+                hold_ms: 20_000,
+                rest_ms: 15_000,
+            }
+        );
+        c
+    }
+
+    /// Live games with these scores, the first tile featured.
+    fn board(secs: u64, scores: &[f32]) -> UiSnapshot {
+        let tiles: Vec<(u8, BreakState, Option<f32>)> = (0u8..)
+            .zip(scores)
+            .map(|(i, s)| (i, BreakState::Live, Some(*s)))
+            .collect();
+        let mut s = snap(secs * 1_000, &tiles);
+        s.featured = Some(0);
+        s
+    }
+
+    fn with_state(mut s: UiSnapshot, tile: u8, state: BreakState) -> UiSnapshot {
+        for t in s.tiles.iter_mut().filter(|t| t.index == tile) {
+            t.brk.state = state;
+        }
+        for r in s.scores.iter_mut().filter(|r| r.tile == tile) {
+            r.break_state = state;
+            r.excluded = state != BreakState::Live;
+        }
+        s
+    }
+
+    fn with_moment(mut s: UiSnapshot, tile: u8) -> UiSnapshot {
+        for r in s.scores.iter_mut().filter(|r| r.tile == tile) {
+            r.moment_next = true;
+        }
+        s
+    }
+
+    /// The first look at a board: the featured game counts as just cut to.
+    fn first(s: &UiSnapshot, c: &DirectorConfig) -> AutoStyle {
+        AutoLayout::default().tick(s, c).style
+    }
+
+    const STANDOUT: &[f32] = &[95.0, 50.0, 40.0];
+    const LEADER: &[f32] = &[70.0, 50.0, 40.0];
+    const CLOSE: &[f32] = &[55.0, 50.0, 48.0];
+
+    #[test]
+    fn focus_asks_for_a_bigger_lead_than_main_plus() {
+        let c = focus_cfg();
+        assert_eq!(first(&board(0, STANDOUT), &c), AutoStyle::Focus);
+        assert_eq!(first(&board(0, LEADER), &c), AutoStyle::MainPlus);
+        assert_eq!(first(&board(0, CLOSE), &c), AutoStyle::Grid);
+        assert_eq!(
+            first(&board(0, &[92.0, 50.0]), &c),
+            AutoStyle::MainPlus,
+            "a lead of exactly 42 is not over it"
+        );
+        assert_eq!(first(&board(0, &[92.1, 50.0]), &c), AutoStyle::Focus);
+        assert_eq!(
+            first(&board(0, &[95.0, 95.0, 20.0]), &c),
+            AutoStyle::Grid,
+            "two games tied at the top have no standout"
+        );
+        assert_eq!(
+            first(&board(0, &[59.9, 5.0, 4.0]), &c),
+            AutoStyle::MainPlus,
+            "the best of a quiet slate"
+        );
+        // The leads sit on top of the switch margin, whatever that is set to.
+        let mut wide = focus_cfg();
+        wide.hysteresis.margin = 20.0;
+        assert_eq!(first(&board(0, STANDOUT), &wide), AutoStyle::MainPlus);
+        let mut none = focus_cfg();
+        none.hysteresis.margin = 0.0;
+        assert_eq!(first(&board(0, &[80.0, 51.0]), &none), AutoStyle::MainPlus);
+        assert_eq!(first(&board(0, &[82.0, 51.0]), &none), AutoStyle::Focus);
+    }
+
+    #[test]
+    fn garbage_time_is_not_a_standout() {
+        let mut s = board(0, STANDOUT);
+        s.scores[0].garbage = true;
+        assert_eq!(first(&s, &focus_cfg()), AutoStyle::MainPlus);
+    }
+
+    #[test]
+    fn focus_only_ever_shows_the_featured_game() {
+        let c = focus_cfg();
+        let mut a = AutoLayout::default();
+        // Tile 1 is the standout, and the director still has tile 0 on.
+        for t in 0..60 {
+            let s = board(t, &[50.0, 95.0, 40.0]);
+            assert_eq!(a.tick(&s, &c).style, AutoStyle::MainPlus, "{t} s");
+        }
+        let mut cut = board(60, &[50.0, 95.0, 40.0]);
+        cut.featured = Some(1);
+        assert_eq!(
+            a.tick(&cut, &c).style,
+            AutoStyle::Focus,
+            "with the cut, on that tick"
+        );
+        let mut nobody = board(0, STANDOUT);
+        nobody.featured = None;
+        assert_eq!(first(&nobody, &c), AutoStyle::MainPlus);
+    }
+
+    #[test]
+    fn a_featured_game_that_pulls_away_waits_out_the_settle() {
+        let c = focus_cfg();
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, CLOSE), &c).style, AutoStyle::Grid);
+        assert_ne!(a.tick(&board(1, STANDOUT), &c).style, AutoStyle::Focus);
+        assert_ne!(a.tick(&board(3, STANDOUT), &c).style, AutoStyle::Focus);
+        // A dip starts the wait again.
+        assert_ne!(a.tick(&board(4, LEADER), &c).style, AutoStyle::Focus);
+        assert_ne!(a.tick(&board(5, STANDOUT), &c).style, AutoStyle::Focus);
+        assert_ne!(a.tick(&board(9, STANDOUT), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&board(10, STANDOUT), &c).style, AutoStyle::Focus);
+    }
+
+    #[test]
+    fn a_standout_stays_until_its_lead_is_well_down() {
+        let c = focus_cfg();
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, STANDOUT), &c).style, AutoStyle::Focus);
+        // Under the 42 it took to get in, and over the 27 it takes to stay.
+        for t in 1..=60 {
+            let s = board(t, &[77.1, 50.0, 40.0]);
+            assert_eq!(a.tick(&s, &c).style, AutoStyle::Focus, "{t} s");
+        }
+        let under = |t| board(t, &[77.0, 50.0, 40.0]);
+        assert_eq!(a.tick(&under(61), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&under(65), &c).style, AutoStyle::Focus);
+        // The lead comes back for one tick: the wait starts again.
+        assert_eq!(a.tick(&board(66, STANDOUT), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&under(67), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&under(71), &c).style, AutoStyle::Focus);
+        assert_eq!(
+            a.tick(&under(72), &c).style,
+            AutoStyle::MainPlus,
+            "the usual rule: a lead of 27 is 1 + n"
+        );
+    }
+
+    #[test]
+    fn focus_lasts_its_hold_and_rests_before_the_next_one() {
+        let c = focus_cfg();
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, STANDOUT), &c).style, AutoStyle::Focus);
+        for t in 1..20 {
+            assert_eq!(
+                a.tick(&board(t, CLOSE), &c).style,
+                AutoStyle::Focus,
+                "{t} s: the hold is 20 s"
+            );
+        }
+        assert_eq!(a.tick(&board(20, CLOSE), &c).style, AutoStyle::Grid);
+        // A big moment starts Focus on its tick, and even that waits for the rest.
+        for t in 21..35 {
+            let s = with_moment(board(t, CLOSE), 0);
+            assert_eq!(a.tick(&s, &c).style, AutoStyle::Grid, "{t} s");
+        }
+        let s = with_moment(board(35, CLOSE), 0);
+        assert_eq!(a.tick(&s, &c).style, AutoStyle::Focus);
+    }
+
+    #[test]
+    fn a_big_moment_needs_no_lead_and_no_wait() {
+        let c = focus_cfg();
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, CLOSE), &c).style, AutoStyle::Grid);
+        for t in 1..=30 {
+            let s = with_moment(board(t, CLOSE), 0);
+            assert_eq!(a.tick(&s, &c).style, AutoStyle::Focus, "{t} s");
+        }
+        // The play is on: the director holds the game for it.
+        for t in 31..=45 {
+            let mut s = board(t, CLOSE);
+            s.scores[0].reason = Reason::BigMoment;
+            assert_eq!(a.tick(&s, &c).style, AutoStyle::Focus, "{t} s");
+        }
+        for t in 46..=50 {
+            assert_eq!(
+                a.tick(&board(t, CLOSE), &c).style,
+                AutoStyle::Focus,
+                "{t} s"
+            );
+        }
+        assert_eq!(a.tick(&board(51, CLOSE), &c).style, AutoStyle::Grid);
+    }
+
+    /// A play that is already on screen keeps Focus, and does not start it.
+    #[test]
+    fn a_play_already_showing_does_not_start_focus() {
+        let mut s = board(0, CLOSE);
+        s.scores[0].reason = Reason::BigMoment;
+        assert_eq!(first(&s, &focus_cfg()), AutoStyle::Grid);
+    }
+
+    #[test]
+    fn a_big_moment_in_another_game_keeps_both_in_view() {
+        let c = focus_cfg();
+        assert_eq!(
+            first(&with_moment(board(0, STANDOUT), 1), &c),
+            AutoStyle::MainPlus
+        );
+        let both = with_moment(with_moment(board(0, CLOSE), 0), 1);
+        assert_eq!(first(&both, &c), AutoStyle::Grid);
+        // One that starts during Focus ends it, after the hold.
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, STANDOUT), &c).style, AutoStyle::Focus);
+        let rival = |t| with_moment(board(t, STANDOUT), 1);
+        assert_eq!(a.tick(&rival(10), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&rival(19), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&rival(20), &c).style, AutoStyle::MainPlus);
+        // In a commercial it has nothing to show.
+        let away = with_state(with_moment(board(0, STANDOUT), 1), 1, BreakState::Break);
+        assert_eq!(first(&away, &c), AutoStyle::Focus);
+    }
+
+    #[test]
+    fn a_final_on_the_board_stays_in_view() {
+        let c = focus_cfg();
+        let done = |t| with_state(board(t, STANDOUT), 2, BreakState::Final);
+        assert_eq!(first(&done(0), &c), AutoStyle::MainPlus);
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, STANDOUT), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&done(18), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&done(22), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&done(23), &c).style, AutoStyle::MainPlus);
+    }
+
+    #[test]
+    fn focus_needs_another_scored_game_in_play() {
+        let c = focus_cfg();
+        // One game on is the UI's Focus already, by the count (`main_plus`).
+        assert_eq!(
+            first(&with_moment(board(0, &[95.0]), 0), &c),
+            AutoStyle::MainPlus
+        );
+        let away = |t| {
+            with_state(
+                with_state(board(t, STANDOUT), 1, BreakState::Break),
+                2,
+                BreakState::Halftime,
+            )
+        };
+        assert_eq!(first(&away(0), &c), AutoStyle::MainPlus);
+        assert_eq!(first(&with_moment(away(0), 0), &c), AutoStyle::MainPlus);
+        // The others going to commercial is no reason to leave Focus.
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, STANDOUT), &c).style, AutoStyle::Focus);
+        for t in 1..=60 {
+            assert_eq!(a.tick(&away(t), &c).style, AutoStyle::Focus, "{t} s");
+        }
+        // A second stream of the same game is not another game.
+        let mut twice = board(0, &[95.0, 95.0]);
+        twice.scores[1].game_id = "g0".into();
+        assert_eq!(first(&twice, &c), AutoStyle::Grid);
+        let mut twice = board(0, &[95.0, 95.0, 40.0]);
+        twice.scores[1].game_id = "g0".into();
+        assert_eq!(first(&twice, &c), AutoStyle::Focus);
+    }
+
+    #[test]
+    fn a_featured_game_off_the_air_ends_focus_on_that_tick() {
+        let c = focus_cfg();
+        for state in [
+            BreakState::Break,
+            BreakState::Halftime,
+            BreakState::Intermission,
+            BreakState::Delay,
+            BreakState::Final,
+        ] {
+            let mut a = AutoLayout::default();
+            assert_eq!(a.tick(&board(0, STANDOUT), &c).style, AutoStyle::Focus);
+            let off = with_moment(with_state(board(1, STANDOUT), 0, state), 0);
+            assert_ne!(a.tick(&off, &c).style, AutoStyle::Focus, "{state:?}");
+        }
+        // A likely break is only a guess: it starts nothing and ends nothing.
+        let maybe = |t| with_state(board(t, STANDOUT), 0, BreakState::LikelyBreak);
+        assert_eq!(first(&maybe(0), &c), AutoStyle::MainPlus);
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, STANDOUT), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&maybe(1), &c).style, AutoStyle::Focus);
+    }
+
+    #[test]
+    fn the_feature_moving_takes_focus_with_it_only_for_a_reason() {
+        let c = focus_cfg();
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, STANDOUT), &c).style, AutoStyle::Focus);
+        let mut next = with_moment(board(1, STANDOUT), 1);
+        next.featured = Some(1);
+        assert_eq!(
+            a.tick(&next, &c).style,
+            AutoStyle::Focus,
+            "straight from one game to the other, with no rest between"
+        );
+        let mut plain = board(2, CLOSE);
+        plain.featured = Some(2);
+        assert_eq!(
+            a.tick(&plain, &c).style,
+            AutoStyle::Grid,
+            "no reason of its own: the hold was for the other game"
+        );
+    }
+
+    #[test]
+    fn a_pin_the_director_or_the_setting_rules_focus_out() {
+        let c = focus_cfg();
+        let mut off = focus_cfg();
+        off.auto_layout.focus.enabled = false;
+        let strong = |t| with_moment(board(t, STANDOUT), 0);
+
+        // Another game is pinned, live or on a break.
+        for state in [BreakState::Live, BreakState::Halftime] {
+            let mut a = AutoLayout::default();
+            assert_eq!(a.tick(&strong(0), &c).style, AutoStyle::Focus);
+            let mut s = with_state(strong(1), 1, state);
+            s.pinned = Some(1);
+            s.tiles[1].pinned = true;
+            assert_eq!(a.tick(&s, &c).style, AutoStyle::MainPlus, "{state:?}");
+        }
+        // So is the featured game: a pin means 1 + n (ez-050).
+        let mut own = strong(0);
+        own.pinned = Some(0);
+        own.tiles[0].pinned = true;
+        assert_eq!(first(&own, &c), AutoStyle::MainPlus);
+
+        // A screen pinned on the phone.
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&strong(0), &c).style, AutoStyle::Focus);
+        let phone = |t, pin: u8| {
+            let mut s = strong(t);
+            s.slots = Some(crate::director::slots::SlotsView {
+                capacity: 4,
+                margin: M,
+                protect_ms: 0,
+                break_grace_ms: 0,
+                return_grace_ms: 0,
+                remove_ms: 0,
+                order: vec![0, 1, 2],
+                pins: vec![pin],
+                last: None,
+                candidates: vec![],
+                cut_line: None,
+                next: None,
+                guards: Default::default(),
+            });
+            s
+        };
+        assert_eq!(a.tick(&phone(1, 0), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&phone(2, 2), &c).style, AutoStyle::MainPlus);
+
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&strong(0), &c).style, AutoStyle::Focus);
+        let mut manual = strong(1);
+        manual.director_on = false;
+        assert_eq!(a.tick(&manual, &c).style, AutoStyle::MainPlus);
+
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&strong(0), &c).style, AutoStyle::Focus);
+        assert_eq!(a.tick(&strong(1), &off).style, AutoStyle::MainPlus);
+    }
+
+    #[test]
+    fn a_stream_added_during_focus_is_shown() {
+        let c = focus_cfg();
+        let mut a = AutoLayout::default();
+        assert_eq!(a.tick(&board(0, STANDOUT), &c).style, AutoStyle::Focus);
+        let four = |t| board(t, &[95.0, 50.0, 40.0, 30.0]);
+        for t in 1..16 {
+            assert_eq!(a.tick(&four(t), &c).style, AutoStyle::MainPlus, "{t} s");
+        }
+        assert_eq!(a.tick(&four(16), &c).style, AutoStyle::Focus);
+        // One taken off the board changes nothing for the game on screen.
+        assert_eq!(a.tick(&board(17, STANDOUT), &c).style, AutoStyle::Focus);
+    }
+
+    #[test]
+    fn a_picture_nobody_decodes_does_not_make_a_standout() {
+        let c = focus_cfg();
+        let mut s = board(0, &[100.0, 50.0]);
+        s.scores[1].content = ContentType::Unknown;
+        s.scores[1].breakdown = crate::director::FeatureBreakdown {
+            situation: 80.0,
+            sport_weight: 1.0,
+            playoff: 1.0,
+            content: 0.5,
+            liveness: 1.0,
+            total: 50.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            first(&s, &c),
+            AutoStyle::MainPlus,
+            "50 is 90 on a live picture"
+        );
+        s.scores[1].breakdown.situation = 10.0;
+        assert_eq!(first(&s, &c), AutoStyle::Focus, "55 on a live picture");
+    }
+
+    /// Scores, breaks, cuts and big moments at random, a second at a time. Off is the old Auto.
+    /// On, Focus leaves only for the reasons it may, rests as long as it says, and what is under it
+    /// is the old Auto still.
+    #[test]
+    fn focus_never_flaps_and_leaves_the_rest_of_auto_alone() {
+        let on = focus_cfg();
+        let mut off = focus_cfg();
+        off.auto_layout.focus.enabled = false;
+        let (mut spans, mut soft_exits) = (0, 0);
+        for seed in 1..=20u64 {
+            let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut roll = |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x % n
+            };
+            let (mut a, mut b, mut plain) = (
+                AutoLayout::default(),
+                AutoLayout::default(),
+                AutoLayout::default(),
+            );
+            let mut scores = [70.0f32, 50.0, 45.0, 40.0];
+            let mut state = [BreakState::Live; 4];
+            let (mut featured, mut moment) = (0u8, None);
+            let (mut since, mut ended): (Option<(u64, u8)>, Option<u64>) = (None, None);
+            for t in 0..1_200u64 {
+                for s in &mut scores {
+                    *s = (*s + roll(17) as f32 - 8.0).clamp(5.0, 120.0);
+                }
+                if roll(20) == 0 {
+                    let i = roll(4) as usize;
+                    state[i] = if state[i] == BreakState::Live {
+                        BreakState::Break
+                    } else {
+                        BreakState::Live
+                    };
+                }
+                if roll(25) == 0 {
+                    featured = roll(4) as u8;
+                }
+                if roll(15) == 0 {
+                    moment = (roll(2) == 0).then(|| roll(4) as u8);
+                }
+                let mut s = board(t, &scores);
+                for (i, st) in (0u8..).zip(state) {
+                    s = with_state(s, i, st);
+                }
+                if let Some(m) = moment {
+                    s = with_moment(s, m);
+                }
+                s.featured = Some(featured);
+                let (with, without) = (a.tick(&s, &on), b.tick(&s, &off));
+                assert_eq!(without, plain.usual(&s, &off), "seed {seed}, {t} s");
+                assert_eq!(with.on, without.on);
+                if with.style == AutoStyle::Focus {
+                    assert_eq!(state[usize::from(featured)], BreakState::Live);
+                    if since.is_none() {
+                        spans += 1;
+                        assert!(
+                            ended.is_none_or(|e| t - e >= 15),
+                            "seed {seed}, {t} s: back too soon"
+                        );
+                    }
+                    if since.is_none_or(|(_, tile)| tile != featured) {
+                        since = Some((t, featured));
+                    }
+                } else {
+                    assert_eq!(with.style, without.style);
+                    if let Some((start, tile)) = since.take() {
+                        let forced =
+                            tile != featured || state[usize::from(tile)] != BreakState::Live;
+                        soft_exits += u32::from(!forced);
+                        assert!(
+                            forced || t - start >= 20,
+                            "seed {seed}, {t} s: gone after {} s",
+                            t - start
+                        );
+                        ended = Some(t);
+                    }
+                }
+            }
+        }
+        assert!(spans > 100 && soft_exits > 20, "{spans} {soft_exits}");
     }
 }

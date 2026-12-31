@@ -243,6 +243,9 @@ pub struct Prefs {
         deserialize_with = "ms_or::<_, { AutoLayoutConfig::SETTLE.default }>"
     )]
     pub auto_layout_settle_ms: u64,
+    /// "Focus on one game": Auto shows a standout, or a game with a big moment coming up, alone
+    /// (`AutoFocusConfig::enabled`, ez-080). A settings file from before it has no key and gets it.
+    pub auto_layout_focus: bool,
     /// First-run setup was finished or skipped (Blitz ez-007). A fresh install has no settings
     /// file, so it starts false and setup opens by itself once. A settings file saved before
     /// setup existed has no key: that user is already set up, so a missing key reads as true.
@@ -316,6 +319,7 @@ impl Default for Prefs {
             big_moment_hold_ms: BigMomentConfig::HOLD.default,
             default_stream_delay_ms: LatencyConfig::DEFAULT_DELAY.default,
             auto_layout_settle_ms: AutoLayoutConfig::SETTLE.default,
+            auto_layout_focus: DirectorConfig::default().auto_layout.focus.enabled,
             setup_done: false,
         }
     }
@@ -641,6 +645,7 @@ impl Prefs {
         d.latency.default_stream_delay_ms =
             LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
         d.auto_layout.settle_ms = AutoLayoutConfig::SETTLE.clamp(self.auto_layout_settle_ms);
+        d.auto_layout.focus.enabled = self.auto_layout_focus;
         // ADR-017: a followed league is one the user asked for, as a favorite sport or a typed
         // scoreboard. With neither, every league counts the same. What was watched lately and
         // which sports to ignore have no source yet. See docs/adrs/017-top-game-ranking.md.
@@ -1821,6 +1826,7 @@ mod tests {
         assert_eq!(v["pinMode"], "pause_for_tile");
         assert_eq!(v["directorMargin"], 12.0);
         assert_eq!(v["autoLayoutSettleMs"], 8_000);
+        assert_eq!(v["autoLayoutFocus"], true);
         assert_eq!(v["directorStickiness"], 10.0);
         assert!((v["highlightDiscount"].as_f64().unwrap() - 0.55).abs() < 1e-6);
         assert_eq!(v["directorLookahead"], true);
@@ -1843,6 +1849,30 @@ mod tests {
         assert!(!off.keep_awake);
         let back: Prefs = serde_json::from_value(serde_json::to_value(&off).unwrap()).unwrap();
         assert!(!back.keep_awake && back.master_volume == 40);
+    }
+
+    #[test]
+    fn auto_focus_is_on_until_it_is_turned_off_and_reaches_the_director() {
+        // A settings file from before ez-080 has no key.
+        let old: Prefs = serde_json::from_value(serde_json::json!({ "masterVolume": 40 })).unwrap();
+        assert!(old.auto_layout_focus);
+        assert!(old.engine_config().director.auto_layout.focus.enabled);
+        let off = old
+            .patched(&serde_json::json!({ "autoLayoutFocus": false }))
+            .unwrap();
+        let back: Prefs = serde_json::from_value(serde_json::to_value(&off).unwrap()).unwrap();
+        assert!(!back.auto_layout_focus && back.master_volume == 40);
+        let focus = back.engine_config().director.auto_layout.focus;
+        assert!(!focus.enabled);
+        assert_eq!(
+            focus.enter_lead,
+            EngineConfig::default()
+                .director
+                .auto_layout
+                .focus
+                .enter_lead,
+            "the thresholds keep their defaults"
+        );
     }
 
     #[test]

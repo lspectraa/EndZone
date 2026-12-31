@@ -121,14 +121,23 @@ export function layoutChoice(raw: string | null | undefined, held?: Orientation)
 /**
  * Auto upright prefers a vertical stack. Auto sideways follows the desktop: Focus for one game,
  * otherwise 1+3 when one game leads and 2×2 when they are close. A pinned game that is still
- * live keeps Auto on 1+3 (ez-050). A chosen mode draws that arrangement; one game still fills
- * the screen.
+ * live keeps Auto on 1+3 (ez-050). Sideways, Auto shows the program alone while the core's shape
+ * is `focus` (ez-080, `phoneAutoStyle`). Upright it stays a stack: every game there is already as
+ * wide as the phone, so one alone would be no larger. A chosen mode draws that arrangement; one
+ * game still fills the screen.
  */
 /** True when the pinned game is live, so Auto stays on 1 + n (ez-050). */
-export function pinnedGameHoldsLayout(
-  snap: { tiles: readonly TileView[] } | null | undefined,
-): boolean {
+export function pinnedGameHoldsLayout(snap: { tiles: readonly TileView[] } | null | undefined): boolean {
   return pinHoldsMainPlus(snap?.tiles ?? []);
+}
+
+/** The core's Auto shape for this phone. Without the program on it, Focus would leave another game alone. */
+export function phoneAutoStyle(
+  style: AutoStyle | undefined,
+  program: number | null,
+  shown: readonly number[],
+): AutoStyle | undefined {
+  return style === 'focus' && (program == null || !shown.includes(program)) ? 'main_plus' : style;
 }
 
 export function resolveLayout(
@@ -156,7 +165,9 @@ export function resolveLayout(
       return 'grid';
     case 'auto':
       if (!landscape) return 'stack';
-      // ADR-010 / ez-050: a live pinned game keeps Auto on 1 + n. See docs/adr/ADR-010-featured-game-algorithm.md
+      // ADR-010 / ez-050: a live pinned game keeps Auto on 1 + n. ez-080: Focus gives way to it too.
+      // See docs/adr/ADR-010-featured-game-algorithm.md
+      if (style === 'focus' && !pinned) return 'single';
       return pinned || style !== 'grid' ? 'one_plus_three' : 'grid';
     default: {
       const never: never = choice;
