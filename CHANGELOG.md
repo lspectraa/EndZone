@@ -30,6 +30,14 @@ All notable changes to EndZone. Dates are UTC.
   ([docs/android.md](docs/android.md#release-signing)).
 - The add-on card in Settings › Sources and the docs say "add-on install link".
 
+## [Unreleased] — Spacing and alignment on the News page (ez-079, 2026-12-31)
+
+- **The sections of the News page no longer touch.** On the desktop the filters and the first day had no gap between
+  them. Now every section is the same distance from the next, on the desktop and the phone, and the cards inside a
+  section are a little closer together than the sections are.
+- **Your feeds lines up with the filters,** at the top of the page and while it scrolls. The page's header goes across
+  both columns.
+
 ## [Unreleased] — The desktop's final-score screen on the phone, and a new README (ez-073, ez-017, 2026-12-30)
 
 - **When a game ends, the phone shows the same final-score screen as the desktop:** the two teams' colours, their
