@@ -3624,12 +3624,12 @@ button.m-mvbar-o::after {
 }
 
 /* ---------- phone news (ez-033) ---------- */
-/* The filters that are on, over the stories. */
+/* The filters that are on, over the stories. A chip's plate is 2 px and 8 px inside its button. */
 .m-news-on {
   display: flex;
   flex-wrap: wrap;
   gap: 0 8px;
-  margin: 8px var(--m-pad) -4px;
+  margin: calc(var(--news-gap) - 2px) var(--m-pad) -8px;
 }
 .m-news-attn {
   margin: 0 var(--m-pad) -8px;
@@ -3771,9 +3771,6 @@ button.m-mvbar-o::after {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-.m-news-list.lead {
-  margin-top: 10px;
 }
 /* The newest story, on its own picture. The crests keep the top 72 px, so no headline reaches them. */
 .m-nlead {

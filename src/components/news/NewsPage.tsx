@@ -131,47 +131,47 @@ export function NewsPage({
 
   return (
     <main className="news-page" aria-labelledby="news-page-title">
+      <header className="news-page-h">
+        <Heading
+          as="h1"
+          id="news-page-title"
+          lines={['News']}
+          label="News"
+          tone="amber"
+          run={0}
+          kicker={{
+            label: 'News',
+            stat: `${stories} ${stories === 1 ? 'story' : 'stories'}`,
+            decorative: true,
+          }}
+        />
+        <p className="news-counts">
+          <span>
+            <b>{stories}</b> {stories === 1 ? 'story' : 'stories'}
+          </span>{' '}
+          <span>
+            <b>{feedsOnCount}</b> {feedsOnCount === 1 ? 'feed' : 'feeds'} on
+          </span>{' '}
+          <span>
+            <b>{mine}</b> for your teams
+          </span>
+        </p>
+        <p className="news-upd">
+          {updated ? `Updated ${updated}` : ''}
+          {failing > 0 && (
+            <>
+              {updated ? ' · ' : ''}
+              <button type="button" className="news-attn" onClick={() => onManage()}>
+                {failing} {failing === 1 ? 'feed needs attention' : 'feeds need attention'}
+              </button>
+            </>
+          )}
+        </p>
+        <button type="button" className="fbtn pri sm news-manage" onClick={() => onManage()}>
+          Manage feeds
+        </button>
+      </header>
       <div className="news-main">
-        <header className="news-page-h">
-          <Heading
-            as="h1"
-            id="news-page-title"
-            lines={['News']}
-            label="News"
-            tone="amber"
-            run={0}
-            kicker={{
-              label: 'News',
-              stat: `${stories} ${stories === 1 ? 'story' : 'stories'}`,
-              decorative: true,
-            }}
-          />
-          <p className="news-counts">
-            <span>
-              <b>{stories}</b> {stories === 1 ? 'story' : 'stories'}
-            </span>{' '}
-            <span>
-              <b>{feedsOnCount}</b> {feedsOnCount === 1 ? 'feed' : 'feeds'} on
-            </span>{' '}
-            <span>
-              <b>{mine}</b> for your teams
-            </span>
-          </p>
-          <p className="news-upd">
-            {updated ? `Updated ${updated}` : ''}
-            {failing > 0 && (
-              <>
-                {updated ? ' · ' : ''}
-                <button type="button" className="news-attn" onClick={() => onManage()}>
-                  {failing} {failing === 1 ? 'feed needs attention' : 'feeds need attention'}
-                </button>
-              </>
-            )}
-          </p>
-          <button type="button" className="fbtn pri sm news-manage" onClick={() => onManage()}>
-            Manage feeds
-          </button>
-        </header>
         <Filters value={filters} onChange={onFilters} items={all} feeds={feeds} favorites={favorites} />
         {page?.stale && (
           <p role="status" className="news-stale">

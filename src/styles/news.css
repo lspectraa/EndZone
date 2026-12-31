@@ -1,5 +1,15 @@
 /* News page, summary card, and later headline rows. Colours are news tokens only. */
 
+/* The room between the blocks of News, and between the cards in one, on the desktop and the phone (ez-079). */
+.news-page,
+.m-news {
+  --news-gap: 16px;
+  --news-card-gap: 12px;
+}
+
+/* The header, then the filters and stories beside Your feeds, whose tops are on one line. The room at the
+   top is the header's margin: a sticky block stops below the page's own padding, so Your feeds would stay
+   there while the filters scroll on, out of line with them. */
 .news-page {
   flex: 1;
   min-width: 0;
@@ -7,20 +17,25 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
   grid-template-rows: auto 1fr;
-  column-gap: 28px;
+  gap: var(--news-gap) 28px;
   align-items: start;
-  padding: 22px 28px 40px;
+  padding: 0 28px 40px;
   background: var(--news-surface);
   color: var(--ink);
 }
 
 .news-main {
+  grid-area: 2 / 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--news-gap);
   min-width: 0;
-  grid-row: 1 / span 2;
 }
 
 /* N1 header: Endline title, big counts, Updated · attention, MANAGE FEEDS. */
 .news-page-h {
+  grid-column: 1 / -1;
+  margin-top: 22px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas:
@@ -184,7 +199,7 @@
 }
 
 .news-stale {
-  margin: 12px 0 0;
+  margin: 0;
   padding: 8px 12px;
   border-left: 3px solid var(--amber);
   background: var(--surf);
@@ -193,7 +208,7 @@
 }
 
 .news-empty {
-  margin: 18px 0;
+  margin: 0;
   font: 500 14px var(--f-ui);
   color: var(--ink-2);
 }
@@ -220,7 +235,7 @@
 }
 
 .news-more {
-  margin-top: 8px;
+  align-self: flex-start;
 }
 
 /*
@@ -366,7 +381,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--news-card-gap);
 }
 
 .nc {
@@ -503,9 +518,9 @@
 
 /* YOUR FEEDS aside. */
 .nf-aside {
+  grid-area: 2 / 2;
   position: sticky;
   top: 0;
-  margin-top: 6px;
   padding: 16px 18px;
   background: var(--surf);
   border: 1px solid var(--line);

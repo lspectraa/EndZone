@@ -437,10 +437,10 @@ html:root[data-theme][data-cards='hybrid-cb']
   clip-path: none;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .m-news-list {
-  gap: 12px;
+  gap: var(--news-card-gap);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .m-news-attn {
-  margin: 10px var(--m-pad) 0;
+  margin: 0 var(--m-pad);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .m-news-attn button {
   padding: 0 12px;
@@ -502,7 +502,6 @@ html:root[data-theme][data-cards='hybrid-cb'] .hl-grid {
   padding: 14px 16px 16px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .news-daysec {
-  margin: 0 0 16px;
   padding: 12px 14px 14px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .news-daysec .news-day {
@@ -527,6 +526,12 @@ html:root[data-theme][data-cards='hybrid-cb']
   :is(.m-lsec, .m-games > .m-gsec, .hl-phone, .m-queue, .m-daysec, .m-setbody > section, .m-feedwhere) {
   margin: 12px var(--m-pad) 0;
   padding: 12px 12px 14px;
+}
+/* The blocks of News are one distance apart, wider than the cards inside them (ez-079). */
+html:root[data-theme][data-cards='hybrid-cb']
+  .m-news
+  > :is(.m-news-attn, .m-news-stale, .m-news-empty, .m-daysec, .m-lsec, .m-news-more, .m-news-foot) {
+  margin-top: var(--news-gap);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .m-feeds .m-feedlist {
   margin: 0 var(--m-pad) 12px;
@@ -743,7 +748,6 @@ html:root[data-theme][data-cards='hybrid-cb'] .news-page-h {
   padding: 14px 18px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .nf {
-  margin-top: 12px;
   padding: 12px 14px;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .news-day {
