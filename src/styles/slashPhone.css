@@ -702,8 +702,9 @@ html:root[data-theme][data-cards='hybrid-cb'] .m-home :is(.m-tv, .m-clipcard) :i
   border-radius: 0;
   clip-path: polygon(0 0, calc(100% - var(--sl-in)) 0, 100% var(--sl-in), 100% 100%, 0 100%);
 }
+/* Room for the badges, the marks, a score under each and the clock, one under the other (ez-081). */
 html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .thumb-art {
-  height: calc(92px - var(--sl-rw, 1px));
+  height: calc(100px - var(--sl-rw, 1px));
   border-radius: 0;
 }
 html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .thumb-art::after {
@@ -738,8 +739,19 @@ html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .mq-ov > .mq-time {
   font-size: 7.5px;
   letter-spacing: 0;
 }
+/* Centred under its own mark, so a long score grows to both sides and never into the other one. It hangs
+   from the mark: the phone's font size (Android's text zoom) makes it taller downwards. */
 html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .mq-sc {
+  top: calc(var(--mk-y) + var(--mk-size) / 2 + 1px);
   font-size: 24px;
+  transform: translateX(-50%);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .mq-sc.l {
+  left: var(--mk-away);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .mq-sc.r {
+  right: auto;
+  left: var(--mk-home);
 }
 html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .mk {
   font-size: 9px;

@@ -206,11 +206,30 @@ describe('a game card on the phone (ez-033)', () => {
 describe('the artwork on a phone card (ez-033)', () => {
   const top = (li: HTMLElement) => [...li.querySelectorAll('.mq-top > *')].map((el) => el.textContent);
 
-  it('has the league and LIVE on top, and the quarter and clock between the scores', () => {
+  it('has the league and LIVE on top, and the quarter and clock under the scores', () => {
     const li = card({ sport: 'college_football' }, ctx());
     expect(top(li)).toEqual(['NCAAF', 'Live']);
     expect(li.querySelector('.mq-time')).toHaveTextContent('Q3 11:02');
     expect([...li.querySelectorAll('.mq-sc')].map((el) => el.textContent)).toEqual(['17', '20']);
+  });
+
+  it.each([
+    ['a three-digit score', { sport: 'basketball', awayScore: 128, homeScore: 131 }, ['128', '131']],
+    ['a final', { status: 'final', awayScore: 31, homeScore: 7 }, ['31', '7']],
+    ['a score the picture has not reached', { scorePending: true }, ['–', '–']],
+  ] as const)('has %s under the team it belongs to, away first (ez-081)', (_, over, scores) => {
+    const li = card(over, ctx());
+    const [away, home] = [...li.querySelectorAll('.mq-sc')];
+    expect([away, home].map((el) => el?.textContent)).toEqual(scores);
+    expect(away).toHaveClass('l');
+    expect(home).toHaveClass('r');
+    // The stylesheet centres each score on its own mark's place.
+    const frame = li.querySelector<HTMLElement>('.mq-frame')!.style;
+    const mark = (abbr: string) => li.querySelector<HTMLElement>(`[data-team="${abbr}"]`)!.style;
+    expect(mark('CWT').left).toBe(frame.getPropertyValue('--mk-away'));
+    expect(mark('IWS').left).toBe(frame.getPropertyValue('--mk-home'));
+    expect(mark('CWT').top).toBe(frame.getPropertyValue('--mk-y'));
+    expect(mark('CWT').height).toBe(frame.getPropertyValue('--mk-size'));
   });
 
   it('keeps the NFL quarter and clock on the card too', () => {

@@ -17,7 +17,7 @@ import type { MarkPlace } from '../../lib/thumb/sizes';
  *
  * The art keeps its shape and is cropped to the box it is in (ez-067: 100px high on a card). `marks`:
  * where the two marks stand on a card or the hero strip and how big they are, whatever the look says,
- * so a score can stand beside each, facing the middle. Otherwise each is in the middle of its half.
+ * so a score can stand beside each, facing the middle, or under it (the phone). Otherwise each is in the middle of its half.
  *
  * `paintGame` gives the same `paint` until the picture changes, so a new score does not draw it (ez-039).
  */

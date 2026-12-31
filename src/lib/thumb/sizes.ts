@@ -27,7 +27,8 @@ export interface MarkPlace {
 
 /** The locked places of ez-067. A card's scores stand beside its marks, facing the time in the middle. */
 export const CARD_MARKS = { x: [16, 84], y: 50, size: 84, fit: true } as const satisfies MarkPlace;
-export const PHONE_MARKS = { x: [24, 76], y: 42, size: 24 } as const satisfies MarkPlace;
+/** The phone's card has each score under its own mark, and the clock under both (ez-081). */
+export const PHONE_MARKS = { x: [24, 76], y: 37, size: 24 } as const satisfies MarkPlace;
 /** The hero's marks, with a score under each. With no scores they stand level with the time. */
 export const BOARD_MARKS = { x: [22, 78], y: 37, size: 144, fit: true } as const satisfies MarkPlace;
 export const BOARD_MARKS_LEVEL = { ...BOARD_MARKS, y: 50 } as const satisfies MarkPlace;
