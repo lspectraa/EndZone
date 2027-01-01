@@ -1,0 +1,157 @@
+/*
+ * Settings › Multipliers (ez-085): one line per sport and per team, with the Director meters'
+ * look at a third of the height. On the phone the control goes under the name.
+ */
+
+.set-screen .mx-list {
+  display: grid;
+  gap: 0 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.set-screen .mx-sports {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  margin-bottom: 12px;
+}
+.set-screen .mx-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.set-screen .mx-name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.set-screen .mx-name small {
+  display: block;
+  color: var(--mut);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.set-screen .mx-ctl {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: min(270px, 62%);
+}
+.set-screen .mx-teams .mx-ctl {
+  width: min(360px, 50%);
+}
+.set-screen .mx-ctl .fbtn {
+  flex: none;
+  min-width: 36px;
+  padding-inline: 0;
+  text-align: center;
+  font-size: 16px;
+}
+.set-screen .mx-slide {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  outline: none;
+  cursor: pointer;
+}
+.set-screen .mx-trk {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  background: var(--bg);
+  border: 1.5px solid var(--line-2);
+  transform: skewX(-16deg);
+}
+.set-screen .mx-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: repeating-linear-gradient(90deg, var(--amber) 0 10px, var(--amber-deep) 10px 12px);
+  transition: width calc(var(--k) * 0.2s) var(--snap);
+}
+/* Where 1x is, so a number over or under it shows at a glance. */
+.set-screen .mx-one {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+.set-screen .mx-val {
+  flex: none;
+  width: 54px;
+  padding: 3px 0 2px;
+  text-align: center;
+  font: 900 17px/1.1 var(--f-disp);
+  color: var(--on-paper);
+  background: var(--paper);
+}
+.set-screen .mx-val[data-at='one'] {
+  color: var(--mut);
+  background: none;
+}
+.set-screen .mx-val[data-at='zero'] {
+  color: var(--paper);
+  background: var(--tally-on-paper);
+}
+.set-screen .mx-empty {
+  margin: 0;
+}
+.set-screen .mx-add {
+  margin: 22px 0 8px;
+  font: 800 13px var(--f-ui);
+  color: var(--ink);
+}
+.set-screen .mx-pick .inrow {
+  margin-bottom: 14px;
+}
+/* Picked here is not starred. */
+.set-screen .mx-pick .tbtn[aria-pressed='true']::after {
+  content: '✓';
+}
+.set-screen .mx-reset {
+  flex-wrap: wrap;
+}
+.set-screen .mx-slide:is(:focus-visible, html.ez-pad :focus) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+html.ez-pad .set-screen .mx-slide[data-pad-grab] .mx-trk {
+  border-color: var(--focus);
+}
+
+/* The phone: the name on top, the control under it at a finger's size. */
+.set-screen:not(:has(> .set-stage)) .mx-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+.set-screen:not(:has(> .set-stage)) .mx-sports {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.set-screen:not(:has(> .set-stage)) .mx-sports .mx-name {
+  grid-column: 1 / -1;
+}
+.set-screen:not(:has(> .set-stage)) .mx-ctl {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+}
+.set-screen:not(:has(> .set-stage)) .mx-ctl .fbtn {
+  min-width: 48px;
+  min-height: 44px;
+}
+.set-screen:not(:has(> .set-stage)) .mx-slide {
+  height: 44px;
+}
+.set-screen:not(:has(> .set-stage)) .mx-teams .rm-btn {
+  grid-column: 3;
+  min-height: 44px;
+}

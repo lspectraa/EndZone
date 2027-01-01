@@ -51,6 +51,75 @@ fn one() -> f32 {
     1.0
 }
 
+/// How much the user wants one sport's games (ez-085). See [`MultiplierConfig`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SportMultiplier {
+    pub sport: Sport,
+    pub multiplier: f32,
+}
+
+/// How much the user wants one team's games (ez-085). `key` is the same key a favorite team has.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamMultiplier {
+    pub key: String,
+    pub multiplier: f32,
+}
+
+/// The user's own multipliers on the finished FeatureScore (ez-085). A game's multiplier is its
+/// sport's times its teams': see [`Self::for_game`] and ADR-010.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MultiplierConfig {
+    pub sports: Vec<SportMultiplier>,
+    pub teams: Vec<TeamMultiplier>,
+}
+
+impl MultiplierConfig {
+    /// 0 is "only when nothing else is on".
+    pub const MIN: f32 = 0.0;
+    pub const MAX: f32 = 3.0;
+    /// No change. What a sport or a team without a setting has.
+    pub const NEUTRAL: f32 = 1.0;
+
+    /// A usable multiplier: inside the bounds, and neutral when it is not a number.
+    pub fn clamp(x: f32) -> f32 {
+        if x.is_finite() {
+            x.clamp(Self::MIN, Self::MAX)
+        } else {
+            Self::NEUTRAL
+        }
+    }
+
+    /// The multiplier of a game of `sport` between the teams with these ids.
+    ///
+    /// Sport and team multiply, so a 0x sport stays out whatever its teams have. Of two teams
+    /// with a setting, the higher one counts: a team the user wants to see is worth watching
+    /// whoever it plays. A team at 1x has no setting, so 0x against such a team is 0x.
+    pub fn for_game(&self, sport: Sport, teams: [&str; 2]) -> f32 {
+        let of_sport = self
+            .sports
+            .iter()
+            .find(|s| s.sport == sport)
+            .map_or(Self::NEUTRAL, |s| Self::clamp(s.multiplier));
+        let of_teams = self
+            .teams
+            .iter()
+            .filter(|t| {
+                t.key
+                    .strip_prefix(sport.favorite_id())
+                    .and_then(|rest| rest.strip_prefix(':'))
+                    .is_some_and(|id| teams.contains(&id))
+            })
+            .map(|t| Self::clamp(t.multiplier))
+            .filter(|m| *m != Self::NEUTRAL)
+            .reduce(f32::max)
+            .unwrap_or(Self::NEUTRAL);
+        of_sport * of_teams
+    }
+}
+
 /// Base scores for the cross-sport priority list (SPEC §3.1 table).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -1225,6 +1294,8 @@ pub struct DirectorConfig {
     pub favorite_teams: Vec<FavoriteTeamRef>,
     /// Favorite sports, most favorite first (SPEC §2.2 "ranked").
     pub favorite_sports: Vec<Sport>,
+    /// The user's sport and team multipliers (ez-085).
+    pub multipliers: MultiplierConfig,
     pub priorities: PriorityScores,
     pub secondary: SecondaryConfig,
     pub modifiers: ModifierConfig,
@@ -1272,6 +1343,7 @@ impl Default for DirectorConfig {
             on_featured_break: FeaturedBreakPolicy::default(),
             favorite_teams: vec![],
             favorite_sports: vec![],
+            multipliers: MultiplierConfig::default(),
             priorities: PriorityScores::default(),
             secondary: SecondaryConfig::default(),
             modifiers: ModifierConfig::default(),

@@ -63,7 +63,8 @@ use crate::model::{
 pub use auto_layout::AutoStyle;
 use caption::{Caption, CaptionFacts, CaptionWriter};
 pub use config::{
-    AutoLayoutConfig, DirectorConfig, FeaturedBreakPolicy, PinMode, SlotConfig, StoppageConfig,
+    AutoLayoutConfig, DirectorConfig, FeaturedBreakPolicy, MultiplierConfig, PinMode, SlotConfig,
+    SportMultiplier, StoppageConfig, TeamMultiplier,
 };
 use content::ContentTracker;
 pub use content::ContentType;
@@ -451,6 +452,17 @@ impl Scored<'_> {
         self.eval_fresh.margin
     }
 
+    /// The user set this game's sport or one of its teams to 0x (ez-085): it is featured only
+    /// when nothing else can be.
+    fn avoided(&self) -> bool {
+        self.challenger.avoided()
+    }
+
+    /// A favorite's close and late game, for the must-feature override (SPEC §3.5).
+    fn must_feature(&self) -> bool {
+        self.favorite && self.eval_fresh.close_late && !self.avoided()
+    }
+
     /// Share of the game left (the game that finishes sooner wins a tie).
     fn share_left(&self) -> f32 {
         let g = self.fresh.game;
@@ -540,6 +552,7 @@ fn rank(a: &Scored, b: &Scored, score: impl Fn(&Scored) -> f32) -> Ordering {
         }
     };
     cmp_f(score(a), score(b))
+        .then_with(|| b.avoided().cmp(&a.avoided()))
         .then_with(|| {
             cmp_f(
                 a.leverage_index.unwrap_or(0.0),
@@ -553,11 +566,18 @@ fn rank(a: &Scored, b: &Scored, score: impl Fn(&Scored) -> f32) -> Ordering {
         .then_with(|| b.c.tile.cmp(&a.c.tile))
 }
 
+/// Points a challenger needs over an item with this score (SPEC §4.4). They grow and shrink with
+/// the user's multiplier on it (ez-085): raising or lowering every game alike leaves the cuts as
+/// they were, and a game at 0x gives way at once.
+fn barrier_over(b: &FeatureBreakdown, cfg: &DirectorConfig) -> f32 {
+    cfg.switch_barrier() * b.user_multiplier
+}
+
 /// Fallback when nothing passes the filter (SPEC §3.2, §7): a favorite's game, then the closest
-/// game, then the wildest one.
+/// game, then the wildest one. A game the user set to 0x comes after every other (ez-085).
 fn fallback_rank(a: &Scored, b: &Scored) -> Ordering {
-    a.favorite
-        .cmp(&b.favorite)
+    (b.avoided().cmp(&a.avoided()))
+        .then_with(|| a.favorite.cmp(&b.favorite))
         .then_with(|| b.margin().cmp(&a.margin()))
         .then_with(|| {
             a.excitement
@@ -1129,6 +1149,7 @@ impl Director {
         let anticipation = score::anticipation_bonus(lookahead, approaching, &self.cfg);
         let swing = inputs::recent_swing(slate, &c.game_id, fresh.at, &self.cfg);
         let swing_stream = inputs::recent_swing(slate, &c.game_id, stream.at, &self.cfg);
+        let multiplier = inputs::user_multiplier(fresh.game, &self.cfg);
         let challenger = score::combine(&self.parts(
             fresh.game,
             &eval_fresh,
@@ -1139,7 +1160,8 @@ impl Director {
             swing,
             trusted,
             score::imminent_bonus(fresh.game, &eval_fresh, &self.cfg),
-        ));
+        ))
+        .times(multiplier);
         let on_screen = score::combine(&self.parts(
             stream.game,
             &eval_stream,
@@ -1150,7 +1172,8 @@ impl Director {
             swing_stream,
             trusted,
             score::imminent_bonus(stream.game, &eval_stream, &self.cfg),
-        ));
+        ))
+        .times(inputs::user_multiplier(stream.game, &self.cfg));
         let incumbent = if on_screen.total > challenger.total {
             on_screen
         } else {
@@ -1166,7 +1189,7 @@ impl Director {
         let in_flight = (fresh.at > stream.at
             && tier_rank(eval_fresh.top_tier()) < tier_rank(eval_stream.top_tier()))
         .then(|| InFlight {
-            total: challenger.total - challenger.anticipation,
+            total: challenger.without_anticipation(),
             until: fresh.at + c.delay_ms,
         });
         let favorite = !inputs::favorite_sides(fresh.game, &self.cfg).is_empty();
@@ -1243,7 +1266,8 @@ impl Director {
             swing,
             true,
             score::imminent_bonus(g, &eval, &self.cfg),
-        ));
+        ))
+        .times(inputs::user_multiplier(g, &self.cfg));
         (b.total, eval)
     }
 
@@ -1279,7 +1303,8 @@ impl Director {
         let mut scored: Vec<Scored> = Vec::new();
         for c in cands {
             if let Some(s) = self.score_candidate(now, slate, c) {
-                if self.decides_soon(now, &s) {
+                let decides = self.decides_soon(now, &s);
+                if decides && (!s.avoided() || self.featured == Some(c.tile)) {
                     self.moments_next.insert(c.tile);
                 }
                 scored.push(s);
@@ -1289,10 +1314,17 @@ impl Director {
         self.hold_through_replay(now, &scored);
 
         // 2. Filter and rank the challengers (SPEC §4.3).
-        let any_clean = scored.iter().any(|s| s.cut_ok && !s.garbage);
+        let any_clean = scored
+            .iter()
+            .any(|s| s.cut_ok && !s.garbage && !s.avoided());
         let passes = |s: &Scored| {
+            // ADR-010 / ez-085: the floor asks whether the game is worth featuring at all, so it
+            // is measured before the user's multiplier.
+            // See docs/adr/ADR-010-featured-game-algorithm.md
+            let floor = cfg.min_feature_score * s.challenger.user_multiplier;
             s.cut_ok
-                && (s.challenger.total >= cfg.min_feature_score || s.favorite)
+                && !s.avoided()
+                && (s.challenger.total >= floor || s.favorite)
                 && (!s.garbage || (s.favorite && !any_clean))
         };
         let best: Option<Scored> = scored
@@ -1309,7 +1341,7 @@ impl Director {
         let must: Option<Scored> = if cfg.user.must_feature_close_late {
             scored
                 .iter()
-                .filter(|s| s.cut_ok && s.favorite && s.eval_fresh.close_late)
+                .filter(|s| s.cut_ok && s.must_feature())
                 .max_by(|a, b| rank(a, b, |s| s.challenger.total))
                 .cloned()
         } else {
@@ -1322,7 +1354,6 @@ impl Director {
         let featured_entry = self
             .featured
             .and_then(|f| scored.iter().find(|s| s.c.tile == f).cloned());
-        let barrier = cfg.switch_barrier();
         let mut free = false;
         // The challenger the featured game is measured against (the dwell's switch pressure).
         let mut rival: Option<(u8, f32)> = best.as_ref().map(|b| (b.c.tile, b.challenger.total));
@@ -1375,12 +1406,14 @@ impl Director {
                 }
             }
             // Pinned: grid stays; suggestions become toasts.
-            let pinned_score = scored
+            let needed = scored
                 .iter()
                 .find(|s| s.c.tile == p)
-                .map_or(0.0, |s| s.incumbent.total);
+                .map_or(cfg.switch_barrier(), |s| {
+                    s.incumbent.total + barrier_over(&s.incumbent, &cfg)
+                });
             if let Some(b) = &best {
-                if b.c.tile != p && b.challenger.total > pinned_score + barrier {
+                if b.c.tile != p && b.challenger.total > needed {
                     self.suggest(now, b, slate, "you've pinned a game", &mut toasts);
                 }
             }
@@ -1391,7 +1424,13 @@ impl Director {
                 .clone()
                 .or_else(|| best.clone())
                 .or_else(|| fallback.clone())
-                .or_else(|| scored.iter().find(|s| s.c.return_confirmed).cloned());
+                .or_else(|| {
+                    scored
+                        .iter()
+                        .filter(|s| s.c.return_confirmed)
+                        .min_by_key(|s| s.avoided())
+                        .cloned()
+                });
             if let Some(s) = pick {
                 self.cut(now, None, &s, DecisionKind::Initial, false);
             }
@@ -1461,6 +1500,7 @@ impl Director {
                 }
             } else if !user_hold {
                 // Hysteresis (SPEC §4.4), waived when the featured item's score dropped sharply.
+                let barrier = barrier_over(&f.incumbent, &cfg);
                 let situation_ended = self
                     .peak_tier
                     .is_some_and(|peak| f.incumbent_tier.is_none_or(|now_tier| now_tier > peak));
@@ -1512,8 +1552,7 @@ impl Director {
                 // The must-feature override (SPEC §3.5) holds the featured game while it is the
                 // user's close-and-late game: only another must-feature game may take over, and
                 // only past the hysteresis. Otherwise the next tick would force it straight back.
-                let featured_is_must =
-                    cfg.user.must_feature_close_late && f.favorite && f.eval_fresh.close_late;
+                let featured_is_must = cfg.user.must_feature_close_late && f.must_feature();
                 let forced = must
                     .as_ref()
                     .filter(|m| m.c.tile != f.c.tile && !featured_is_must)
@@ -1574,7 +1613,7 @@ impl Director {
                             let pre = b.challenger.anticipation > 0.0
                                 && b.lookahead_reason.is_some()
                                 && (b.lookahead_reason == Some(b.reason)
-                                    || b.challenger.total - b.challenger.anticipation <= required);
+                                    || b.challenger.without_anticipation() <= required);
                             self.cut(now, Some(f.c.tile), &b, DecisionKind::Switch, pre);
                             if let (Some(cut), Some(w)) = (self.log.last_mut(), waited) {
                                 cut.waited_ms = now.saturating_sub(w.since);
@@ -1691,11 +1730,9 @@ impl Director {
 
         let held = self.held_moment(now);
         let dwell = self.featured.map(|ft| {
-            let f_score = scored
-                .iter()
-                .find(|s| s.c.tile == ft)
-                .map_or(0.0, |s| s.incumbent.total)
-                .max(held.unwrap_or(0.0));
+            let own = scored.iter().find(|s| s.c.tile == ft).map(|s| s.incumbent);
+            let f_score = own.map_or(0.0, |b| b.total).max(held.unwrap_or(0.0));
+            let barrier = own.map_or(cfg.switch_barrier(), |b| barrier_over(&b, &cfg));
             let need = if free { f_score } else { f_score + barrier };
             let hold = self.hold.as_ref().filter(|h| h.tile == ft && now < h.until);
             let hold_until = hold.map(|h| h.until);
@@ -2027,6 +2064,7 @@ impl Director {
                 let air_at = m.at.saturating_add(delay);
                 // Also one the featured game is already held for: its stream has yet to show it.
                 if m.preempts()
+                    && (!s.avoided() || self.featured == Some(s.c.tile))
                     && m.tier <= focus.play_tier
                     && air_at > now
                     && air_at - now <= focus.lead_ms
@@ -2068,9 +2106,10 @@ impl Director {
                 self.extend_hold(tile, until, &d.m, d.air_at);
                 self.finish_moment(&d.m);
                 self.record_moment(&d, tile, MomentOutcome::Held);
-            } else if !d.m.preempts() {
+            } else if !d.m.preempts() || scored[d.idx].avoided() {
                 // A mid-game interception or other non-decisive exciting play stays a label
-                // and a hold. It does not pull the feature off another game (ez-048).
+                // and a hold. It does not pull the feature off another game (ez-048). Nor does
+                // any moment in a game the user set to 0x (ez-085).
                 if now >= d.cut_at {
                     self.skip_moment(&d.m);
                 }

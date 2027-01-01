@@ -1,6 +1,7 @@
 /** Shared values for the Floodlight Settings controls (kept out of component files). */
 
 import type { Settings } from '../types';
+import { cleanSports, cleanTeams } from './multipliers';
 
 /** One director tunable shown as a shot-clock meter slider (SPEC §6 knobs exposed in Settings). */
 export interface MeterSpec {
@@ -227,6 +228,8 @@ export function clampSettings(s: Settings): Settings {
   const out = clampTiming(s);
   const wm = Number(s.watermarkConfidence);
   out.watermarkConfidence = snapMeter(WATERMARK_METER, Number.isFinite(wm) ? wm : 0.7);
+  out.sportMultipliers = cleanSports(s.sportMultipliers);
+  out.teamMultipliers = cleanTeams(s.teamMultipliers);
   return out;
 }
 

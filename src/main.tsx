@@ -12,6 +12,7 @@ import './styles/channels.css';
 import './styles/multiview.css';
 import './styles/finding.css';
 import './styles/settings.css';
+import './styles/multipliers.css';
 import './styles/setup.css';
 import './styles/news.css';
 import './styles/clips.css';

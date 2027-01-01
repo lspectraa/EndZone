@@ -826,6 +826,7 @@ fn breakdown(total: f32) -> FeatureBreakdown {
         upset_ranked: 0.0,
         high_implication: 0.0,
         imminent: 0.0,
+        user_multiplier: 1.0,
         total,
     }
 }

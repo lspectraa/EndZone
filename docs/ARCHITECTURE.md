@@ -539,15 +539,21 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and no sources); finishing or skipping saves `setupDone` (core `Prefs::setup_done`: false in
   `Prefs::default()`, true for a stored file without the key). Picking a sport only sets
   `favoriteSports`; the ESPN adapter finds that board's path on its own (`BOARDS`, discovery).
-- **Settings.** A full-screen control room: up to eleven sections in a vertical tablist (02 Sources, the source
-  manager below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
-  10 Diagnostics: read-only stream, delay and commercial-break state, plus a Copy report that strips URLs and secrets;
+- **Settings.** A full-screen control room: up to twelve sections in a vertical tablist (02 Sources, the source
+  manager below; 05 Multipliers, below; 10 Timing: commercial check, scoreboard and play-by-play polls, big-moment
+  hold, default stream delay; 11 Diagnostics: read-only stream, delay and commercial-break state, plus a Copy report
+  that strips URLs and secrets;
   Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches,
   and a knob for each tile's real stream delay). Esc closes it and focus
   returns to the gear. `useSections` builds the sections, for this panel and for the phone, which shows
   one at a time on pages of its own (`SettingsSection`, below), with `touch`: buttons for the knob, which
   answers keys only. The phone lists Diagnostics under About. Session freeze and fallback events live in
   `src/lib/diagnosticsStore.ts` (a bounded ring); tiles report playing / loading / frozen / error / idle.
+- **Settings › Multipliers (ez-085).** `src/components/settings/Multipliers.tsx` on both apps: one number from 0× to
+  3× per sport, and one for each team the user picks (40 at most). Saved as `Prefs::sport_multipliers` (by favorite
+  id; a sport at 1× is left out) and `Prefs::team_multipliers`. `Prefs` reads them leniently and `sanitized` clamps
+  them, so an older file, or a value it cannot use, is 1×. `src/lib/multipliers.ts` mirrors the range and the limit.
+  What they do to the score is in ADR-010.
 - **A frozen stream (ez-045, ez-054).** `src/players/freeze.ts` calls a stream frozen when its media clock
   stands still for 5 seconds. `src/lib/freezeRecovery.ts`, shared by the desktop and the phone tile, then takes
   one step at a time: reload the stream at the live edge (`Player.reloadAtLiveEdge`), put another stream of the
@@ -726,7 +732,7 @@ flowchart LR
 ```
 
 - **UI** (`src/updater/`): `useAppUpdate` runs one silent check 1500 ms after settings load (once per launch, no
-  interval) in the installed app, plus manual checks from Settings › Updates (desktop section 11; on the phone,
+  interval) in the installed app, plus manual checks from Settings › Updates (desktop section 12; on the phone,
   Settings › About).
   `updater.ts` is TM2's `tauriUpdater.ts`: it picks the desktop plugin or the Android commands by OS (not by UI, so
   `?mobile=1` on the desktop still uses the desktop updater), times checks out after 25 s, and maps download

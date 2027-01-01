@@ -122,7 +122,7 @@ describe('SettingsPanel', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' }).querySelector('.set-titlebar')).toBeNull();
   });
 
-  it('is a full-screen dialog with ten sections in a vertical tablist, Sources second', () => {
+  it('is a full-screen dialog with eleven sections in a vertical tablist, Sources second', () => {
     open();
     const d = screen.getByRole('dialog', { name: 'Settings' });
     expect(d).toHaveClass('set-screen');
@@ -137,6 +137,7 @@ describe('SettingsPanel', () => {
       expect.stringMatching(/^Sources/),
       expect.stringMatching(/^Favorites/),
       expect.stringMatching(/^Director/),
+      expect.stringMatching(/^Multipliers/),
       expect.stringMatching(/^Baseball/),
       expect.stringMatching(/^Breaks & display/),
       expect.stringMatching(/^Stream delay/),

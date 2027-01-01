@@ -73,7 +73,7 @@
 //! together. Adding or removing a stream applies at once (the board itself changed). Pure and
 //! deterministic, on the engine clock.
 
-use super::config::{AutoFocusConfig, AutoLayoutConfig, DirectorConfig};
+use super::config::{AutoFocusConfig, AutoLayoutConfig, DirectorConfig, MultiplierConfig};
 use super::{ContentType, Reason, TileScore};
 use crate::engine::UiSnapshot;
 use crate::model::{BreakState, Millis};
@@ -144,6 +144,17 @@ pub fn in_play(snap: &UiSnapshot) -> Vec<(u8, Option<f32>)> {
         .collect();
     out.sort_by_key(|(tile, _)| *tile);
     out
+}
+
+/// The user's multiplier on the top game in play (ez-085). A lead is measured against it, so
+/// raising every game alike does not make a standout of one.
+fn leader_multiplier(snap: &UiSnapshot) -> f32 {
+    let playing = in_play(snap);
+    snap.scores
+        .iter()
+        .filter(|r| playing.iter().any(|(tile, _)| *tile == r.tile))
+        .max_by(|a, b| a.score.total_cmp(&b.score))
+        .map_or(MultiplierConfig::NEUTRAL, |r| r.breakdown.user_multiplier)
 }
 
 /// What Auto should draw: the shape, and the tiles that size the named layout.
@@ -260,8 +271,11 @@ fn focus_case(snap: &UiSnapshot, cfg: &DirectorConfig) -> Option<FocusCase> {
         .map(|r| tenths(on_live_picture(r)))
         .max()
         .map(|best| tenths(own.score) - best);
-    let margin = tenths(cfg.hysteresis.margin).max(0);
-    let past = |points: f32| margin + tenths(points).max(0);
+    // ADR-010 / ez-085: the points below are for a game at 1x. The user's multiplier scales them
+    // with the score. See docs/adr/ADR-010-featured-game-algorithm.md
+    let points = |p: f32| tenths(p * own.breakdown.user_multiplier).max(0);
+    let margin = points(cfg.hysteresis.margin);
+    let past = |lead: f32| margin + points(lead);
     let final_on = snap
         .tiles
         .iter()
@@ -270,7 +284,7 @@ fn focus_case(snap: &UiSnapshot, cfg: &DirectorConfig) -> Option<FocusCase> {
         tile,
         ready: live && lead.is_some(),
         standout: !own.garbage
-            && own.score >= focus.min_score
+            && tenths(own.score) >= points(focus.min_score)
             && lead.is_some_and(|l| l > past(focus.enter_lead)),
         leads: lead.is_none_or(|l| l > past(focus.exit_lead)),
         moment: own.moment_next,
@@ -452,7 +466,7 @@ impl AutoLayout {
         let want_style = if pin_holds {
             AutoStyle::MainPlus
         } else {
-            style_for(&scores, cfg.hysteresis.margin)
+            style_for(&scores, cfg.hysteresis.margin * leader_multiplier(snap))
         };
         let settle = AutoLayoutConfig::SETTLE.clamp(cfg.auto_layout.settle_ms);
         let now = snap.now;
@@ -1200,6 +1214,32 @@ mod tests {
         let mut s = board(0, STANDOUT);
         s.scores[0].garbage = true;
         assert_eq!(first(&s, &focus_cfg()), AutoStyle::MainPlus);
+    }
+
+    /// A lead is measured against the leader's own multiplier (ez-085): 1 + n and Focus ask for
+    /// the same lead as they would with every game at 1x.
+    #[test]
+    fn a_multiplier_scales_the_leads_the_layout_asks_for() {
+        let at = |scores: &[f32], m: f32| {
+            let mut s = board(0, &scores.iter().map(|x| x * m).collect::<Vec<_>>());
+            for r in &mut s.scores {
+                r.breakdown.user_multiplier = m;
+            }
+            first(&s, &focus_cfg())
+        };
+        for m in [0.25, 1.0, 2.0, 3.0] {
+            assert_eq!(at(CLOSE, m), AutoStyle::Grid, "{m}x");
+            assert_eq!(at(LEADER, m), AutoStyle::MainPlus, "{m}x");
+            assert_eq!(at(STANDOUT, m), AutoStyle::Focus, "{m}x");
+        }
+        // Every game at 0x: nobody leads.
+        assert_eq!(at(STANDOUT, 0.0), AutoStyle::Grid);
+        // One game at 3x has to lead by three times as much, so a favorite sport does not take
+        // the other games off the screen by itself.
+        let mut one = board(0, &[150.0, 50.0, 40.0]);
+        assert_eq!(first(&one, &focus_cfg()), AutoStyle::Focus);
+        one.scores[0].breakdown.user_multiplier = 3.0;
+        assert_eq!(first(&one, &focus_cfg()), AutoStyle::MainPlus);
     }
 
     #[test]

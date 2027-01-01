@@ -9,7 +9,8 @@ use crate::clips::ClipSourcePref;
 use crate::data::budget::{BudgetConfig, PollPlanner};
 use crate::data::{AdapterKind, DataAdapter, DataError, SlateQuery};
 use crate::director::config::{
-    AutoLayoutConfig, BigMomentConfig, FavoriteTeamRef, LatencyConfig, WatermarkConfig,
+    AutoLayoutConfig, BigMomentConfig, FavoriteTeamRef, LatencyConfig, MultiplierConfig,
+    SportMultiplier, TeamMultiplier, WatermarkConfig,
 };
 use crate::director::{DirectorConfig, FeaturedBreakPolicy, PinMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
@@ -72,7 +73,25 @@ pub const FAVORITE_SPORTS: &[&str] = &[
     "mma",
 ];
 
+/// A team with its own director multiplier (ez-085). The name and abbreviation are for the
+/// settings list; the director goes by sport and id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamMultiplierPref {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub abbr: String,
+    /// A [`FAVORITE_SPORTS`] id the director can score.
+    pub sport: String,
+    pub multiplier: f32,
+}
+
 const MAX_FAVORITE_TEAMS: usize = 40;
+/// Teams with their own multiplier. The same number as `MAX_TEAM_MULTIPLIERS` in
+/// src/lib/multipliers.ts.
+const MAX_TEAM_MULTIPLIERS: usize = 40;
 
 /// The engine sport for a [`FAVORITE_SPORTS`] id, when the app can score that sport.
 pub fn sport_for_favorite(id: &str) -> Option<Sport> {
@@ -205,6 +224,13 @@ pub struct Prefs {
     pub favorite_sports: Vec<String>,
     /// Teams the user starred (SPEC §3.5 user-team bonus).
     pub favorite_teams: Vec<FavoriteTeam>,
+    /// How much the director wants each sport's games, by [`FAVORITE_SPORTS`] id (ez-085). A
+    /// sport that is not here is at 1x.
+    #[serde(deserialize_with = "sport_multipliers_or_none")]
+    pub sport_multipliers: BTreeMap<String, f32>,
+    /// The same for teams. A team at 1x stays in the list, so the user can go on changing it.
+    #[serde(deserialize_with = "team_multipliers_or_none")]
+    pub team_multipliers: Vec<TeamMultiplierPref>,
     /// Extra scoreboard paths. Empty favorites poll every supported board; a typed path replaces
     /// that sport's built-in board.
     pub espn_sport_paths: Vec<EspnSportPath>,
@@ -270,6 +296,35 @@ where
     })
 }
 
+/// Stored sport multipliers (ez-085). An entry that is not a number is skipped, and a value of
+/// another shape is an empty map, so neither can drop the rest of the prefs.
+fn sport_multipliers_or_none<'de, D>(d: D) -> Result<BTreeMap<String, f32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let serde_json::Value::Object(rows) = serde_json::Value::deserialize(d)? else {
+        return Ok(BTreeMap::new());
+    };
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, v)| Some((id, v.as_f64()? as f32)))
+        .collect())
+}
+
+/// Stored team multipliers (ez-085), row by row: one that can't be read is skipped.
+fn team_multipliers_or_none<'de, D>(d: D) -> Result<Vec<TeamMultiplierPref>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let serde_json::Value::Array(rows) = serde_json::Value::deserialize(d)? else {
+        return Ok(vec![]);
+    };
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| serde_json::from_value(row).ok())
+        .collect())
+}
+
 /// A stored duration in ms: any JSON number (rounded, negative → 0; `sanitize` clamps it), and
 /// anything else falls back to `DEFAULT`, so one bad value can't drop the rest of the prefs.
 fn ms_or<'de, D, const DEFAULT: u64>(d: D) -> Result<u64, D::Error>
@@ -308,6 +363,8 @@ impl Default for Prefs {
             saved_addons: vec![],
             favorite_sports: vec![],
             favorite_teams: vec![],
+            sport_multipliers: BTreeMap::new(),
+            team_multipliers: vec![],
             espn_sport_paths: vec![],
             baseball_no_hit_watch: true,
             baseball_pitching_change_breaks: true,
@@ -557,6 +614,32 @@ impl Prefs {
             }
         }
         self.favorite_teams = teams;
+        // 1x is what a sport has without an entry.
+        self.sport_multipliers.retain(|id, m| {
+            *m = MultiplierConfig::clamp(*m);
+            sport_for_favorite(id).is_some() && *m != MultiplierConfig::NEUTRAL
+        });
+        let mut rated: Vec<TeamMultiplierPref> = Vec::new();
+        for mut t in std::mem::take(&mut self.team_multipliers) {
+            t.id = clean_label(&t.id, 64);
+            t.name = clean_label(&t.name, 48);
+            t.abbr = clean_label(&t.abbr, 8);
+            t.multiplier = MultiplierConfig::clamp(t.multiplier);
+            if t.name.is_empty() {
+                t.name = if t.abbr.is_empty() { &t.id } else { &t.abbr }.clone();
+            }
+            if t.id.is_empty()
+                || sport_for_favorite(&t.sport).is_none()
+                || rated.iter().any(|r| r.sport == t.sport && r.id == t.id)
+            {
+                continue;
+            }
+            rated.push(t);
+            if rated.len() == MAX_TEAM_MULTIPLIERS {
+                break;
+            }
+        }
+        self.team_multipliers = rated;
         // Before ez-028 the list could only grow, so an old empty one was never set up: it gets the
         // default channels. One with ids in it is the user's and is carried over as it is.
         let old = std::mem::take(&mut self.old_clip_playlists);
@@ -639,6 +722,29 @@ impl Prefs {
                 })
             })
             .collect();
+        d.multipliers = MultiplierConfig {
+            sports: self
+                .sport_multipliers
+                .iter()
+                .filter_map(|(id, m)| {
+                    Some(SportMultiplier {
+                        sport: sport_for_favorite(id)?,
+                        multiplier: MultiplierConfig::clamp(*m),
+                    })
+                })
+                .collect(),
+            teams: self
+                .team_multipliers
+                .iter()
+                .filter_map(|t| {
+                    let sport = sport_for_favorite(&t.sport)?;
+                    Some(TeamMultiplier {
+                        key: format!("{}:{}", sport.favorite_id(), t.id),
+                        multiplier: MultiplierConfig::clamp(t.multiplier),
+                    })
+                })
+                .collect(),
+        };
         cfg.breaks.pitching_change_breaks = self.baseball_pitching_change_breaks;
         cfg.breaks.check_interval_ms = BreakConfig::CHECK_INTERVAL.clamp(self.break_check_ms);
         d.big_moment.hold_ms = BigMomentConfig::HOLD.clamp(self.big_moment_hold_ms);
@@ -2163,6 +2269,155 @@ mod tests {
             })
             .collect();
         assert_eq!(ids, FAVORITE_SPORTS);
+    }
+
+    fn rated(id: &str, sport: &str, multiplier: f32) -> TeamMultiplierPref {
+        TeamMultiplierPref {
+            id: id.into(),
+            name: format!("Team {id}"),
+            abbr: id.to_uppercase(),
+            sport: sport.into(),
+            multiplier,
+        }
+    }
+
+    #[test]
+    fn settings_from_before_the_multipliers_load_at_1x() {
+        // ez-085: no keys in the file, and the director's config is the one it was.
+        let old: Prefs = serde_json::from_value(serde_json::json!({
+            "masterVolume": 40, "favoriteSports": ["hockey"]
+        }))
+        .unwrap();
+        assert!(old.sport_multipliers.is_empty() && old.team_multipliers.is_empty());
+        let d = old.engine_config().director;
+        assert_eq!(d.multipliers, MultiplierConfig::default());
+        assert_eq!(d.multipliers.for_game(Sport::Hockey, ["a", "b"]), 1.0);
+    }
+
+    #[test]
+    fn multipliers_are_clamped_and_what_cannot_be_used_is_dropped() {
+        let mut p = Prefs {
+            sport_multipliers: [
+                ("hockey", 2.5),
+                ("baseball", 9.0),
+                ("soccer", -1.0),
+                ("mma", f32::NAN),
+                ("pro_football", 1.0),
+                ("softball", 2.0),
+                ("made_up", 2.0),
+            ]
+            .map(|(id, m)| (id.to_string(), m))
+            .into(),
+            team_multipliers: vec![
+                rated(" t1 ", "hockey", 2.0),
+                rated("t1", "hockey", 0.5),
+                rated("t1", "baseball", 7.0),
+                rated("t2", "hockey", 1.0),
+                rated("t3", "softball", 2.0),
+                rated("", "hockey", 2.0),
+                TeamMultiplierPref {
+                    name: String::new(),
+                    ..rated("t4", "soccer", 0.0)
+                },
+            ],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        // Out of range is clamped. 1x is no entry, and a sport the director can't score has none.
+        let sports: Vec<(&str, f32)> = p
+            .sport_multipliers
+            .iter()
+            .map(|(id, m)| (id.as_str(), *m))
+            .collect();
+        assert_eq!(
+            sports,
+            vec![("baseball", 3.0), ("hockey", 2.5), ("soccer", 0.0)]
+        );
+        // The first of two rows for a team stays, and a team at 1x stays in the list.
+        let teams: Vec<(&str, &str, f32)> = p
+            .team_multipliers
+            .iter()
+            .map(|t| (t.sport.as_str(), t.id.as_str(), t.multiplier))
+            .collect();
+        assert_eq!(
+            teams,
+            vec![
+                ("hockey", "t1", 2.0),
+                ("baseball", "t1", 3.0),
+                ("hockey", "t2", 1.0),
+                ("soccer", "t4", 0.0)
+            ]
+        );
+        assert_eq!(p.team_multipliers[3].name, "T4");
+        // They reach the director, keyed like the favorites.
+        let m = p.engine_config().director.multipliers;
+        assert_eq!(m.for_game(Sport::Hockey, ["t1", "x"]), 5.0);
+        assert_eq!(m.for_game(Sport::Baseball, ["x", "t1"]), 9.0);
+        assert_eq!(m.for_game(Sport::Hockey, ["t2", "x"]), 2.5);
+        assert_eq!(m.for_game(Sport::ProFootball, ["t1", "x"]), 1.0);
+
+        let mut many = Prefs {
+            team_multipliers: (0..60)
+                .map(|i| rated(&format!("n{i}"), "hockey", 2.0))
+                .collect(),
+            ..Prefs::default()
+        };
+        many.sanitize();
+        assert_eq!(many.team_multipliers.len(), MAX_TEAM_MULTIPLIERS);
+    }
+
+    #[test]
+    fn a_damaged_multiplier_drops_itself_and_nothing_else() {
+        let p: Prefs = serde_json::from_value(serde_json::json!({
+            "masterVolume": 40,
+            "sportMultipliers": { "hockey": "lots", "baseball": 2, "soccer": null },
+            "teamMultipliers": [
+                { "id": "t1", "sport": "hockey", "multiplier": "x" },
+                { "id": "t2", "sport": "hockey", "multiplier": 0.5 },
+                7
+            ]
+        }))
+        .unwrap();
+        assert_eq!(p.master_volume, 40);
+        assert_eq!(p.sport_multipliers.len(), 1);
+        assert_eq!(p.sport_multipliers["baseball"], 2.0);
+        assert_eq!(p.team_multipliers.len(), 1);
+        for bad in [
+            serde_json::json!(3),
+            serde_json::json!("x"),
+            serde_json::json!(null),
+        ] {
+            let p: Prefs = serde_json::from_value(serde_json::json!({
+                "masterVolume": 40, "sportMultipliers": bad, "teamMultipliers": bad
+            }))
+            .unwrap();
+            assert_eq!(p.master_volume, 40);
+            assert!(p.sport_multipliers.is_empty() && p.team_multipliers.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_multiplier_controls_reset_through_a_patch() {
+        let set = Prefs::default()
+            .patched(&serde_json::json!({
+                "sportMultipliers": { "hockey": 2, "baseball": 0 },
+                "teamMultipliers": [{ "id": "t1", "name": "Lakeshire", "abbr": "LKS",
+                    "sport": "hockey", "multiplier": 1.25 }]
+            }))
+            .unwrap();
+        assert_eq!(set.sport_multipliers.len(), 2);
+        assert_eq!(set.team_multipliers[0].multiplier, 1.25);
+        // The patch replaces the map, so a sport put back to 1x is gone from it.
+        let one = set
+            .patched(&serde_json::json!({ "sportMultipliers": { "baseball": 0 } }))
+            .unwrap();
+        assert_eq!(one.sport_multipliers.len(), 1);
+        assert_eq!(one.team_multipliers, set.team_multipliers);
+        let reset = set
+            .patched(&serde_json::json!({ "sportMultipliers": {}, "teamMultipliers": [] }))
+            .unwrap();
+        let untouched = Prefs::default().patched(&serde_json::json!({}));
+        assert_eq!(reset, untouched.unwrap());
     }
 
     #[test]

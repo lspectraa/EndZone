@@ -14,6 +14,7 @@ export type SettingsPage =
   | 'time'
   | 'director'
   | 'dir'
+  | 'mult'
   | 'phone'
   | 'delay'
   | 'alerts'
@@ -32,7 +33,7 @@ export interface SettingsGroup {
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   { n: '01', title: 'General', hint: 'Appearance, favorites, news', pages: ['look', 'fav', 'news'] },
   { n: '02', title: 'Live & Scores', hint: 'Data, baseball, timing', pages: ['data', 'bb', 'time'] },
-  { n: '03', title: 'Multiview', hint: 'Layout, director', pages: ['director'] },
+  { n: '03', title: 'Multiview', hint: 'Layout, director, multipliers', pages: ['director', 'mult'] },
   { n: '04', title: 'Playback', hint: 'Phone, stream delay', pages: ['phone', 'delay'] },
   { n: '05', title: 'Notifications', hint: 'Playback', pages: ['alerts'] },
   { n: '06', title: 'About', hint: 'Version, diagnostics', pages: ['about', 'diag'] },
@@ -49,6 +50,7 @@ export const PAGE_NAME: Record<SettingsPage, string> = {
   time: 'Timing',
   director: 'Multiview',
   dir: 'Director',
+  mult: 'Multipliers',
   phone: 'Phone',
   delay: 'Stream delay',
   alerts: 'Notifications',
@@ -65,6 +67,7 @@ export const PAGE_SECTION: Partial<Record<SettingsPage, SectionId>> = {
   bb: 'bb',
   time: 'time',
   dir: 'dir',
+  mult: 'mult',
   delay: 'delay',
   diag: 'diag',
 };

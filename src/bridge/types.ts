@@ -173,6 +173,8 @@ export const DEFAULT_SETTINGS: Settings = {
   savedAddons: [],
   favoriteSports: [],
   favoriteTeams: [],
+  sportMultipliers: {},
+  teamMultipliers: [],
   baseballNoHitWatch: true,
   baseballPitchingChangeBreaks: true,
   espnSportPaths: [],
