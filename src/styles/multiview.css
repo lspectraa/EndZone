@@ -18,8 +18,7 @@
   background:
     linear-gradient(115deg, transparent 0 58%, var(--amber-soft) 58% 66%, transparent 66%),
     radial-gradient(720px 380px at 12% -8%, var(--amber-soft), transparent 62%),
-    radial-gradient(640px 340px at 88% 108%, rgba(170, 210, 255, 0.06), transparent 58%),
-    var(--grain),
+    radial-gradient(640px 340px at 88% 108%, rgba(170, 210, 255, 0.06), transparent 58%), var(--grain),
     var(--stage-bg);
 }
 /* The control bar draws over the tiles. On-tile buttons lift clear of it; the picture does not. */
@@ -309,29 +308,38 @@
   font-size: 11px;
 }
 
-/* ---------- tile actions (top-right): audio chip always; the rest on hover/focus ---------- */
+/* ---------- tile controls (top right) ----------
+   Hidden until the pointer is over this corner, not just over the tile (ez-082): with one stream on
+   screen the pointer is always over the tile. A control with keyboard or controller focus, an open
+   Picture menu and a tap (`show`, lib/tileControls.ts) bring them up too.
+   The box keeps its size while they are hidden and nothing in it moves, so the pointer can't lose it.
+   Its padding is part of that corner, and it is the room a focus ring needs: the tile clips what is
+   outside it, and a ring stands 7px off a button whose slant leans about 5px more. */
 .tact {
   position: absolute;
   z-index: 7;
-  top: 12px;
-  right: 12px;
+  /* The corner of the picture, not of the black above it: `--pic-top` is set while the scorebug has room
+     off the picture (ez-083). */
+  top: var(--pic-top, 0px);
+  right: 0;
   display: flex;
   gap: 6px;
   align-items: center;
+  padding: 12px 14px 14px 22px;
 }
+/* The slanted plate is the ::before and leans past the button's box: a clip here cuts its corners. */
 .tb {
   position: relative;
   display: grid;
   place-items: center;
   width: 38px;
   height: 38px;
+  padding: 0;
   color: var(--ink);
   isolation: isolate;
-  transition:
-    transform 0.18s var(--ease),
-    opacity 0.2s,
-    width 0.2s var(--snap),
-    margin 0.2s;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
 }
 .tb::before {
   content: '';
@@ -364,7 +372,6 @@
 .tb:focus-visible,
 .tb[aria-expanded='true'] {
   color: var(--on-paper);
-  transform: translateY(-2px);
 }
 .tb[aria-pressed='true'] {
   color: var(--amber-ink);
@@ -373,23 +380,41 @@
   background: var(--amber);
   border-color: var(--amber);
 }
-/* Hover actions take no room until shown, so the audio chip sits in the corner. */
-.tile .tact .hov {
-  opacity: 0;
-  width: 0;
-  margin-left: -6px;
-  overflow: hidden;
-  transform: translateY(-6px);
+/* A pinned tile keeps a small mark where its controls are. */
+.pinmk {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  color: var(--amber);
+  opacity: 0.8;
   pointer-events: none;
+  filter: drop-shadow(0 1px 2px var(--black-plate));
+  transition: opacity 0.2s;
 }
-.tile:hover .tact .hov,
-.tile:focus-within .tact .hov,
-.tile .tact .hov[aria-expanded='true'] {
+.pinmk svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+.tact.show .tb,
+.tact:has(:focus-visible) .tb,
+html.ez-pad .tact:focus-within .tb {
   opacity: 1;
-  width: 38px;
-  margin-left: 0;
-  transform: none;
   pointer-events: auto;
+}
+.tact.show .pinmk,
+.tact:has(:focus-visible) .pinmk,
+html.ez-pad .tact:focus-within .pinmk {
+  opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tact:hover .tb {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .tact:hover .pinmk {
+    opacity: 0;
+  }
 }
 
 /* ---------- audio chip ---------- */
@@ -1209,9 +1234,16 @@
   padding: 0 9px 0 11px;
 }
 .tile.s-cmp .tact {
-  top: 8px;
-  right: 8px;
   gap: 4px;
+  padding: 9px 13px 11px 16px;
+}
+.tile.s-cmp .pinmk {
+  top: 9px;
+  right: 11px;
+}
+.tile.s-cmp .pinmk svg {
+  width: 15px;
+  height: 15px;
 }
 .tile.s-cmp .tb {
   width: 32px;
@@ -1220,10 +1252,6 @@
 .tile.s-cmp .tb svg {
   width: 15px;
   height: 15px;
-}
-.tile.s-cmp:hover .tact .hov,
-.tile.s-cmp:focus-within .tact .hov {
-  width: 32px;
 }
 .tile.s-cmp .achip {
   height: 32px;
@@ -1729,6 +1757,10 @@
 }
 .g-focus {
   grid-template: 1fr / 1fr;
+}
+.g-two {
+  grid-template: 1fr / 1fr 1fr;
+  padding: 4px 0;
 }
 .g-main3 {
   grid-template: repeat(3, 1fr) / 3fr 1fr;

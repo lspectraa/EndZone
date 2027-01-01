@@ -51,9 +51,9 @@ html.ez-pad {
   outline: var(--ring-w) solid var(--focus);
   outline-offset: 3px;
 }
-/* A tile's hover buttons clip themselves while they slide open; one with focus is open. */
+/* A tile's controls stand 4–6px apart: the ring goes over its neighbours, not under them. */
 .tb:is(:focus-visible, html.ez-pad :focus) {
-  overflow: visible;
+  z-index: 1;
 }
 /* The gear clips itself (nothing outside its shape would show), so while it has the ring it
    draws the same 12° parallelogram on its ::before instead, like the Panel button. */

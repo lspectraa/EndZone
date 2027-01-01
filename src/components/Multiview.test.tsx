@@ -415,12 +415,12 @@ describe('Control bar', () => {
     render(<Dock {...p} />);
     const group = screen.getByRole('radiogroup', { name: 'Layout' });
     const radios = within(group).getAllByRole('radio');
-    // Auto + seven layouts in rows A · 1 · 4 · 6 · 8. No Side by side.
-    expect(radios).toHaveLength(8);
+    // Auto + eight layouts in rows A · 1 · 2 · 4 · 6 · 8.
+    expect(radios).toHaveLength(9);
     expect(
       [...group.querySelectorAll('.lrow')].map((r) => r.querySelectorAll('[role="radio"]').length),
-    ).toEqual([1, 1, 2, 2, 2]);
-    expect(within(group).queryByRole('radio', { name: /Side by side/ })).not.toBeInTheDocument();
+    ).toEqual([1, 1, 1, 2, 2, 2]);
+    expect(within(group).getByRole('radio', { name: /Side by side.*2 × 1/ })).toBeInTheDocument();
     expect(within(group).getByRole('radio', { name: /^Auto/ })).toHaveAttribute('aria-checked', 'false');
     expect(within(group).getByRole('radio', { name: /1 \+ 3/ })).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(within(group).getByRole('radio', { name: /Eight/ }));
@@ -499,7 +499,7 @@ describe('Control bar', () => {
     render(<Dock {...dockProps({ menu: 'layout' })} />);
     const counts = LAYOUT_GROUPS.flatMap(([, ids]) => ids.map((id) => layoutInfo(id).tiles));
     expect(Math.max(...counts)).toBe(8);
-    expect(LAYOUT_GROUPS.map(([n]) => n)).toEqual([1, 4, 6, 8]);
+    expect(LAYOUT_GROUPS.map(([n]) => n)).toEqual([1, 2, 4, 6, 8]);
     expect(screen.getByRole('dialog', { name: 'Layouts' })).toHaveTextContent('up to 8 tiles');
   });
 

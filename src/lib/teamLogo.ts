@@ -4,12 +4,17 @@ export function monogram(abbr: string): string {
   return clean.slice(0, clean.length > 4 ? 3 : 4) || '?';
 }
 
-function luminance(hex: string): number | null {
+/** Red, green and blue, 0–255. Null for anything that isn't plain hex. */
+function channels(hex: string): number[] | null {
   const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hex.trim());
   if (!m || !m[1]) return null;
   const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
-  const ch = [0, 2, 4].map((i) => {
-    const v = parseInt(h.slice(i, i + 2), 16) / 255;
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+}
+
+function luminance(rgb: readonly number[]): number {
+  const ch = rgb.map((c) => {
+    const v = c / 255;
     return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
@@ -20,11 +25,30 @@ function luminance(hex: string): number | null {
  * contrast), else `light`. Colours that aren't plain hex (theme variables) keep white.
  */
 export function monogramInk(color: string): 'dark' | 'light' {
-  const l = luminance(color);
-  if (l == null) return 'light';
+  const rgb = channels(color);
+  if (!rgb) return 'light';
+  const l = luminance(rgb);
   const onWhite = 1.05 / (l + 0.05);
   const onDark = (l + 0.05) / 0.05;
   return onDark > onWhite ? 'dark' : 'light';
+}
+
+/** The lightest colour white text is readable on (WCAG AA, 4.5 : 1). */
+const SLAB_LUMINANCE = 1.05 / 4.5 - 0.05;
+
+/**
+ * A team colour as the ground for white text (the scorebug's bar, ez-083). Most are dark enough and stay
+ * as they are; a light one is darkened, in its own hue, only as far as the text needs.
+ */
+export function slabColor(color: string): string {
+  const rgb = channels(color);
+  if (!rgb || luminance(rgb) <= SLAB_LUMINANCE) return color;
+  let keep = 100;
+  const at = () => rgb.map((c) => Math.floor((c * keep) / 100));
+  while (luminance(at()) > SLAB_LUMINANCE) keep -= 1;
+  return `#${at()
+    .map((c) => c.toString(16).padStart(2, '0'))
+    .join('')}`;
 }
 
 /** A logo from the shell's local cache: `ezlogo://localhost/<key>` (`http://ezlogo.localhost/<key>` on Windows). */

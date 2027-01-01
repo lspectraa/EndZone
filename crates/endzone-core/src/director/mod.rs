@@ -21,7 +21,8 @@
 //!    highlight.
 //! 5. **Hysteresis** — the featured item keeps a stickiness bonus and a challenger must beat it by
 //!    a margin, unless the featured item's score dropped sharply (it entered garbage time, its
-//!    situation ended, or its content type degraded).
+//!    situation ended, or its content type degraded). The two are whole right after a cut and ease
+//!    while the item stays up (`DirectorConfig::eased_barrier`, ez-082).
 //! 6. **Don't cut away before the play is on screen** — the featured game is judged on the better
 //!    of its stream's state and its freshest state, a moment that ended in the data before the
 //!    stream showed it keeps its score until the stream catches up (`InFlight`), and a score in
@@ -152,6 +153,10 @@ pub struct TileScore {
     /// (`auto_layout`, ez-080).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub moment_next: bool,
+    /// When the first play of it starts on the stream, or the earliest it can. Not after `now` while
+    /// it is on. Only Auto reads it, to leave the layout alone right before the play (ez-082).
+    #[serde(skip)]
+    pub moment_play_at: Option<Millis>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +203,9 @@ pub struct MomentCut {
     pub tier: u8,
     /// When the moment reaches the stream (data time + the tile's stream delay).
     pub air_at: Millis,
+    /// When its play starts there, or the earliest it can (ez-082).
+    #[serde(default)]
+    pub play_at: Millis,
     /// The cut landed this long before the moment aired. Negative: the director learned of it
     /// too late and cut after it aired (logged, still cut).
     pub lead_ms: i64,
@@ -271,6 +279,8 @@ struct DueMoment {
     m: BigMoment,
     seen_at: Millis,
     air_at: Millis,
+    /// When the play starts on the stream.
+    play_at: Millis,
     cut_at: Millis,
 }
 
@@ -315,7 +325,8 @@ fn unknown_content() -> ContentType {
 pub struct Dwell {
     /// When the tile became featured.
     pub since: Millis,
-    /// Points a challenger needs over the featured FeatureScore (stickiness + margin, or 0).
+    /// Points a challenger needs over the featured FeatureScore now: stickiness + margin, eased
+    /// while the tile stays up, or 0.
     pub barrier: f32,
     /// The featured item's score dropped sharply: any higher challenger may take over.
     pub free: bool,
@@ -419,6 +430,8 @@ struct Scored<'a> {
     lookahead_reason: Option<Reason>,
     /// When the lookahead's situation reaches this stream.
     lookahead_airs_at: Option<Millis>,
+    /// When the next play starts on this stream, if it could decide the game (football).
+    deciding_play: Option<Millis>,
     /// A stronger situation in the scored state than on the stream: what it is worth and when
     /// the stream reaches it.
     in_flight: Option<InFlight>,
@@ -566,11 +579,11 @@ fn rank(a: &Scored, b: &Scored, score: impl Fn(&Scored) -> f32) -> Ordering {
         .then_with(|| b.c.tile.cmp(&a.c.tile))
 }
 
-/// Points a challenger needs over an item with this score (SPEC §4.4). They grow and shrink with
-/// the user's multiplier on it (ez-085): raising or lowering every game alike leaves the cuts as
-/// they were, and a game at 0x gives way at once.
-fn barrier_over(b: &FeatureBreakdown, cfg: &DirectorConfig) -> f32 {
-    cfg.switch_barrier() * b.user_multiplier
+/// What a switch barrier of `points` (SPEC §4.4, whole or eased) comes to over an item with this
+/// score. It grows and shrinks with the user's multiplier on the item (ez-085): raising or lowering
+/// every game alike leaves the cuts as they were, and a game at 0x gives way at once.
+fn barrier_over(points: f32, b: &FeatureBreakdown) -> f32 {
+    points * b.user_multiplier
 }
 
 /// Fallback when nothing passes the filter (SPEC §3.2, §7): a favorite's game, then the closest
@@ -623,6 +636,9 @@ pub struct Director {
     pub cfg: DirectorConfig,
     featured: Option<u8>,
     featured_since: Millis,
+    /// The tile of a big-moment cut, and when its play starts there. The switch barrier eases from
+    /// then, not from the cut (ez-082).
+    early_for: Option<(u8, Millis)>,
     reason: Reason,
     pinned: Option<u8>,
     /// Strongest tier the featured game has shown since the cut ("situation ended" detection).
@@ -648,8 +664,9 @@ pub struct Director {
     hold: Option<MomentHold>,
     /// When each tile's game had a situation that decides it, in the data (ez-080).
     deciding: BTreeMap<u8, Deciding>,
-    /// Tiles with a big moment coming up on this tick ([`TileScore::moment_next`]).
-    moments_next: BTreeSet<u8>,
+    /// Tiles with a big moment coming up on this tick, and when its play starts
+    /// ([`TileScore::moment_next`], [`TileScore::moment_play_at`]).
+    moments_next: BTreeMap<u8, Option<Millis>>,
     /// A click (manual feature) holds this tile until this time. Big moments become
     /// suggestions, and a challenger cannot cut in. A game that goes off (a commercial,
     /// halftime, an intermission, a delay or the final) still leaves.
@@ -664,6 +681,8 @@ pub struct Director {
     left_for_gap: BTreeSet<GameId>,
     /// The cut that is waiting for a stoppage. Gone on the first tick that does not want it.
     waiting: Option<StoppageWait>,
+    /// The game the last FeatureScore cut left, and when (`HysteresisConfig::return_guard_ms`).
+    just_left: Option<(GameId, Millis)>,
 }
 
 /// A commercial, a halftime or an intermission: the pin stays, but it does not keep the picture
@@ -684,6 +703,7 @@ impl Director {
             cfg,
             featured: None,
             featured_since: 0,
+            early_for: None,
             reason: Reason::BestAvailable,
             pinned: None,
             peak_tier: None,
@@ -699,12 +719,13 @@ impl Director {
             moments: BTreeMap::new(),
             hold: None,
             deciding: BTreeMap::new(),
-            moments_next: BTreeSet::new(),
+            moments_next: BTreeMap::new(),
             manual_until: 0,
             manual_tile: None,
             moment_log: vec![],
             left_for_gap: BTreeSet::new(),
             waiting: None,
+            just_left: None,
         }
     }
 
@@ -753,6 +774,7 @@ impl Director {
     /// The user pinned, unpinned or picked a tile: what the director kept about the last one goes.
     fn reset_hold(&mut self) {
         self.left_for_gap.clear();
+        self.just_left = None;
         self.peak_tier = None;
         self.peak_content = None;
         self.replay_since = None;
@@ -1235,6 +1257,7 @@ impl Director {
             favorite,
             lookahead_reason,
             lookahead_airs_at,
+            deciding_play: None,
             in_flight,
             swing_stream,
             no_round: on_stream.game.card().is_some() && !playing(on_stream.game),
@@ -1302,10 +1325,12 @@ impl Director {
         // 1. Score every tile.
         let mut scored: Vec<Scored> = Vec::new();
         for c in cands {
-            if let Some(s) = self.score_candidate(now, slate, c) {
+            if let Some(mut s) = self.score_candidate(now, slate, c) {
                 let decides = self.decides_soon(now, &s);
                 if decides && (!s.avoided() || self.featured == Some(c.tile)) {
-                    self.moments_next.insert(c.tile);
+                    let play = &self.cfg.stoppage;
+                    s.deciding_play = stoppage::next_play(slate, s.stream.game, c, now, play);
+                    self.moments_next.insert(c.tile, s.deciding_play);
                 }
                 scored.push(s);
             }
@@ -1354,6 +1379,15 @@ impl Director {
         let featured_entry = self
             .featured
             .and_then(|f| scored.iter().find(|s| s.c.tile == f).cloned());
+        // The barrier eases while a game stays up (ez-082). A suggestion moves nothing, so a pin and
+        // the director's off switch keep the whole one. In points for a game at 1x: see `barrier_over`.
+        let barrier = if cfg.enabled && self.pinned.is_none() {
+            let early = self.early_for.filter(|(t, _)| Some(*t) == self.featured);
+            let since = early.map_or(0, |(_, at)| at).max(self.featured_since);
+            cfg.eased_barrier(now.saturating_sub(since))
+        } else {
+            cfg.switch_barrier()
+        };
         let mut free = false;
         // The challenger the featured game is measured against (the dwell's switch pressure).
         let mut rival: Option<(u8, f32)> = best.as_ref().map(|b| (b.c.tile, b.challenger.total));
@@ -1406,12 +1440,9 @@ impl Director {
                 }
             }
             // Pinned: grid stays; suggestions become toasts.
-            let needed = scored
-                .iter()
-                .find(|s| s.c.tile == p)
-                .map_or(cfg.switch_barrier(), |s| {
-                    s.incumbent.total + barrier_over(&s.incumbent, &cfg)
-                });
+            let needed = scored.iter().find(|s| s.c.tile == p).map_or(barrier, |s| {
+                s.incumbent.total + barrier_over(barrier, &s.incumbent)
+            });
             if let Some(b) = &best {
                 if b.c.tile != p && b.challenger.total > needed {
                     self.suggest(now, b, slate, "you've pinned a game", &mut toasts);
@@ -1500,7 +1531,8 @@ impl Director {
                 }
             } else if !user_hold {
                 // Hysteresis (SPEC §4.4), waived when the featured item's score dropped sharply.
-                let barrier = barrier_over(&f.incumbent, &cfg);
+                let barrier = barrier_over(barrier, &f.incumbent);
+                let whole_barrier = barrier_over(cfg.switch_barrier(), &f.incumbent);
                 let situation_ended = self
                     .peak_tier
                     .is_some_and(|peak| f.incumbent_tier.is_none_or(|now_tier| now_tier > peak));
@@ -1532,14 +1564,29 @@ impl Director {
                 if replay && !dropped && cfg.content.replay_rebound_guard {
                     // The challenger must also be within the barrier of the featured game's
                     // live-picture score, or the end of the replay would cut straight back
-                    // (two cuts for one replay).
+                    // (two cuts for one replay). The way back meets the whole barrier.
                     let live = f.incumbent.with_content(cfg.content.live_gameplay);
-                    floor = floor.max(live - barrier);
+                    floor = floor.max(live - whole_barrier);
                 }
                 let required = if free {
                     floor
                 } else {
                     floor.max(incumbent_total + barrier)
+                };
+                // The game the last cut left meets the whole barrier for a while, or the eased one
+                // would let two close games trade places (ez-082).
+                let guarded = self
+                    .just_left
+                    .as_ref()
+                    .filter(|(_, at)| now.saturating_sub(*at) < cfg.hysteresis.return_guard_ms)
+                    .map(|(id, _)| id.clone())
+                    .filter(|_| !free);
+                let required_for = |b: &Scored| {
+                    if guarded.as_ref() == Some(&b.c.game_id) {
+                        required.max(incumbent_total + whole_barrier)
+                    } else {
+                        required
+                    }
                 };
                 // The next bout of a card that was left for the gap before it: no barrier.
                 let returning: Option<Scored> = scored
@@ -1560,10 +1607,19 @@ impl Director {
                 let challenger = if featured_is_must {
                     must.clone().filter(|m| m.c.tile != f.c.tile)
                 } else {
-                    let clears = |b: &Scored| b.c.tile != f.c.tile && b.challenger.total > required;
+                    // The best game that clears its own bar, not only the best game.
+                    let clears = |b: &&Scored| {
+                        b.c.tile != f.c.tile && passes(b) && b.challenger.total > required_for(b)
+                    };
                     forced
                         .clone()
-                        .or_else(|| best.clone().filter(clears))
+                        .or_else(|| {
+                            scored
+                                .iter()
+                                .filter(clears)
+                                .max_by(|a, b| rank(a, b, |s| s.challenger.total))
+                                .cloned()
+                        })
                         .or_else(|| returning.clone())
                         .or_else(|| best.clone())
                 };
@@ -1573,7 +1629,7 @@ impl Director {
                     .map(|b| (b.c.tile, b.challenger.total));
                 if let Some(b) = challenger {
                     let returns = returning.is_some_and(|r| r.c.tile == b.c.tile);
-                    let wins = forced.is_some() || b.challenger.total > required || returns;
+                    let wins = forced.is_some() || b.challenger.total > required_for(&b) || returns;
                     if b.c.tile != f.c.tile && wins {
                         if let Some(until) = holding.filter(|_| cfg.enabled) {
                             pending = Some(Pending {
@@ -1615,6 +1671,7 @@ impl Director {
                                 && (b.lookahead_reason == Some(b.reason)
                                     || b.challenger.without_anticipation() <= required);
                             self.cut(now, Some(f.c.tile), &b, DecisionKind::Switch, pre);
+                            self.just_left = Some((f.c.game_id.clone(), now));
                             if let (Some(cut), Some(w)) = (self.log.last_mut(), waited) {
                                 cut.waited_ms = now.saturating_sub(w.since);
                             }
@@ -1717,7 +1774,8 @@ impl Director {
                     excluded: !s.eligible,
                     break_state: s.c.break_state,
                     breakdown: b.rounded(),
-                    moment_next: self.moments_next.contains(&s.c.tile),
+                    moment_next: self.moments_next.contains_key(&s.c.tile),
+                    moment_play_at: self.moments_next.get(&s.c.tile).copied().flatten(),
                 }
             })
             .collect();
@@ -1732,7 +1790,7 @@ impl Director {
         let dwell = self.featured.map(|ft| {
             let own = scored.iter().find(|s| s.c.tile == ft).map(|s| s.incumbent);
             let f_score = own.map_or(0.0, |b| b.total).max(held.unwrap_or(0.0));
-            let barrier = own.map_or(cfg.switch_barrier(), |b| barrier_over(&b, &cfg));
+            let barrier = own.map_or(barrier, |b| barrier_over(barrier, &b));
             let need = if free { f_score } else { f_score + barrier };
             let hold = self.hold.as_ref().filter(|h| h.tile == ft && now < h.until);
             let hold_until = hold.map(|h| h.until);
@@ -1865,6 +1923,16 @@ impl Director {
         if let Some(airs_at) = b.lookahead_airs_at {
             until = until.min(airs_at);
         }
+        // And its play: well before the snap, if the cut came up while there was time for that.
+        // ADR-011 / ez-082. See docs/adr/ADR-011-big-moments-latency-watermarks.md
+        let in_time = |at: &Millis| *at >= since + config::BigMomentConfig::MIN_LEAD_MS;
+        if let Some(play_at) = b.deciding_play.filter(in_time) {
+            until = until.min(
+                play_at
+                    .saturating_sub(self.cfg.big_moment.lead_ms())
+                    .max(since),
+            );
+        }
         (now < until).then_some(StoppageWait { tile, since, until })
     }
 
@@ -1894,6 +1962,7 @@ impl Director {
     ) {
         self.featured = Some(s.c.tile);
         self.featured_since = now;
+        self.early_for = None;
         self.reason = s.reason;
         // The director's own cut ends a click's hold (Nov 28 audit, E4).
         self.manual_until = 0;
@@ -1903,6 +1972,7 @@ impl Director {
         self.replay_since = None;
         self.in_flight = s.in_flight.into_iter().collect();
         self.hold = None;
+        self.just_left = None;
         self.push_log(Decision {
             at: now,
             kind,
@@ -2011,9 +2081,12 @@ impl Director {
     /// one that airs first, then the higher FeatureScore, then the lower tile).
     ///
     /// Timing: a moment at data time `at` reaches its stream at `air = at + delay` (the tile's
-    /// learned or set delay, else the default stream delay). The cut is scheduled for
-    /// `air − pre_roll` (never before the director saw it). If the director only learns of it
-    /// after `air`, it still cuts, logged as late, until `air + late_window`.
+    /// learned or set delay, else the default stream delay), and its play starts there at
+    /// `starts_at + delay`. The cut is scheduled for `pre_roll` before that start, ten seconds at
+    /// the least (ez-082), and never before the director saw it: with a short delay the feed has
+    /// the play too late for the whole lead, and the cut goes at once. If the director only learns
+    /// of it after `air`, it still cuts, logged as late, until `air + late_window`.
+    /// See docs/adr/ADR-011-big-moments-latency-watermarks.md
     ///
     /// Guards: a pin, director off or a recent click turn it into a suggestion; the target must
     /// be cut-eligible (live, never a break); a score still reaching the featured stream holds
@@ -2062,24 +2135,27 @@ impl Director {
                 }
                 let st = self.moments[&key];
                 let air_at = m.at.saturating_add(delay);
+                let play_at = m.starts_at.saturating_add(delay);
                 // Also one the featured game is already held for: its stream has yet to show it.
                 if m.preempts()
                     && (!s.avoided() || self.featured == Some(s.c.tile))
                     && m.tier <= focus.play_tier
                     && air_at > now
-                    && air_at - now <= focus.lead_ms
+                    && play_at <= now.saturating_add(focus.lead_ms)
                 {
-                    self.moments_next.insert(s.c.tile);
+                    let first = self.moments_next.entry(s.c.tile).or_default();
+                    *first = Some(first.map_or(play_at, |at| at.min(play_at)));
                 }
                 if st.done {
                     continue;
                 }
-                let cut_at = st.seen_at.max(air_at.saturating_sub(bm.pre_roll_ms));
+                let cut_at = st.seen_at.max(play_at.saturating_sub(bm.lead_ms()));
                 due.push(DueMoment {
                     idx,
                     m,
                     seen_at: st.seen_at,
                     air_at,
+                    play_at,
                     cut_at,
                 });
             }
@@ -2188,7 +2264,12 @@ impl Director {
                     .filter(|h| h.tile == f.c.tile && now < h.until)
                 {
                     if best.m.tier >= h.tier {
-                        ready = ready.max(h.until);
+                        // Its own moment has been seen: the rest of the hold is worth less than
+                        // being at the next one in time (ez-082).
+                        let seen = h.air_at + self.cfg.safeguards.score_on_stream_grace_ms;
+                        let leave = seen.max(best.cut_at).max(now);
+                        let in_time = leave + config::BigMomentConfig::MIN_LEAD_MS <= best.play_at;
+                        ready = ready.max(if in_time { leave.min(h.until) } else { h.until });
                     }
                 }
             }
@@ -2207,6 +2288,9 @@ impl Director {
         let lead = d.air_at as i64 - now as i64;
         self.cut(now, from, s, DecisionKind::BigMoment, lead > 0);
         self.reason = Reason::BigMoment;
+        // The time before the play is not time the game has had on screen. Without this, a cut made
+        // early would meet the lowest barrier when the hold ends.
+        self.early_for = Some((s.c.tile, d.play_at));
         if let Some(last) = self.log.last_mut() {
             last.reason = Reason::BigMoment;
             last.big_moment = Some(MomentCut {
@@ -2214,6 +2298,7 @@ impl Director {
                 label: d.m.label(),
                 tier: d.m.tier,
                 air_at: d.air_at,
+                play_at: d.play_at,
                 lead_ms: lead,
             });
         }

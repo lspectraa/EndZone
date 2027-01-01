@@ -14,6 +14,8 @@
 //!   --margin N              director hysteresis margin (default 12)
 //!   --stickiness N          director stickiness bonus (default 10)
 //!   --director-config PATH  JSON `DirectorConfig` with any featured-game tunables (SPEC §6)
+//!   --poll-ms N             read the feed every N ms, results only once a play is over (default 0: at once)
+//!   --extra-delay-ms N      run every stream this much further behind
 //!   --sweep N               eval sweep over seeds 1..=N (writes sweep.md + sweep.json)
 //!   --write-baseline PATH   with --sweep: write the regression-gate baseline JSON
 //!   --check-baseline PATH   with --sweep: compare with a baseline, exit non-zero on a regression
@@ -36,6 +38,8 @@ struct Args {
     director_config: Option<PathBuf>,
     games: Option<usize>,
     minutes: Option<u64>,
+    poll_ms: u64,
+    extra_delay_ms: u64,
     sweep: Option<u64>,
     write_baseline: Option<PathBuf>,
     check_baseline: Option<PathBuf>,
@@ -43,7 +47,7 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "usage: replay [--fixture PATH] [--seed N] [--sport football|baseball] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--margin N] [--stickiness N] [--director-config PATH]\n              [--sweep N [--write-baseline PATH | --check-baseline PATH]]"
+    "usage: replay [--fixture PATH] [--seed N] [--sport football|baseball] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--margin N] [--stickiness N] [--director-config PATH]\n              [--poll-ms N] [--extra-delay-ms N]\n              [--sweep N [--write-baseline PATH | --check-baseline PATH]]"
 }
 
 fn parse() -> Result<Args, String> {
@@ -60,6 +64,8 @@ fn parse() -> Result<Args, String> {
         director_config: None,
         games: None,
         minutes: None,
+        poll_ms: 0,
+        extra_delay_ms: 0,
         sweep: None,
         write_baseline: None,
         check_baseline: None,
@@ -81,6 +87,10 @@ fn parse() -> Result<Args, String> {
             "--director-config" => a.director_config = Some(val()?.into()),
             "--games" => a.games = Some(val()?.parse().map_err(|_| "bad --games")?),
             "--minutes" => a.minutes = Some(val()?.parse().map_err(|_| "bad --minutes")?),
+            "--poll-ms" => a.poll_ms = val()?.parse().map_err(|_| "bad --poll-ms")?,
+            "--extra-delay-ms" => {
+                a.extra_delay_ms = val()?.parse().map_err(|_| "bad --extra-delay-ms")?
+            }
             "--sweep" => a.sweep = Some(val()?.parse().map_err(|_| "bad --sweep")?),
             "--write-baseline" => a.write_baseline = Some(val()?.into()),
             "--check-baseline" => a.check_baseline = Some(val()?.into()),
@@ -138,8 +148,15 @@ fn run() -> Result<(), String> {
     if let Some(s) = args.stickiness {
         engine.director.hysteresis.stickiness = s.max(0.0);
     }
+    let opts = replay::ReplayOptions {
+        seed: args.seed,
+        engine,
+        feed_poll_ms: args.poll_ms,
+        extra_delay_ms: args.extra_delay_ms,
+        ..Default::default()
+    };
     if let Some(n) = args.sweep {
-        return sweep(&args, n, &engine);
+        return sweep(&args, n, &opts);
     }
     if args.write_baseline.is_some() || args.check_baseline.is_some() {
         return Err("--write-baseline/--check-baseline need --sweep N".into());
@@ -149,11 +166,6 @@ fn run() -> Result<(), String> {
         serde_json::from_str(&body).map_err(|e| format!("{}: {e}", p.display()))?
     } else {
         args.sport.fixture(args.seed)
-    };
-    let opts = replay::ReplayOptions {
-        seed: args.seed,
-        engine,
-        ..Default::default()
     };
     let report = replay::run(&fx, &opts);
     let md = report.to_markdown();
@@ -171,13 +183,13 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-fn sweep(args: &Args, n: u64, engine: &endzone_core::engine::EngineConfig) -> Result<(), String> {
+fn sweep(args: &Args, n: u64, opts: &replay::ReplayOptions) -> Result<(), String> {
     use replay::eval;
     if n == 0 {
         return Err("--sweep needs at least 1 seed".into());
     }
     let seeds: Vec<u64> = (1..=n).collect();
-    let sw = eval::sweep_suite(args.sport, &seeds, engine);
+    let sw = eval::sweep_with(args.sport, &seeds, opts);
     let base = match &args.check_baseline {
         Some(p) => {
             let body = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -198,9 +210,13 @@ fn sweep(args: &Args, n: u64, engine: &endzone_core::engine::EngineConfig) -> Re
     println!("{md}");
     println!("wrote {}/sweep.md and sweep.json", args.out.display());
     if let Some(p) = &args.write_baseline {
-        if *engine != endzone_core::engine::EngineConfig::default() {
+        let defaults = replay::ReplayOptions {
+            seed: opts.seed,
+            ..Default::default()
+        };
+        if *opts != defaults {
             return Err(
-                "the baseline is for the default engine config; drop --margin/--stickiness/--director-config"
+                "the baseline is for the default engine config and feed; drop --margin/--stickiness/--director-config/--poll-ms/--extra-delay-ms"
                     .into(),
             );
         }

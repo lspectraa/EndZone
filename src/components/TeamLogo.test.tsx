@@ -1,5 +1,5 @@
 import { fireEvent, render } from '@testing-library/react';
-import { monogram, monogramInk, safeLogoSrc } from '../lib/teamLogo';
+import { monogram, monogramInk, safeLogoSrc, slabColor } from '../lib/teamLogo';
 import type * as TeamLogoModule from '../lib/teamLogo';
 import { TeamLogo } from './TeamLogo';
 
@@ -109,5 +109,23 @@ describe('TeamLogo', () => {
     expect(
       (dark.container.querySelector('.lg') as HTMLElement).style.getPropertyValue('--monogram-ink'),
     ).toBe('');
+  });
+
+  it('keeps white text readable on a slab, and changes only the colours that are too light (ez-083)', () => {
+    for (const dark of ['#123456', '#b3261e', '#000', 'var(--team-colour)'])
+      expect(slabColor(dark)).toBe(dark);
+    const light = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    for (const pale of ['#ffc62f', '#5aa0e0', '#fff', '#9aa4b0', '#ff7a1a']) {
+      const contrast = 1.05 / (light(slabColor(pale)) + 0.05);
+      expect(contrast).toBeGreaterThanOrEqual(4.5);
+      // No darker than that takes.
+      expect(contrast).toBeLessThan(4.9);
+    }
   });
 });

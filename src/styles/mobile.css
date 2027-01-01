@@ -1055,6 +1055,14 @@ button.m-mvbar-o::after {
 .m-stage > * {
   flex-shrink: 0;
 }
+/* The scorebugs that are above or below their picture (ez-083), over the tiles. It is as large as the part
+   of the stage that is clear of the phone's own bars and the camera, which is as far as they may go. */
+.m-bars {
+  position: absolute;
+  inset: var(--m-top) var(--m-right) 12px var(--m-left);
+  z-index: 1;
+  pointer-events: none;
+}
 /* 1+3: the program, then the small games in one row, as many as there are (ez-033). Six columns, so
    one, two or three of them fill it. */
 .m-wall[data-view='p13'] {
@@ -1080,7 +1088,7 @@ button.m-mvbar-o::after {
 .m-wall[data-view='stack'] {
   grid-template-columns: 1fr;
 }
-/* 2×1: two games side by side. Landscape only; desktop has no 2×1. */
+/* 2×1: two games side by side. Landscape only. */
 .m-wall[data-view='side'] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -1180,13 +1188,17 @@ button.m-mvbar-o::after {
   aspect-ratio: 16 / 9;
   overflow: hidden;
   background: var(--tile-bg);
-  container-type: inline-size;
+  container-type: size;
   isolation: isolate;
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   outline-offset: -3px;
+  /* The black at each side of the picture, and above and below it (ez-083), from the tile's size in the same
+     frame. The tile sets the picture's shape, or both of these to 0 for a picture that fills it. */
+  --pic-x: max(0px, (100cqw - 100cqh * var(--pic-ratio)) / 2);
+  --pic-y: max(0px, (100cqh - 100cqw / var(--pic-ratio)) / 2);
 }
 .m-tile::after {
   content: '';
@@ -1206,6 +1218,22 @@ button.m-mvbar-o::after {
 }
 .m-tile.promoted::after {
   border: 3px solid var(--amber);
+}
+/* Around the picture, and not the black beside it, as on the desktop (ez-083). */
+.m-tile:is(.pgm, .promoted)::after {
+  inset: var(--pic-y) var(--pic-x);
+}
+/* What is written on a tile starts at the picture's side, so the outline does not cross it. (The camera's
+   margin, further down, is part of the way there.) What goes from side to side keeps `--one-line` to itself:
+   a narrow picture would break it into more lines than the tile does.
+   Black above or below that is high enough for it (`--room`, with its margin) it stays in, at the tile's own
+   edge; else it is on the picture. */
+.m-tile > :is(.m-bug, .m-pinb, .m-l3, .m-likely, .keptf) {
+  --on-max: max(0px, (100cqw - var(--one-line, 0px)) / 2);
+  --on-l: max(0px, min(var(--on-max), var(--pic-x) - var(--m-in-l, 0px)));
+  --on-r: max(0px, min(var(--on-max), var(--pic-x) - var(--m-in-r, 0px)));
+  --on-t: max(0px, min(var(--pic-y), (var(--room) - var(--pic-y)) * 999));
+  --on-b: max(var(--m-lift, 0px), min(var(--pic-y), (var(--room) + var(--m-lift, 0px) - var(--pic-y)) * 999));
 }
 .m-surface,
 .m-surface canvas,
@@ -1298,8 +1326,11 @@ button.m-mvbar-o::after {
 .m-bug {
   position: absolute;
   z-index: 6;
-  top: 8px;
-  left: 8px;
+  --room: 40px;
+  /* The longest one, on a small tile, has to stay on one line too. */
+  --in: min(var(--on-l), max(0px, 100cqw - 260px));
+  top: calc(var(--on-t) + 8px);
+  left: calc(var(--in) + 8px);
   right: 8px;
   display: flex;
   flex-wrap: wrap;
@@ -1311,9 +1342,13 @@ button.m-mvbar-o::after {
   filter: drop-shadow(2px 2px 0 var(--soft-shadow));
 }
 .m-tile:not(.r-main) .m-bug {
-  top: 5px;
-  left: 5px;
+  top: calc(var(--on-t) + 5px);
+  left: calc(var(--in) + 5px);
   --bh: 20px;
+}
+/* With a second line. */
+.m-bug:has(.dd) {
+  --room: 66px;
 }
 .m-tile:not(.r-main) .m-bug .clk {
   padding: 0 6px 0 8px;
@@ -1442,8 +1477,9 @@ button.m-mvbar-o::after {
 .m-pinb {
   position: absolute;
   z-index: 7;
-  right: 6px;
-  top: 6px;
+  --room: 36px;
+  right: calc(var(--on-r) + 6px);
+  top: calc(var(--on-t) + 6px);
   display: grid;
   place-items: center;
   width: 26px;
@@ -1456,7 +1492,12 @@ button.m-mvbar-o::after {
   height: 16px;
 }
 .m-tile.r-main .m-pinb {
-  top: 42px;
+  --room: 72px;
+  top: calc(var(--on-t) + 42px);
+}
+/* The scorebug is outside the picture: the pin has the picture's corner. */
+.m-tile[data-bug='out'] .m-pinb {
+  top: calc(var(--pic-y) + 6px);
 }
 .m-stamp {
   position: absolute;
@@ -1515,9 +1556,11 @@ button.m-mvbar-o::after {
 .m-l3 {
   position: absolute;
   z-index: 9;
-  left: 0;
-  right: 0;
-  bottom: var(--m-lift, 0px);
+  --room: 52px;
+  --one-line: 320px;
+  left: var(--on-l);
+  right: var(--on-r);
+  bottom: var(--on-b);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1566,6 +1609,8 @@ button.m-mvbar-o::after {
   inset: -4px;
 }
 .m-l3.sm {
+  --room: 40px;
+  --one-line: 200px;
   gap: 6px;
   padding: 18px 5px 5px;
 }
@@ -1610,9 +1655,11 @@ button.m-mvbar-o::after {
 .m-likely {
   position: absolute;
   z-index: 8;
-  left: 8px;
-  right: 8px;
-  bottom: calc(8px + var(--m-lift, 0px));
+  --room: 52px;
+  --one-line: 320px;
+  left: calc(var(--on-l) + 8px);
+  right: calc(var(--on-r) + 8px);
+  bottom: calc(var(--on-b) + 8px);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1648,9 +1695,11 @@ button.m-mvbar-o::after {
   margin-left: auto;
 }
 .m-likely.sm {
+  --room: 40px;
+  --one-line: 110px;
   right: auto;
-  left: 5px;
-  bottom: calc(5px + var(--m-lift, 0px));
+  left: calc(var(--on-l) + 5px);
+  bottom: calc(var(--on-b) + 5px);
   min-height: 32px;
   padding: 0 8px;
   border: 0;
@@ -1806,13 +1855,16 @@ button.m-mvbar-o::after {
 /* ---------- the final-score screen: the desktop's own (multiview.css), fitted to a phone (ez-073) ---------- */
 /* Its words and buttons stay above an error, and clear of the camera on both sides alike, so the score
    stays on the slash. */
-.m-tile > :is(.ov.fin, .keptf) {
+.m-tile > .ov.fin {
   --safe: var(--m-lift, 0px);
 }
 .m-tile .ov.fin .fi {
   margin-inline: max(var(--m-in-l, 0px), var(--m-in-r, 0px));
 }
 .m-tile > .keptf {
+  --room: 52px;
+  --one-line: 360px;
+  --safe: var(--on-b);
   margin-left: var(--m-in-l, 0px);
 }
 /* A narrower plate and smaller marks leave room for the score, which the card drops when it would clip. */
@@ -1933,9 +1985,9 @@ button.m-mvbar-o::after {
 }
 /* Keep watching: the tag, with its Close inside the tile. */
 .m-tile > .keptf {
-  left: 8px;
+  left: calc(var(--on-l) + 8px);
   bottom: calc(var(--safe, 0px) + 8px);
-  max-width: calc(100% - 16px - var(--m-in-l, 0px) - var(--m-in-r, 0px));
+  max-width: calc(100% - 16px - var(--m-in-l, 0px) - var(--m-in-r, 0px) - var(--on-l) - var(--on-r));
 }
 .m-tile > .keptf b {
   flex: none;
@@ -3514,6 +3566,10 @@ button.m-mvbar-o::after {
   padding: 0;
   overflow: hidden;
   overflow: clip;
+}
+/* The phone's own bar below the screen, and an error, are clear of the scorebugs here too. */
+.m-app[data-landscape='1'] .m-bars {
+  bottom: calc(max(var(--m-bot), var(--dock-s)) - var(--dock-s) + var(--lane-s));
 }
 /* What is written on them keeps clear of the camera. */
 .m-app[data-landscape='1'] .m-tile:is(.r-main, .r-grid[data-pos='0'], .r-grid[data-pos='20']) {

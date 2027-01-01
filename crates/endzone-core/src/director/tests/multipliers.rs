@@ -188,6 +188,39 @@ fn scaling_every_game_alike_changes_no_decision() {
 }
 
 #[test]
+fn the_eased_barrier_and_the_return_guard_scale_with_the_multiplier() {
+    // a and b lead by 21 points in turns, 20 s each (ez-082). The eased barrier lets a cut through,
+    // and the whole one keeps the game it just left from coming straight back.
+    let run = |m: f32| {
+        let s = slate_of(vec![close_late("a"), close_late("b")]);
+        let cands = [cand(0, "a"), cand(1, "b")];
+        let mut d = Director::new(with(plain(), &[(CFB, m)], &[]));
+        d.tick(0, &s, &cands[..1]);
+        a_lead_of_21(&mut d);
+        let teams = ["college_football:ab", "college_football:aa"];
+        (1_000..=300_000u64)
+            .step_by(1_000)
+            .map(|t| {
+                d.cfg.favorite_teams[0].key = teams[(t / 20_000 % 2) as usize].into();
+                let out = d.tick(t, &s, &cands);
+                (out.featured, out.dwell.unwrap().barrier / m)
+            })
+            .collect::<Vec<_>>()
+    };
+    let one = run(1.0);
+    let cuts = one.windows(2).filter(|w| w[0].0 != w[1].0).count();
+    assert!(cuts >= 2, "{one:?}");
+    assert!(one[0].1 == 22.0 && one.iter().any(|x| x.1 < 22.0));
+    for m in [0.25, 0.5, 2.0, 3.0] {
+        for (t, (got, want)) in run(m).iter().zip(&one).enumerate() {
+            let t = t + 1;
+            assert_eq!(got.0, want.0, "{m}x at {t} s");
+            assert!(approx(got.1, want.1), "{m}x at {t} s: {got:?} {want:?}");
+        }
+    }
+}
+
+#[test]
 fn a_low_multiplier_does_not_push_a_game_under_the_floor() {
     // 28.5 points at 0.25x is 7, under the floor of 10 that keeps worthless games out.
     let s = slate_of(vec![close_late("a"), quiet("b")]);

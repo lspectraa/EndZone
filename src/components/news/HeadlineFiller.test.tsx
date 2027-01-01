@@ -38,7 +38,12 @@ describe('HeadlineFiller', () => {
     const multi = readFileSync(join(here, '../../styles/multiview.css'), 'utf8');
     const tile = multi.slice(multi.indexOf('.tile {'), multi.indexOf('.tile.offscreen'));
     const fill = news.slice(news.indexOf('.hl-fill {'), news.indexOf('.hl-fill header'));
-    for (const line of ['left 0.55s var(--snap)', 'top 0.55s var(--snap)', 'width 0.55s var(--snap)', 'height 0.55s var(--snap)']) {
+    for (const line of [
+      'left 0.55s var(--snap)',
+      'top 0.55s var(--snap)',
+      'width 0.55s var(--snap)',
+      'height 0.55s var(--snap)',
+    ]) {
       expect(tile).toContain(line);
       expect(fill).toContain(line);
     }
@@ -51,8 +56,8 @@ describe('HeadlineFiller', () => {
 
   it('fills only empty rects, never slot 0 or a live tile', () => {
     const cards = [0, 1, 2, 3, 4, 5].map(card);
-    const live = [tile(0, 'g1', { featured: true }), tile(1, 'g2')];
-    const away = [2, 3, 4, 5].map((index) =>
+    const live = [tile(0, 'g1', { featured: true }), tile(1, 'g2'), tile(2, 'g3')];
+    const away = [3, 4, 5].map((index) =>
       tile(index, `g${index}`, { brk: { ...liveBrk, state: 'halftime' } }),
     );
     const s = snapshot();

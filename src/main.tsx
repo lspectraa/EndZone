@@ -10,6 +10,7 @@ import './styles/app.css';
 import './styles/floodlight.css';
 import './styles/channels.css';
 import './styles/multiview.css';
+import './styles/scorebar.css';
 import './styles/finding.css';
 import './styles/settings.css';
 import './styles/multipliers.css';

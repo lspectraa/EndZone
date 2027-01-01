@@ -62,7 +62,8 @@ stub (it scaled every decoded tile without a scorebug by the same 0.75).
   changes count, tier 1 with 2:00 or less left, otherwise tier 2.
 - **Scheduling against stream latency.** A moment at data time `at` reaches its stream at
   `air = at + delay`. The cut is scheduled for `air − pre_roll` (10 s, never before the director
-  saw the moment), so the viewer sees the play, not just the celebration. A moment the director
+  saw the moment), so the viewer sees the play, not just the celebration. Since ez-082 it counts from
+  the start of the play instead ([update](#update-2026-12-31-ten-seconds-before-the-play-ez-082)). A moment the director
   learns of after `air` still cuts, up to `air + late_window` (30 s), and is logged as late.
 - **Preempt with guards.** A due scoring moment cuts past the hysteresis. A non-scoring exciting play cuts only when it is decisive (tier 1); otherwise it holds the featured game and keeps its label (ez-048). A pin, director off or a click
   in the last hold turn it into a suggestion toast. The target must be cut-eligible (never a
@@ -276,3 +277,46 @@ Limits: a white mark on a white picture (snow, a blown-out sky) can't be seen, a
 count as gone. A mark that moves, spins or changes shape is not learned. When a restreamer's mark
 stays up through commercials, the stream's mark is not trusted, even if the network's own leaves.
 The numbers are in [EVAL.md](../EVAL.md); all of them are from synthetic frames.
+
+## Update (2026-12-31): ten seconds before the play (ez-082)
+
+Requested by Spectra: "ensure the game switch for exciting moments happens at least 10 seconds before the exciting play
+is set to begin". The pre-roll above was 10 s before the *score's time in the feed* reached the stream. That is the snap
+only where football has play-by-play, and there one tick made it 9 s. Everywhere else it is the poll that found the
+score, so the cut landed up to 20 s after the play had started.
+
+**When a play starts** (`BigMoment::starts_at`).
+
+- Football play-by-play carries the snap. That is the start.
+- A board only says the score came after the board before it (`LastScore::seen_without`). The start is then taken as
+  `play_ms` (12 s, an assumption) before that earlier board: the earliest it can have been. With 15 s polls the cut can
+  be up to 42 s before the board's own time for the score, and the hold keeps the game on until the play is over.
+
+**What lands in time.** `BigMomentConfig::MIN_LEAD_MS` (10 s) is the promise, counted on the viewer's own stream: data
+time plus that tile's delay.
+
+| | Before | Now |
+|---|---|---|
+| Big-moment cut, `pre_roll_ms` | 10 s before the score's time in the feed | 15 s before the play starts, never under 10 |
+| Auto's Focus, `AutoFocusConfig::lead_ms` | from 20 s before | from 30 s before, and never started in the last 10 s |
+| Cut for a situation, waiting for play to stop | up to 25 s, whatever the other game did | ends 15 s before the other game's next snap |
+| Another game's big moment while Auto shows one game alone | after the settle time and the 20 s hold | 15 s before that play at the latest |
+| A hold, with the next big play known | runs its 15 s | ends once its own play has been on for 6 s, if that is in time for the next |
+
+The 5 s on top of the ten cover the one-second tick, drawing the switch, and a measured delay that is a little off.
+
+**No flapping.** An early cut puts the game on screen longer before its hold ends, and the switch barrier eases with time
+on screen (ADR-010, ez-082). So after a big-moment cut it eases from the start of the play, not from the cut.
+
+**What it cannot do.**
+
+- The feed has to know first. It has a play's result when the play is over and the next poll has read it, 8 to 23 s
+  after the snap. So a stream needs to run about 20 to 35 s behind the feed. Closer than that, the director cuts as
+  soon as it knows, as before, and Auto leaves the layout alone. Faster polls (Settings → Timing) gain up to 10 s.
+- The featured game's own big play still airs first. So does a stronger or equal one that is being held, and a game in a
+  commercial is never cut to.
+- A situation (goal to go, the two-minute drill) says that a big play *could* come. Football's next snap is then the one
+  in the feed, or 24 s after the last. No other sport has a time for the next play, and neither does a football game
+  whose play-by-play has not been read, so there the cut goes as early as the situation is known.
+
+The measurements are in [EVAL.md](../EVAL.md#how-long-before-the-play-2026-12-31).

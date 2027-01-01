@@ -736,7 +736,11 @@ function useSections({
                 void save({ directorMargin: v });
               }}
             />
-            <p className="hint">Auto layout also uses it: equal tiles unless one game leads by more.</p>
+            <p className="hint">
+              This and the stickiness count in full right after a switch. The longer a game stays up, the
+              fewer points it takes to cut away. Auto layout also uses it: equal tiles unless one game leads
+              by more.
+            </p>
           </Box>
           <Box title="Auto layout wait" aside="before the grid changes shape · 0–60 s">
             <TimingMeter spec={AUTO_LAYOUT_SETTLE_METER} stored={s.autoLayoutSettleMs} onSave={save} />
