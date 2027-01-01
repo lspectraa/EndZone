@@ -248,6 +248,115 @@ fn small_swings_never_thrash() {
     assert_eq!(cuts, 0, "{:?}", d.decisions());
 }
 
+/// `b` leads `a` by +21: under the whole barrier (22) and over the eased one.
+fn a_lead_of_21(d: &mut Director) {
+    d.cfg.favorite_teams = vec![FavoriteTeamRef {
+        key: "college_football:ab".into(),
+        weight: 0.6,
+    }];
+}
+
+#[test]
+fn a_challenger_needs_less_the_longer_a_game_has_been_up() {
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
+    let cands = [cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(plain());
+    d.tick(0, &s, &cands[..1]);
+    a_lead_of_21(&mut d);
+    let cut = (1..=60).map(|s| s * 1_000).find(|t| {
+        let out = d.tick(*t, &s, &cands);
+        let barrier = out.dwell.unwrap().barrier;
+        assert!(*t > 15_000 || (out.featured == Some(0) && barrier == 22.0));
+        out.switched
+    });
+    assert_eq!(cut, Some(17_000), "the barrier is under 21 from 17 s on");
+    // The barrier is whole again for the game that was just cut to.
+    let out = d.tick(18_000, &s, &cands);
+    assert_eq!((out.featured, out.dwell.unwrap().barrier), (Some(1), 22.0));
+}
+
+#[test]
+fn a_pin_and_the_off_switch_keep_the_whole_barrier() {
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
+    let cands = [cand(0, "a"), cand(1, "b")];
+    for pinned in [true, false] {
+        let mut d = Director::new(plain());
+        d.tick(0, &s, &cands[..1]);
+        if pinned {
+            d.toggle_pin(0, 0, &s, &cands).unwrap();
+        } else {
+            d.set_enabled(false);
+        }
+        a_lead_of_21(&mut d);
+        for t in (1_000..=120_000).step_by(1_000) {
+            let out = d.tick(t, &s, &cands);
+            assert_eq!((out.featured, out.dwell.unwrap().barrier), (Some(0), 22.0));
+            assert!(
+                !out.toasts.iter().any(|t| t.kind == ToastKind::Suggestion),
+                "+21 is not worth a suggestion"
+            );
+        }
+    }
+}
+
+#[test]
+fn two_games_that_take_turns_do_not_trade_places() {
+    // a and b lead by +21 in turns, 20 s each, for ten minutes: every turn beats the eased barrier.
+    let run = |guard_ms: u64| {
+        let s = slate_of(vec![close_late("a"), close_late("b")]);
+        let cands = [cand(0, "a"), cand(1, "b")];
+        let mut cfg = plain();
+        cfg.hysteresis.return_guard_ms = guard_ms;
+        let mut d = Director::new(cfg);
+        d.tick(0, &s, &cands[..1]);
+        a_lead_of_21(&mut d);
+        let teams = ["college_football:ab", "college_football:aa"];
+        for t in (1_000..=600_000u64).step_by(1_000) {
+            d.cfg.favorite_teams[0].key = teams[(t / 20_000 % 2) as usize].into();
+            d.tick(t, &s, &cands);
+        }
+        d.decisions()
+            .iter()
+            .filter(|x| x.kind == DecisionKind::Switch)
+            .map(|x| x.at)
+            .collect::<Vec<_>>()
+    };
+    let cuts = run(DirectorConfig::default().hysteresis.return_guard_ms);
+    assert!(cuts.len() >= 2, "it still moves: {cuts:?}");
+    assert!(
+        cuts.windows(2).all(|w| w[1] - w[0] >= 90_000),
+        "never straight back: {cuts:?}"
+    );
+    assert!(run(0).len() > cuts.len(), "the guard is what holds them");
+}
+
+#[test]
+fn a_third_game_is_not_held_by_the_return_guard() {
+    // a is left for b, and c comes up level with b's old lead: c needs only the eased barrier.
+    let mut s = slate_of(vec![close_late("a"), close_late("b")]);
+    let mut d = Director::new(plain());
+    d.tick(0, &s, &[cand(0, "a")]);
+    a_lead_of_21(&mut d);
+    let two = [cand(0, "a"), cand(1, "b")];
+    for t in (1_000..=17_000).step_by(1_000) {
+        d.tick(t, &s, &two);
+    }
+    assert_eq!(d.featured(), Some(1));
+    update(&mut s, 17_000, close_late("c"));
+    // Now a and c are both 21 ahead of b.
+    d.cfg.favorite_teams = ["aa", "ac"]
+        .map(|id| FavoriteTeamRef {
+            key: format!("college_football:{id}"),
+            weight: 0.6,
+        })
+        .to_vec();
+    let three = [cand(0, "a"), cand(1, "b"), cand(2, "c")];
+    let cut = (18..=60)
+        .map(|s| s * 1_000)
+        .find(|t| d.tick(*t, &s, &three).switched);
+    assert_eq!((cut, d.featured()), (Some(34_000), Some(2)));
+}
+
 #[test]
 fn a_sharp_drop_waives_the_hysteresis() {
     // b: close and late at 2:00 (27) + tension 13.5 = 40.5.
@@ -371,7 +480,8 @@ fn a_moment_in_the_data_airs_before_the_director_cuts_away() {
             let (fd, fc) = (row(&out, 0).score, row(&out, 1).score);
             assert!(fd < fc && fc < fd + 22.0, "{fd} {fc}");
             let dwell = out.dwell.unwrap();
-            assert!(!dwell.free && dwell.barrier == 22.0, "{dwell:?}");
+            assert!(!dwell.free, "{dwell:?}");
+            assert_eq!(dwell.barrier, d.cfg.eased_barrier(20_000));
         }
         assert_eq!(out.featured, Some(0), "t={t}: the drill hasn't aired yet");
     }
@@ -641,9 +751,11 @@ fn anticipation_is_time_aware_and_can_be_turned_off() {
         (40.0, 85.0)
     );
 
-    // Lookahead off: the director follows the stream and cuts when the drill is on screen.
+    // Lookahead off: the director follows the stream and cuts when the drill is on screen. The
+    // barrier stays whole here, or the close game would win on its own after 45 s.
     let mut cfg = plain();
     cfg.anticipation.enabled = false;
+    cfg.hysteresis.ease_points = 0.0;
     let mut delayed = cand(1, "d");
     delayed.delay_ms = 45_000;
     let cands = vec![cand(0, "q"), delayed];
@@ -1672,31 +1784,35 @@ fn a_big_moment_never_cuts_to_a_tile_in_a_break() {
 #[test]
 fn a_decisive_moment_preempts_a_routine_hold_and_a_routine_one_waits() {
     let mut s = moment_slate();
-    let cands = moment_cands(20_000);
+    let cands = moment_cands(45_000);
     let mut d = Director::new(DirectorConfig::default());
     d.tick(0, &s, &cands);
-    // b: a go-ahead touchdown (tier 2) at 10 s → cut at 20 s (air 30 s − pre-roll), held to 45 s.
-    update(&mut s, 10_000, second_quarter("b", 13, 7));
-    assert_eq!(d.tick(19_000, &s, &cands).featured, Some(0));
-    assert_eq!(d.tick(20_000, &s, &cands).featured, Some(1));
-    // c: a field goal (tier 3) at 21 s waits behind the hold.
-    update(&mut s, 21_000, second_quarter("c", 6, 0));
-    let out = d.tick(32_000, &s, &cands);
+    // b: a go-ahead touchdown (tier 2) between the boards at 55 s and 60 s. The play started at 43 s
+    // at the earliest, 88 s on the stream → cut at 73 s, and held to 120 s (air 105 s + hold).
+    update(&mut s, 55_000, second_quarter("b", 7, 7));
+    update(&mut s, 60_000, second_quarter("b", 13, 7));
+    assert_eq!(d.tick(72_000, &s, &cands).featured, Some(0));
+    assert_eq!(d.tick(73_000, &s, &cands).featured, Some(1));
+    // c: a field goal (tier 3), on its stream from 107 s, waits behind the hold.
+    update(&mut s, 74_000, second_quarter("c", 3, 0));
+    update(&mut s, 75_000, second_quarter("c", 6, 0));
+    let out = d.tick(94_000, &s, &cands);
     assert_eq!(out.featured, Some(1));
     assert_eq!(out.pending.as_ref().unwrap().tile, 2);
-    assert_eq!(out.pending.as_ref().unwrap().ready_at, 45_000);
-    assert_eq!(out.dwell.unwrap().hold_until, Some(45_000));
+    assert_eq!(out.pending.as_ref().unwrap().ready_at, 120_000);
+    assert_eq!(out.dwell.unwrap().hold_until, Some(120_000));
     // a: a go-ahead touchdown with 4:50 left is decisive only in the final 2:00; make it 1:30.
     let mut a = close_late("a");
     a.clock_secs = 90;
-    update(&mut s, 33_000, a.clone());
+    update(&mut s, 95_000, a.clone());
     a.away_score = 30;
-    update(&mut s, 34_000, a);
-    // Decisive (tier 1): cuts through b's hold at air − pre-roll = 44 s.
-    assert_eq!(d.tick(43_000, &s, &cands).featured, Some(1));
-    assert_eq!(d.tick(44_000, &s, &cands).featured, Some(0));
+    update(&mut s, 96_000, a);
+    // Decisive (tier 1): cuts through b's hold at 113 s, 15 s before the play (128 s).
+    assert_eq!(d.tick(112_000, &s, &cands).featured, Some(1));
+    assert_eq!(d.tick(113_000, &s, &cands).featured, Some(0));
     let last = d.decisions().last().unwrap();
-    assert_eq!(last.big_moment.as_ref().unwrap().tier, 1);
+    let m = last.big_moment.as_ref().unwrap();
+    assert_eq!((m.tier, m.play_at, m.air_at), (1, 128_000, 141_000));
 }
 
 #[test]
@@ -2009,19 +2125,20 @@ fn a_late_cut_into_a_replay_is_logged_as_one() {
 #[test]
 fn one_moment_on_two_tiles_cuts_to_the_live_picture() {
     let mut s = moment_slate();
-    // Tiles 1 and 3 both carry b. Tile 1 runs 10 s behind and is on a replay; tile 3 runs 20 s
+    // Tiles 1 and 3 both carry b. Tile 1 runs 30 s behind and is on a replay; tile 3 runs 40 s
     // behind on live play. Airing first would pick tile 1; the live picture wins.
     let mut cands = moment_cands(0);
-    cands[1].delay_ms = 10_000;
+    cands[1].delay_ms = 30_000;
     cands[1].watermark = mark(Watermark::Replay);
     let mut b2 = cand(3, "b");
-    b2.delay_ms = 20_000;
+    b2.delay_ms = 40_000;
     cands.push(b2);
     let mut d = Director::new(DirectorConfig::default());
     d.tick(0, &s, &cands);
-    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    update(&mut s, 55_000, second_quarter("b", 7, 7));
+    update(&mut s, 60_000, second_quarter("b", 13, 7));
     let mut first = None;
-    for t in (10_000..=40_000).step_by(1_000) {
+    for t in (60_000..=110_000).step_by(1_000) {
         let f = d.tick(t, &s, &cands).featured;
         if f != Some(0) && first.is_none() {
             first = Some((t, f));
@@ -2029,8 +2146,8 @@ fn one_moment_on_two_tiles_cuts_to_the_live_picture() {
     }
     assert_eq!(
         first,
-        Some((20_000, Some(3))),
-        "air 30 s − 10 s pre-roll, on tile 3"
+        Some((68_000, Some(3))),
+        "15 s before the play (43 s in the data, at the earliest), on tile 3"
     );
     assert_eq!(d.moment_log().len(), 1, "one moment, not one per tile");
 }
@@ -2069,8 +2186,8 @@ fn a_delayed_stream_keeps_the_mark_until_it_has_shown_the_situation() {
     assert!(!next(&s, 0));
     update(&mut s, 20_000, red_zone("d"));
     assert!(!next(&s, 20_000), "45 s before the stream gets there");
-    assert!(!next(&s, 44_000));
-    assert!(next(&s, 45_000), "20 s before");
+    assert!(!next(&s, 34_000));
+    assert!(next(&s, 35_000), "30 s before");
     let mut stopped = close_late("d");
     stopped.clock_secs = 100;
     stopped.situation.possession = Some(Side::Home);
@@ -2083,18 +2200,21 @@ fn a_delayed_stream_keeps_the_mark_until_it_has_shown_the_situation() {
 #[test]
 fn a_reported_score_marks_its_row_until_the_stream_shows_it() {
     let mut s = moment_slate();
-    let cands = moment_cands(40_000);
+    let cands = moment_cands(60_000);
     let mut d = Director::new(DirectorConfig::default());
     d.tick(0, &s, &cands);
-    // b: a go-ahead touchdown at 10 s, on the stream at 50 s. c: a field goal, a tier-3 play.
-    update(&mut s, 10_000, second_quarter("b", 13, 7));
-    update(&mut s, 11_000, second_quarter("c", 6, 0));
-    for t in (11_000..70_000).step_by(1_000) {
+    // b: a go-ahead touchdown between the boards at 55 s and 60 s, on the stream by 120 s. Its play
+    // starts there at 103 s at the earliest. c: a field goal, a tier-3 play.
+    update(&mut s, 55_000, second_quarter("b", 7, 7));
+    update(&mut s, 60_000, second_quarter("b", 13, 7));
+    update(&mut s, 61_000, second_quarter("c", 6, 0));
+    for t in (61_000..140_000).step_by(1_000) {
         let out = d.tick(t, &s, &cands);
+        let marked = (73_000..120_000).contains(&t);
         assert_eq!(
-            row(&out, 1).moment_next,
-            (30_000..50_000).contains(&t),
-            "20 s ahead, until it airs: t={t}"
+            (row(&out, 1).moment_next, row(&out, 1).moment_play_at),
+            (marked, marked.then_some(103_000)),
+            "30 s before the play, until it airs: t={t}"
         );
         assert!(!row(&out, 2).moment_next, "a field goal: t={t}");
     }
@@ -2107,4 +2227,204 @@ fn a_reported_score_marks_its_row_until_the_stream_shows_it() {
     for t in (10_000..30_000).step_by(1_000) {
         assert!(!row(&d.tick(t, &s, &cands), 1).moment_next, "t={t}");
     }
+}
+
+// ---------- ten seconds before the play (ez-082) ----------
+
+/// The app's ticks are this far apart, and so is the worst case for landing a cut.
+const TICK: Millis = 1_000;
+const MIN_LEAD: Millis = config::BigMomentConfig::MIN_LEAD_MS;
+
+fn touchdown(s: &mut Slate, id: &str, snap: Millis, seen: Millis, board: Game) {
+    let play = scoring_play(id, 1, crate::model::PlayType::Touchdown, snap);
+    apply_play(s, seen, id, play);
+    update(s, seen, board);
+}
+
+/// When `b` takes the feature, ticking from `from` on, and what the cut was for.
+fn first_cut(
+    d: &mut Director,
+    s: &Slate,
+    cands: &[Candidate],
+    from: Millis,
+) -> Option<(Millis, MomentCut)> {
+    let mut ticks = (from..from + 200_000).step_by(TICK as usize);
+    let at = ticks.find(|t| d.tick(*t, s, cands).featured == Some(1))?;
+    let cut = d.decisions().last()?;
+    assert_eq!(cut.kind, DecisionKind::BigMoment);
+    Some((at, cut.big_moment.clone()?))
+}
+
+/// The feed has b's touchdown `lag` after the snap at 300 s, and every stream is `delay` behind.
+fn touchdown_cut(delay: u64, lag: u64, offset: u64) -> (Millis, MomentCut) {
+    let snap = 300_000;
+    let mut s = moment_slate();
+    let cands = moment_cands(delay);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    let seen = snap + lag;
+    touchdown(&mut s, "b", snap, seen, second_quarter("b", 13, 7));
+    first_cut(&mut d, &s, &cands, seen + offset).expect("a cut")
+}
+
+#[test]
+fn a_football_cut_lands_ten_seconds_before_the_snap_at_any_stream_delay() {
+    let snap = 300_000;
+    for delay in [35_000, 45_000, 60_000, 90_000, 150_000] {
+        // The feed has the play 8 s after the snap at best, and a 15 s poll later at worst.
+        for lag in [8_000, 15_000, 23_000] {
+            for offset in [0, 250, 999] {
+                let (at, m) = touchdown_cut(delay, lag, offset);
+                let lead = snap + delay - at;
+                let case = format!("delay {delay}, lag {lag}, offset {offset}: {lead} ms");
+                assert_eq!(m.play_at, snap + delay, "{case}");
+                assert!(lead >= MIN_LEAD, "{case}");
+                // A stream delay that is measured 3 s too long still leaves the ten seconds,
+                // unless the feed was that close to being too late.
+                if delay - lag >= 20_000 {
+                    assert!(lead >= MIN_LEAD + 3_000, "{case}");
+                }
+                assert!(lead <= 15_000, "not long before it either: {case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_play_the_feed_has_too_late_for_ten_seconds_is_cut_to_at_once() {
+    let snap = 300_000;
+    for (delay, lag) in [(0, 8_000), (12_000, 8_000), (20_000, 15_000)] {
+        let (at, m) = touchdown_cut(delay, lag, 0);
+        assert_eq!(at, snap + lag, "delay {delay}, lag {lag}");
+        assert_eq!(m.lead_ms, delay as i64 - lag as i64);
+    }
+}
+
+/// Every sport but football: only the board says when a team scored. Boards come every 15 s, and the
+/// play can have started anywhere between two of them.
+#[test]
+fn a_cut_from_the_board_alone_lands_ten_seconds_before_the_play() {
+    let poll: Millis = 15_000;
+    let soccer = |goals| {
+        let mut g = crate::model::test_support::soccer_at("b", 30);
+        g.away_score = goals;
+        g
+    };
+    let hockey = |goals| {
+        let mut g = second_quarter("b", goals, 1);
+        g.sport = Sport::Hockey;
+        g
+    };
+    let baseball = |runs| {
+        let mut g = crate::model::test_support::baseball_game("b");
+        g.away_score = runs;
+        g
+    };
+    let football = |points| second_quarter("b", 7 * points, 0);
+    let boards: [(&str, &dyn Fn(u16) -> Game); 4] = [
+        ("soccer", &soccer),
+        ("hockey", &hockey),
+        ("baseball", &baseball),
+        ("football before its play-by-play", &football),
+    ];
+    for (sport, board) in boards {
+        for delay in [45_000, 60_000, 90_000] {
+            for start in (300_000..300_000 + poll).step_by(1_000) {
+                let mut s = slate_of(vec![close_late("a"), board(0)]);
+                let cands = vec![cand(0, "a"), cand(1, "b")]
+                    .into_iter()
+                    .map(|c| Candidate {
+                        delay_ms: delay,
+                        ..c
+                    })
+                    .collect::<Vec<_>>();
+                let mut d = Director::new(DirectorConfig::default());
+                assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+                // The play runs for 10 s, and the next board has it.
+                let over = start + 10_000;
+                let seen = over.div_ceil(poll) * poll;
+                for t in (270_000..seen).step_by(poll as usize) {
+                    update(&mut s, t, board(0));
+                }
+                update(&mut s, seen, board(1));
+                let (at, m) = first_cut(&mut d, &s, &cands, seen).expect("a cut");
+                let lead = start + delay - at;
+                let case = format!("{sport}, delay {delay}, start {start}: {lead} ms");
+                assert!(m.play_at <= start + delay, "{case}");
+                assert!(lead >= MIN_LEAD, "{case}");
+                assert!(lead <= 15_000 + 12_000 + poll, "{case}");
+                // It stays until the play is over on the stream.
+                for t in (at..=over + delay).step_by(TICK as usize) {
+                    assert_eq!(d.tick(t, &s, &cands).featured, Some(1), "{case}, t={t}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_lower_pre_roll_still_leaves_ten_seconds() {
+    let mut s = moment_slate();
+    let cands = moment_cands(60_000);
+    let mut cfg = DirectorConfig::default();
+    cfg.big_moment.pre_roll_ms = 2_000;
+    let mut d = Director::new(cfg);
+    d.tick(0, &s, &cands);
+    let board = second_quarter("b", 13, 7);
+    touchdown(&mut s, "b", 300_000, 310_000, board);
+    let (at, _) = first_cut(&mut d, &s, &cands, 310_000).unwrap();
+    assert_eq!(at, 350_000);
+}
+
+/// The hold on one big play gives up its tail for the next one, and only when that is in time.
+#[test]
+fn a_hold_ends_early_to_be_at_the_next_play_in_time() {
+    let run = |second: Millis| {
+        let mut s = moment_slate();
+        let cands = moment_cands(60_000);
+        let mut d = Director::new(DirectorConfig::default());
+        d.tick(0, &s, &cands);
+        // b's touchdown is on the stream at 360 s: held to 375 s.
+        let board = second_quarter("b", 13, 7);
+        touchdown(&mut s, "b", 300_000, 310_000, board);
+        let board = second_quarter("c", 9, 7);
+        touchdown(&mut s, "c", second, second + 10_000, board);
+        let mut ticks = (340_000..400_000).step_by(TICK as usize);
+        ticks.find(|t| d.tick(*t, &s, &cands).featured == Some(2))
+    };
+    // c's play starts on the stream at 380 s: 15 s before it, b has been seen for 5 s. It gets 6 s.
+    assert_eq!(run(320_000), Some(366_000), "14 s before the play");
+    assert_eq!(run(325_000), Some(370_000), "15 s before the play");
+    // At 375 s the ten seconds are gone by then, so b keeps its whole hold.
+    assert_eq!(run(315_000), Some(375_000));
+}
+
+/// A cut made early must not meet a lower switch barrier after the play than one made late.
+#[test]
+fn the_switch_barrier_eases_from_the_play_and_not_from_an_early_cut() {
+    let mut s = moment_slate();
+    let cands = moment_cands(90_000);
+    let mut cfg = DirectorConfig::default();
+    // The earliest cut there is, and a long hold.
+    cfg.big_moment.pre_roll_ms = 60_000;
+    let whole = cfg.switch_barrier();
+    let mut d = Director::new(cfg);
+    d.tick(0, &s, &cands);
+    let board = second_quarter("b", 13, 7);
+    touchdown(&mut s, "b", 300_000, 310_000, board);
+    let (at, _) = first_cut(&mut d, &s, &cands, 310_000).unwrap();
+    assert_eq!(at, 330_000, "60 s before the play");
+    let hold_ends = 390_000 + d.cfg.big_moment.hold_ms;
+    let out = d.tick(hold_ends - TICK, &s, &cands);
+    let dwell = out.dwell.unwrap();
+    assert_eq!(dwell.hold_until, Some(hold_ends));
+    assert!(approx(dwell.barrier, whole), "{}", dwell.barrier);
+    // It was for that tile only: one the user picks in the meantime eases from the click.
+    let mut d = Director::new(d.cfg.clone());
+    d.tick(0, &s, &cands);
+    first_cut(&mut d, &s, &cands, 310_000).unwrap();
+    d.feature(0, 340_000, "a");
+    let out = d.tick(385_000, &s, &cands);
+    assert_eq!(out.featured, Some(0));
+    assert!(out.dwell.unwrap().barrier < whole);
 }

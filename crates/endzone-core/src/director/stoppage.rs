@@ -82,6 +82,35 @@ pub(super) fn on_stream(
     }
 }
 
+/// When the stream of `c` starts its next play: the snap the feed already has, or the earliest it
+/// usually comes after the last one. `now` while a play is on. Football only: no other feed says when
+/// a play starts.
+pub(super) fn next_play(
+    slate: &Slate,
+    game: &Game,
+    c: &Candidate,
+    now: Millis,
+    cfg: &StoppageConfig,
+) -> Option<Millis> {
+    if !game.sport.is_football() {
+        return None;
+    }
+    let at = now.saturating_sub(c.delay_ms);
+    let snaps = || {
+        let plays = slate.plays(&c.game_id).iter().rev();
+        plays
+            .filter(|p| p.play_type.is_snap())
+            .filter_map(|p| p.wallclock)
+    };
+    let last = snaps().find(|w| *w <= at);
+    if last.is_some_and(|w| at - w < cfg.play_ms) {
+        return Some(now);
+    }
+    let next = snaps().take_while(|w| *w > at).last();
+    next.or_else(|| last.map(|w| w.saturating_add(cfg.next_snap_ms)))
+        .map(|w| w.saturating_add(c.delay_ms).max(now))
+}
+
 /// The clock on the picture stands while play is stopped. Soccer's never does, and baseball has none.
 fn stops_with_play(sport: Sport) -> bool {
     sport.is_football() || sport.is_basketball() || sport == Sport::Hockey
@@ -105,7 +134,7 @@ fn in_the_cage(game: &Game, cfg: &StoppageConfig) -> Play {
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use super::{on_stream, Play as OnStream};
+    use super::{next_play, on_stream, Play as OnStream};
     use crate::breaks::watermark::Watermark;
     use crate::data::PlaysUpdate;
     use crate::fight::test_support::{set, six_bouts};
@@ -153,28 +182,29 @@ mod tests {
         }
     }
 
+    fn rush(at: Millis) -> Play {
+        Play {
+            id: format!("a-{at}"),
+            game_id: "a".into(),
+            seq: at as u32,
+            period: 1,
+            clock_secs: 600,
+            play_type: PlayType::Rush,
+            offense: Some(Side::Home),
+            down: Some(1),
+            distance: Some(10),
+            yards_to_goal: Some(60),
+            home_score: 0,
+            away_score: 0,
+            text: "Rush for 4".into(),
+            wallclock: Some(at),
+            change_of_possession: false,
+        }
+    }
+
     /// Play-by-play of game `a`: a snap at each of `at`.
     fn snaps(s: &mut Slate, now: Millis, at: &[Millis]) {
-        let plays = at
-            .iter()
-            .map(|t| Play {
-                id: format!("a-{t}"),
-                game_id: "a".into(),
-                seq: *t as u32,
-                period: 1,
-                clock_secs: 600,
-                play_type: PlayType::Rush,
-                offense: Some(Side::Home),
-                down: Some(1),
-                distance: Some(10),
-                yards_to_goal: Some(60),
-                home_score: 0,
-                away_score: 0,
-                text: "Rush for 4".into(),
-                wallclock: Some(*t),
-                change_of_possession: false,
-            })
-            .collect();
+        let plays = at.iter().map(|t| rush(*t)).collect();
         let up = PlaysUpdate {
             plays,
             ..Default::default()
@@ -334,6 +364,55 @@ mod tests {
         assert_eq!(out.featured, Some(0));
         assert_eq!(out.pending.unwrap().ready_at, 120_000);
         assert_eq!(p.cut_at(111_000), 120_000);
+    }
+
+    /// Third and goal is not the last two minutes, so an ordinary cut can wait for it. Not into the
+    /// ten seconds before its snap (ez-082).
+    #[test]
+    fn a_cut_does_not_wait_into_the_ten_seconds_before_the_other_games_play() {
+        for delay in [0, 20_000, 45_000] {
+            // a's play-by-play has nothing for a while: without b's snap the wait is the whole cap.
+            let mut p = Pair::new(DirectorConfig::default(), delay);
+            p.director.cfg.anticipation.enabled = false;
+            snaps(&mut p.slate, 60_000, &[60_000]);
+            // b gained the first down at 100 s. Its next snap comes 24 s later at the earliest.
+            p.slate.apply_plays(
+                100_000,
+                "b",
+                PlaysUpdate {
+                    plays: vec![Play {
+                        id: "b-1".into(),
+                        game_id: "b".into(),
+                        ..rush(100_000)
+                    }],
+                    ..Default::default()
+                },
+            );
+            p.board(101_000, drive("b"));
+            let next = 100_000 + delay + p.director.cfg.stoppage.next_snap_ms;
+            let at = p.cut_at(101_000 + delay);
+            assert!(next - at >= 10_000, "delay {delay}: {} ms", next - at);
+        }
+    }
+
+    #[test]
+    fn the_next_play_is_the_feeds_snap_or_the_earliest_one() {
+        let cfg = StoppageConfig::default();
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![quiet("a")]);
+        let c = cand(0, "a", DELAY);
+        let g = quiet("a");
+        let next = |s: &Slate, now| next_play(s, &g, &c, now, &cfg);
+        assert_eq!(next(&s, 90_000), None, "no play-by-play yet");
+        snaps(&mut s, 145_000, &[100_000, 140_000]);
+        assert_eq!(next(&s, 119_000), Some(120_000), "the feed has it");
+        assert_eq!(next(&s, 120_000), Some(120_000), "it is on");
+        assert_eq!(next(&s, 127_000), Some(127_000), "it is still on");
+        assert_eq!(next(&s, 128_000), Some(160_000), "the one after it");
+        assert_eq!(next(&s, 168_000), Some(184_000), "24 s after the last");
+        assert_eq!(next(&s, 190_000), Some(190_000), "any second now");
+        // No other feed says when a play starts.
+        assert_eq!(next_play(&s, &baseball_game("a"), &c, 119_000, &cfg), None);
     }
 
     #[test]

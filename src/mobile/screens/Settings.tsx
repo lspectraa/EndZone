@@ -276,7 +276,8 @@ export function MultiviewPage({
         </div>
         <p className="m-hint" aria-live="polite">
           A game off screen takes the weakest screen when it scores <b>{m} points</b> more. The same margin
-          sets how hard it is for the director to cut away, here and on the desktop.
+          sets how hard it is for the director to cut away, here and on the desktop. That gets easier the
+          longer a game stays featured.
         </p>
       </div>
       <div className="m-card">

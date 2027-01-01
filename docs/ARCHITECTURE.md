@@ -97,8 +97,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     favourite with no clean game left; ties go to leverage, then the game that ends sooner,
     then the user bonus, then live over highlight. If nothing passes, the favourite, then the
     closest game, then the wildest one.
-  - Hysteresis: a challenger must beat the featured score by stickiness 10 + margin 12. The
-    bar drops to 0 when the featured game enters garbage time, its moment ends, or its picture
+  - Hysteresis: a challenger must beat the featured score by stickiness 10 + margin 12 right after
+    a cut. From 15 s on that eases to 4 points at 45 s, and the game a cut just left needs all 22
+    for 90 s (ADR-010 update 2026-12-31, ez-082). The bar drops to 0 when the featured game enters garbage time, its moment ends, or its picture
     degrades. The featured game keeps the higher of what its stream shows and what is about to
     arrive, so it is never dropped before the moment is on screen. A moment that ended in the
     data before the stream showed it keeps its score until the stream catches up, and the
@@ -117,9 +118,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     score of a sport with no play-by-play, also two within a minute (ez-075). Football also
     cuts to interceptions, fumbles, blocked kicks, turnovers on downs, 4th-down stops, big
     sacks and explosive plays; baseball to a triple play; soccer to a red card (ez-048). The cut is
-    scheduled for `air − 10 s`, where `air` is the data time plus the tile's stream delay (its
-    own, else Settings → Timing's default stream delay), and preempts the hysteresis; a late
-    moment still cuts up to 30 s after it aired. Guards: pin, director off and a recent click
+    scheduled for 15 s before the play starts on the tile's stream, and at least 10 (ez-082): the
+    snap, or the earliest start the boards allow, plus the tile's stream delay (its
+    own, else Settings → Timing's default stream delay). It preempts the hysteresis. A play the
+    feed has later than that is cut to at once, up to 30 s after it aired. Guards: pin, director off and a recent click
     make it a suggestion, the target must be cut-eligible, a hold lets only a stronger tier
     through, and a featured decisive spot yields only to a decisive moment. The game is then
     held for the big-moment hold (15 s, Settings → Timing), longer while its stream shows the
@@ -130,7 +132,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     that has stood still for 3 s, 8 to 24 s after a football snap, or a board whose last play is a
     whistle. Where nothing says, as in soccer, the cut goes at once. Big moments, breaks, a
     degraded picture, a fight that starts again and a target already in its final two minutes
-    never wait, and a wait ends early when the reason for the cut is about to air. The
+    never wait, and a wait ends early when the reason for the cut is about to air, or
+    15 s before a snap that could decide the other game (ez-082). The
     snapshot's dwell label says "switching when play stops"; no screen draws that label today.
   - Safeguards: a tile in BREAK is never featured, and the director never cuts to a tile in
     LIKELY break. A featured tile in LIKELY break is left once its stream delay has passed. The
@@ -607,6 +610,16 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Control bar (`Dock.tsx`): score sync, one master volume (client gain on every player,
     `masterVolume`/`masterMuted` in settings), audio-follow, layout, director and view
     controls; it collapses to a strip (`useDockState`). No play/pause, Go live or LIVE.
+  - Tile controls (Picture, make main, pin, swap): hidden until the pointer is over their corner, one of them
+    has keyboard or controller focus, or a tap on the tile (4 s, `src/lib/tileControls.ts`). A tap on the hidden corner
+    only shows them. A pinned tile keeps a small mark there (ez-082). The corner is the picture's: with
+    room for the scorebug above or below the picture it starts at the picture's top (`--pic-top`, ez-083). It does
+    not move when the control bar opens or closes, because a press on a tile closes that bar.
+  - Volume leveling (`src/players/loudness.ts`, ez-043, ez-082): every stream hls.js plays goes through Web Audio, where
+    a BS.1770-style meter sets one gain per stream (target −23 dB, +24 to −14 dB), then a compressor, a limiter and one
+    ceiling over the sum of all streams. Muted tiles are measured while another one is heard, so the level is right when
+    the audio moves. The gain is remembered per stream (`sourceTrim.ts`). Always on, no setting. Native playback of another
+    site's stream can only be turned down by the remembered gain; embeds, provider windows and mpv are outside the app's audio.
   - Fullscreen is two modes (`src/lib/useFullscreen.ts`). **App fullscreen** is the OS window
     (Game Mode and `--fullscreen` at startup, then the frame from `window_mode`). It hides the
     window frame; the app chrome stays. **Game fullscreen** (Y, F on the Multiview, the Dock

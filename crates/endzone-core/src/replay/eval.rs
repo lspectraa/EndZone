@@ -457,6 +457,9 @@ pub struct SeedResult {
     /// When FeatureScore cuts landed (not gated).
     #[serde(default)]
     pub cuts: super::CutTiming,
+    /// How long before exciting plays the switches to them landed (not gated).
+    #[serde(default)]
+    pub leads: super::LeadTiming,
     /// Big moments by outcome (not gated).
     #[serde(default)]
     pub big_moments: BTreeMap<String, usize>,
@@ -489,16 +492,15 @@ pub fn extract_for(suite: Suite, r: &ReplayReport) -> BTreeMap<String, f64> {
 
 /// Replay one synthetic Saturday.
 pub fn run_seed(seed: u64, engine: &EngineConfig) -> SeedResult {
-    run_suite_seed(Suite::Football, seed, engine)
+    run_suite_seed(Suite::Football, seed, &default_feed(engine))
 }
 
 /// Replay one synthetic slate of `suite`.
-pub fn run_suite_seed(suite: Suite, seed: u64, engine: &EngineConfig) -> SeedResult {
+pub fn run_suite_seed(suite: Suite, seed: u64, opts: &ReplayOptions) -> SeedResult {
     let fx = suite.fixture(seed);
     let opts = ReplayOptions {
         seed,
-        engine: engine.clone(),
-        ..Default::default()
+        ..opts.clone()
     };
     let r = run(&fx, &opts);
     let (scoring_plays, red_zone_trips) = match &r.metrics.baseball {
@@ -516,6 +518,7 @@ pub fn run_suite_seed(suite: Suite, seed: u64, engine: &EngineConfig) -> SeedRes
         mid_drive_cutaways: r.metrics.mid_drive_cutaways,
         switches_big_moment: r.metrics.switches_big_moment,
         cuts: r.metrics.cuts,
+        leads: r.metrics.leads,
         big_moments: r.metrics.big_moments.clone(),
     }
 }
@@ -527,6 +530,18 @@ pub fn sweep(seeds: &[u64], engine: &EngineConfig) -> Sweep {
 
 /// [`sweep`] for any suite.
 pub fn sweep_suite(suite: Suite, seeds: &[u64], engine: &EngineConfig) -> Sweep {
+    sweep_with(suite, seeds, &default_feed(engine))
+}
+
+fn default_feed(engine: &EngineConfig) -> ReplayOptions {
+    ReplayOptions {
+        engine: engine.clone(),
+        ..Default::default()
+    }
+}
+
+/// [`sweep_suite`] with any replay options (the seed is set per slate).
+pub fn sweep_with(suite: Suite, seeds: &[u64], opts: &ReplayOptions) -> Sweep {
     let mut seeds = seeds.to_vec();
     seeds.sort_unstable();
     seeds.dedup();
@@ -541,7 +556,7 @@ pub fn sweep_suite(suite: Suite, seeds: &[u64], engine: &EngineConfig) -> Sweep 
             .map(|c| {
                 s.spawn(move || {
                     c.iter()
-                        .map(|&sd| run_suite_seed(suite, sd, engine))
+                        .map(|&sd| run_suite_seed(suite, sd, opts))
                         .collect::<Vec<_>>()
                 })
             })
@@ -937,10 +952,16 @@ impl Sweep {
                 switches.saturating_sub(leave + big)
             ));
             let mut cuts = super::CutTiming::default();
+            let mut leads = super::LeadTiming::default();
             for r in &self.per_seed {
                 cuts.add(r.cuts);
+                leads.add(r.leads);
             }
             s.push_str(&format!("- {}\n", cuts.words(!baseball)));
+            s.push_str(&format!(
+                "\n## Lead before exciting plays\n\n{}",
+                leads.words()
+            ));
             let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
             for r in &self.per_seed {
                 for (k, n) in &r.big_moments {

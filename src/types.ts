@@ -524,7 +524,7 @@ export interface Caption {
 export interface DwellView {
   /** How long the tile has been featured. */
   onAirMs: number;
-  /** Points a challenger needs over the featured FeatureScore (stickiness + margin, or 0). */
+  /** Points a challenger needs over the featured FeatureScore now (stickiness + margin, eased, or 0). */
   barrier: number;
   /** The featured game's moment ended, it went to garbage time or its picture degraded. */
   free: boolean;
@@ -982,7 +982,7 @@ export interface Settings {
   dataAdapter: DataAdapterId;
   /** User acknowledged the personal-use-only notice for the ESPN adapter. */
   espnPersonalUseAck: boolean;
-  /** Points a challenger must beat the featured game by (hysteresis margin, 0–40). */
+  /** Points a challenger must beat the featured game by right after a cut (margin, 0–40; eases, ez-082). */
   directorMargin: number;
   /** Stickiness bonus the featured game keeps (0–20). */
   directorStickiness: number;

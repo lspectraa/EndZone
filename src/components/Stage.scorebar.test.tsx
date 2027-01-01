@@ -167,6 +167,39 @@ describe('the scorebug outside the picture (ez-083)', () => {
     expect(tileEl(0).style.getPropertyValue('--pic-top')).toBe('');
   });
 
+  it('leaves the buttons and the pinned mark where they are when the control bar opens or closes', () => {
+    localStorage.setItem('endzone.picture', JSON.stringify({ mode: 'fit', bySource: {} }));
+    const p = stage(4, { layout: 'quad' });
+    p.tiles[2] = { ...p.tiles[2]!, pinned: true };
+    const { rerender } = render(<Stage {...p} controlsUp />);
+    const picTop = () => tileEl(2).style.getPropertyValue('--pic-top');
+    // 2 : 1 leaves a little black in the tile, too little for the bar above the second row.
+    play(4, 2000, 1000);
+    const { w, h } = layoutGeometry('quad', STAGE.w, STAGE.h).rects[2]!;
+    const inset = (h - w / 2) / 2;
+    expect(inset).toBeGreaterThan(5);
+    expect(places(4)).toEqual(['top', 'top', 'corner', 'corner']);
+    expect(parseFloat(picTop())).toBeCloseTo(inset, 3);
+    // The press that is on one of the buttons closes the control bar, and the score goes below.
+    const before = picTop();
+    rerender(<Stage {...p} controlsUp={false} />);
+    expect(places(4)).toEqual(['top', 'top', 'bottom', 'bottom']);
+    expect(picTop()).toBe(before);
+    expect(tileEl(2).querySelector('.tact .pinmk')).not.toBeNull();
+    expect(tileEl(2).querySelectorAll('.pinmk')).toHaveLength(1);
+  });
+
+  it('starts the buttons at the top of a final card, which has no black of its own', () => {
+    localStorage.setItem('endzone.picture', JSON.stringify({ mode: 'fit', bySource: {} }));
+    const p = stage(2, { layout: 'two' });
+    p.tiles[0] = tile(0, 'g0', { brk: { ...liveBrk, state: 'final' } });
+    render(<Stage {...p} />);
+    play(2, 2000, 1000);
+    expect(places(2)).toEqual(['top', 'top']);
+    expect(tileEl(0).style.getPropertyValue('--pic-top')).toBe('');
+    expect(parseFloat(tileEl(1).style.getPropertyValue('--pic-top'))).toBeGreaterThan(5);
+  });
+
   it('is back in the corner when the source of the tile changes', async () => {
     const p = stage(2, { layout: 'two' });
     render(<Stage {...p} />);

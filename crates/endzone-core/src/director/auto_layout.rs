@@ -62,6 +62,10 @@
 //!   [`AutoFocusConfig::exit_lead`], and a big moment lasts through the director's hold on it. A
 //!   pin, the director turned off, a stream added to the board, the feature moving to a game with
 //!   no reason of its own, and the game going off the air all end it on the tick.
+//!   A big moment coming up in another game ends it in time for that play, before the settle time
+//!   and the hold are over if need be (ez-082).
+//! - **Not now:** in the last ten seconds before that moment's play, and while it is on, the layout
+//!   stays as it is ([`super::TileScore::moment_play_at`], ez-082).
 //! - **Between:** the usual layout stays for [`AutoFocusConfig::rest_ms`] before the next Focus. A
 //!   cut from one game in Focus to another with a reason of its own does not change the layout.
 //!
@@ -77,7 +81,7 @@
 //! together. Adding or removing a stream applies at once (the board itself changed). Pure and
 //! deterministic, on the engine clock.
 
-use super::config::{AutoFocusConfig, AutoLayoutConfig, DirectorConfig};
+use super::config::{AutoFocusConfig, AutoLayoutConfig, BigMomentConfig, DirectorConfig};
 use super::{ContentType, Reason, TileScore};
 use crate::engine::UiSnapshot;
 use crate::model::{BreakState, Millis};
@@ -214,10 +218,14 @@ struct FocusCase {
     leads: bool,
     /// A big moment is coming up on it.
     moment: bool,
+    /// Its play starts too soon for a new layout, or is on.
+    close: bool,
     /// The director holds it for a big moment, until that has played out.
     playing_out: bool,
     /// Another game has to stay in view: a big moment coming up, or a final.
     shared: bool,
+    /// Now is the time to bring that game back into view: its play starts soon, and not too soon.
+    share_now: bool,
 }
 
 impl FocusCase {
@@ -278,8 +286,15 @@ fn focus_case(snap: &UiSnapshot, cfg: &DirectorConfig) -> Option<FocusCase> {
             && lead.is_some_and(|l| l > past(focus.enter_lead)),
         leads: lead.is_none_or(|l| l > past(focus.exit_lead)),
         moment: own.moment_next,
+        close: own
+            .moment_play_at
+            .is_some_and(|at| at < snap.now + BigMomentConfig::MIN_LEAD_MS),
         playing_out: own.reason == Reason::BigMoment,
         shared: final_on || others.iter().any(|r| r.moment_next),
+        share_now: others.iter().filter_map(|r| r.moment_play_at).any(|at| {
+            let ahead = at.saturating_sub(snap.now);
+            (BigMomentConfig::MIN_LEAD_MS..=cfg.big_moment.lead_ms()).contains(&ahead)
+        }),
     })
 }
 
@@ -332,7 +347,9 @@ impl FocusGate {
                 return true;
             }
             let ending = *self.ending.get_or_insert(now);
-            if now.saturating_sub(ending) >= settle && now.saturating_sub(since) >= cfg.hold_ms {
+            let over =
+                now.saturating_sub(ending) >= settle && now.saturating_sub(since) >= cfg.hold_ms;
+            if over || case.share_now {
                 self.end(now);
             }
             return self.on.is_some();
@@ -340,12 +357,12 @@ impl FocusGate {
         let led = self
             .standing_out
             .is_some_and(|(_, since)| cut || now.saturating_sub(since) >= settle);
+        let rested = self
+            .ended
+            .is_none_or(|at| now.saturating_sub(at) >= cfg.rest_ms);
         // Focus on another game goes straight over to this one: the layout stays the same.
-        let rested = self.on.is_some()
-            || self
-                .ended
-                .is_none_or(|at| now.saturating_sub(at) >= cfg.rest_ms);
-        if case.starts() && (case.moment || led) && rested {
+        let may_change = self.on.is_some() || (rested && !case.close);
+        if case.starts() && (case.moment || led) && may_change {
             self.on = Some((case.tile, now));
             self.ending = None;
         } else {
@@ -672,6 +689,7 @@ mod tests {
                     break_state: *st,
                     breakdown: FeatureBreakdown::default(),
                     moment_next: false,
+                    moment_play_at: None,
                 })
             })
             .collect();
@@ -1121,7 +1139,7 @@ mod tests {
                 min_score: 60.0,
                 situation_tier: 4,
                 play_tier: 2,
-                lead_ms: 20_000,
+                lead_ms: 30_000,
                 hold_ms: 20_000,
                 rest_ms: 15_000,
             }
@@ -1285,6 +1303,88 @@ mod tests {
         }
         let s = with_moment(board(35, CLOSE), 0);
         assert_eq!(a.tick(&s, &c).style, AutoStyle::Focus);
+    }
+
+    /// A big moment on `tile`, whose play starts at `play` seconds.
+    fn with_play(s: UiSnapshot, tile: u8, play: u64) -> UiSnapshot {
+        let mut s = with_moment(s, tile);
+        for r in s.scores.iter_mut().filter(|r| r.tile == tile) {
+            r.moment_play_at = Some(play * 1_000);
+        }
+        s
+    }
+
+    #[test]
+    fn focus_never_starts_in_the_last_ten_seconds_before_the_play() {
+        let c = focus_cfg();
+        assert_eq!(BigMomentConfig::MIN_LEAD_MS, 10_000);
+        for now in 60..120 {
+            let style = first(&with_play(board(now, CLOSE), 0, 100), &c);
+            let want = if now <= 90 {
+                AutoStyle::Focus
+            } else {
+                AutoStyle::Grid
+            };
+            assert_eq!(style, want, "{now} s, for a play at 100 s");
+        }
+        // Not for a standout either: its play is too close for a new layout.
+        assert_eq!(
+            first(&with_play(board(95, STANDOUT), 0, 100), &c),
+            AutoStyle::MainPlus
+        );
+        // Focus that is on already stays through the play.
+        let mut a = AutoLayout::default();
+        for now in 90..110 {
+            let s = with_play(board(now, CLOSE), 0, 100);
+            assert_eq!(a.tick(&s, &c).style, AutoStyle::Focus, "{now} s");
+        }
+        // And it goes straight over to the other game with no change of layout.
+        let mut next = with_play(board(110, CLOSE), 1, 112);
+        next.featured = Some(1);
+        assert_eq!(a.tick(&next, &c).style, AutoStyle::Focus);
+    }
+
+    #[test]
+    fn the_rest_after_focus_leaves_ten_seconds_before_the_play() {
+        // The worst case: Focus ends on the tick before the next moment comes into view.
+        let c = focus_cfg();
+        let f = &c.auto_layout.focus;
+        let mut a = AutoLayout::default();
+        a.tick(&board(0, STANDOUT), &c);
+        for t in 1..=20 {
+            a.tick(&board(t, CLOSE), &c);
+        }
+        let play = 21 + f.lead_ms / 1_000;
+        let on = (21..play)
+            .find(|t| {
+                let s = with_play(board(*t, CLOSE), 0, play);
+                a.tick(&s, &c).style == AutoStyle::Focus
+            })
+            .expect("Focus");
+        assert_eq!(on, 20 + f.rest_ms / 1_000);
+        assert!(play - on >= 10, "{} s before the play", play - on);
+    }
+
+    #[test]
+    fn focus_gives_way_to_another_games_play_in_time() {
+        let c = focus_cfg();
+        // Focus has just started, and the other game's play is at 30 s: the 20 s hold and the 5 s
+        // settle give way at 15 s, not at 25 s.
+        let mut a = AutoLayout::default();
+        a.tick(&board(0, STANDOUT), &c);
+        for t in 1..15 {
+            let s = with_play(board(t, STANDOUT), 1, 30);
+            assert_eq!(a.tick(&s, &c).style, AutoStyle::Focus, "{t} s");
+        }
+        let s = with_play(board(15, STANDOUT), 1, 30);
+        assert_eq!(a.tick(&s, &c).style, AutoStyle::MainPlus);
+        // Known too late for that: no hurry, or the layout would change right before the play.
+        let mut a = AutoLayout::default();
+        a.tick(&board(0, STANDOUT), &c);
+        for t in 1..20 {
+            let s = with_play(board(t, STANDOUT), 1, t + 9);
+            assert_eq!(a.tick(&s, &c).style, AutoStyle::Focus, "{t} s");
+        }
     }
 
     #[test]

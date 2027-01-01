@@ -50,6 +50,7 @@ import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
 import { BACK, useBackLayer } from '../lib/backStack';
 import { isPadEvent } from '../lib/input/focusNav';
+import { useTapReveal } from '../lib/tileControls';
 import { useKeptCard } from '../lib/useKeptCard';
 import { usePictureSize } from '../lib/usePictureSize';
 import { useStable } from '../lib/useStable';
@@ -387,6 +388,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const [barFits, setBarFits] = useState(true);
   const [cropSpot, setCropSpot] = useState<CropSpot | null>(null);
   const closeCrop = useCallback(() => setCropSpot(null), []);
+  const cropOpen = cropSpot != null && 'button' in cropSpot;
+  const tap = useTapReveal(host, '.tact', () => tileSkipClickActive(skipClickUntil.current));
   const swapBtn = useRef<HTMLButtonElement>(null);
   const [loudnessActive, setLoudnessActive] = useState<boolean | undefined>(undefined);
   const keptFinal = t.brk.state === 'final' && !!t.kept;
@@ -772,18 +775,25 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     kind?.kind === 'demo' ||
     kind?.kind === 'video_embed' ||
     ((kind?.kind === 'stream_url' || kind?.kind === 'tuner') && !tsStream);
+  // The final card fills the tile, over the picture's own black too.
+  const cardFills = st === 'final' && !kept;
   const inset = p.bar && g ? pictureInset(p.bar.at, media, crop) : null;
-  const place =
+  const barAt = (dockOpen: boolean) =>
     p.bar && !p.offscreen
       ? placeBar({
           inset,
           room: p.bar.room,
           band: BAR_BAND.desktop,
-          dockOpen: p.controlsUp === true,
-          // The final card fills the tile. A break, a likely break and a kept final are along its foot.
-          covered: st === 'final' && !kept ? 'all' : st === 'live' ? null : 'bottom',
+          dockOpen,
+          // A break, a likely break and a kept final are along the tile's foot.
+          covered: cardFills ? 'all' : st === 'live' ? null : 'bottom',
         })
       : null;
+  const place = barAt(p.controlsUp === true);
+  // Where the tile's own controls and the pinned mark start: on the picture wherever the score can be off it.
+  // Not by whether the control bar is open now: a press on a tile closes it, and a button that moved
+  // during that press would miss its click (ez-082).
+  const picTop = inset && !cardFills && barFits && barAt(false) ? inset : 0;
   const bug = g && { t, g, clock: st === 'final' ? null : t.screenClock, size };
   const setRefs = (el: HTMLDivElement | null) => {
     host.current = el;
@@ -794,7 +804,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     ...p.style,
     ...(w != null && h != null ? { '--tile-w': `${w}px`, '--tile-h': `${h}px` } : {}),
     '--safe': `${p.safe ?? 0}px`,
-    ...(place && barFits && inset ? { '--pic-top': `${inset}px` } : {}),
+    ...(picTop ? { '--pic-top': `${picTop}px` } : {}),
   } as CSSProperties;
   return (
     <div
@@ -809,6 +819,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       aria-pressed={t.pinned}
       aria-label={tileAriaLabel(t, g)}
       data-tile={t.index}
+      onPointerDownCapture={tap.onPointerDownCapture}
+      onClickCapture={tap.onClickCapture}
       onClick={(e) => {
         if (tileSkipClickActive(skipClickUntil.current)) {
           skipClickUntil.current = 0;
@@ -997,13 +1009,19 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           {bug && place && <BugBar {...bug} place={place} onFit={setBarFits} />}
         </BarSlot>
       )}
-      <div className="tact">
+      {/* Hidden until the pointer is over this corner, a control in it has focus, or a tap (ez-082). */}
+      <div className={`tact${tap.shown || cropOpen ? ' show' : ''}`}>
+        {t.pinned && (
+          <span className="pinmk" aria-hidden="true">
+            <PinOutlineIcon />
+          </span>
+        )}
         {hasPicture && (
           <button
             type="button"
-            className="tb hov crop"
+            className="tb crop"
             aria-haspopup="menu"
-            aria-expanded={cropSpot != null && 'button' in cropSpot}
+            aria-expanded={cropOpen}
             aria-label={`${PICTURE_TEXT.title}: ${pictureLabel(crop)}`}
             title={pictureHint(crop)}
             onClick={(e) => {
@@ -1018,7 +1036,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         {p.onMakeMain && !p.isMain && (
           <button
             type="button"
-            className="tb hov"
+            className="tb"
             aria-label={`Make tile ${t.index + 1} the main game`}
             onClick={() => p.onMakeMain?.(t.index)}
           >
@@ -1027,7 +1045,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         )}
         <button
           type="button"
-          className={`tb pin${t.pinned ? '' : ' hov'}`}
+          className="tb pin"
           aria-pressed={t.pinned}
           aria-label={`${t.pinned ? 'Unpin' : 'Pin'} tile ${t.index + 1}`}
           onClick={() => p.onPin(t.index)}
@@ -1038,7 +1056,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           <button
             ref={swapBtn}
             type="button"
-            className="tb hov"
+            className="tb"
             aria-haspopup="dialog"
             aria-label={`Swap the game on tile ${t.index + 1}`}
             onClick={() => p.onSwap?.(t.index, swapBtn.current?.getBoundingClientRect() ?? null, false)}

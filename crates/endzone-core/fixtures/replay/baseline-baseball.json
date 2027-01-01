@@ -37,8 +37,8 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.04,
-      "mean": 0.9091,
-      "sd": 0.0928,
+      "mean": 0.9224,
+      "sd": 0.0841,
       "min": 0.6667,
       "max": 1.0
     },
@@ -97,39 +97,39 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.0257,
-      "sd": 0.0066,
-      "min": 0.0151,
-      "max": 0.0382
+      "mean": 0.0245,
+      "sd": 0.0064,
+      "min": 0.0146,
+      "max": 0.0371
     },
     "featuredTrueBreakShare": {
       "label": "Share of live time the featured stream really showed a break",
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.1165,
+      "mean": 0.1161,
       "sd": 0.0206,
-      "min": 0.0731,
-      "max": 0.1395
+      "min": 0.0725,
+      "max": 0.1385
     },
     "medianDwellS": {
       "label": "Median dwell on a featured game",
       "unit": "s",
       "better": "higher",
       "tolerance": 3.0,
-      "mean": 108.0417,
-      "sd": 14.833,
-      "min": 78.0,
-      "max": 136.0
+      "mean": 86.3125,
+      "sd": 11.9633,
+      "min": 65.0,
+      "max": 119.5
     },
     "rispFeatured": {
       "label": "Half-innings with a runner in scoring position featured",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.03,
-      "mean": 0.6399,
-      "sd": 0.0711,
-      "min": 0.4808,
+      "mean": 0.6481,
+      "sd": 0.0705,
+      "min": 0.5,
       "max": 0.7895
     },
     "runsCaughtLive": {
@@ -137,20 +137,20 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.03,
-      "mean": 0.755,
-      "sd": 0.0772,
+      "mean": 0.7667,
+      "sd": 0.0819,
       "min": 0.5714,
-      "max": 0.871
+      "max": 0.9211
     },
     "runsSeen": {
       "label": "Run-scoring plays seen (live or look-in ≤ 60 s)",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.03,
-      "mean": 0.8029,
-      "sd": 0.0738,
+      "mean": 0.8243,
+      "sd": 0.0731,
       "min": 0.6571,
-      "max": 0.9167
+      "max": 0.9211
     },
     "scorebugDetectLagS": {
       "label": "Detect lag, data + scorebug",
@@ -207,10 +207,10 @@
       "unit": "/h",
       "better": "lower",
       "tolerance": 1.5,
-      "mean": 18.0375,
-      "sd": 2.6773,
-      "min": 13.2,
-      "max": 23.5
+      "mean": 20.6542,
+      "sd": 2.7669,
+      "min": 15.6,
+      "max": 25.1
     }
   }
 }
