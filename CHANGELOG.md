@@ -20,6 +20,7 @@ All notable changes to EndZone. Dates are UTC.
   seconds. EndZone has to know of the play first: a stream less than about 20 to 35 seconds behind the score feed gets
   the switch as soon as the feed has the play.
 - **The outline of the tile buttons is whole.** The slanted corners were cut off.
+
 ## [Unreleased] — Scores under the logos on the phone (ez-081, 2026-12-31)
 
 - **Each team's score is right below its own logo** on the phone's game cards: on Live, in Your teams, in Recommended
