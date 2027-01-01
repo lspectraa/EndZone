@@ -5,9 +5,10 @@ const LONG_TEXT_MIN_W = 220;
 
 /**
  * The note on a tile that is finding, loading or reconnecting its stream (ez-084): a small pill, in the
- * middle while there is no picture to cover and in the corner while there is. `corner` is free only when
- * nothing else is at the bottom of the tile. It takes no clicks and no focus. It watches the picture
- * itself, so the tile around it is not drawn again each time the note changes.
+ * corner while the picture moves and in the middle while there is none or it stands still. `corner` is
+ * false when something else is at the bottom of the tile; the note is in the middle then. It takes no
+ * clicks and no focus. It watches the picture itself, so the tile around it is not drawn again each time
+ * the note changes.
  */
 export function FindingPill({
   stream,
