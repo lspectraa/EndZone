@@ -21,6 +21,7 @@ use crate::model::{
     Board, DetectionMode, Game, GameId, GameStatus, Millis, Source, Sport, Tile,
     MAX_STREAM_DELAY_MS,
 };
+use crate::open_times::Removal;
 use crate::ranking::{Phase, UserProfile};
 use crate::sources::{self, SourceList, MAX_TILES};
 use serde::{Deserialize, Serialize};
@@ -857,6 +858,8 @@ pub struct Session {
     pub watched: BTreeSet<String>,
     /// Tile indexes the user kept after the final (`KeepStream`).
     pub kept: BTreeSet<u8>,
+    /// Old games that were taken out, oldest first. ADR-019, see docs/adrs/019-old-games.md.
+    pub removals: Vec<Removal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -937,12 +940,14 @@ impl Session {
             .get(source_id)
             .ok_or(SessionError::NoSource)?
             .clone();
+        let free = self.tiles.iter().any(|t| t.source_id.is_none());
+        if !free && self.tiles.len() >= MAX_TILES {
+            return Err(SessionError::Full);
+        }
+        self.sources.opened.remove(source_id);
         if let Some(t) = self.tiles.iter_mut().find(|t| t.source_id.is_none()) {
             Self::bind(t, &src);
             return Ok(t.index);
-        }
-        if self.tiles.len() >= MAX_TILES {
-            return Err(SessionError::Full);
         }
         let mut t = Tile::new(self.tiles.len() as u8);
         Self::bind(&mut t, &src);
@@ -967,11 +972,19 @@ impl Session {
         let matched_by = t.matched_by.clone();
         let delay_ms = t.delay_ms;
         let delay_locked = t.delay_locked;
+        // Still the same game, so it has been open since then.
+        let opened = t
+            .source_id
+            .as_ref()
+            .and_then(|id| self.sources.opened.get(id).cloned());
         Self::bind(t, &src);
         t.game_id = game_id;
         t.matched_by = matched_by;
         t.delay_ms = delay_ms;
         t.delay_locked = delay_locked;
+        self.sources
+            .opened
+            .extend(opened.map(|o| (source_id.to_string(), o)));
         Ok(())
     }
 
@@ -987,7 +1000,13 @@ impl Session {
         }
         let t = self.tiles.get_mut(idx).ok_or(SessionError::NoTile(tile))?;
         match src {
-            Some(s) => Self::bind(t, &s),
+            Some(s) => {
+                // Opened now, unless it is on this tile already.
+                if t.source_id.as_deref() != Some(s.id.as_str()) {
+                    self.sources.opened.remove(&s.id);
+                }
+                Self::bind(t, &s);
+            }
             None => {
                 t.source_id = None;
                 t.detection = DetectionMode::DataOnly;
@@ -1221,7 +1240,7 @@ pub fn auto_map_with(
             games
                 .iter()
                 .find(|g| g.id == id)
-                .is_some_and(|g| g.status == GameStatus::Final)
+                .is_some_and(|g| g.status.is_over())
         });
         if over {
             t.game_id = None;
@@ -1233,18 +1252,19 @@ pub fn auto_map_with(
         .filter(|t| t.matched_by.as_deref() == Some("manual"))
         .filter_map(|t| Some((t.index, t.game_id.clone()?)))
         .collect();
+    let mut held: BTreeMap<u8, GameId> = BTreeMap::new();
     for t in tiles.iter_mut() {
         if t.matched_by.as_deref() == Some("schedule") {
-            t.game_id = None;
+            held.extend(t.game_id.take().map(|id| (t.index, id)));
             t.matched_by = None;
         }
     }
-    sources::matching::assign_games(tiles, sources, &manual, find);
+    sources::matching::assign_games(tiles, sources, &manual, &held, find);
     let mut taken: Vec<GameId> = tiles.iter().filter_map(|t| t.game_id.clone()).collect();
     let mut pool: Vec<&Game> = games
         .iter()
         .copied()
-        .filter(|g| g.status != GameStatus::Final)
+        .filter(|g| !g.status.is_over())
         .collect();
     pool.sort_by_key(|g| (!g.status.is_live(), g.id.clone()));
     // A tile that is already playing a stream stays unmatched until the schedule
@@ -1319,6 +1339,9 @@ pub struct LivePoller {
     pub query: SlateQuery,
     /// Set by the shell with [`LivePoller::query`]. `None` reads today's boards only.
     pub previous_day: Option<PreviousDay>,
+    /// Games that are on a tile and on no board. Yesterday's boards are read once to see how they
+    /// ended. ADR-019, see docs/adrs/019-old-games.md.
+    pub looking_for: BTreeSet<GameId>,
     previous_boards: BTreeMap<Board, PreviousBoard>,
     pregame_due: bool,
     last_scoreboard_games: usize,
@@ -1368,6 +1391,7 @@ impl LivePoller {
             planner: PollPlanner::new(BudgetConfig::default()),
             query,
             previous_day: None,
+            looking_for: BTreeSet::new(),
             previous_boards: BTreeMap::new(),
             pregame_due: true,
             last_scoreboard_games: 0,
@@ -1541,10 +1565,13 @@ impl LivePoller {
             Some(read) if read.date == day.query.date => read.on,
             // Not read since midnight: the app was asleep or offline until after 06:00. Ask when a
             // game it was following is not on today's board.
-            _ => engine
-                .slate
-                .games()
-                .any(|g| g.board() == board && is_on(g) && engine.slate.left_out(&g.id)),
+            _ => {
+                !self.looking_for.is_empty()
+                    || engine
+                        .slate
+                        .games()
+                        .any(|g| g.board() == board && is_on(g) && engine.slate.left_out(&g.id))
+            }
         }
     }
 
@@ -1728,6 +1755,7 @@ impl LivePoller {
                     is_on(g)
                         || g.status == GameStatus::Scheduled
                         || engine.slate.game(&g.id).is_some()
+                        || self.looking_for.contains(&g.id)
                 });
                 engine.ingest_scoreboard(now, games);
             }
@@ -3842,6 +3870,29 @@ mod tests {
         assert!(jobs
             .iter()
             .all(|j| !matches!(j.target, PollTarget::PreviousDay(_))));
+    }
+
+    #[test]
+    fn a_saved_tiles_game_is_looked_for_on_yesterdays_boards_once() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
+        p.looking_for = ["over".to_string()].into();
+        let noon = MIDNIGHT + 12 * HOUR;
+        let (_, yesterday) = {
+            let jobs = due_at(&mut p, &e, noon);
+            let (today, yesterday) = asked(&jobs, Sport::Basketball);
+            (today.len(), yesterday.len())
+        };
+        assert_eq!(yesterday, 1, "the app was closed when it ended");
+        let board = nba(&[("over", OVER.0, OVER.1), ("other", OVER.0, OVER.1)]);
+        feed(&mut p, &mut e, noon, &LAST_NIGHT, &board);
+        assert_eq!(status(&e, "over"), Some(GameStatus::Final));
+        assert_eq!(status(&e, "other"), None, "nobody asked for that one");
+        // Still looking for a game of another sport, this board is not read again.
+        p.looking_for = ["elsewhere".to_string()].into();
+        let jobs = due_at(&mut p, &e, noon + HOUR);
+        assert!(asked(&jobs, Sport::Basketball).1.is_empty());
+        assert_eq!(asked(&jobs, Sport::Hockey).1.len(), 1);
     }
 
     #[test]

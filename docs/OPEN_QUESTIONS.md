@@ -728,3 +728,20 @@ Open:
 - **Titles in MMA** are the reigning champion's bouts only, as in the ez-038 list above.
 - **Not seen with live data:** every headline in the tests is from a recorded board or written like one. The
   first live check is the January playoffs.
+
+## Old games: defaults to confirm (ez-087, 2027-01-01)
+
+Spectra asked that ended games go from the multiview and Sources, that a game goes after 12 hours, and that the times
+are logged and checked at the start. These came up while building (ADR-019).
+
+| Question | Shipped default |
+|---|---|
+| Does a game that ends vanish at once? | No. It has the minute with Keep watching, as before (ADR-016). One that ended while the app was closed is never shown |
+| Does a pin, or Keep watching, hold a game for longer than 12 hours? | No. Both end with the tile |
+| What counts as over? | Final, postponed, suspended, abandoned and cancelled. A delayed game stays |
+| Which streams leave Sources? | The game's own: an add-on stream found for it, and one whose title names both teams or the card. Channels, networks and links with another name stay |
+| And playlists, add-ons and tuners? | Never removed |
+| A channel that is always on a tile? | A network, or a playlist channel that has shown no game, stays. One that shows a game closes 12 hours after that game came on |
+| A game that has not started after 12 hours on a tile? | It leaves the tile and stays in Sources, and opens when it starts |
+| How does a removed game come back? | Only by hand |
+| What does an update do to streams saved before it? | They count as opened at the update, so they go 12 hours later at the latest, or when the board has their game as over |

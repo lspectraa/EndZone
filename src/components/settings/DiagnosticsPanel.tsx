@@ -2,8 +2,11 @@ import { useState, useSyncExternalStore } from 'react';
 import {
   DIAG_TEXT,
   copyDiagText,
+  diagEvents,
   diagSession,
   diagTileRow,
+  diagTime,
+  eventPlace,
   formatDiagnosticsReport,
   redactDiagText,
   streamStateLabel,
@@ -30,7 +33,7 @@ export function DiagnosticsPanel({
   const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle');
   const view: Pick<
     UiSnapshot,
-    'now' | 'mode' | 'directorOn' | 'featured' | 'audioTile' | 'dataStatus' | 'tiles' | 'games'
+    'now' | 'mode' | 'directorOn' | 'featured' | 'audioTile' | 'dataStatus' | 'tiles' | 'games' | 'removals'
   > = snap ?? {
     now: 0,
     mode: 'demo',
@@ -42,6 +45,7 @@ export function DiagnosticsPanel({
   };
   const session = diagSession(view);
   const rows = view.tiles.map((t) => diagTileRow(t, view.games, store.playback[t.index]));
+  const events = diagEvents(store.events, view.removals);
 
   const copy = async () => {
     const text = formatDiagnosticsReport({
@@ -105,6 +109,12 @@ export function DiagnosticsPanel({
                       <b>{DIAG_TEXT.source}</b> {redactDiagText(row.sourceLabel)} ·{' '}
                       {redactDiagText(row.sourceKind)}
                     </li>
+                    {row.openedAt == null ? null : (
+                      <li>
+                        <b>{DIAG_TEXT.opened}</b>{' '}
+                        <time dateTime={new Date(row.openedAt).toISOString()}>{diagTime(row.openedAt)}</time>
+                      </li>
+                    )}
                     <li>
                       <b>{DIAG_TEXT.delay}</b> {row.delayLabel} · {row.delayOriginLabel} · {DIAG_TEXT.picture}{' '}
                       {row.pictureLabel}
@@ -128,16 +138,16 @@ export function DiagnosticsPanel({
             </ul>
           )}
         </Box>
-        <Box span title={DIAG_TEXT.events} aside={`${store.events.length}`}>
-          {store.events.length === 0 ? (
+        <Box span title={DIAG_TEXT.events} aside={`${events.length}`}>
+          {events.length === 0 ? (
             <p className="hint">{DIAG_TEXT.noEvents}</p>
           ) : (
             <ol className="diag-events">
-              {[...store.events].reverse().map((ev, i) => (
+              {[...events].reverse().map((ev, i) => (
                 <li key={`${ev.at}-${ev.tile}-${i}`}>
-                  <time dateTime={new Date(ev.at).toISOString()}>{new Date(ev.at).toLocaleTimeString()}</time>
+                  <time dateTime={new Date(ev.at).toISOString()}>{diagTime(ev.at)}</time>
                   {' · '}
-                  {ev.kind} · {tileWord(ev.tile)} · {redactDiagText(ev.source)} · {redactDiagText(ev.reason)}
+                  {ev.kind} · {eventPlace(ev)} · {redactDiagText(ev.source)} · {redactDiagText(ev.reason)}
                 </li>
               ))}
             </ol>

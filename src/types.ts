@@ -505,6 +505,8 @@ export interface TileView {
    * that in the lower-scoring half of the decoded tiles (ez-006). 0 or absent: use Settings.
    */
   sampleMs?: number;
+  /** When this stream was opened. Absent on a tile with no stream and in the demo (ez-087). */
+  openedAt?: number;
 }
 
 export type PictureStatus = 'off' | 'learning' | 'reading' | 'held';
@@ -756,6 +758,23 @@ export interface UiSnapshot {
   moments?: Moment[];
   /** The day in short, once its last game is over (ez-065). */
   daySummary?: DaySummary;
+  /** Old games that were taken out, oldest first. Absent until there is one (ez-087). */
+  removals?: Removal[];
+}
+
+/** Why an old game was taken out (core `open_times::RemovalReason`). */
+export type RemovalReason = 'ended' | 'called_off' | 'open_too_long' | 'off_board';
+
+/** One line of the removal log (core `open_times::Removal`). It outlives a restart. */
+export interface Removal {
+  at: number;
+  /** Null for a stream that was only in Sources. */
+  tile: number | null;
+  name: string;
+  reason: RemovalReason;
+  openedAt: number | null;
+  /** False when the stream stays in Sources, such as a channel. */
+  sourceRemoved: boolean;
 }
 
 /** The end-of-day summary (core `timeline::DaySummary`, ez-065). At least one list has something. */

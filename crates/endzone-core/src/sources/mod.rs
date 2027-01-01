@@ -16,6 +16,7 @@ pub mod mpv;
 pub mod url;
 
 use crate::model::{Source, SourceKind};
+use crate::open_times::Opened;
 use crate::tracked::Tracked;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -109,6 +110,9 @@ pub struct SourceList {
     /// Game id → the stream to try first for that game.
     #[serde(default)]
     pub pins: BTreeMap<String, String>,
+    /// Source id → when it was opened and what for. ADR-019, see docs/adrs/019-old-games.md.
+    #[serde(default)]
+    pub opened: BTreeMap<String, Opened>,
 }
 
 impl SourceList {
@@ -266,6 +270,7 @@ impl SourceList {
         let kept: std::collections::BTreeSet<String> =
             self.sources.iter().map(|s| s.id.clone()).collect();
         self.mirrors.retain(|id, _| kept.contains(id));
+        self.opened.retain(|id, _| kept.contains(id));
         for kinds in self.mirrors.values_mut() {
             let mut next = Vec::new();
             for kind in kinds.drain(..) {
@@ -284,6 +289,7 @@ impl SourceList {
         let n = self.sources.len();
         self.sources.retain(|s| s.id != id);
         self.mirrors.remove(id);
+        self.opened.remove(id);
         for e in &mut self.entries {
             e.channels.retain(|c| c != id);
             e.hidden.remove(id);

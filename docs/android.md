@@ -516,6 +516,13 @@ Added with the release fixes (ez-077, 2026-12-30; not run on a device yet):
 63. In-app update: turn the network off during the download. After a minute it ends with an error, and the
     button works again.
 
+Added with the removal of old games (ez-087, 2027-01-01; not run on a device yet):
+
+64. Leave a game on Multiview, lock the phone overnight and open the app the next day, once from the background and
+    once after it was swiped away: the game is not on Multiview, not for a moment either, and its stream is not in
+    Sources. Settings › About › Diagnostics says why and when it was opened.
+65. Watch a game to its end: Final counts down for a minute, closes, and the stream leaves Sources.
+
 ## Troubleshooting
 
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB

@@ -2,6 +2,24 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Old games leave the multiview and Sources (ez-087, 2027-01-01)
+
+- **A game that ends now closes on every tile.** The Final card counts down for a minute, and the tile is free. Before,
+  the tile lost its game as soon as the scoreboard said "final", so the countdown never began: the stream stayed, and
+  was back after every restart.
+- **No game stays for more than 12 hours.** EndZone saves when each stream was opened, and the clock goes on while the
+  app is closed or the computer sleeps. Pinned games and ones you keep watching go too. Networks and channels with no
+  game stay.
+- **Old games are gone before the multiview shows after a start.** A saved game waits up to five seconds for the
+  scoreboard, so one that ended while the app was closed doesn't come up first.
+- **The game's stream leaves Sources with it:** a stream an add-on found for it, or a link named after the two teams. Your
+  playlists, add-ons, tuners and channels stay.
+- A postponed or cancelled game closes the same way. A delayed one stays.
+- A game that was removed doesn't open by itself again. You can still open it.
+- **Settings › Diagnostics says which games were removed, when, why, and since when they were open.** Each tile there
+  shows when it was opened. Both are in the copied report.
+- After this update, streams you saved before it count as opened at the update.
+
 ## [Unreleased] — The release workflow guards the signing keys (ez-086, 2027-01-01)
 
 - **The Android release key no longer shares a job with the build.** One job builds an unsigned APK and has no secrets. A

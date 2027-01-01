@@ -6,6 +6,8 @@ import type {
   EngineMode,
   GameView,
   PictureStatus,
+  Removal,
+  RemovalReason,
   SourceKind,
   TileBreakView,
   TileSource,
@@ -26,9 +28,9 @@ export const DIAG_TEXT = {
   copyFailed: "Couldn't copy the report",
   session: 'Session',
   tiles: 'Tiles',
-  events: 'Recent freeze and fallback events',
+  events: 'Recent events',
   noTiles: 'No tiles are on the board.',
-  noEvents: 'No freeze or fallback events this session.',
+  noEvents: 'No freezes, fallbacks or removed games.',
   idle: 'idle',
   playing: 'playing',
   loading: 'loading',
@@ -49,6 +51,9 @@ export const DIAG_TEXT = {
   fallbackTrying: 'trying another source',
   fallbackFound: 'another source is on the tile',
   fallbackNone: 'no other stream for this game',
+  opened: 'Opened',
+  sources: 'Sources',
+  staysInSources: 'stays in Sources',
   reportTitle: 'EndZone diagnostics',
   director: 'Director',
   featured: 'Featured',
@@ -78,6 +83,13 @@ export const DIAG_TEXT = {
   tilesWord: 'tiles',
 } as const;
 
+const REMOVAL_TEXT: Record<RemovalReason, string> = {
+  ended: 'the game ended',
+  called_off: 'the game was called off',
+  open_too_long: 'open too long',
+  off_board: 'the game is off the scoreboard',
+};
+
 export function tileWord(index: number): string {
   return `${DIAG_TEXT.tileWord} ${index + 1}`;
 }
@@ -88,7 +100,7 @@ export function tilesSummary(count: number): string {
 
 export type StreamPlayState = 'playing' | 'loading' | 'frozen' | 'error' | 'idle';
 
-export type DiagEventKind = 'freeze' | 'fallback';
+export type DiagEventKind = 'freeze' | 'fallback' | 'removed';
 
 export interface TilePlayback {
   tile: number;
@@ -100,7 +112,8 @@ export interface TilePlayback {
 export interface DiagEvent {
   at: number;
   kind: DiagEventKind;
-  tile: number;
+  /** Null for a stream that was only in Sources. */
+  tile: number | null;
   source: string;
   reason: string;
 }
@@ -110,6 +123,7 @@ export type DelayOrigin = 'picture' | 'held' | 'manual' | 'learning' | 'default'
 export interface DiagTileRow {
   index: number;
   name: string;
+  openedAt: number | null;
   stream: StreamPlayState;
   streamDetail: string;
   sourceLabel: string;
@@ -144,7 +158,7 @@ export interface DiagSession {
 export interface DiagReportInput {
   snap: Pick<
     UiSnapshot,
-    'now' | 'mode' | 'directorOn' | 'featured' | 'audioTile' | 'dataStatus' | 'tiles' | 'games'
+    'now' | 'mode' | 'directorOn' | 'featured' | 'audioTile' | 'dataStatus' | 'tiles' | 'games' | 'removals'
   >;
   playback: Readonly<Record<number, TilePlayback>>;
   events: readonly DiagEvent[];
@@ -381,6 +395,7 @@ export function diagTileRow(
   return {
     index: tile.index,
     name: tileName(tile, games),
+    openedAt: tile.openedAt ?? null,
     stream: stream.state,
     streamDetail: stream.detail,
     sourceLabel: src.label,
@@ -422,6 +437,38 @@ function stamp(at: number): string {
   return d.toISOString();
 }
 
+/** The time, with its date when that is not today. */
+export function diagTime(at: number, now = Date.now()): string {
+  const d = new Date(at);
+  return d.toDateString() === new Date(now).toDateString() ? d.toLocaleTimeString() : d.toLocaleString();
+}
+
+function removalEvent(r: Removal): DiagEvent {
+  const opened =
+    r.openedAt == null ? [] : [`${DIAG_TEXT.opened.toLowerCase()} ${diagTime(r.openedAt, r.at)}`];
+  const stays = r.sourceRemoved ? [] : [DIAG_TEXT.staysInSources];
+  return {
+    at: r.at,
+    kind: 'removed',
+    tile: r.tile,
+    source: redactDiagText(r.name) || DIAG_TEXT.none,
+    reason: [REMOVAL_TEXT[r.reason], ...opened, ...stays].join(' · '),
+  };
+}
+
+/**
+ * The log, oldest first: what the player noted in this session, and the games the app removed, which
+ * the shell keeps and limits. A run of freezes does not push those out (ez-087).
+ */
+export function diagEvents(events: readonly DiagEvent[], removals: readonly Removal[] = []): DiagEvent[] {
+  return [...events, ...removals.map(removalEvent)].sort((a, b) => a.at - b.at);
+}
+
+/** Where an event was. */
+export function eventPlace(ev: DiagEvent): string {
+  return ev.tile == null ? DIAG_TEXT.sources : tileWord(ev.tile);
+}
+
 function tileHeading(row: DiagTileRow): string {
   return `${tileWord(row.index)} · ${row.name}`;
 }
@@ -452,6 +499,7 @@ export function formatDiagnosticsReport(input: DiagReportInput): string {
         `${DIAG_TEXT.stream}: ${streamStateLabel(row.stream)}${row.streamDetail ? ` (${row.streamDetail})` : ''}`,
       );
       lines.push(`${DIAG_TEXT.source}: ${row.sourceLabel} · ${row.sourceKind}`);
+      if (row.openedAt != null) lines.push(`${DIAG_TEXT.opened}: ${stamp(row.openedAt)}`);
       lines.push(
         `${DIAG_TEXT.delay}: ${row.delayLabel} · ${row.delayOriginLabel} · ${DIAG_TEXT.picture} ${row.pictureLabel}${
           row.delayLocked ? ` · ${DIAG_TEXT.locked}` : ''
@@ -468,12 +516,13 @@ export function formatDiagnosticsReport(input: DiagReportInput): string {
     }
   }
   lines.push(`## ${DIAG_TEXT.events}`);
-  if (input.events.length === 0) {
+  const events = diagEvents(input.events, input.snap.removals);
+  if (events.length === 0) {
     lines.push(DIAG_TEXT.noEvents);
   } else {
-    for (const ev of input.events) {
+    for (const ev of events) {
       lines.push(
-        `- ${stamp(ev.at)} · ${ev.kind} · ${tileWord(ev.tile)} · ${redactDiagText(ev.source)} · ${redactDiagText(ev.reason)}`,
+        `- ${stamp(ev.at)} · ${ev.kind} · ${eventPlace(ev)} · ${redactDiagText(ev.source)} · ${redactDiagText(ev.reason)}`,
       );
     }
   }

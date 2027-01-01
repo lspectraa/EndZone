@@ -311,7 +311,9 @@ They check invariants, not just "no panic":
   and the mode. A test fails if another print is added.
 - **Diagnostics (ez-064).** Settings › Diagnostics and its Copy report show source labels and
   kinds only. `redactDiagText` (`src/lib/diagnostics.ts`) strips URLs, query strings, tokens,
-  passwords and keys, following the same host-only discipline as `health.rs`.
+  passwords and keys, following the same host-only discipline as `health.rs`. The log of removed games
+  (`Session::removals`, ez-087) is saved with the session. It names the game or the stream's title, never
+  an address, and the same redaction runs over it.
 
 ## Findings (hardening pass 1)
 

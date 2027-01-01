@@ -21,6 +21,7 @@ pub mod matchup;
 pub mod media;
 pub mod model;
 pub mod news;
+pub mod open_times;
 pub mod patch;
 pub mod ranking;
 pub mod replay;
