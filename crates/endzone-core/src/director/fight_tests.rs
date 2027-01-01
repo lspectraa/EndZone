@@ -162,9 +162,13 @@ impl Night {
     fn new(delay: Millis, card: Game, other: Game) -> Self {
         let mut slate = Slate::new();
         slate.apply_scoreboard(0, vec![card, other]);
+        // These tell the return at Round Start from an ordinary cut by the whole barrier, minutes
+        // after the last cut, so it does not ease here (ez-082).
+        let mut cfg = cfg();
+        cfg.hysteresis.ease_points = 0.0;
         Self {
             slate,
-            d: Director::new(cfg()),
+            d: Director::new(cfg),
             delay,
             ended: None,
         }

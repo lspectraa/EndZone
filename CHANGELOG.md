@@ -2,6 +2,25 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Even volume, hidden tile controls, more switches (ez-082, 2026-12-31)
+
+- **Streams play at the same volume.** A quiet stream is turned up much further than before (up to 24 dB instead of 7.6),
+  and a loud one is turned down. Each stream is measured the way broadcasters do it, which leaves out pauses and whistles.
+- The volume is right as soon as the sound moves to another game. Streams on mute are measured in the background, and each
+  one starts at the level it had last time. Before, every switch started from scratch and took several seconds.
+- A limiter and a ceiling keep a boosted stream from distorting, also with several streams on at once.
+- **The buttons on a multiview tile stay hidden until the pointer is over their corner.** Before, a pointer anywhere on
+  the tile brought them up, so they were always there with one stream on screen. A tap on the tile shows them for 4
+  seconds, and Tab or a controller shows them too. A pinned tile keeps a small pin in the corner.
+- **The director switches games more often:** about 12% more on a full football slate and 14% more in baseball. Right after
+  a switch a game is as hard to replace as before. From 15 seconds on it gets easier, and the game it just left has to be
+  clearly better to come straight back. Your Switch margin and Stickiness settings keep their values.
+- **The switch for a big play lands at least 10 seconds before the play starts on your stream.** It used to come 10 seconds
+  before the score reached your stream, so the play was often already on. Auto's one-game layout keeps to the same 10
+  seconds. EndZone has to know of the play first: a stream less than about 20 to 35 seconds behind the score feed gets
+  the switch as soon as the feed has the play.
+- **The outline of the tile buttons is whole.** The slanted corners were cut off.
+
 ## [Unreleased] — Scores under the logos on the phone (ez-081, 2026-12-31)
 
 - **Each team's score is right below its own logo** on the phone's game cards: on Live, in Your teams, in Recommended

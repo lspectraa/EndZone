@@ -174,7 +174,8 @@ export class HlsPlayer implements Player {
       });
       return;
     }
-    const handle = attachLoudness(this.video);
+    // It starts at the gain this stream settled on before, not at 1 (ez-082).
+    const handle = attachLoudness(this.video, this.trim);
     if (!handle.active) {
       // Native / cross-origin, or the context is still suspended: keep audio on the element.
       this.loudnessArmed = true;
@@ -191,7 +192,7 @@ export class HlsPlayer implements Player {
     }
     this.loudnessArmed = true;
     this.loudness = handle;
-    // The graph applies master volume. Full element volume keeps the analyser unscaled.
+    // The graph applies master volume. Full element volume keeps the meter unscaled.
     this.video.volume = 1;
     handle.setMuted(this.muted);
     handle.setVolume(this.volume);
@@ -247,13 +248,16 @@ export class HlsPlayer implements Player {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    this.video.muted = muted;
+    // On the graph, the graph mutes: its stream may be measured while it is not heard (ez-082).
+    if (this.loudness) this.loudness.setMuted(muted);
+    else this.video.muted = muted;
     if (!muted) {
       void resumeLoudnessContext().then(() => {
         if (!this.destroyed) this.armLoudness();
       });
+    } else if (!this.loudness && loudnessContextRunning()) {
+      this.armLoudness();
     }
-    this.loudness?.setMuted(muted);
     if (!this.loudness?.active) this.applyElementVolume();
   }
 
