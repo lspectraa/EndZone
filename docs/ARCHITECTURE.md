@@ -683,7 +683,8 @@ ADR-012; build and run steps in [`android.md`](android.md).
   tiles it can't play); the result rides on the snapshot as `slots`, and Keep / pin / swap /
   add / remove are engine commands. Remove and swap work on any tile: `Engine::hand_over` moves the pin, the
   program and the audio in the same command, and `Director::leave_out` keeps the tile out of the director's
-  choice until the time is up or the user asks for it. The desktop never turns the layer on, so its snapshot has no
+  choice until the time is up or the user asks for it. After a remove the shell also closes the tile (see Old games).
+  The desktop never turns the layer on, so its snapshot has no
   `slots`. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser preview mirrors the
   commands approximately over the recorded frames (`src/bridge/browserSlots.ts`).
 - **Live, Multiview and News (ez-033, ez-040).** Three tabs along the bottom while the phone is upright.
@@ -809,7 +810,8 @@ only draws `closesAt`. Deadlines are not saved, and replay never closes a final 
 `endzone_core::open_times` saves when each stream was opened and for which game, and says which are old: the game is
 over, or the stream has been open for 12 hours (`MAX_OPEN_MS`). `src-tauri/src/runtime/old_games.rs` applies that before
 the first snapshot, on every tick, and once a minute to saved streams that are on no tile. A game's own stream leaves
-Sources with it; a channel stays. A removed game does not open by itself again. Nothing here is in the webview, so the
+Sources with it; a channel stays. A removed game does not open by itself again. Remove on a tile follows the same rule:
+the phone's `remove_slot` and the desktop's `remove_source` both end in `Runtime::retire_tile` (ez-088). Nothing here is in the webview, so the
 desktop and the phone do the same, and the first tick after sleep catches up (ADR-019).
 
 ## Game detail

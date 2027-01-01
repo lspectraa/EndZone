@@ -2,6 +2,19 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Remove clears Sources too (ez-088, 2027-01-01)
+
+- **Removing a game on the phone also takes its stream out of Sources.** Before, the tile was only off the screen: the
+  stream stayed in Sources, and the game could be back after five minutes. Now it stays away, also after a restart,
+  until you open it again.
+- **Remove on the desktop follows the same rule.** A removed game no longer opens by itself from another stream you
+  saved. And only the game's own stream goes: removing a tile with a channel used to delete that channel from your
+  playlist.
+- Channels, networks, playlists, add-ons and tuners stay in Sources. A channel you removed from the multiview doesn't
+  open by itself until you open it again.
+- A game you remove before it starts doesn't open at the start.
+- Settings › Diagnostics lists what you removed, with "you removed it".
+
 ## [Unreleased] — The phone removes any tile (ez-087, 2027-01-01)
 
 - **Remove tile works on every tile, every time.** The main game could refuse to go while the other games were in a

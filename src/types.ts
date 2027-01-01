@@ -762,8 +762,8 @@ export interface UiSnapshot {
   removals?: Removal[];
 }
 
-/** Why an old game was taken out (core `open_times::RemovalReason`). */
-export type RemovalReason = 'ended' | 'called_off' | 'open_too_long' | 'off_board';
+/** Why a game was taken out (core `open_times::RemovalReason`). */
+export type RemovalReason = 'ended' | 'called_off' | 'open_too_long' | 'off_board' | 'by_user';
 
 /** One line of the removal log (core `open_times::Removal`). It outlives a restart. */
 export interface Removal {

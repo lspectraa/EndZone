@@ -734,6 +734,9 @@ Open:
 Spectra asked that ended games go from the multiview and Sources, that a game goes after 12 hours, and that the times
 are logged and checked at the start. These came up while building (ADR-019).
 
+**Answered by Spectra on 2027-01-01 (ez-088):** does a tile removed on the phone leave Sources too? "yes also clear it
+from sources", and then "same for desktop". The other rows are still to confirm.
+
 | Question | Shipped default |
 |---|---|
 | Does a game that ends vanish at once? | No. It has the minute with Keep watching, as before (ADR-016). One that ended while the app was closed is never shown |
@@ -744,6 +747,6 @@ are logged and checked at the start. These came up while building (ADR-019).
 | A channel that is always on a tile? | A network, or a playlist channel that has shown no game, stays. One that shows a game closes 12 hours after that game came on |
 | A game that has not started after 12 hours on a tile? | It leaves the tile and stays in Sources, and opens when it starts |
 | How does a removed game come back? | Only by hand |
-| How long does a tile removed on the phone stay off? | Five minutes, as before, and now also when the director would go to it or it has a big moment. Then it can come back by itself when it is one of the best games. Its stream stays in Sources |
+| How long does a tile removed by hand stay off? | **Answered 2027-01-01 (ez-088):** until you open the game again, on the phone and the desktop. The game's own stream leaves Sources with it. Channels, networks, playlists, add-ons and tuners stay |
 | And a game swapped out on the phone? | 20 seconds, as before, with the same rule |
 | What does an update do to streams saved before it? | They count as opened at the update, so they go 12 hours later at the latest, or when the board has their game as over |

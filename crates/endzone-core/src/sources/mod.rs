@@ -19,7 +19,7 @@ use crate::model::{Source, SourceKind};
 use crate::open_times::Opened;
 use crate::tracked::Tracked;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Authorization wording. The settings screen does not display it.
 pub const AUTHORIZED_NOTICE: &str = "Only add sources you're authorized to use.";
@@ -113,6 +113,10 @@ pub struct SourceList {
     /// Source id → when it was opened and what for. ADR-019, see docs/adrs/019-old-games.md.
     #[serde(default)]
     pub opened: BTreeMap<String, Opened>,
+    /// Streams the user took off a tile that are still saved, such as a channel. They don't open by
+    /// themselves until the user opens them again. ADR-019, see docs/adrs/019-old-games.md.
+    #[serde(default)]
+    pub taken_off: BTreeSet<String>,
 }
 
 impl SourceList {
@@ -267,10 +271,10 @@ impl SourceList {
                 *headers = clean_headers(headers);
             }
         }
-        let kept: std::collections::BTreeSet<String> =
-            self.sources.iter().map(|s| s.id.clone()).collect();
+        let kept: BTreeSet<String> = self.sources.iter().map(|s| s.id.clone()).collect();
         self.mirrors.retain(|id, _| kept.contains(id));
         self.opened.retain(|id, _| kept.contains(id));
+        self.taken_off.retain(|id| kept.contains(id));
         for kinds in self.mirrors.values_mut() {
             let mut next = Vec::new();
             for kind in kinds.drain(..) {
@@ -290,6 +294,7 @@ impl SourceList {
         self.sources.retain(|s| s.id != id);
         self.mirrors.remove(id);
         self.opened.remove(id);
+        self.taken_off.remove(id);
         for e in &mut self.entries {
             e.channels.retain(|c| c != id);
             e.hidden.remove(id);

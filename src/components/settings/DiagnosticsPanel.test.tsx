@@ -144,6 +144,25 @@ describe('DiagnosticsPanel (ez-064)', () => {
     expect(screen.getByText(/Old game · the game ended/)).toBeInTheDocument();
   });
 
+  it('says which games the user removed, and when the stream stays in Sources (ez-088)', () => {
+    const gone = { tile: 0, openedAt: null, reason: 'by_user' } as const;
+    render(
+      <DiagnosticsPanel
+        n="10"
+        total={10}
+        snap={snapshot({
+          removals: [
+            { ...gone, at: 1, name: 'Coldwater Tech at Ironwood State', sourceRemoved: true },
+            { ...gone, at: 2, name: 'Example Sports 1', sourceRemoved: false },
+          ],
+        })}
+      />,
+    );
+    const lines = [...document.querySelectorAll('.diag-events li')].map((li) => li.textContent);
+    expect(lines[0]).toMatch(/Example Sports 1 · you removed it · stays in Sources$/);
+    expect(lines[1]).toMatch(/Coldwater Tech at Ironwood State · you removed it$/);
+  });
+
   it('falls back to execCommand copy when the clipboard API rejects', async () => {
     const user = userEvent.setup();
     Object.defineProperty(navigator, 'clipboard', {

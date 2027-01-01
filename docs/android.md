@@ -48,8 +48,9 @@ Score sync for that tile, Reset scorebug, commercial detection off/on, Find anot
 and Sources. Remove tile (Close final) is not on the ring: it is a red chip under the names that has to be
 held for 0.6 s. With a keyboard, a controller or TalkBack it asks "Remove tile?" instead, with Cancel first.
 Sideways the menu also has Add a game, because the board isn't there. Remove and Swap work on the audio or program tile too: its audio moves
-to the next best game (or the one you picked) in the same step. A removed game stays off for five minutes, also when
-the director would go to it, unless you open it. With the director off, Listen and Mute are in
+to the next best game (or the one you picked) in the same step. A removed game stays off until you open it again,
+and its own stream leaves Sources. A channel, a network, a playlist, an add-on or a tuner stays there. Swapped out, a
+game stays off for 20 seconds. With the director off, Listen and Mute are in
 the tile menu, and the bottom Audio control mutes everything.
 
 Only errors show at the bottom of the screen, above the controls, for 6 s. With a sheet, a menu or
@@ -526,7 +527,13 @@ Added with the removal of old games (ez-087, 2027-01-01; not run on a device yet
 65. Watch a game to its end: Final counts down for a minute, closes, and the stream leaves Sources.
 66. Upright and sideways: with two or more games on Multiview, wait until only the big one is on the air (the others in
     a commercial, at halftime, delayed or over) and remove it. It is gone at once, another game has the sound, and it
-    stays off for five minutes. Then remove the others one after the other, without waiting.
+    does not come back. Then remove the others one after the other, without waiting.
+
+Added with Remove clearing Sources (ez-088, 2027-01-01; not run on a device yet):
+
+67. Remove a game that is on: its stream is gone from Settings › Sources, and the game is not back after six minutes or
+    after the app was swiped away and opened again. Diagnostics says "you removed it". Open the game from Live: it plays.
+68. Remove a tile with a channel of a playlist or a network: it is gone from Multiview and still in Sources.
 
 ## Troubleshooting
 

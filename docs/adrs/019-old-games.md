@@ -1,9 +1,10 @@
-# ADR 019 — Games that are over leave the multiview and Sources
+# ADR 019 — Games that are over, or that the user removes, leave the multiview and Sources
 
 - Status: accepted (its defaults are in [OPEN_QUESTIONS](../OPEN_QUESTIONS.md), to confirm)
 - Date: 2027-01-01
 - Deciders: Spectra, on 2027-01-01 (ez-087): ended games go, a game goes after 12 hours on the multiview, the times
-  are logged, and a start checks them. The rest is this session
+  are logged, and a start checks them. Also on 2027-01-01 (ez-088): a game the user removes leaves Sources too, on the
+  phone and the desktop. The rest is this session
 
 ## Context
 
@@ -61,6 +62,17 @@ We chose option 2.
     `docs/SECURITY.md` asks. A name in the log is a game or a title, never an address.
 11. **A file from before this has no times.** Every saved link and every open stream gets the time of the upgrade, so
     nothing goes for being unknown, and nothing stays for more than 12 hours after it.
+12. **A tile the user removes goes the same way** (ez-088), on the phone (`remove_slot`) and the desktop
+    (`remove_source`). Before, the phone only hid the tile for five minutes, and the desktop deleted whatever stream was
+    on it, a playlist's channel too, and let the game open again from another saved stream. Now both use
+    `Session::retire`, so rules 6, 9 and 10 apply, with the reason `by_user`. Two things differ from the cleanup:
+    - A game that has not started goes as well. The cleanup keeps its stream for the start; the user does not want it.
+    - A stream that stays in Sources, such as a channel, does not open by itself until the user opens it again
+      (`SourceList::taken_off`). Else it came straight back with another game it carries. A pin for another game still
+      counts.
+
+    Only the stream on the tile goes. Another saved stream of the game stays, does not open by itself, and leaves when
+    the game ends.
 
 ## Code anchors
 
@@ -68,7 +80,8 @@ We chose option 2.
 - `src-tauri/src/runtime/old_games.rs` — when they run: at the start, every tick, every minute
 - `src-tauri/src/runtime.rs` — the fields for it; `drop_unopened_finals`, `place_idle_sources`
 - `crates/endzone-core/src/sources/matching.rs` — `assign_games` (the root cause), `goes_with_game`
-- `crates/endzone-core/src/sources/mod.rs`, `entries.rs` — `opened`, `added_at`
+- `src-tauri/src/runtime.rs` — `command` (the phone's Remove) and `remove_source` (the desktop's)
+- `crates/endzone-core/src/sources/mod.rs`, `entries.rs` — `opened`, `taken_off`, `added_at`
 - `crates/endzone-core/src/session.rs` — `removals`; `LivePoller::looking_for`
 - `crates/endzone-core/src/engine.rs` — `past_any_delay`; `UiSnapshot::removals`; `announce`, which numbers the shell's
   messages (they all had number 0, so the phone never announced one and the desktop only the first)
@@ -80,6 +93,10 @@ We chose option 2.
 - Good: a tile says since when it is open, so a report of an old game can be answered.
 - Bad: a link named after a game leaves Sources at the final. Added again to watch the replay it stays, but only until
   the next start while the board still has that game.
+- Bad: a link with no game in its name stays in Sources when its tile is removed. The desktop used to delete it. Settings
+  › Sources removes it.
+- Bad: Remove has no Undo, and now deletes a link named after the game on the phone too. To watch the game again you
+  open it from Live, or add the link again.
 - Bad: a tile that has been open for 12 hours closes even when its game is still on, after a very long delay for
   example. Opening it again gives it another 12 hours.
 - Bad: with no connection at a start, a game that ended while the app was closed shows until the boards answer or its

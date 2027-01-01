@@ -72,6 +72,10 @@ report proposed several options; Spectra decided the points below, and they over
    tile stays off for `remove_ms` and a swapped-out one for `protect_ms`. For that time the director doesn't pick it
    either, for a cut or a big moment, unless the user asks for it (Listen, Watch, a tap or a pin).
 
+   *Amended 2027-01-01 (ez-088):* a removed tile also closes, and its game's own stream leaves Sources
+   ([ADR-019](../adrs/019-old-games.md), rule 12). `remove_ms` is left for a tile with no stream and a stream this
+   phone can't play. Swap is unchanged.
+
    *Amended 2026-12-26 (ez-040):* Keep is a button on the promoted game for 8 s, with the stamp. The lane at
    the bottom of the screen is for errors only, as Spectra asked.
 7. **Volume:** the phone's standard media stream (`STREAM_MUSIC`, `USAGE_MEDIA`); no remote
