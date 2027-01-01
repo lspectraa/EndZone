@@ -48,7 +48,8 @@ Score sync for that tile, Reset scorebug, commercial detection off/on, Find anot
 and Sources. Remove tile (Close final) is not on the ring: it is a red chip under the names that has to be
 held for 0.6 s. With a keyboard, a controller or TalkBack it asks "Remove tile?" instead, with Cancel first.
 Sideways the menu also has Add a game, because the board isn't there. Remove and Swap work on the audio or program tile too: its audio moves
-to the next best game (or the one you picked) first. With the director off, Listen and Mute are in
+to the next best game (or the one you picked) in the same step. A removed game stays off for five minutes, also when
+the director would go to it, unless you open it. With the director off, Listen and Mute are in
 the tile menu, and the bottom Audio control mutes everything.
 
 Only errors show at the bottom of the screen, above the controls, for 6 s. With a sheet, a menu or
@@ -273,7 +274,8 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   again when the read fails (`src/lib/loadSettings.ts`).
 - **The 4-tile layer** runs in the core (`crates/endzone-core/src/director/slots.rs`) on the
   engine clock: required tiles (the one you hear, the program), pins, silent fills, at most one
-  margin promotion per tick, break grace, Keep = revert + suppress. The phone turns it on with
+  margin promotion per tick, break grace, Keep = revert + suppress. Remove and swap are one command each and never
+  wait for the director (ez-087). The phone turns it on with
   `set_slots` and reads `snap.slots`; Keep, pin, swap, trade places, add and remove are engine
   commands. Pin sends `toggle_pin` with `pin_slot`, so a pinned game that goes to a commercial
   yields the feature and takes it back, with the audio, when play returns. The swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
@@ -515,6 +517,16 @@ Added with the release fixes (ez-077, 2026-12-30; not run on a device yet):
     in the phone's settings and come back: it says not allowed.
 63. In-app update: turn the network off during the download. After a minute it ends with an error, and the
     button works again.
+
+Added with the removal of old games (ez-087, 2027-01-01; not run on a device yet):
+
+64. Leave a game on Multiview, lock the phone overnight and open the app the next day, once from the background and
+    once after it was swiped away: the game is not on Multiview, not for a moment either, and its stream is not in
+    Sources. Settings › About › Diagnostics says why and when it was opened.
+65. Watch a game to its end: Final counts down for a minute, closes, and the stream leaves Sources.
+66. Upright and sideways: with two or more games on Multiview, wait until only the big one is on the air (the others in
+    a commercial, at halftime, delayed or over) and remove it. It is gone at once, another game has the sound, and it
+    stays off for five minutes. Then remove the others one after the other, without waiting.
 
 ## Troubleshooting
 

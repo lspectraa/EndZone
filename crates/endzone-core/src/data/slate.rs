@@ -111,6 +111,8 @@ struct GameTrack {
     final_since: Option<Millis>,
     /// When the game ended, when that was watched (see [`Slate::ended_at`]).
     ended_at: Option<Millis>,
+    /// When a board first had the game over, called off included.
+    over_since: Option<Millis>,
     last_score_at: Option<Millis>,
     /// Engine time of the latest play or scoreboard-implied snap.
     last_activity_at: Option<Millis>,
@@ -518,6 +520,12 @@ impl Slate {
         self.tracks.get(id).and_then(|t| t.ended_at)
     }
 
+    /// When a board first said this game is over, called off included. At a start that is the first
+    /// board, so it is always later than anything saved before. ADR-019, see docs/adrs/019-old-games.md.
+    pub fn over_since(&self, id: &str) -> Option<Millis> {
+        self.tracks.get(id).and_then(|t| t.over_since)
+    }
+
     /// The newest saved board has the game on, and is recent enough to date an end by.
     fn seen_on(&self, id: &str, now: Millis) -> bool {
         self.history
@@ -741,6 +749,7 @@ impl Slate {
             self.games.insert(id.clone(), g);
             let track = self.tracks.entry(id.clone()).or_default();
             track.on_board_at = Some(now);
+            track.over_since = status.is_over().then(|| track.over_since.unwrap_or(now));
             if status == crate::model::GameStatus::Final {
                 if track.final_since.is_none() {
                     track.final_since = Some(now);

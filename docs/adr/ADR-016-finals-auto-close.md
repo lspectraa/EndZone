@@ -1,6 +1,8 @@
 # ADR-016: Finals auto-close after 1:00
 
-**Status:** Accepted · 2026-12-10 · defaults (a) and (b) open.
+**Status:** Accepted · 2026-12-10 · defaults (a) and (b) open · amended by [ADR-019](../adrs/019-old-games.md) (2027-01-01):
+a tile keeps its game when that ends, so this countdown starts on every tile and not only on one mapped by hand; a
+called-off game closes too; the game's own stream leaves Sources; and a kept final closes after 12 hours.
 
 ## Context
 

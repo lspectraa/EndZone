@@ -685,6 +685,7 @@ mod tests {
                     closes_at: None,
                     close_total_ms: None,
                     sample_ms: 0,
+                    opened_at: None,
                 }
             })
             .collect();
@@ -735,6 +736,7 @@ mod tests {
             news_teams: Vec::new(),
             moments: Vec::new(),
             day_summary: None,
+            removals: Vec::new(),
         }
     }
 

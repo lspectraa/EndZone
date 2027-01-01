@@ -64,6 +64,14 @@ report proposed several options; Spectra decided the points below, and they over
    setting (default 12). Clock restarts reset the timers, suppressions outlive a blip in the
    candidate list, and a forced cut never bounces a fresh tile straight back.
 
+   *Amended 2027-01-01 (ez-087):* the user can take any tile off, the program and the one you hear too. The layer
+   used to refuse those two, so the phone gave the role to another game first and waited for the next snapshot. The
+   director holds a user's pick only while that game is on the air, so with nothing else on it took the program back
+   in the same tick, and the tile never left. `remove_slot` and `swap_slot` now do all of it in one command: the
+   tile leaves, and its pin, the program and the audio go to the next best game (or the one swapped in). A removed
+   tile stays off for `remove_ms` and a swapped-out one for `protect_ms`. For that time the director doesn't pick it
+   either, for a cut or a big moment, unless the user asks for it (Listen, Watch, a tap or a pin).
+
    *Amended 2026-12-26 (ez-040):* Keep is a button on the promoted game for 8 s, with the stamp. The lane at
    the bottom of the screen is for errors only, as Spectra asked.
 7. **Volume:** the phone's standard media stream (`STREAM_MUSIC`, `USAGE_MEDIA`); no remote

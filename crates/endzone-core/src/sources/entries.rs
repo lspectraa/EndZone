@@ -10,6 +10,7 @@ use super::lineup::Channel;
 use super::matching;
 use super::{clean_headers, clean_label, url, SourceList, MAX_LABEL};
 use crate::model::{Game, GameId, Millis, Source, SourceKind};
+use crate::open_times::Opened;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -117,6 +118,10 @@ pub struct SourceEntry {
     /// Add-on version seen at the last check.
     #[serde(default)]
     pub version: String,
+    /// When it was added. For an older save, when it was first opened with this field.
+    /// ADR-019, see docs/adrs/019-old-games.md.
+    #[serde(default)]
+    pub added_at: Option<Millis>,
 }
 
 impl SourceEntry {
@@ -139,6 +144,7 @@ impl SourceEntry {
             last_checked: None,
             skipped: 0,
             version: String::new(),
+            added_at: None,
         }
     }
 
@@ -191,6 +197,7 @@ pub struct RemovedEntry {
     /// Each channel with its index in the source list.
     pub sources: Vec<(usize, Source)>,
     pub mirrors: Vec<(String, Vec<SourceKind>)>,
+    pub opened: Vec<(String, Opened)>,
     /// Pins (game, source) that pointed at its channels.
     pub pins: Vec<(GameId, String)>,
     pub removed_at: Millis,
@@ -1085,6 +1092,10 @@ impl SourceList {
                 mirrors.push((src.id.clone(), m));
             }
         }
+        let opened = sources
+            .iter()
+            .filter_map(|(_, src)| self.opened.remove_entry(&src.id))
+            .collect();
         let pins: Vec<(GameId, String)> = self
             .pins
             .iter()
@@ -1099,6 +1110,7 @@ impl SourceList {
             rank,
             sources,
             mirrors,
+            opened,
             pins,
             removed_at: now,
         })
@@ -1114,6 +1126,7 @@ impl SourceList {
             rank,
             sources,
             mirrors,
+            opened,
             pins,
             ..
         } = removed;
@@ -1127,6 +1140,7 @@ impl SourceList {
         for (sid, m) in mirrors {
             self.mirrors.insert(sid, m);
         }
+        self.opened.extend(opened);
         for (g, sid) in pins {
             self.pins.entry(g).or_insert(sid);
         }

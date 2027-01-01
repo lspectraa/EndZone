@@ -93,6 +93,7 @@ import {
   applySlots,
   initialSlotOverrides,
   isSlotCommand,
+  nextBest,
   slotCommand,
   type SlotOverrides,
 } from './browserSlots';
@@ -134,7 +135,12 @@ export function audibleTile(
   return t.index === audioTile && (!t.brk.muted || keptFinal || (main && !quiet));
 }
 
-export function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
+/** `removed`: tiles the user took off the phone's screens. The director leaves them alone. */
+export function applyOverrides(
+  s: UiSnapshot,
+  o: Overrides,
+  removed: ReadonlySet<number> = new Set(),
+): UiSnapshot {
   let featured = o.chosen ?? s.featured;
   if (o.pinned != null) featured = o.pinned;
   else if (!o.directorOn && o.frozenFeatured != null) featured = o.frozenFeatured;
@@ -152,6 +158,10 @@ export function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
       o.pinned;
   } else if (o.directorOn && o.pinned == null && o.chosen == null && off(featured)) {
     featured = s.tiles.find((t) => !gameOff(t.brk.state) && !o.hidden.has(t.index))?.index ?? featured;
+  }
+  if (featured != null && removed.has(featured)) {
+    const rest = s.tiles.filter((t) => !removed.has(t.index) && !o.hidden.has(t.index));
+    featured = (rest.find((t) => !gameOff(t.brk.state)) ?? rest[0])?.index ?? null;
   }
   const audioTile = o.directorOn ? featured : o.audioTile;
   const tiles = s.tiles
@@ -932,7 +942,11 @@ export class BrowserBridge implements Bridge {
     let s = withDemoNewsTeams(
       applySlots(
         this.annotateFinals(
-          applyOverrides(withChannelTiles(withPreview(f, this.preview), this.onTiles), this.o),
+          applyOverrides(
+            withChannelTiles(withPreview(f, this.preview), this.onTiles),
+            this.o,
+            this.slots.removed,
+          ),
           f.audioTile,
         ),
         this.slots,
@@ -1017,14 +1031,31 @@ export class BrowserBridge implements Bridge {
     };
   }
 
+  /** The engine's `hand_over`: what a tile taken off the phone's screens had goes to another one. */
+  private handOver(cur: UiSnapshot, from: number, to: number | null) {
+    if (this.o.pinned === from) this.o.pinned = null;
+    if (cur.featured === from) {
+      this.o.chosen = to;
+      if (!this.o.directorOn) this.o.frozenFeatured = to;
+    }
+    if (!this.o.directorOn && cur.audioTile === from) this.o.audioTile = to;
+  }
+
   async command(cmd: Command): Promise<CommandResult> {
     const cur = this.current();
     const ok = (message: string | null = null): CommandResult => ({ ok: true, message });
     if (isSlotCommand(cmd)) {
       const r = slotCommand(cur, this.slots, cmd);
-      if (r.ok) this.emit();
+      if (r.ok) {
+        if (cur && cmd.type === 'swap_slot') this.handOver(cur, cmd.outgoing, cmd.incoming);
+        if (cur && cmd.type === 'remove_slot') this.handOver(cur, cmd.tile, nextBest(cur, this.slots));
+        this.emit();
+      }
       return r;
     }
+    // Asking for a tile takes back an earlier Remove of it.
+    if (cmd.type === 'toggle_pin' || cmd.type === 'feature' || cmd.type === 'set_audio_tile')
+      this.slots.removed.delete(cmd.tile);
     switch (cmd.type) {
       case 'toggle_pin': {
         const t = cur?.tiles.find((x) => x.index === cmd.tile);

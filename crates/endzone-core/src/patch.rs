@@ -60,6 +60,7 @@ impl Patch {
             news_teams,
             moments,
             day_summary,
+            removals,
         } = new;
         patch.field("now", &old.now, now);
         patch.field("mode", &old.mode, mode);
@@ -91,6 +92,7 @@ impl Patch {
         patch.growing("moments", &old.moments, moments);
         let was = old.day_summary.as_ref();
         patch.sometimes("daySummary", was, day_summary.as_ref());
+        patch.sometimes("removals", some(&old.removals), some(removals));
         patch
     }
 

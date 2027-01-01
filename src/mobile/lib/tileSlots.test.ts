@@ -5,7 +5,6 @@ import {
   autoShown,
   batchRoom,
   displayOrder,
-  handoffTarget,
   isRequired,
   LANDSCAPE_CHOICES,
   layoutChoice,
@@ -190,23 +189,7 @@ describe('tileSlots adapter', () => {
   });
 });
 
-describe('taking the listening or program tile off screen', () => {
-  const finalBrk = { ...tile(0, 'g').brk, state: 'final' as const, muted: true };
-
-  it('hands off to the best other tile on screen, never a final first', () => {
-    const view = slotsView([50, 70, 90, 30, 99], [0, 1, 2, 3]);
-    const tiles = [0, 1, 2, 3, 4].map((i) => tile(i, `g${i}`, i === 2 ? { brk: finalBrk } : {}));
-    expect(handoffTarget(view, tiles, 0)).toBe(1);
-    expect(handoffTarget(view, tiles, 1)).toBe(0);
-  });
-
-  it('falls back to the best game off screen, and to null when there is none', () => {
-    const tiles = [0, 1, 2].map((i) => tile(i, `g${i}`));
-    expect(handoffTarget(slotsView([50, 20, 40], [0]), tiles, 0)).toBe(2);
-    expect(handoffTarget(slotsView([50], [0]), tiles.slice(0, 1), 0)).toBeNull();
-    expect(handoffTarget(null, tiles, 0)).toBeNull();
-  });
-
+describe('the listening or program tile', () => {
   it('knows which tiles the core keeps on screen', () => {
     expect(isRequired(2, 1, 2)).toBe(true);
     expect(isRequired(2, 1, 1)).toBe(true);

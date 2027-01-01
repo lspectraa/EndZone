@@ -679,6 +679,8 @@ pub struct Director {
     /// Round Start when it scores more than the game that is up, without the switch barrier, once
     /// for each gap. A pick or a pin by the user forgets them.
     left_for_gap: BTreeSet<GameId>,
+    /// Tiles the user took off the phone's screens. They are rated, and never picked.
+    left_out: BTreeSet<u8>,
     /// The cut that is waiting for a stoppage. Gone on the first tick that does not want it.
     waiting: Option<StoppageWait>,
     /// The game the last FeatureScore cut left, and when (`HysteresisConfig::return_guard_ms`).
@@ -724,6 +726,7 @@ impl Director {
             manual_tile: None,
             moment_log: vec![],
             left_for_gap: BTreeSet::new(),
+            left_out: BTreeSet::new(),
             waiting: None,
             just_left: None,
         }
@@ -947,6 +950,19 @@ impl Director {
             ),
         });
         true
+    }
+
+    /// The user took the last game off. The next tick picks one when there is one to pick.
+    pub fn feature_nothing(&mut self) {
+        self.featured = None;
+        self.manual_tile = None;
+        self.reset_hold();
+    }
+
+    /// Which tiles the user took off the phone's screens. For the director they are not there: no
+    /// cut, no fallback, no big moment. Only their rows stay, for the lists that show the scores.
+    pub fn leave_out(&mut self, tiles: BTreeSet<u8>) {
+        self.left_out = tiles;
     }
 
     /// Keep one sourced tile large when nothing is matched yet, without pinning it.
@@ -1322,7 +1338,9 @@ impl Director {
         self.fresh_since.retain(|(t, _), _| tiles.contains(t));
         self.deciding.retain(|t, _| tiles.contains(t));
 
-        // 1. Score every tile.
+        // 1. Score every tile. One the user took off only gets its row.
+        let (off, cands): (Vec<&Candidate>, Vec<&Candidate>) =
+            cands.iter().partition(|c| self.left_out.contains(&c.tile));
         let mut scored: Vec<Scored> = Vec::new();
         for c in cands {
             if let Some(mut s) = self.score_candidate(now, slate, c) {
@@ -1735,8 +1753,13 @@ impl Director {
 
         // 4. Output.
         let caption = featured_now.and_then(|f| self.caption_for(f, &scored, writer));
+        let off: Vec<Scored> = off
+            .into_iter()
+            .filter_map(|c| self.score_candidate(now, slate, c))
+            .collect();
         let mut rows: Vec<TileScore> = scored
             .iter()
+            .chain(&off)
             .map(|s| {
                 let is_featured = self.featured == Some(s.c.tile);
                 let b = if is_featured {
@@ -1771,7 +1794,7 @@ impl Director {
                     content: s.content,
                     anticipation: s.challenger.anticipation > 0.0 && s.lookahead_reason.is_some(),
                     garbage: s.garbage,
-                    excluded: !s.eligible,
+                    excluded: !s.eligible || self.left_out.contains(&s.c.tile),
                     break_state: s.c.break_state,
                     breakdown: b.rounded(),
                     moment_next: self.moments_next.contains_key(&s.c.tile),

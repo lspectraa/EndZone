@@ -553,7 +553,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   returns to the gear. `useSections` builds the sections, for this panel and for the phone, which shows
   one at a time on pages of its own (`SettingsSection`, below), with `touch`: buttons for the knob, which
   answers keys only. The phone lists Diagnostics under About. Session freeze and fallback events live in
-  `src/lib/diagnosticsStore.ts` (a bounded ring); tiles report playing / loading / frozen / error / idle.
+  `src/lib/diagnosticsStore.ts` (a bounded ring); tiles report playing / loading / frozen / error / idle. The games the
+  app removed come with the snapshot (`removals`) and are in the same list; they outlive a restart (ADR-019).
 - **Settings › Multipliers (ez-085).** `src/components/settings/Multipliers.tsx` on both apps: one number from 0× to
   3× per sport, and one for each team the user picks (40 at most). Saved as `Prefs::sport_multipliers` (by favorite
   id; a sport at 1× is left out) and `Prefs::team_multipliers`. `Prefs` reads them leniently and `sanitized` clamps
@@ -680,7 +681,9 @@ ADR-012; build and run steps in [`android.md`](android.md).
   (30 s), Keep = revert + suppress. Tunables in `SlotConfig` (`director/config.rs`). It is off
   until the phone sends `set_slots` (capacity from `prefs.ts`, lower on mobile data, plus the
   tiles it can't play); the result rides on the snapshot as `slots`, and Keep / pin / swap /
-  add / remove are engine commands. The desktop never turns it on, so its snapshot has no
+  add / remove are engine commands. Remove and swap work on any tile: `Engine::hand_over` moves the pin, the
+  program and the audio in the same command, and `Director::leave_out` keeps the tile out of the director's
+  choice until the time is up or the user asks for it. The desktop never turns the layer on, so its snapshot has no
   `slots`. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser preview mirrors the
   commands approximately over the recorded frames (`src/bridge/browserSlots.ts`).
 - **Live, Multiview and News (ez-033, ez-040).** Three tabs along the bottom while the phone is upright.
@@ -800,6 +803,14 @@ When a slate game is final, the engine records a deadline on the injected clock
 passed and persists that. In Demo mode the demo driver drops the tile on its own clock until the
 demo loops; nothing is saved. Keep watching clears the deadline. Close now removes the tile. The UI
 only draws `closesAt`. Deadlines are not saved, and replay never closes a final (ADR-016).
+
+## Old games
+
+`endzone_core::open_times` saves when each stream was opened and for which game, and says which are old: the game is
+over, or the stream has been open for 12 hours (`MAX_OPEN_MS`). `src-tauri/src/runtime/old_games.rs` applies that before
+the first snapshot, on every tick, and once a minute to saved streams that are on no tile. A game's own stream leaves
+Sources with it; a channel stays. A removed game does not open by itself again. Nothing here is in the webview, so the
+desktop and the phone do the same, and the first tick after sleep catches up (ADR-019).
 
 ## Game detail
 

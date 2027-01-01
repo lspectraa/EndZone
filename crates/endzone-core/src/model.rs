@@ -101,6 +101,11 @@ impl GameStatus {
             GameStatus::InProgress | GameStatus::Halftime | GameStatus::Delayed
         )
     }
+
+    /// Nothing more of this game is played today: it ended, or it was called off.
+    pub fn is_over(self) -> bool {
+        matches!(self, GameStatus::Final | GameStatus::Postponed)
+    }
 }
 
 /// Which sport a game belongs to. College football is the serde default only so older fixtures

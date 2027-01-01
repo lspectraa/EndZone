@@ -23,9 +23,10 @@ use crate::fight::{Bout, BoutPhase, FightCard};
 use crate::media::{Clip, ClipLinks};
 use crate::model::{
     BaseballState, Board, BreakState, DetectionMode, Game, GameId, GameStatus, LeagueMark, Millis,
-    Side, SourceKind, Sport, Team, Tile, WinProbPoint,
+    Side, SourceKind, Sport, Team, Tile, WinProbPoint, MAX_STREAM_DELAY_MS,
 };
 use crate::news::NewsCard;
+use crate::open_times::Removal;
 use crate::ranking::feed::{game_input, Shown};
 use crate::ranking::{RankingConfig, SlateKey, TopGames, UserProfile};
 use crate::timeline::{DayLog, DaySummary, Moment};
@@ -238,6 +239,9 @@ pub struct TileView {
     /// UI uses the Settings interval.
     #[serde(default)]
     pub sample_ms: u64,
+    /// When this stream was opened. The shell fills it in. None on a tile with no stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened_at: Option<Millis>,
 }
 
 impl TileView {
@@ -363,6 +367,10 @@ pub struct UiSnapshot {
     /// The day in short, once its last game is over (ez-065).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_summary: Option<Arc<DaySummary>>,
+    /// Old games that were taken out, oldest first. The shell fills it in, for Settings ›
+    /// Diagnostics. ADR-019, see docs/adrs/019-old-games.md.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removals: Vec<Removal>,
 }
 
 impl UiSnapshot {
@@ -1078,7 +1086,7 @@ impl Engine {
                 .find(|t| t.index == *index)
                 .and_then(|t| t.game_id.as_deref())
                 .and_then(|id| self.slate.game(id))
-                .is_some_and(|g| g.status == GameStatus::Final);
+                .is_some_and(|g| g.status.is_over());
             if !game_final {
                 if v.state != BreakState::Final {
                     self.went_final.remove(index);
@@ -1137,6 +1145,17 @@ impl Engine {
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
         self.marks
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
+        // A number is used again for the next game, also right after an old one was closed.
+        for old in &self.tiles {
+            let same = |t: &Tile| {
+                let game = t.game_id.is_some() && t.game_id == old.game_id;
+                t.index == old.index
+                    && (game || t.source_id.is_some() && t.source_id == old.source_id)
+            };
+            if !tiles.iter().any(same) {
+                self.slots.forget(old.index);
+            }
+        }
         self.tiles = tiles;
         self.sources = sources;
     }
@@ -1482,6 +1501,13 @@ impl Engine {
         self.toast(now, ToastKind::Error, text.into());
     }
 
+    /// A message of the shell's own, numbered like the others. Both apps announce a number once.
+    /// Returns the list as the next snapshot has it.
+    pub fn announce(&mut self, now: Millis, text: String) -> Vec<ToastView> {
+        self.toast(now, ToastKind::Info, text);
+        self.toasts.iter().cloned().collect()
+    }
+
     fn toast(&mut self, now: Millis, kind: ToastKind, text: String) {
         self.toasts.push_front(ToastView {
             id: self.next_toast,
@@ -1612,19 +1638,17 @@ impl Engine {
     }
 
     pub fn command(&mut self, now: Millis, cmd: Command) -> CommandResult {
-        let matchup = |e: &Engine, tile: u8| {
-            e.tiles
-                .iter()
-                .find(|t| t.index == tile)
-                .and_then(|t| t.game_id.as_ref())
-                .and_then(|g| e.slate.game(g))
-                .map(|g| g.matchup())
-                .unwrap_or_else(|| format!("Tile {}", tile + 1))
-        };
         let mut res = CommandResult {
             ok: true,
             ..Default::default()
         };
+        // Asking for a tile takes back an earlier Remove of it.
+        if let Command::TogglePin { tile }
+        | Command::Feature { tile }
+        | Command::SetAudioTile { tile } = &cmd
+        {
+            self.slots.allow(*tile);
+        }
         match cmd {
             Command::TogglePin { tile } => {
                 let cands = self.candidates(now);
@@ -1844,17 +1868,46 @@ impl Engine {
             Command::KeepSlot { id } => self.slot_action(now, SlotAction::Keep { id }, &mut res),
             Command::PinSlot { tile } => self.slot_action(now, SlotAction::Pin { tile }, &mut res),
             Command::SwapSlot { outgoing, incoming } => {
-                self.slot_action(now, SlotAction::Swap { outgoing, incoming }, &mut res)
+                self.slot_action(now, SlotAction::Swap { outgoing, incoming }, &mut res);
+                if res.ok {
+                    self.hand_over(now, outgoing, Some(incoming));
+                }
             }
             Command::TradeSlots { a, b } => {
                 self.slot_action(now, SlotAction::Trade { a, b }, &mut res)
             }
             Command::AddSlot { tile } => self.slot_action(now, SlotAction::Add { tile }, &mut res),
             Command::RemoveSlot { tile } => {
-                self.slot_action(now, SlotAction::Remove { tile }, &mut res)
+                self.slot_action(now, SlotAction::Remove { tile }, &mut res);
+                if res.ok {
+                    let over = |t| self.detector.state(t) == BreakState::Final;
+                    let next = self.slots.next_best(now, over);
+                    self.hand_over(now, tile, next);
+                }
             }
         }
         res
+    }
+
+    /// The user took `from` off the phone's screens: what it had (the program, the pin, the audio)
+    /// goes to `to`. In the same command, so there is no time in which the tile is on its way out.
+    /// ADR-012, see docs/adr/ADR-012-android.md.
+    fn hand_over(&mut self, now: Millis, from: u8, to: Option<u8>) {
+        if self.director.pinned() == Some(from) {
+            self.director.unpin(now);
+        }
+        if self.director.featured() == Some(from) {
+            match to {
+                Some(to) => {
+                    let name = matchup(self, to);
+                    self.director.feature(to, now, &name);
+                }
+                None => self.director.feature_nothing(),
+            }
+        }
+        if self.audio_tile == Some(from) {
+            self.audio_tile = to;
+        }
     }
 
     fn slot_action(&mut self, now: Millis, action: SlotAction, res: &mut CommandResult) {
@@ -2362,6 +2415,7 @@ impl Engine {
                 .pictures
                 .get(&t.index)
                 .is_some_and(|w| w.stream_still_playing())
+                && !past_any_delay(&self.slate, t, now)
             {
                 self.detector
                     .defer_period_break(t.index, now.saturating_add(1_000));
@@ -2388,19 +2442,21 @@ impl Engine {
         // Director. With no matched games, keep the first stream large and audible
         // so the grid is usable before a scoreboard arrives.
         let cands = self.candidates(now);
+        let removed = self.slots.removed(now);
         if self.director.featured().is_none()
             && self.director.pinned().is_none()
-            && cands.is_empty()
+            && cands.iter().all(|c| removed.contains(&c.tile))
         {
             if let Some(tile) = self
                 .tiles
                 .iter()
-                .find(|t| self.sources.contains_key(&t.index))
                 .map(|t| t.index)
+                .find(|t| self.sources.contains_key(t) && !removed.contains(t))
             {
                 self.director.hold_unmatched(tile, now);
             }
         }
+        self.director.leave_out(removed);
         let out = self.director.tick(now, &self.slate, &cands);
         for Toast { kind, text } in out.toasts.clone() {
             self.toast(now, kind, text);
@@ -2509,6 +2565,7 @@ impl Engine {
                     closes_at,
                     close_total_ms: closes_at.map(|_| self.director.cfg.finals.auto_close_ms),
                     sample_ms: 0,
+                    opened_at: None,
                     screen_clock: self.pictures.get(&t.index).and_then(|w| {
                         let sport = t
                             .game_id
@@ -2598,6 +2655,7 @@ impl Engine {
             news_teams: Vec::new(),
             moments: self.day_log.moments().to_vec(),
             day_summary: self.day_log.summary().cloned(),
+            removals: Vec::new(),
         };
         let mut snap = snap;
         snap.slots = self.slots.tick(&snap, &self.director.cfg);
@@ -2802,6 +2860,25 @@ fn decoded_broadcast(mode: EngineMode, sources: &BTreeMap<u8, TileSource>, t: &T
         })
 }
 
+/// The game on a tile, the way messages name it.
+fn matchup(e: &Engine, tile: u8) -> String {
+    e.tiles
+        .iter()
+        .find(|t| t.index == tile)
+        .and_then(|t| t.game_id.as_ref())
+        .and_then(|g| e.slate.game(g))
+        .map(|g| g.matchup())
+        .unwrap_or_else(|| format!("Tile {}", tile + 1))
+}
+
+/// The board has had the tile's game over for longer than a stream can be behind it, so the final
+/// counts whatever the picture says. One that froze or never gave a frame says nothing, and a
+/// running clock this late is a replay. ADR-019, see docs/adrs/019-old-games.md.
+fn past_any_delay(slate: &Slate, t: &Tile, now: Millis) -> bool {
+    let over = t.game_id.as_deref().and_then(|id| slate.over_since(id));
+    over.is_some_and(|at| now >= at + MAX_STREAM_DELAY_MS + crate::breaks::PERIOD_BUFFER_MS)
+}
+
 /// The picture has left the tile's game, so a final in the feed can take effect. On a fight all the
 /// picture can say is that a round is still on ([`Sport::scorebug_stays_up`]).
 fn picture_left_game(slate: &Slate, pictures: &BTreeMap<u8, PictureWatch>, t: &Tile) -> bool {
@@ -2848,6 +2925,9 @@ fn game_for_breaks<'a>(
         .get(&t.index)
         .is_some_and(|w| w.stream_still_playing());
     let live = slate.game(id);
+    if past_any_delay(slate, t, now) {
+        return live;
+    }
     let shift = match live.map(|g| g.status) {
         Some(GameStatus::Halftime | GameStatus::Intermission | GameStatus::Final) => {
             delay.saturating_add(crate::breaks::PERIOD_BUFFER_MS)
@@ -5596,6 +5676,46 @@ mod tests {
         let later = e.tick(1_000 + 60_000);
         assert_eq!(later.tiles.len(), 1);
         assert_eq!(e.tiles[0].source_id.as_deref(), Some("src-0"));
+    }
+
+    /// ADR-019: a stream that froze at the end, or that never gave a picture, never shows that the
+    /// broadcast is over. The tile used to stay "live" for good.
+    #[test]
+    fn a_final_counts_once_no_stream_can_be_that_far_behind() {
+        for status in [GameStatus::Final, GameStatus::Postponed] {
+            let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+            let mut t = tile(0, "g");
+            t.source_id = Some("src-0".into());
+            let src = TileSource {
+                id: "src-0".into(),
+                label: "Example".into(),
+                type_label: "HLS stream URL".into(),
+                detail: String::new(),
+                kind: SourceKind::StreamUrl {
+                    url: "https://a.example.org/live.m3u8".into(),
+                    headers: vec![],
+                },
+            };
+            e.set_tiles(vec![t], BTreeMap::from([(0, src)]));
+            e.ingest_scoreboard(0, vec![game("g")]);
+            e.tick(1_000);
+            let mut g = game("g");
+            g.status = status;
+            e.ingest_scoreboard(2_000, vec![g]);
+            let most = 2_000 + MAX_STREAM_DELAY_MS + crate::breaks::PERIOD_BUFFER_MS;
+            let before = e.tick(most - 1).tiles[0].clone();
+            let after = e.tick(most).tiles[0].clone();
+            if status == GameStatus::Final {
+                // The picture could still be in the game, and the score would spoil it.
+                assert_eq!(
+                    (before.brk.state, before.closes_at),
+                    (BreakState::Live, None)
+                );
+                assert_eq!(after.closes_at, Some(most + 60_000));
+            }
+            assert_eq!(after.brk.state, BreakState::Final, "{status:?}");
+            assert!(after.closes_at.is_some());
+        }
     }
 
     #[test]

@@ -52,7 +52,8 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
   (`Command` in `endzone-core/src/engine.rs`). Besides the director controls it carries the
   phone's tile commands, `set_slots`, `keep_slot`, `pin_slot`, `swap_slot`, `trade_slots`,
   `add_slot` and `remove_slot`; they only touch the core's slot layer, which bounds them (at most 4 screens,
-  pins that fit) and refuses anything else with a fixed message (`SlotRefusal`).
+  pins that fit) and refuses anything else with a fixed message (`SlotRefusal`). A swap or a remove of the
+  program or the heard tile also hands that role to another tile, as `feature` does.
 - **Settings:** `get_settings`, `save_settings`, `set_secret`
 - **Data feed:** `retry_data`
 - **Sources:** `list_sources`, `source_count`, `read_manifest`, `add_addon_stream`, `remove_source`,
@@ -311,7 +312,9 @@ They check invariants, not just "no panic":
   and the mode. A test fails if another print is added.
 - **Diagnostics (ez-064).** Settings › Diagnostics and its Copy report show source labels and
   kinds only. `redactDiagText` (`src/lib/diagnostics.ts`) strips URLs, query strings, tokens,
-  passwords and keys, following the same host-only discipline as `health.rs`.
+  passwords and keys, following the same host-only discipline as `health.rs`. The log of removed games
+  (`Session::removals`, ez-087) is saved with the session. It names the game or the stream's title, never
+  an address, and the same redaction runs over it.
 
 ## Findings (hardening pass 1)
 

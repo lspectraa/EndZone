@@ -61,7 +61,7 @@ describe('browser preview: the phone screens (approximate mirror of director/slo
     stop();
   });
 
-  it('a cut brings back a game the user swapped out or removed (Dec 9 audit E1)', async () => {
+  it('asking for a game brings it back after the user swapped it out or removed it', async () => {
     const { b, on, slots, snap, stop } = await open();
     await on();
     const incoming = [2, 5, 6].find((t) => !slots().order.includes(t))!;
@@ -100,13 +100,45 @@ describe('browser preview: the phone screens (approximate mirror of director/slo
     stop();
   });
 
+  it('the program can go, with its pin and the audio, and the recording does not bring it back', async () => {
+    for (const director of [true, false]) {
+      const { b, on, slots, snap, stop } = await open();
+      await on();
+      expect((await b.command({ type: 'set_director', on: director })).ok).toBe(true);
+      expect((await b.command({ type: 'toggle_pin', tile: 4 })).ok).toBe(true);
+      expect([snap().featured, snap().audioTile, snap().pinned]).toEqual([4, 4, 4]);
+      expect(await b.command({ type: 'remove_slot', tile: 4 })).toEqual({ ok: true, message: null });
+      expect(slots().order).not.toContain(4);
+      expect(slots().order).toHaveLength(4);
+      expect(snap().pinned).toBeNull();
+      expect(slots().order).toContain(snap().featured);
+      expect(snap().audioTile).toBe(snap().featured);
+      // All of them, one after the other. The last one leaves an empty wall.
+      for (let left = slots().candidates.length - 1; left > 0; left -= 1) {
+        const tile = snap().featured!;
+        expect((await b.command({ type: 'remove_slot', tile })).ok).toBe(true);
+        expect(slots().order).not.toContain(tile);
+      }
+      expect([slots().order, snap().featured, snap().audioTile]).toEqual([[], null, null]);
+      stop();
+    }
+  });
+
+  it('swapping the program hands it to the game that takes its screen', async () => {
+    const { b, on, slots, snap, stop } = await open();
+    await on();
+    const at = slots().order.indexOf(4);
+    const incoming = [2, 5, 6].find((t) => !slots().order.includes(t))!;
+    expect((await b.command({ type: 'swap_slot', outgoing: 4, incoming })).ok).toBe(true);
+    expect(slots().order.indexOf(incoming)).toBe(at);
+    expect(slots().order).not.toContain(4);
+    expect([snap().featured, snap().audioTile]).toEqual([incoming, incoming]);
+    stop();
+  });
+
   it('remove, swap and add follow the core refusals and keep a removed game off', async () => {
     const { b, on, slots, stop } = await open();
     await on();
-    expect(await b.command({ type: 'remove_slot', tile: 4 })).toEqual({
-      ok: false,
-      message: SLOT_REFUSAL.holdsAudio,
-    });
     expect((await b.command({ type: 'remove_slot', tile: 3 })).ok).toBe(true);
     expect(slots().order).not.toContain(3);
     expect(slots().order).toHaveLength(4);

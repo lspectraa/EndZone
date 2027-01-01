@@ -73,7 +73,6 @@ import {
   batchRoom,
   displayOrder,
   freeScreens,
-  handoffTarget,
   isRequired,
   layoutChoice,
   layoutTiles,
@@ -379,10 +378,6 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   const pictures = usePictures();
   /** Tiles whose stream is showing the error card. */
   const [broken, setBroken] = useState<Set<number>>(() => new Set());
-  /** Broken tiles the user removed. They leave with the next `set_slots` and stay off for the removal window. */
-  const [dropped, setDropped] = useState<Set<number>>(() => new Set());
-  const brokenRef = useRef(broken);
-  brokenRef.current = broken;
   const snapRef = useRef(snap);
   snapRef.current = snap;
   /** The multiview's page. Upright it is the games only. */
@@ -529,11 +524,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
 
   // ---- the 4-tile layer (core director/slots.rs; this UI only shows it and sends commands) ----
   const capacity = capacityFor(prefs, net);
-  const unplayable = useMemo(() => {
-    const ids = new Set(snap ? unplayableTiles(snap.tiles, playableHere) : []);
-    for (const t of dropped) ids.add(t);
-    return [...ids].sort((a, b) => a - b).join(',');
-  }, [snap, dropped]);
+  const unplayable = useMemo(() => (snap ? unplayableTiles(snap.tiles, playableHere).join(',') : ''), [snap]);
   const hasSnap = snap != null;
   const slotsOn = snap?.slots != null;
   useEffect(() => {
@@ -582,18 +573,6 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     },
     [prefs.layouts, setPrefs],
   );
-  useEffect(() => {
-    if (!slotOrder) return;
-    setDropped((prev) => {
-      let changed = false;
-      const next = new Set<number>();
-      for (const t of prev) {
-        if (slotOrder.includes(t)) next.add(t);
-        else changed = true;
-      }
-      return changed ? next : prev;
-    });
-  }, [slotOrder]);
   const wallProgram =
     program != null && (shownOrder ?? []).includes(program) ? program : (shownOrder?.[0] ?? null);
   const order = useMemo(() => {
@@ -939,128 +918,20 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     },
     [send, say, nameOf],
   );
-  const dropTile = useCallback(
-    (tile: number) => {
-      setDropped((prev) => {
-        if (prev.has(tile)) return prev;
-        const next = new Set(prev);
-        next.add(tile);
-        return next;
-      });
-      say(offText(nameOf(tile)));
-    },
-    [say, nameOf],
-  );
-  /** Hand the audio (and the program) from `from` to `to`; the core then lets `from` leave. */
-  const handOff = useCallback(
-    async (from: number, to: number) => {
-      const s = snapRef.current;
-      if (!s) return false;
-      if (s.directorOn) return send({ type: 'feature', tile: to });
-      let ok = true;
-      if ((s.audioTile ?? s.featured) === from) ok = await send({ type: 'set_audio_tile', tile: to });
-      if (ok && s.featured === from) ok = await send({ type: 'feature', tile: to });
-      return ok;
-    },
-    [send],
-  );
-  /** A screen change waiting for the core to see the hand-off (the next snapshot). */
-  const [pendingLeave, setPendingLeave] = useState<{
-    tile: number;
-    incoming: number | null;
-    at: number;
-  } | null>(null);
-  /**
-   * The listening or program tile handing its role over, from the tap until it has left. Only one
-   * can: a second would overwrite the first, which then never leaves (2026-12-12 audit E4).
-   */
-  const leaving = useRef<number | null>(null);
-  const leaveBusy = useCallback(() => {
-    if (leaving.current == null) return false;
-    fail(`${nameOf(leaving.current)} is still leaving · try again in a moment`);
-    return true;
-  }, [fail, nameOf]);
   const followRef = useRef<ListFollow | null>(null);
   const removeFromScreen = useCallback(
     (tile: number) => {
       const s = snapRef.current;
       const leaves = s?.tiles.find((t) => t.index === tile)?.gameId;
       if (leaves) followRef.current?.takeOff(leaves);
-      // A stream that won't play can be the program and the audio tile. Listing it unplayable
-      // takes it off and the next game fills the screen.
-      if (brokenRef.current.has(tile)) {
-        dropTile(tile);
-        return;
-      }
-      if (s && isRequired(s.audioTile, s.featured, tile)) {
-        if (leaveBusy()) return;
-        // The core keeps the listening and program tiles on screen: give the role away first.
-        const to = handoffTarget(s.slots, s.tiles, tile);
-        if (to == null) {
-          dropTile(tile);
-          return;
-        }
-        leaving.current = tile;
-        void handOff(tile, to).then((ok) => {
-          if (ok) setPendingLeave({ tile, incoming: null, at: s.now });
-          else leaving.current = null;
-        });
-        return;
-      }
+      // One command, whatever the tile is or does: the core hands the program and the audio over. The
+      // phone used to do that first and wait for it, and with no other game on the air it never came
+      // (ez-087).
       const name = nameOf(tile);
       void send({ type: 'remove_slot', tile }).then((ok) => ok && say(offText(name)));
     },
-    [send, say, nameOf, dropTile, handOff, leaveBusy],
+    [send, say, nameOf],
   );
-  /** Swap: the incoming stream takes this screen. A listening or program tile hands its role over. */
-  const swapIn = useCallback(
-    (outgoing: number | null, incoming: number) => {
-      const s = snapRef.current;
-      if (outgoing == null) {
-        void send({ type: 'add_slot', tile: incoming });
-        return;
-      }
-      if (s && isRequired(s.audioTile, s.featured, outgoing)) {
-        if (leaveBusy()) return;
-        leaving.current = outgoing;
-        void handOff(outgoing, incoming).then((ok) => {
-          if (ok) setPendingLeave({ tile: outgoing, incoming, at: s.now });
-          else leaving.current = null;
-        });
-        return;
-      }
-      void send({ type: 'swap_slot', outgoing, incoming });
-    },
-    [send, handOff, leaveBusy],
-  );
-  useEffect(() => {
-    if (!pendingLeave || !snap) return;
-    const { tile, incoming } = pendingLeave;
-    const order = snap.slots?.order ?? [];
-    if (isRequired(snap.audioTile, snap.featured, tile)) {
-      // The hand-off was refused or overtaken; give up after a few seconds.
-      if (snap.now - pendingLeave.at > 5_000) {
-        setPendingLeave(null);
-        leaving.current = null;
-      }
-      return;
-    }
-    setPendingLeave(null);
-    leaving.current = null;
-    if (!order.includes(tile)) return;
-    void (async () => {
-      // The new audio tile came on screen by itself (into a free screen or over the weakest
-      // one): it trades into this screen first, so the pick lands where the user asked.
-      if (incoming != null && order.includes(incoming))
-        await send({ type: 'trade_slots', a: tile, b: incoming });
-      if (incoming != null && !order.includes(incoming)) {
-        await send({ type: 'swap_slot', outgoing: tile, incoming });
-        return;
-      }
-      const name = nameOf(tile);
-      if (await send({ type: 'remove_slot', tile })) say(offText(name));
-    })();
-  }, [pendingLeave, snap, send, say, nameOf]);
   const openSources = useCallback(() => {
     setOverlay(null);
     setSettingsOpen(true);
@@ -2233,7 +2104,11 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
           onClose={() => setOverlay(null)}
           onPick={(incoming) => {
             setOverlay(null);
-            swapIn(overlay.tile, incoming);
+            void send(
+              overlay.tile == null
+                ? { type: 'add_slot', tile: incoming }
+                : { type: 'swap_slot', outgoing: overlay.tile, incoming },
+            );
           }}
           onTrade={(other) => {
             const a = overlay.tile;

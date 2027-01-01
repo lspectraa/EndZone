@@ -15,10 +15,11 @@
 //!     screen, it is **forced** in: into a free screen, else over the weakest replaceable tile,
 //!     else over the weakest unpinned one. This is how the director's cuts arrive, ADR-011
 //!     big-moment cuts included: the engine's featured switch is authoritative, so no margin,
-//!     protection, grace or suppression (Remove, Swap, Keep, Add, a cut's victim) applies to it.
-//!     The one exception is a stream this phone can't play: it left on its own and stays off for
-//!     `remove_ms` ([`SlotState::left_unplayable`]), even as the program. With one screen, the
-//!     listening tile wins (with the director on, the listening tile is the program).
+//!     protection, grace or suppression (Keep, Add, a cut's victim) applies to it.
+//!     Two kinds stay off: a stream this phone can't play, which left on its own for `remove_ms`
+//!     ([`SlotState::left_unplayable`]), and a tile the user took off ([`SlotState::removed`]),
+//!     which the engine keeps out of the director's choice as well. With one screen, the listening
+//!     tile wins (with the director on, the listening tile is the program).
 //!  4. Free screens fill with the best games not on screen, silently.
 //!  5. At most one **margin promotion**: the best game not on screen replaces the weakest
 //!     replaceable tile when its score beats that tile's by the swap margin or more. Skipped on
@@ -114,10 +115,13 @@ pub struct SlotState {
     /// Tile → engine time until which it isn't brought back automatically.
     pub suppressed: BTreeMap<u8, Millis>,
     /// Tile → engine time until which a stream that left because this phone can't play it stays
-    /// off, even when it is the program or holds the audio. Only [`SlotLayer::tick`] fills it;
-    /// the other suppressions never hold back a cut.
+    /// off, even when it is the program or holds the audio. Only [`SlotLayer::tick`] fills it.
     #[serde(default)]
     pub left_unplayable: BTreeMap<u8, Millis>,
+    /// Tile → engine time until which a tile the user removed or swapped out stays off. The
+    /// director does not feature it either, or it would bring the game straight back (ez-087).
+    #[serde(default)]
+    pub removed: BTreeMap<u8, Millis>,
     pub seq: u64,
     /// The newest promotion (the toast), cleared by Keep.
     pub last: Option<Promotion>,
@@ -170,8 +174,6 @@ pub enum SlotRefusal {
     AlreadyShown,
     NotPlayable,
     PinLimit,
-    HoldsAudio,
-    IsProgram,
     Expired,
     NoRoom,
     /// The phone's screens are off (the desktop, or before `set_slots`).
@@ -188,8 +190,6 @@ impl SlotRefusal {
             SlotRefusal::PinLimit => {
                 "Screens stay free for the director and the audio tile. Unpin a tile first"
             }
-            SlotRefusal::HoldsAudio => "That tile has the audio. Listen to another game first",
-            SlotRefusal::IsProgram => "That's the program. The director keeps it on screen",
             SlotRefusal::Expired => "Too late to undo that",
             SlotRefusal::NoRoom => "Every other screen is pinned",
             SlotRefusal::Off => "The phone's screens are off",
@@ -434,9 +434,11 @@ impl<'a> Ctx<'a> {
     /// Games off screen that may come on automatically, best first.
     fn waiting(&self, s: &SlotState) -> Vec<u8> {
         let now = self.input.now;
-        self.sorted(self.input.candidates.iter().map(|c| c.tile).filter(|t| {
-            !s.order.contains(t) && !suppressed(s, *t, now) && !left_unplayable(s, *t, now)
-        }))
+        self.sorted(
+            self.input.candidates.iter().map(|c| c.tile).filter(|t| {
+                !s.order.contains(t) && !suppressed(s, *t, now) && !stays_off(s, *t, now)
+            }),
+        )
     }
 }
 
@@ -444,8 +446,10 @@ fn suppressed(s: &SlotState, t: u8, now: Millis) -> bool {
     s.suppressed.get(&t).is_some_and(|until| *until > now)
 }
 
-fn left_unplayable(s: &SlotState, t: u8, now: Millis) -> bool {
-    s.left_unplayable.get(&t).is_some_and(|until| *until > now)
+/// Off for now even as the program: it won't play here, or the user took it off.
+fn stays_off(s: &SlotState, t: u8, now: Millis) -> bool {
+    let until = [s.left_unplayable.get(&t), s.removed.get(&t)];
+    until.into_iter().flatten().any(|until| *until > now)
 }
 
 fn place(s: &mut SlotState, incoming: u8, outgoing: Option<u8>, now: Millis) {
@@ -462,6 +466,7 @@ fn place(s: &mut SlotState, incoming: u8, outgoing: Option<u8>, now: Millis) {
         }
     }
     s.promoted_at.insert(incoming, now);
+    s.removed.remove(&incoming);
 }
 
 fn record(s: &mut SlotState, kind: PromotionKind, incoming: u8, outgoing: u8, now: Millis) {
@@ -491,13 +496,15 @@ pub fn step(prev: &SlotState, input: &SlotInput, rules: &SlotRules) -> SlotState
         || s.promoted_at.values().any(|at| *at > now)
         || s.last.as_ref().is_some_and(|p| p.at > now)
         || s.suppressed.values().any(|u| *u > horizon)
-        || s.left_unplayable.values().any(|u| *u > horizon);
+        || s.left_unplayable.values().any(|u| *u > horizon)
+        || s.removed.values().any(|u| *u > horizon);
     if restarted {
         for at in s.promoted_at.values_mut() {
             *at = now;
         }
         s.suppressed.clear();
         s.left_unplayable.clear();
+        s.removed.clear();
         s.last = None;
     }
     s.last_now = Some(now);
@@ -511,6 +518,8 @@ pub fn step(prev: &SlotState, input: &SlotInput, rules: &SlotRules) -> SlotState
     s.suppressed
         .retain(|t, until| *until > now && usize::from(*t) < MAX_TILES);
     s.left_unplayable
+        .retain(|t, until| *until > now && usize::from(*t) < MAX_TILES);
+    s.removed
         .retain(|t, until| *until > now && usize::from(*t) < MAX_TILES);
     if s.last
         .as_ref()
@@ -547,11 +556,11 @@ pub fn step(prev: &SlotState, input: &SlotInput, rules: &SlotRules) -> SlotState
         }
     }
 
-    // 3. The listening and program tiles must be on screen. Only a stream that left because it
-    // won't play here stays off (until `remove_ms` expires); no other suppression holds a cut.
+    // 3. The listening and program tiles must be on screen, unless the stream won't play here or
+    // the user took the tile off. No other suppression holds a cut.
     let mut forced = false;
     for &r in &c.required {
-        if s.order.contains(&r) || left_unplayable(&s, r, now) {
+        if s.order.contains(&r) || stays_off(&s, r, now) {
             continue;
         }
         if s.order.len() < cap {
@@ -607,16 +616,6 @@ pub fn step(prev: &SlotState, input: &SlotInput, rules: &SlotRules) -> SlotState
 }
 
 // ---- user actions ----
-
-fn required_refusal(c: &Ctx, t: u8) -> Option<SlotRefusal> {
-    if Some(t) == c.input.listening {
-        Some(SlotRefusal::HoldsAudio)
-    } else if Some(t) == c.input.program {
-        Some(SlotRefusal::IsProgram)
-    } else {
-        None
-    }
-}
 
 /// Keep: undo the promotion with this id. The removed game comes back where the incoming one
 /// sat; the incoming one can't return automatically for `protect_ms`. When the incoming tile is
@@ -683,7 +682,8 @@ pub fn toggle_pin(
     Ok(next)
 }
 
-/// Swap game: put `incoming` where `outgoing` is. The removed game stays off for `protect_ms`.
+/// Swap game: put `incoming` where `outgoing` is. The removed game stays off for `protect_ms`. Any
+/// shown tile can go; the engine hands the program and the audio over ([`SlotLayer::next_best`]).
 pub fn swap(
     s: &SlotState,
     input: &SlotInput,
@@ -701,14 +701,11 @@ pub fn swap(
     if !c.has(incoming) {
         return Err(SlotRefusal::NotPlayable);
     }
-    if let Some(why) = required_refusal(&c, outgoing) {
-        return Err(why);
-    }
     let now = input.now;
     let mut next = s.clone();
     place(&mut next, incoming, Some(outgoing), now);
     record(&mut next, PromotionKind::Manual, incoming, outgoing, now);
-    next.suppressed
+    next.removed
         .insert(outgoing, now.saturating_add(rules.protect_ms));
     next.suppressed.remove(&incoming);
     next.left_unplayable.remove(&incoming);
@@ -772,25 +769,22 @@ pub fn add(
 }
 
 /// Remove tile: off screen for `remove_ms`; the next step fills the screen with the best waiting
-/// game.
+/// game. It is never refused for what the tile is doing: a refusal here, and the hand-off in two
+/// steps the phone made of it, is how a tile could not be removed at all (ez-087).
 pub fn remove(
     s: &SlotState,
     input: &SlotInput,
     rules: &SlotRules,
     tile: u8,
 ) -> Result<SlotState, SlotRefusal> {
-    let c = Ctx::new(input, rules);
     if !s.order.contains(&tile) {
         return Err(SlotRefusal::NotShown);
-    }
-    if let Some(why) = required_refusal(&c, tile) {
-        return Err(why);
     }
     let mut next = s.clone();
     next.order.retain(|t| *t != tile);
     next.pins.retain(|t| *t != tile);
     next.promoted_at.remove(&tile);
-    next.suppressed
+    next.removed
         .insert(tile, input.now.saturating_add(rules.remove_ms));
     if next
         .last
@@ -866,6 +860,40 @@ impl SlotLayer {
 
     pub fn state(&self) -> &SlotState {
         &self.state
+    }
+
+    /// Tiles the user took off, for now.
+    pub fn removed(&self, now: Millis) -> BTreeSet<u8> {
+        let off = self.state.removed.iter().filter(|(_, until)| **until > now);
+        off.map(|(t, _)| *t).collect()
+    }
+
+    /// The user asked for this tile, so an earlier Remove no longer counts.
+    pub fn allow(&mut self, tile: u8) {
+        self.state.removed.remove(&tile);
+    }
+
+    /// Something else is on this tile now. What kept the last game off says nothing about it.
+    pub fn forget(&mut self, tile: u8) {
+        self.state.removed.remove(&tile);
+        self.state.suppressed.remove(&tile);
+        self.state.left_unplayable.remove(&tile);
+    }
+
+    /// Which tile takes over from one the user removed: the best one on screen whose game is not
+    /// over, else the best one waiting. `over` says whose is. None when there is no other.
+    pub fn next_best(&self, now: Millis, over: impl Fn(u8) -> bool) -> Option<u8> {
+        let waits = |t: u8| !self.state.order.contains(&t);
+        let all = self.input.iter().flat_map(|i| &i.candidates);
+        all.filter(|c| !stays_off(&self.state, c.tile, now))
+            .min_by(|a, b| {
+                let rank = |t: u8| (over(t), waits(t));
+                rank(a.tile)
+                    .cmp(&rank(b.tile))
+                    .then(b.score.total_cmp(&a.score))
+                    .then(a.tile.cmp(&b.tile))
+            })
+            .map(|c| c.tile)
     }
 
     /// One step on this snapshot; the view for it. None while the layer is off.

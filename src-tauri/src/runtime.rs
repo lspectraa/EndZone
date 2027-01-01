@@ -1,6 +1,7 @@
 //! Shell runtime: owns the engine (demo or live), the settings store and the polling state.
 //! No Tauri types here so it can be unit-tested; `lib.rs` wraps it in commands and a thread.
 
+use self::old_games::reason_for;
 use crate::imgcache::NewsImageCache;
 use crate::logos::LogoCache;
 use crate::net::FeedFetch;
@@ -28,6 +29,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod entries;
+mod old_games;
 pub use entries::{CheckTarget, EntryChange, Held, SaveRequest};
 
 /// Scoreboard date in the machine's local civil day. UTC would drop an evening game
@@ -193,8 +195,12 @@ pub struct Runtime {
     failed_mirrors: BTreeMap<String, BTreeMap<String, Millis>>,
     /// Bumped in [`Runtime::rebuild`]. In-flight jobs from the previous adapter are dropped.
     data_generation: u64,
-    /// Shown once when the settings file had to be repaired.
+    /// The next toast of the shell's own: the settings file had to be repaired, or a tile closed.
     notice: Option<String>,
+    /// When to look for old saved streams next. ADR-019, see docs/adrs/019-old-games.md.
+    sweep_at: Millis,
+    /// Right after a start: until when a saved tile waits for its game to be on a board.
+    hold_until: Option<Millis>,
     /// Other add-on streams from the same channel, in the order to try them.
     /// Keyed by the source id currently on a tile.
     failover: BTreeMap<String, Vec<AcceptedStream>>,
@@ -367,10 +373,13 @@ impl Runtime {
             news_teams: Vec::new(),
             data_generation: 0,
             notice,
+            sweep_at: now,
+            hold_until: None,
             pending_removals: Vec::new(),
             held: None,
         };
         rt.sync_entries();
+        rt.close_old_at_start(now);
         rt.rebuild(now);
         rt
     }
@@ -446,11 +455,13 @@ impl Runtime {
 
     /// Push the session's tiles to the live engine (after sources change or a scoreboard).
     fn refresh_tiles(&mut self) {
+        let waiting = self.waiting_tiles();
         let released = {
             let Mode::Live { engine, poller } = &mut self.mode else {
                 return;
             };
             let mut tiles = self.stored.session.engine_tiles(poller.is_some());
+            tiles.retain(|t| !waiting.contains(&t.index));
             // Keep engine-side manual mapping and delay edits for tiles that still exist.
             for t in &mut tiles {
                 if let Some(e) = engine.tiles.iter().find(|e| e.index == t.index) {
@@ -462,11 +473,14 @@ impl Runtime {
                     t.delay_locked = e.delay_locked;
                 }
             }
+            self.stored.session.recall_games(&mut tiles);
             let games: Vec<_> = engine.slate.games().collect();
             let (sources, book) = (&self.stored.session.sources.sources, &mut self.matches);
             book.sync(sources, &games);
             let find: FindGame = &|s, keep| book.best(s, &games, keep);
-            session::auto_map_with(&mut tiles, sources, &games, find);
+            let fill = self.stored.session.without_barred(&games);
+            session::auto_map_with(&mut tiles, sources, &fill, find);
+            self.stored.session.drop_moved_keeps(&tiles);
             let tile_sources = self.stored.session.tile_sources();
             let previous: Vec<(u8, Option<String>)> = engine
                 .tiles
@@ -499,7 +513,7 @@ impl Runtime {
 
     /// Re-check the tile↔game mapping after new scoreboard data.
     fn remap_if_needed(&mut self, now: Millis) {
-        if self.reconcile_board(now) {
+        if self.reconcile_board(now) || self.hold_until.is_some() {
             self.refresh_tiles();
             return;
         }
@@ -508,23 +522,28 @@ impl Runtime {
         };
         let games: Vec<_> = engine.slate.games().collect();
         let mut tiles = engine.tiles.clone();
+        self.stored.session.recall_games(&mut tiles);
         let (sources, book) = (&self.stored.session.sources.sources, &mut self.matches);
         book.sync(sources, &games);
         let find: FindGame = &|s, keep| book.best(s, &games, keep);
-        session::auto_map_with(&mut tiles, sources, &games, find);
+        let fill = self.stored.session.without_barred(&games);
+        session::auto_map_with(&mut tiles, sources, &fill, find);
         if tiles != engine.tiles {
+            self.stored.session.drop_moved_keeps(&tiles);
             let sources = self.stored.session.tile_sources();
             engine.set_tiles(tiles, sources);
+            // A tile whose game is only now on the board keeps its "Keep watching".
+            engine.restore_kept(&self.stored.session.kept);
         }
     }
 
     /// Drop duplicate streams, take period breaks off the grid, and put a stream back
     /// when the picture's clock says play has resumed.
     fn reconcile_board(&mut self, now: Millis) -> bool {
-        let games: Vec<_> = match &self.mode {
-            Mode::Live { engine, .. } => engine.slate.games().collect(),
-            Mode::Demo { .. } => return false,
+        let Mode::Live { engine, .. } = &self.mode else {
+            return false;
         };
+        let games: Vec<_> = engine.slate.games().collect();
         let sources = &self.stored.session.sources.sources;
         self.matches.sync(sources, &games);
         let mut changed = false;
@@ -538,16 +557,31 @@ impl Runtime {
         // Whether a stream is stale does not depend on the others, so both lists come off together.
         let dupes = self.matches.duplicate_source_ids(sources, &keep);
         let stale = self.matches.stale_addon_ids(sources, &games, &keep);
-        for id in dupes.into_iter().chain(stale) {
+        let stale: Vec<(String, Option<Arc<Game>>)> = stale
+            .into_iter()
+            .map(|id| {
+                let src = sources.iter().find(|s| s.id == id);
+                let over = |g: &Game| g.status.is_over();
+                let ended = src.and_then(|s| self.matches.best(s, &games, over));
+                let ended = ended.and_then(|g| engine.slate.shared_game(&g.id).cloned());
+                (id, ended)
+            })
+            .collect();
+        for id in dupes {
             self.watched.remove(&id);
             self.stored.session.watched.remove(&id);
             changed |= self.stored.session.remove_source(&id);
         }
-        changed |= self.drop_unopened_finals();
+        for (id, ended) in stale {
+            changed |= self.drop_stale_stream(now, &id, ended.as_deref());
+        }
+        changed |= self.drop_unopened_finals(now);
         changed |= self.keep_one_copy();
         changed |= self.park_period_breaks(now);
         changed |= self.place_idle_sources(now);
         if changed {
+            // A stream link is its entry, so they leave Sources together.
+            self.sync_entries();
             let _ = self.store.save(&self.stored);
         }
         changed
@@ -598,11 +632,11 @@ impl Runtime {
             .unwrap_or(game.status)
     }
 
-    /// A game that is already final when this run first sees it leaves the grid.
+    /// A game that is already over when this run first sees it leaves the grid.
     /// One that went final while its stream was up stays until it auto-closes (ADR-016)
     /// or the user removes it. A tile with no stream lets go as soon as the game is
-    /// final. The source stays saved. A final the user kept stays.
-    fn drop_unopened_finals(&mut self) -> bool {
+    /// final. The game's own stream leaves Sources too (ADR-019). A final the user kept stays.
+    fn drop_unopened_finals(&mut self, now: Millis) -> bool {
         let (live, finished) = {
             let Mode::Live { engine, .. } = &self.mode else {
                 return false;
@@ -625,10 +659,11 @@ impl Runtime {
                     // with no stream has nothing to keep watching, so it lets go.
                     // A final the user kept stays across a restart.
                     endzone_core::model::GameStatus::Final
+                    | endzone_core::model::GameStatus::Postponed
                         if !self.stored.session.kept.contains(&t.index)
                             && (t.source_id.is_none() || !self.seen_live.contains(&id)) =>
                     {
-                        finished.push((t.index, id));
+                        finished.push((t.index, status));
                     }
                     _ => {}
                 }
@@ -639,7 +674,11 @@ impl Runtime {
             self.seen_live.insert(id);
         }
         let mut changed = false;
-        for (index, _id) in finished {
+        for (index, status) in finished {
+            if self.retire_tile(now, index, reason_for(status)) {
+                changed = true;
+                continue;
+            }
             if let Some(t) = self
                 .stored
                 .session
@@ -676,8 +715,10 @@ impl Runtime {
         };
         let sources = &self.stored.session.sources.sources;
         self.matches.sync(sources, &games);
+        let mut tiles = self.stored.session.tiles.clone();
+        self.stored.session.recall_games(&mut tiles);
         let extra = endzone_core::sources::matching::extra_tiles_for_same_game(
-            &self.stored.session.tiles,
+            &tiles,
             sources,
             &games,
             &self.watched,
@@ -752,7 +793,7 @@ impl Runtime {
     }
 
     /// Saved sources open on a free tile when the stream's clock says the game is in progress.
-    /// One source per game.
+    /// One source per game. A game that was taken off as old stays off (ADR-019).
     fn place_idle_sources(&mut self, now: Millis) -> bool {
         let session = &self.stored.session;
         let full = session.tiles.len() >= endzone_core::sources::MAX_TILES
@@ -764,8 +805,10 @@ impl Runtime {
             return false;
         };
         let games: Vec<_> = engine.slate.games().collect();
+        let barred = session.barred();
         let on = |g: &&endzone_core::model::Game| {
-            self.on_the_stream(g, now) == endzone_core::model::GameStatus::InProgress
+            !barred.contains(g.id.as_str())
+                && self.on_the_stream(g, now) == endzone_core::model::GameStatus::InProgress
         };
         let playing: Vec<bool> = games.iter().map(on).collect();
         if !playing.contains(&true) {
@@ -822,12 +865,7 @@ impl Runtime {
                 .iter()
                 .find(|t| t.source_id.is_none() && t.game_id.as_deref() == Some(game_id.as_str()))
                 .map(|t| t.index);
-            let ok = if let Some(index) = slot {
-                self.stored.session.assign(index, Some(&id)).is_ok()
-            } else {
-                self.stored.session.assign_next(&id).is_ok()
-            };
-            if ok {
+            if self.stored.session.place_again(slot, &id, &game_id).is_ok() {
                 if let Some((delay, locked)) = self.return_delay.get(&game_id).copied() {
                     if let Some(t) = self
                         .stored
@@ -1418,8 +1456,21 @@ impl Runtime {
             return false;
         }
         let line = final_closed_line(engine, &due);
+        let due: Vec<(u8, GameStatus)> = due
+            .into_iter()
+            .map(|index| {
+                let t = engine.tiles.iter().find(|t| t.index == index);
+                let game = t.and_then(|t| engine.slate.game(t.game_id.as_deref()?));
+                (index, game.map_or(GameStatus::Final, |g| g.status))
+            })
+            .collect();
         let mut changed = false;
-        for index in due {
+        for (index, status) in due {
+            if self.retire_tile(now, index, reason_for(status)) {
+                changed = true;
+                self.note_closed();
+                continue;
+            }
             if let Some(t) = self
                 .stored
                 .session
@@ -1439,6 +1490,7 @@ impl Runtime {
             self.stored.session.kept.remove(&index);
         }
         if changed {
+            self.sync_entries();
             self.refresh_tiles();
             let _ = self.store.save(&self.stored);
         }
@@ -1449,7 +1501,10 @@ impl Runtime {
     }
 
     pub fn tick(&mut self, now: Millis) -> Arc<UiSnapshot> {
-        if self.reconcile_board(now) {
+        self.release_waiting(now);
+        // Both run every time: one settles what is on the grid, the other looks at how old it is.
+        let settled = self.reconcile_board(now);
+        if self.close_old_games(now) || settled {
             self.refresh_tiles();
         }
         let mut snap = match &mut self.mode {
@@ -1470,17 +1525,20 @@ impl Runtime {
             };
         }
         self.prune_failed_mirrors(now);
+        for t in &mut snap.tiles {
+            let of = |s: &endzone_core::engine::TileSource| {
+                self.stored.session.sources.opened.get(&s.id).map(|o| o.at)
+            };
+            t.opened_at = t.source.as_ref().and_then(of);
+        }
+        snap.removals = self.recent_removals();
         snap.data_status = self.data_status(now);
         if let Some(text) = self.notice.take() {
-            snap.toasts.insert(
-                0,
-                endzone_core::engine::ToastView {
-                    id: 0,
-                    kind: endzone_core::engine::ToastKind::Info,
-                    text,
-                    at: now,
-                },
-            );
+            let engine = match &mut self.mode {
+                Mode::Demo { driver, .. } => driver.engine_mut(),
+                Mode::Live { engine, .. } => engine,
+            };
+            snap.toasts = engine.announce(now, text);
         }
         snap.news_teams = self.news_teams.clone();
         if let Some(cache) = &self.logos {
@@ -1728,6 +1786,7 @@ impl Runtime {
 
     fn after_sources_change(&mut self, now: Millis) -> Result<session::SourcesState, String> {
         self.sync_entries();
+        self.stored.session.stamp_open(now);
         self.prune_removals(now);
         self.store.save(&self.stored)?;
         if self.wants_live() == self.is_demo() {
@@ -2335,12 +2394,14 @@ impl Runtime {
     /// Requests due now (data per the polling budget, plus the user's feeds/playlists).
     pub fn due_jobs(&mut self, now: Millis) -> Vec<Job> {
         let generation = self.data_generation;
+        let missing = self.missing_games();
         let Mode::Live { engine, poller } = &mut self.mode else {
             return self.due_news(now);
         };
         let mut jobs: Vec<Job> = poller
             .as_mut()
             .map(|p| {
+                p.looking_for = missing;
                 p.query = local_slate_query(now);
                 p.previous_day = Some(local_previous_day(now));
                 p.due(now, engine)
@@ -2660,7 +2721,10 @@ fn final_closed_line(engine: &Engine, due: &[u8]) -> Option<String> {
             .iter()
             .find(|t| t.index == *index)
             .and_then(|t| t.game_id.as_deref())?;
-        let g = engine.slate.game(id)?;
+        let g = engine
+            .slate
+            .game(id)
+            .filter(|g| g.status == GameStatus::Final)?;
         Some(if g.sport == Sport::Mma {
             format!("Final closed · {}", g.matchup())
         } else {
@@ -3288,7 +3352,7 @@ mod tests {
 
     const NOW: Millis = 1_794_679_200_000;
 
-    fn rt(name: &str) -> (Runtime, PathBuf) {
+    pub(super) fn rt(name: &str) -> (Runtime, PathBuf) {
         let d = std::env::temp_dir().join(format!("endzone-rt-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         (Runtime::new(Store::new(&d), NOW), d)
@@ -3299,7 +3363,7 @@ mod tests {
     }
 
     /// The ESPN adapter with its notice acknowledged: the college board only.
-    fn espn_on(r: &mut Runtime) {
+    pub(super) fn espn_on(r: &mut Runtime) {
         r.save_settings(
             NOW,
             &serde_json::json!({"dataAdapter": "espn", "espnPersonalUseAck": true}),
@@ -3310,7 +3374,7 @@ mod tests {
 
     /// Save an add-on stream and put it on a tile, as Watch does. Adding from Settings only
     /// saves, so the mirror tests use this to get a stream onto the grid.
-    fn add_on_tile(
+    pub(super) fn add_on_tile(
         r: &mut Runtime,
         now: Millis,
         stream: &AcceptedStream,
@@ -4534,7 +4598,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
-    fn stream(url: &str, label: &str) -> AcceptedStream {
+    pub(super) fn stream(url: &str, label: &str) -> AcceptedStream {
         AcceptedStream {
             label: label.into(),
             match_text: "Example at Home".into(),
@@ -4829,7 +4893,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
-    fn football(id: &str, status: GameStatus) -> Game {
+    pub(super) fn football(id: &str, status: GameStatus) -> Game {
         Game {
             id: id.into(),
             sport: Sport::CollegeFootball,
@@ -5929,7 +5993,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
-    fn espn_live(name: &str) -> (Runtime, PathBuf) {
+    pub(super) fn espn_live(name: &str) -> (Runtime, PathBuf) {
         let (mut r, d) = rt(name);
         r.save_settings(
             NOW,

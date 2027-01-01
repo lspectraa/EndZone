@@ -2,6 +2,36 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — The phone removes any tile (ez-087, 2027-01-01)
+
+- **Remove tile works on every tile, every time.** The main game could refuse to go while the other games were in a
+  commercial, delayed, over or had no score, and "… is still leaving · try again in a moment" came up when you tried
+  again. It is now gone at once, and its sound goes to the next best game on screen.
+- **It stays off.** The director brought the main game back 30 seconds after you removed it. Now it leaves a removed game
+  alone for five minutes, and one you swapped out for 20 seconds, big moments included. Open the game to have it back
+  sooner.
+- Swap game on the main game puts your pick on that screen at once, also when its game is in a break.
+- A tile that closes by itself leaves nothing behind for the next game that gets its place.
+
+## [Unreleased] — Old games leave the multiview and Sources (ez-087, 2027-01-01)
+
+- **A game that ends now closes on every tile.** The Final card counts down for a minute, and the tile is free. Before,
+  the tile lost its game as soon as the scoreboard said "final", so the countdown never began: the stream stayed, and
+  was back after every restart.
+- **No game stays for more than 12 hours.** EndZone saves when each stream was opened, and the clock goes on while the
+  app is closed or the computer sleeps. Pinned games and ones you keep watching go too. Networks and channels with no
+  game stay.
+- **Old games are gone before the multiview shows after a start.** A saved game waits up to five seconds for the
+  scoreboard, so one that ended while the app was closed doesn't come up first.
+- **The game's stream leaves Sources with it:** a stream an add-on found for it, or a link named after the two teams. Your
+  playlists, add-ons, tuners and channels stay.
+- A postponed or cancelled game closes the same way. A delayed one stays.
+- A game that was removed doesn't open by itself again. You can still open it.
+- **Settings › Diagnostics says which games were removed, when, why, and since when they were open.** Each tile there
+  shows when it was opened. Both are in the copied report.
+- Screen readers hear about every tile that closes. Before, the phone said nothing and the desktop only the first time.
+- After this update, streams you saved before it count as opened at the update.
+
 ## [Unreleased] — The release workflow guards the signing keys (ez-086, 2027-01-01)
 
 - **The Android release key no longer shares a job with the build.** One job builds an unsigned APK and has no secrets. A

@@ -28,8 +28,6 @@ export const SLOT_REFUSAL = {
   alreadyShown: 'Already on screen',
   notPlayable: "That stream doesn't play on the phone",
   pinLimit: 'Screens stay free for the director and the audio tile. Unpin a tile first',
-  holdsAudio: 'That tile has the audio. Listen to another game first',
-  isProgram: "That's the program. The director keeps it on screen",
   expired: 'Too late to undo that',
   noRoom: 'Every other screen is pinned',
   off: "The phone's screens are off",
@@ -42,12 +40,15 @@ export interface SlotOverrides {
   pins: number[];
   /** Screen order after a user action; the recording's order until then. */
   order: number[] | null;
-  /** Tiles the user took off (remove, swap, Keep). They stay off in the preview, but a cut to
-   * one still brings it back (core step 3). */
+  /** Tiles that gave their screen to another (Add, Keep). They stay off in the preview, but a cut
+   * to one still brings it back (core step 3). */
   off: Set<number>;
-  /** Streams that left because the phone can't play them. Only these hold back a cut
+  /** Streams that left because the phone can't play them. A cut does not bring them back
    * (core `SlotState::left_unplayable`). */
   unplayableOff: Set<number>;
+  /** Tiles the user removed or swapped out. They stay off, and no cut goes to them, until the user
+   * asks for one (core `SlotState::removed`). */
+  removed: Set<number>;
   /** Promotions the user answered with Keep. */
   kept: Set<number>;
   /** `promo=1`: show one synthetic director promotion. */
@@ -63,6 +64,7 @@ export function initialSlotOverrides(promo = false): SlotOverrides {
     order: null,
     off: new Set(),
     unplayableOff: new Set(),
+    removed: new Set(),
     kept: new Set(),
     promo,
     promoAt: null,
@@ -145,9 +147,10 @@ export function applySlots(s: UiSnapshot, o: SlotOverrides): UiSnapshot {
   const push = (t: number) => {
     if (pick.length < f.cap && f.has(t) && !pick.includes(t)) pick.push(t);
   };
-  f.required.filter((t) => !o.unplayableOff.has(t)).forEach(push);
+  const staysOff = (t: number) => o.unplayableOff.has(t) || o.removed.has(t);
+  f.required.filter((t) => !staysOff(t)).forEach(push);
   pins.forEach(push);
-  const free = (t: number) => !o.off.has(t) && !o.unplayableOff.has(t);
+  const free = (t: number) => !o.off.has(t) && !staysOff(t);
   base.filter(free).forEach(push);
   rec.order.filter(free).forEach(push);
   f.cands
@@ -210,6 +213,27 @@ export function applySlots(s: UiSnapshot, o: SlotOverrides): UiSnapshot {
   };
 }
 
+/**
+ * Which tile takes over from one the user removed: on screen first, a final last, then the best score
+ * (core `SlotLayer::next_best`). `cur` is the snapshot the user saw. Null when there is no other.
+ */
+export function nextBest(cur: UiSnapshot, o: SlotOverrides): number | null {
+  const view = cur.slots;
+  if (!view) return null;
+  const final = (t: number) => cur.tiles.find((x) => x.index === t)?.brk.state === 'final';
+  const waits = (t: number) => !view.order.includes(t);
+  const best = view.candidates
+    .filter((c) => !o.removed.has(c.tile) && !o.unplayableOff.has(c.tile))
+    .sort(
+      (a, b) =>
+        Number(final(a.tile)) - Number(final(b.tile)) ||
+        Number(waits(a.tile)) - Number(waits(b.tile)) ||
+        b.score - a.score ||
+        a.tile - b.tile,
+    );
+  return best[0]?.tile ?? null;
+}
+
 type SlotCommand = Extract<
   Command,
   { type: 'set_slots' | 'keep_slot' | 'pin_slot' | 'swap_slot' | 'trade_slots' | 'add_slot' | 'remove_slot' }
@@ -253,8 +277,6 @@ export function slotCommand(cur: UiSnapshot | null, o: SlotOverrides, cmd: SlotC
   if (!cur || !view || o.capacity == null) return no(SLOT_REFUSAL.off);
   const f = frameOf(cur, view, o);
   const order = view.order;
-  const required = (t: number) =>
-    t === f.listening ? SLOT_REFUSAL.holdsAudio : t === f.program ? SLOT_REFUSAL.isProgram : null;
   const weakestOf = (tiles: number[]) => tiles.sort(byBest(f.score))[tiles.length - 1];
   switch (cmd.type) {
     case 'keep_slot': {
@@ -269,6 +291,7 @@ export function slotCommand(cur: UiSnapshot | null, o: SlotOverrides, cmd: SlotC
       o.order = order.map((t) => (t === gives ? p.outgoing : t));
       o.off.add(gives);
       o.off.delete(p.outgoing);
+      o.removed.delete(p.outgoing);
       o.kept.add(p.id);
       break;
     }
@@ -287,13 +310,12 @@ export function slotCommand(cur: UiSnapshot | null, o: SlotOverrides, cmd: SlotC
       if (!order.includes(cmd.outgoing)) return no(SLOT_REFUSAL.notShown);
       if (order.includes(cmd.incoming)) return no(SLOT_REFUSAL.alreadyShown);
       if (!f.has(cmd.incoming)) return no(SLOT_REFUSAL.notPlayable);
-      const why = required(cmd.outgoing);
-      if (why) return no(why);
       o.order = order.map((t) => (t === cmd.outgoing ? cmd.incoming : t));
       o.pins = view.pins.filter((t) => t !== cmd.outgoing);
-      o.off.add(cmd.outgoing);
+      o.removed.add(cmd.outgoing);
       o.off.delete(cmd.incoming);
       o.unplayableOff.delete(cmd.incoming);
+      o.removed.delete(cmd.incoming);
       break;
     }
     case 'trade_slots': {
@@ -321,15 +343,14 @@ export function slotCommand(cur: UiSnapshot | null, o: SlotOverrides, cmd: SlotC
       }
       o.off.delete(cmd.tile);
       o.unplayableOff.delete(cmd.tile);
+      o.removed.delete(cmd.tile);
       break;
     }
     case 'remove_slot': {
       if (!order.includes(cmd.tile)) return no(SLOT_REFUSAL.notShown);
-      const why = required(cmd.tile);
-      if (why) return no(why);
       o.order = order.filter((t) => t !== cmd.tile);
       o.pins = view.pins.filter((t) => t !== cmd.tile);
-      o.off.add(cmd.tile);
+      o.removed.add(cmd.tile);
       break;
     }
   }

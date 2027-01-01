@@ -317,6 +317,24 @@ impl<'a> Slate<'a> {
         best_of(source, kept.map(|(at, r)| (r, games[at])))
     }
 
+    /// The source's own title is this game: it names both teams, or the card. One team's name, or
+    /// the network the game is on, is not enough.
+    pub fn names(&self, source: &Source, game: &Game) -> bool {
+        let hints = Title::of(source).hints;
+        match GameNames::new(game, &self.others).who {
+            Who::Card(card) => hints
+                .iter()
+                .any(|h| title_names_card(h.plain(), &card) == 3),
+            Who::Schools(teams) => hints.iter().any(|h| {
+                !names_another(&h.title, &teams)
+                    && teams.iter().all(|t| {
+                        let hit = name_hit(&[h], t, &self.others);
+                        hit.name || hit.nick || hit.abbr || hit.prefix || (hit.weak && h.versus)
+                    })
+            }),
+        }
+    }
+
     /// The source names this game, and it does not name a different sport's game.
     pub fn fits(&self, source: &Source, game: &Game) -> bool {
         self.fit_rank(source, game).is_some()
@@ -1482,17 +1500,23 @@ fn name_hit(hints: &[&Hint], team: &TeamNames, others: &Others) -> NameHit {
     hit
 }
 
+/// The title names a school that one of these two is easily taken for.
+fn names_another(tw: &TitleWords, teams: &[TeamNames; 2]) -> bool {
+    teams
+        .iter()
+        .any(|t| contradicts(tw, t) || names_shorter_sibling(tw, t))
+}
+
 /// School and club names in the channel label or stream title.
 /// One nickname on its own is not enough. Both nicknames, or a full name, are.
 /// A leading piece of a longer feed name counts less than the full name, so the
 /// exact title wins when both are on the board. `tags` counts campus tags that agreed.
-fn team_name_score(hints: &[Hint], [away, home]: &[TeamNames; 2], others: &Others) -> (u8, u8) {
-    let not_theirs = |tw: &TitleWords| {
-        [away, home]
-            .iter()
-            .any(|t| contradicts(tw, t) || names_shorter_sibling(tw, t))
-    };
-    let usable: Vec<&Hint> = hints.iter().filter(|h| !not_theirs(&h.title)).collect();
+fn team_name_score(hints: &[Hint], teams: &[TeamNames; 2], others: &Others) -> (u8, u8) {
+    let [away, home] = teams;
+    let usable: Vec<&Hint> = hints
+        .iter()
+        .filter(|h| !names_another(&h.title, teams))
+        .collect();
     let away = name_hit(&usable, away, others);
     let home = name_hit(&usable, home, others);
     let lone_nick = !away.name
@@ -1603,6 +1627,9 @@ pub fn source_identity(source: &Source) -> String {
     raw.map(norm).unwrap_or_default()
 }
 
+/// [`Source::origin`] of a stream from an add-on.
+const ADDON_ORIGIN: &str = "Add-on manifest";
+
 fn same_stream(a: &SourceKind, b: &SourceKind) -> bool {
     !matches!(a, SourceKind::Demo) && a == b
 }
@@ -1627,7 +1654,7 @@ fn dedupe_key(source: &Source) -> Option<String> {
 }
 
 pub(super) fn is_matchable(g: &Game) -> bool {
-    g.status != GameStatus::Final && g.status != GameStatus::Postponed
+    !g.status.is_over()
 }
 
 /// Both schools (or one full name) outrank a single acronym. When nothing on the
@@ -1649,6 +1676,7 @@ pub(super) fn best_of<'a>(
             (
                 *rank,
                 doubleheader_pref(source, g),
+                is_matchable(g),
                 std::cmp::Reverse(g.id.as_str()),
             )
         })
@@ -1660,10 +1688,6 @@ pub(super) fn best_of<'a>(
 ///
 /// [`MatchBook::best`]: super::match_book::MatchBook::best
 pub type FindGame<'f, 'a> = &'f dyn Fn(&Source, &dyn Fn(&Game) -> bool) -> Option<&'a Game>;
-
-fn covered_game(source: &Source, find: FindGame) -> Option<GameId> {
-    find(source, &is_matchable).map(|g| g.id.clone())
-}
 
 /// The game a network listing is carrying right now: one on the board that has started, is
 /// not over, and names this channel as its broadcast. Before kickoff the network stays a
@@ -1744,7 +1768,7 @@ pub fn duplicate_source_ids(sources: &[Source], keep: &BTreeSet<String>) -> Vec<
 
 /// A saved stream whose title is a matchup is a game, even when an earlier pass marked
 /// it linear because the mirror was named like a network.
-fn source_names_matchup(src: &Source) -> bool {
+pub(crate) fn source_names_matchup(src: &Source) -> bool {
     let role = super::addon::catalog_role;
     role(&src.match_text) == super::addon::CatalogRole::Game
         || src
@@ -1757,6 +1781,19 @@ fn source_names_matchup(src: &Source) -> bool {
 /// carries is on; [`assign_games`] decides that again on every pass.
 pub fn is_channel_source(src: &Source) -> bool {
     src.linear && !source_names_matchup(src)
+}
+
+/// Whether a stream leaves Sources with its game: an add-on stream that was found for a game, and a
+/// stream whose own title is that game. A channel that only showed it stays. Without the game, any
+/// matchup title will do. ADR-019, see docs/adrs/019-old-games.md.
+pub(crate) fn goes_with_game(src: &Source, game: Option<&Game>) -> bool {
+    if src.origin == ADDON_ORIGIN {
+        return !is_channel_source(src);
+    }
+    match game {
+        Some(g) => Slate::new([g]).names(src, g),
+        None => source_names_matchup(src),
+    }
 }
 
 /// A game that has kicked off and is not over yet.
@@ -1865,7 +1902,7 @@ pub(super) fn stale_addon_ids(
     sources
         .iter()
         .enumerate()
-        .filter(|(_, s)| s.origin == "Add-on manifest")
+        .filter(|(_, s)| s.origin == ADDON_ORIGIN)
         .filter(|(_, s)| !s.linear)
         .filter(|(_, s)| !keep.contains(&s.id))
         .filter(|(at, _)| !still_on(*at))
@@ -1969,16 +2006,16 @@ pub fn extra_tiles_for_same_game(
         let Some(src) = sources.iter().find(|s| s.id == sid) else {
             continue;
         };
-        let game = t
-            .game_id
-            .clone()
-            .filter(|id| {
-                games
-                    .iter()
-                    .any(|g| &g.id == id && g.status != GameStatus::Final)
-            })
-            .or_else(|| covered_game(src, find));
-        let Some(id) = game else {
+        let on = games.iter().find(|g| Some(&g.id) == t.game_id.as_ref());
+        // A tile with a final is closing. It is not a copy of the next game its title comes near.
+        if on.is_some_and(|g| g.status.is_over()) {
+            continue;
+        }
+        let Some(id) = on
+            .copied()
+            .or_else(|| find(src, &is_matchable))
+            .map(|g| g.id.clone())
+        else {
             continue;
         };
         if let Some((_, indexes)) = groups.iter_mut().find(|(gid, _)| gid == &id) {
@@ -2039,10 +2076,15 @@ pub fn is_saved_channel(sources: &[Source], channel_name: &str, kind: &SourceKin
 /// Whether a tile is a linear channel is decided here on every pass, not once when the
 /// stream was opened: a tile that carries a game (a manual map, or a network whose game is
 /// on) is not linear, so its scores and commercial detection apply.
+///
+/// `held` is the game each tile was on. Once it is over the tile keeps it, unless the stream names
+/// an open game as well: that is how the tile gets to show the final and close. Letting go of it
+/// left the stream up for good. ADR-019, see docs/adrs/019-old-games.md.
 pub fn assign_games(
     tiles: &mut [Tile],
     sources: &[Source],
     manual: &BTreeMap<u8, GameId>,
+    held: &BTreeMap<u8, GameId>,
     find: FindGame,
 ) {
     let mut taken: Vec<GameId> = manual.values().cloned().collect();
@@ -2078,12 +2120,13 @@ pub fn assign_games(
         t.linear = false;
         // Score every live game, including ones already on a tile. A taken best
         // match leaves this tile unmapped instead of falling through to a weaker game.
-        if let Some(id) = covered_game(src, find) {
-            if !taken.contains(&id) {
-                t.game_id = Some(id.clone());
-                t.matched_by = Some("schedule".into());
-                taken.push(id);
-            }
+        let held = held.get(&t.index).filter(|id| !taken.contains(*id));
+        let ended = |g: &Game| g.status.is_over() && Some(&g.id) == held;
+        let best = find(src, &|g| is_matchable(g) || ended(g)).filter(|g| !taken.contains(&g.id));
+        if let Some(id) = best.or_else(|| find(src, &ended)).map(|g| g.id.clone()) {
+            t.game_id = Some(id.clone());
+            t.matched_by = Some("schedule".into());
+            taken.push(id);
         }
     }
     // A network carrying a game that is on (and on no other tile) is that game. Otherwise it is
@@ -2140,7 +2183,10 @@ mod tests {
         manual: &BTreeMap<u8, GameId>,
     ) {
         let slate = Slate::new(games);
-        super::assign_games(tiles, sources, manual, &|s, keep| slate.best(s, keep));
+        let held = BTreeMap::new();
+        super::assign_games(tiles, sources, manual, &held, &|s, keep| {
+            slate.best(s, keep)
+        });
     }
 
     fn extra_tiles_for_same_game(
