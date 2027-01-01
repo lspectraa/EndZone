@@ -389,6 +389,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    /// Both apps announce a number once, and the phone begins after 0.
+    #[test]
+    fn each_tile_that_closes_is_announced() {
+        let (mut r, d) = link_on("announced");
+        let second = Some("Granite Bluff at Ember Ridge".to_string());
+        r.add_stream_url(NOW, "https://s.example.org/b.m3u8", second)
+            .unwrap();
+        r.assign_saved(NOW + HOUR, "src-2").unwrap();
+        let both = [g(InProgress), other()];
+        poll(&mut r, NOW + HOUR, &both);
+        let number = |snap: &UiSnapshot, name: &str| {
+            let text = format!("Closed after 12 hours · {name}");
+            let t = snap.toasts.iter().find(|t| t.text == text);
+            t.map(|t| t.id).expect("a message")
+        };
+        let one = number(&poll(&mut r, NOW + 12 * HOUR, &both), TITLE);
+        let snap = poll(&mut r, NOW + 13 * HOUR, &both);
+        let two = number(&snap, "Granite Bluff at Ember Ridge");
+        assert!(one > 0 && two > one, "{one} {two}");
+        assert_eq!(number(&snap, TITLE), one);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     #[test]
     fn an_old_tile_is_gone_before_the_first_snapshot() {
         let (_, d) = link_on("next-day");

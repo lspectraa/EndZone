@@ -1534,15 +1534,11 @@ impl Runtime {
         snap.removals = self.recent_removals();
         snap.data_status = self.data_status(now);
         if let Some(text) = self.notice.take() {
-            snap.toasts.insert(
-                0,
-                endzone_core::engine::ToastView {
-                    id: 0,
-                    kind: endzone_core::engine::ToastKind::Info,
-                    text,
-                    at: now,
-                },
-            );
+            let engine = match &mut self.mode {
+                Mode::Demo { driver, .. } => driver.engine_mut(),
+                Mode::Live { engine, .. } => engine,
+            };
+            snap.toasts = engine.announce(now, text);
         }
         snap.news_teams = self.news_teams.clone();
         if let Some(cache) = &self.logos {

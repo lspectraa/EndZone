@@ -1490,6 +1490,13 @@ impl Engine {
         self.toast(now, ToastKind::Error, text.into());
     }
 
+    /// A message of the shell's own, numbered like the others. Both apps announce a number once.
+    /// Returns the list as the next snapshot has it.
+    pub fn announce(&mut self, now: Millis, text: String) -> Vec<ToastView> {
+        self.toast(now, ToastKind::Info, text);
+        self.toasts.iter().cloned().collect()
+    }
+
     fn toast(&mut self, now: Millis, kind: ToastKind, text: String) {
         self.toasts.push_front(ToastView {
             id: self.next_toast,

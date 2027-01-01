@@ -56,7 +56,8 @@ We chose option 2.
 9. **A removed game does not come back by itself:** not from Sources, not as a tile with a score, not after a restart.
    Opening it by hand clears that.
 10. **Each removal is logged** (`Session::removals`, the newest 64, saved): when, which tile, the game, why, and since
-    when it was open. Settings › Diagnostics and its Copy report show the newest 32. The shell prints nothing, as
+    when it was open. Settings › Diagnostics and its Copy report show the newest 32. Screen readers hear when a tile
+    closes, like the app's other messages; nothing is drawn. The shell prints nothing, as
     `docs/SECURITY.md` asks. A name in the log is a game or a title, never an address.
 11. **A file from before this has no times.** Every saved link and every open stream gets the time of the upgrade, so
     nothing goes for being unknown, and nothing stays for more than 12 hours after it.
@@ -69,7 +70,8 @@ We chose option 2.
 - `crates/endzone-core/src/sources/matching.rs` — `assign_games` (the root cause), `goes_with_game`
 - `crates/endzone-core/src/sources/mod.rs`, `entries.rs` — `opened`, `added_at`
 - `crates/endzone-core/src/session.rs` — `removals`; `LivePoller::looking_for`
-- `crates/endzone-core/src/engine.rs` — `past_any_delay`; `UiSnapshot::removals`
+- `crates/endzone-core/src/engine.rs` — `past_any_delay`; `UiSnapshot::removals`; `announce`, which numbers the shell's
+  messages (they all had number 0, so the phone never announced one and the desktop only the first)
 - `crates/endzone-core/src/data/slate.rs` — `over_since`
 
 ## Consequences

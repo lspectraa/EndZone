@@ -18,6 +18,7 @@ All notable changes to EndZone. Dates are UTC.
 - A game that was removed doesn't open by itself again. You can still open it.
 - **Settings › Diagnostics says which games were removed, when, why, and since when they were open.** Each tile there
   shows when it was opened. Both are in the copied report.
+- Screen readers hear about every tile that closes. Before, the phone said nothing and the desktop only the first time.
 - After this update, streams you saved before it count as opened at the update.
 
 ## [Unreleased] — The release workflow guards the signing keys (ez-086, 2027-01-01)
