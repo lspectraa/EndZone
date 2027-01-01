@@ -14,16 +14,20 @@ import { createPlayer, DemoFieldPlayer, type CapturedFrame, type Player } from '
 import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze';
 import type { GameView, TileView } from '../types';
+import { BarSlot, ScoreBar, type BarPart, type BarTeam } from '../components/ScoreBar';
 import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
 import { FinalCard, KeptFinalTag } from '../components/TileOverlays';
 import { boutTag, sidesNow, winnerSide } from '../lib/fightCard';
+import { BAR_BAND, pictureInset, placeBar, type BarPlace } from '../lib/scorebar';
 import { useKeptCard } from '../lib/useKeptCard';
+import { usePictureSize } from '../lib/usePictureSize';
 import { useStable } from '../lib/useStable';
 import { breakKind, BREAK_KINDS, tileSize } from '../lib/multiview';
 import type { PictureMode } from '../lib/picture';
 import type { Rise } from './lib/rotary';
 import { swallowRelease } from './lib/swallowRelease';
+import type { WallSpot } from './lib/useWallSpots';
 import { breakClock, isCommercial, isFootball, UNPLAYABLE_TEXT, unplayable } from './lib/view';
 
 /** Where a tile is drawn. `hidden` keeps it playing (and heard) without taking space. */
@@ -95,6 +99,10 @@ interface Props extends TileHandlers {
   captions: boolean;
   /** Its menu is open: it lifts out of the disc's way (ez-072). */
   rise?: Rise | null;
+  /** Where the scorebug may be a bar above or below the picture (ez-083). Absent: in its corner. */
+  spot?: WallSpot | null;
+  /** The quick controls are up. */
+  controlsUp?: boolean;
   /** The best live game to listen to during this tile's break. It is not drawn. */
   listenTo?: { tile: number; label: string } | null;
 }
@@ -103,6 +111,9 @@ const LONG_PRESS_MS = 500;
 const TELL_PLAYER_MS = 1000;
 
 const GIVE_UP_MS = 20_000;
+
+/** At or under this width the scorebug's bar has its smallest sizes (2×2 upright). */
+const DENSE_BAR_W = 260;
 
 /** At or under either, the final-score screen is one line and its buttons (2×2 upright, 1+3 sideways). */
 const TIGHT_FINAL = { w: 240, h: 160 } as const;
@@ -120,6 +131,9 @@ export function MobileTile(p: Props) {
   const [switching, setSwitching] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const media = usePictureSize(surface);
+  const [barFits, setBarFits] = useState(true);
   const tried = useRef(new Set<string>());
   const switches = useRef(0);
   const openGame = useRef(t.gameId);
@@ -440,12 +454,28 @@ export function MobileTile(p: Props) {
     .filter(Boolean)
     .join(' ');
   const rise = role === 'hidden' ? null : p.rise;
+  const bk = breakKind(t);
+  const spot = p.spot && g && role !== 'pip' && role !== 'hidden' && p.scorebug !== false ? p.spot : null;
+  const inset = spot ? pictureInset(spot.tile, media, p.crop) : null;
+  // While its menu is open the tile is lifted out of its place, and its scorebug goes with it.
+  const place =
+    spot && !rise
+      ? placeBar({
+          inset,
+          room: spot.room,
+          band: BAR_BAND.phone,
+          dockOpen: p.controlsUp === true,
+          // The final card fills the tile. A break, a likely break and a kept final are along its foot.
+          covered: cardUp ? 'all' : st === 'live' ? null : 'bottom',
+        })
+      : null;
+  const bugOut = place != null && barFits;
   const style = {
     order: p.position,
+    ...(bugOut ? { '--pic-top': `${inset}px` } : {}),
     ...(size ? { '--tile-w': `${size.w}px`, '--tile-h': `${size.h}px` } : {}),
     ...(rise ? { '--m-rise': `${-rise.up}px` } : {}),
   } as CSSProperties;
-  const bk = breakKind(t);
 
   return (
     <div
@@ -458,6 +488,7 @@ export function MobileTile(p: Props) {
       data-rise={rise ? (rise.clear ? 'over' : 'under') : undefined}
       data-wide={rise?.wide ? '1' : undefined}
       data-tight={tight ? '1' : undefined}
+      data-bug={bugOut ? 'out' : undefined}
       role={role === 'hidden' ? undefined : 'button'}
       tabIndex={role === 'hidden' || role === 'pip' ? -1 : 0}
       aria-hidden={role === 'hidden' ? true : undefined}
@@ -482,7 +513,7 @@ export function MobileTile(p: Props) {
         }
       }}
     >
-      <div className="m-surface" />
+      <div ref={surface} className="m-surface" />
       {t.source?.kind.kind === 'video_embed' && size && canEmbed(size.w, size.h) && (
         <iframe
           className="m-embed"
@@ -509,7 +540,12 @@ export function MobileTile(p: Props) {
           <b>{UNPLAYABLE_TEXT[blocked]}</b>
         </div>
       )}
-      {role !== 'pip' && g && <Bug t={t} g={g} small={small} score={p.scorebug !== false} />}
+      {role !== 'pip' && g && !bugOut && <Bug t={t} g={g} small={small} score={p.scorebug !== false} />}
+      {spot && g && place && (
+        <BarSlot layer={spot.layer} at={spot.at}>
+          <BugBar t={t} g={g} small={small} width={spot.at.w} place={place} onFit={setBarFits} />
+        </BarSlot>
+      )}
       {role !== 'pip' && !g && t.source && (
         <div className="m-bug">
           <span className="lbl">{t.source.label}</span>
@@ -596,17 +632,27 @@ export function MobileTile(p: Props) {
   );
 }
 
+/** What the score bug says, in the picture's corner and as a bar outside it. */
+function bugText(t: TileView, g: GameView, small: boolean) {
+  const st = t.brk.state;
+  // An MMA card's situation is the two names already here, so this says what kind of bout it is.
+  const about = g.fightCard ? boutTag(g) : isFootball(g) ? '' : g.situationLabel;
+  return {
+    hide: !!g.scorePending || g.status === 'scheduled',
+    clock: st !== 'final' ? t.screenClock || g.clockLabel : g.status === 'postponed' ? 'PPD' : 'FINAL',
+    sit: !small && st === 'live' && !g.scorePending ? about : '',
+    won: winnerSide(g),
+    ...sidesNow(g),
+  };
+}
+
 /**
  * Score bug: team slabs with marks and scores, and the clock (ez-040: no tile number,
  * and no down and distance). A sport whose situation is short (outs, power play, the bout) has it under
  * them on the big tile. Without `score` the stream's own score box stays clear.
  */
 function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean; score: boolean }) {
-  const hide = !!g.scorePending || g.status === 'scheduled';
-  const st = t.brk.state;
-  const clock = st !== 'final' ? t.screenClock || g.clockLabel : g.status === 'postponed' ? 'PPD' : 'FINAL';
-  const { away, home } = sidesNow(g);
-  const won = winnerSide(g);
+  const { hide, clock, sit, won, away, home } = bugText(t, g, small);
   const team = (side: 'away' | 'home', tm: GameView['home'], s: number, o: number) => (
     <span
       className={`tm${(!hide && s < o) || (won != null && won !== side) ? ' trail' : ''}`}
@@ -618,9 +664,6 @@ function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean;
       {g.fightCard ? null : <s>{hide ? '–' : s}</s>}
     </span>
   );
-  // An MMA card's situation is the two names already here, so this says what kind of bout it is.
-  const about = g.fightCard ? boutTag(g) : isFootball(g) ? '' : g.situationLabel;
-  const sit = !small && st === 'live' && !g.scorePending ? about : '';
   // Football always keeps the game clock (quarter and time), including on a small tile and when
   // the scorebug is off. Other sports drop the clock only on a small portrait tile.
   const showClock = !!clock && (isFootball(g) || !small);
@@ -638,6 +681,50 @@ function Bug({ t, g, small, score }: { t: TileView; g: GameView; small: boolean;
       {clockEl}
       {sit && <span className="dd">{sit}</span>}
     </div>
+  );
+}
+
+/** Football keeps the clock: a line too long for both has no logos. */
+const FOOTBALL_DROPS: readonly BarPart[] = ['logo'];
+const BAR_DROPS: readonly BarPart[] = ['situation', 'clock', 'logo'];
+
+/** The same score bug as a bar above or below the picture (ez-083). It has room for every sport's clock. */
+function BugBar({
+  t,
+  g,
+  small,
+  width,
+  place,
+  onFit,
+}: {
+  t: TileView;
+  g: GameView;
+  small: boolean;
+  width: number;
+  place: BarPlace;
+  onFit: (fits: boolean) => void;
+}) {
+  const { hide, clock, sit, won, away, home } = bugText(t, g, small);
+  const team = (side: 'away' | 'home', tm: GameView['home'], score: number): BarTeam => ({
+    team: tm,
+    won: won === side,
+    out: won != null && won !== side,
+    score: g.fightCard ? null : hide ? '–' : score,
+  });
+  return (
+    <ScoreBar
+      tile={t.index}
+      place={place}
+      size={width <= DENSE_BAR_W ? 'dense' : 'phone'}
+      away={team('away', away, g.awayScore)}
+      home={team('home', home, g.homeScore)}
+      card={!!g.fightCard}
+      drops={isFootball(g) ? FOOTBALL_DROPS : BAR_DROPS}
+      onFit={onFit}
+    >
+      {clock ? <span className="clk">{clock}</span> : null}
+      {sit ? <span className="dd">{sit}</span> : null}
+    </ScoreBar>
   );
 }
 

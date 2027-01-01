@@ -18,8 +18,7 @@
   background:
     linear-gradient(115deg, transparent 0 58%, var(--amber-soft) 58% 66%, transparent 66%),
     radial-gradient(720px 380px at 12% -8%, var(--amber-soft), transparent 62%),
-    radial-gradient(640px 340px at 88% 108%, rgba(170, 210, 255, 0.06), transparent 58%),
-    var(--grain),
+    radial-gradient(640px 340px at 88% 108%, rgba(170, 210, 255, 0.06), transparent 58%), var(--grain),
     var(--stage-bg);
 }
 /* The control bar draws over the tiles. On-tile buttons lift clear of it; the picture does not. */
@@ -313,7 +312,8 @@
 .tact {
   position: absolute;
   z-index: 7;
-  top: 12px;
+  /* On the picture: `--pic-top` is where it starts when the scorebug is a bar above it (ez-083). */
+  top: calc(var(--pic-top, 0px) + 12px);
   right: 12px;
   display: flex;
   gap: 6px;
@@ -1209,7 +1209,7 @@
   padding: 0 9px 0 11px;
 }
 .tile.s-cmp .tact {
-  top: 8px;
+  top: calc(var(--pic-top, 0px) + 8px);
   right: 8px;
   gap: 4px;
 }
@@ -1729,6 +1729,10 @@
 }
 .g-focus {
   grid-template: 1fr / 1fr;
+}
+.g-two {
+  grid-template: 1fr / 1fr 1fr;
+  padding: 4px 0;
 }
 .g-main3 {
   grid-template: repeat(3, 1fr) / 3fr 1fr;

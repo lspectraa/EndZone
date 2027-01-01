@@ -44,7 +44,11 @@ describe('tileSlots adapter', () => {
     expect(resolveLayout('auto', false, 2)).toBe('stack');
     expect(resolveLayout('auto', true, 4)).toBe('one_plus_three');
     expect(resolveLayout('auto', true, 4, 'grid')).toBe('grid');
-    expect(resolveLayout('auto', true, 2)).toBe('one_plus_three');
+    // Two games are side by side, as on the desktop (ez-083), but for a live pin and the core's focus.
+    expect(resolveLayout('auto', true, 2)).toBe('side');
+    expect(resolveLayout('auto', true, 2, 'grid')).toBe('side');
+    expect(resolveLayout('auto', true, 2, 'focus')).toBe('single');
+    expect(resolveLayout('main3', true, 2)).toBe('one_plus_three');
     expect(resolveLayout('auto', true, 2, 'grid', true)).toBe('one_plus_three');
     expect(resolveLayout('auto', true, 3, 'grid', true)).toBe('one_plus_three');
     expect(resolveLayout('auto', true, 4, 'grid', true)).toBe('one_plus_three');

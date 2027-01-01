@@ -8,9 +8,13 @@
 //! | games on | [`AutoStyle::MainPlus`] | [`AutoStyle::Grid`] |
 //! |----------|-------------------------|---------------------|
 //! | 1        | Focus                   | Focus               |
-//! | 2 – 4    | 1 + 3                   | Quad                |
+//! | 2        | Side by side            | Side by side        |
+//! | 3 – 4    | 1 + 3                   | Quad                |
 //! | 5 – 6    | 1 + 5                   | Six                 |
 //! | 7 – 8    | 1 + 7                   | Eight               |
+//!
+//! Two games on use 1 + 3 or Quad when a third game in a commercial needs a slot, and 1 + 3 while
+//! one of them is pinned (ez-083).
 //!
 //! **The rule.** The games in play are the tiles with a stream whose break state is live or
 //! likely break and that have a row on the director rail. A stream with commercial detection off

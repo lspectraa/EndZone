@@ -1867,6 +1867,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
             captions,
             onTap,
             risen,
+            controlsUp: dockShown,
             onLongPress: openMenu,
             onItsBack: (tile) => void send({ type: 'its_back', tile }),
             onKeep: (tile) => void keepWatching(tile),

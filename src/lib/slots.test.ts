@@ -19,16 +19,17 @@ import {
   type Rect,
 } from './slots';
 
-const ALL: NamedLayout[] = ['focus', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'];
+const ALL: NamedLayout[] = ['focus', 'two', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'];
 const overlap = (a: Rect, b: Rect) =>
   Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 &&
   Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5;
 
 describe('named layouts', () => {
-  it('has the seven layouts in order, next to the count-based n1…n8', () => {
+  it('has the eight layouts in order, next to the count-based n1…n8', () => {
     expect(NAMED_LAYOUTS.map((l) => l.id)).toEqual(ALL);
     expect(NAMED_LAYOUTS.map((l) => l.label)).toEqual([
       'Focus',
+      'Side by side',
       '1 + 3',
       'Quad',
       '1 + 5',
@@ -36,20 +37,31 @@ describe('named layouts', () => {
       '1 + 7',
       'Eight',
     ]);
-    expect(NAMED_LAYOUTS.map((l) => l.tiles)).toEqual([1, 4, 4, 6, 6, 8, 8]);
-    expect(NAMED_LAYOUTS.filter((l) => l.equal).map((l) => l.id)).toEqual(['quad', 'grid6', 'grid8']);
+    expect(NAMED_LAYOUTS.map((l) => l.tiles)).toEqual([1, 2, 4, 4, 6, 6, 8, 8]);
+    expect(NAMED_LAYOUTS.filter((l) => l.equal).map((l) => l.id)).toEqual(['two', 'quad', 'grid6', 'grid8']);
     expect(layoutFor(8).countClass).toBe('n8');
     expect(isNamedLayout('grid8')).toBe(true);
     expect(isNamedLayout('collapse')).toBe(false);
   });
 
-  it('no longer has Side by side, so a saved pick of it falls back to Auto', () => {
-    expect(isNamedLayout('two')).toBe(false);
-    expect(NAMED_LAYOUTS.some((l) => l.label === 'Side by side' || l.tiles === 2)).toBe(false);
+  it('has Side by side again, so a saved pick of it counts (ez-083)', () => {
+    expect(isNamedLayout('two')).toBe(true);
+    expect(layoutInfo('two')).toMatchObject({ label: 'Side by side', desc: '2 × 1', tiles: 2 });
+    // The design's numbers, at 1440 × 900 with the panel open.
+    const [a, b] = layoutGeometry('two', 1140, 818).rects;
+    expect(a).toEqual({ x: 0, y: 249.8125, w: 566, h: 318.375 });
+    expect(b).toEqual({ x: 574, y: 249.8125, w: 566, h: 318.375 });
+    // A very wide stage is limited by its height, and the pair stays in the middle.
+    const wide = layoutGeometry('two', 2000, 450).rects;
+    expect(wide.map((r) => [r.w, r.h, r.y])).toEqual([
+      [800, 450, 0],
+      [800, 450, 0],
+    ]);
+    expect(wide[0]!.x).toBeCloseTo(2000 - (wide[1]!.x + wide[1]!.w), 6);
   });
 
-  it('groups the menu by tile count 1 · 4 · 6 · 8', () => {
-    expect(LAYOUT_GROUPS.map(([n]) => n)).toEqual([1, 4, 6, 8]);
+  it('groups the menu by tile count 1 · 2 · 4 · 6 · 8', () => {
+    expect(LAYOUT_GROUPS.map(([n]) => n)).toEqual([1, 2, 4, 6, 8]);
     for (const [n, ids] of LAYOUT_GROUPS) for (const id of ids) expect(layoutInfo(id).tiles).toBe(n);
     expect(LAYOUT_GROUPS.flatMap(([, ids]) => ids)).toEqual(ALL);
   });
@@ -63,7 +75,7 @@ describe('named layouts', () => {
 
   it('picks a main-plus layout for the tile count until the user chooses', () => {
     const counts = [1, 2, 3, 4, 5, 6, 7, 8];
-    const mainPlus = ['focus', 'main3', 'main3', 'main3', 'main5', 'main5', 'main7', 'main7'];
+    const mainPlus = ['focus', 'two', 'main3', 'main3', 'main5', 'main5', 'main7', 'main7'];
     expect(counts.map((n) => autoLayout(n))).toEqual(mainPlus);
     expect(counts.map((n) => autoLayout(n, 'main_plus'))).toEqual(mainPlus);
   });
@@ -71,7 +83,7 @@ describe('named layouts', () => {
   it('uses the equal grids when the core says no game stands out', () => {
     expect([1, 2, 3, 4, 5, 6, 7, 8].map((n) => autoLayout(n, 'grid'))).toEqual([
       'focus',
-      'quad',
+      'two',
       'quad',
       'quad',
       'grid6',
@@ -79,10 +91,40 @@ describe('named layouts', () => {
       'grid8',
       'grid8',
     ]);
-    for (const n of [2, 4, 6, 8]) {
+    for (const n of [4, 6, 8]) {
       expect(layoutInfo(autoLayout(n, 'grid')).equal).toBe(true);
       expect(layoutInfo(autoLayout(n, 'main_plus')).equal).toBe(false);
     }
+  });
+
+  it('puts two games side by side on Auto, and takes no game away for it (ez-083)', () => {
+    const at = (index: number, state: BreakState = 'live', pinned = false) => ({
+      index,
+      source: {},
+      pinned,
+      brk: { state, halftime: false },
+    });
+    for (const style of ['grid', 'main_plus'] as const) {
+      const shape = style === 'grid' ? 'quad' : 'main3';
+      expect(autoBoard([at(0), at(1)], 1, [], style)).toEqual({ layout: 'two', order: [0, 1] });
+      // Neither game moves when the other one becomes the featured game.
+      expect(autoBoard([at(0), at(1)], 0, [0, 1], style).order).toEqual([0, 1]);
+      // A third game comes, or is only in a commercial: a layout with a place for it.
+      expect(autoBoard([at(0), at(1), at(2)], 0, [], style).layout).toBe(shape);
+      expect(autoBoard([at(0), at(1), at(2, 'break')], 0, [], style)).toEqual({
+        layout: shape,
+        order: [0, 1, 2],
+      });
+      // One that is off for longer has no place on Auto in any layout, so it does not count.
+      expect(autoBoard([at(0), at(1), at(2, 'delay')], 0, [], style).layout).toBe('two');
+      // Both in a commercial: nothing else is on, so both stay up.
+      expect(autoBoard([at(0, 'break'), at(1, 'break')], 0, [], style).layout).toBe('two');
+      // A live pin keeps its large tile.
+      expect(autoBoard([at(0), at(1, 'live', true)], 0, [], style).layout).toBe('main3');
+    }
+    expect(autoBoard([at(0), at(1)], 1, [], 'focus').layout).toBe('focus');
+    // Without the featured game on, the core's focus is not for another game.
+    expect(autoBoard([at(0), at(1)], null, [], 'focus').layout).toBe('two');
   });
 
   it('keeps the presence rules in the grid shape', () => {
@@ -347,13 +389,13 @@ describe('named layouts', () => {
     });
   }
 
-  it('makes the main tile the largest in 1 + N layouts and equal tiles in Quad/Six/Eight', () => {
+  it('makes the main tile the largest in 1 + N layouts and equal tiles in Side by side/Quad/Six/Eight', () => {
     for (const id of ['main3', 'main5', 'main7'] as const) {
       const { rects } = layoutGeometry(id, 1416, 700);
       const [main, ...rest] = rects;
       rest.forEach((r) => expect(main!.w).toBeGreaterThan(r.w * 1.9));
     }
-    for (const id of ['quad', 'grid6', 'grid8'] as const) {
+    for (const id of ['two', 'quad', 'grid6', 'grid8'] as const) {
       const { rects } = layoutGeometry(id, 1416, 700);
       rects.forEach((r) => expect(r.w).toBeCloseTo(rects[0]!.w, 6));
     }
@@ -424,7 +466,7 @@ describe('arrangeOrder', () => {
   it('autoBoard ignores fillers', () => {
     const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
     const board = autoBoard([on(0), on(1)], 0);
-    expect(board.layout).toBe('main3');
+    expect(board.layout).toBe('two');
     expect(board.order).toEqual([0, 1]);
   });
 

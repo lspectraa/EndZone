@@ -21,6 +21,7 @@ import {
   type Rect,
 } from '../lib/slots';
 import { planSpareRects } from '../lib/stageFill';
+import { roomAround } from '../lib/scorebar';
 import { tileSuspended } from '../lib/deck';
 import { HeadlineFiller } from './news/HeadlineFiller';
 import { NoGamesOn } from './NoGamesOn';
@@ -133,6 +134,9 @@ export function Stage(p: Props) {
   const pending = useRef<{ tile: number; at: number } | null>(null);
   const [, bump] = useState(0);
   const [safe, setSafe] = useState<Record<number, number>>({});
+  /** Over the tiles: the scorebugs that are above or below their picture (ez-083). */
+  const [layer, setLayer] = useState<HTMLElement | null>(null);
+  const [stripHeight, setStripHeight] = useState(0);
   const measured = useAreaSize(area, p.board?.kind !== 'noGames');
   const box = measured ?? FALLBACK;
   const noGamesCause = useNoGamesCause(
@@ -162,6 +166,13 @@ export function Stage(p: Props) {
     const found = layoutGeometry(layout, box.w, box.h, GAP).rects;
     return { rects: found, places: found.map((r) => ({ size: { w: r.w, h: r.h }, style: place(r) })) };
   }, [layout, box.w, box.h]);
+  // What each slot has above and below it. The strip's own line is never free, also while it is tucked
+  // away: a scorebug there would move each time it comes back.
+  const bars = useMemo(() => {
+    if (!layer) return null;
+    const zone = { x: 0, y: 0, w: box.w, h: box.h - stripHeight };
+    return rects.map((at) => ({ at, layer, room: roomAround(at, rects, zone, GAP) }));
+  }, [layer, rects, box.w, box.h, stripHeight]);
   const visible = next.slice(0, info.tiles);
   const slotOf = new Map(next.map((i, k) => [i, k]));
   const byIndex = new Map(p.tiles.map((t) => [t.index, t]));
@@ -202,6 +213,10 @@ export function Stage(p: Props) {
     setSafe((s) => (JSON.stringify(s) === JSON.stringify(out) ? s : out));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rectKey, visibleKey, p.controlsUp]);
+
+  useLayoutEffect(() => {
+    setStripHeight(main.current?.querySelector<HTMLElement>('.strip')?.offsetHeight ?? 0);
+  }, [rectKey, p.controlsUp, p.board?.kind]);
 
   const [tileDrag, setTileDrag] = useState<{ from: number; over: number | null } | null>(null);
 
@@ -256,6 +271,11 @@ export function Stage(p: Props) {
     captions: p.captions,
     popOut: p.popOut,
     safe: safe[t.index] ?? 0,
+    // Off screen it waits where its tile does, so that both come from there.
+    bar: bars?.[slot < 0 ? bars.length - 1 : slot] ?? null,
+    controlsUp: p.controlsUp,
+    // Side by side there is room above and below for the whole picture.
+    pictureDefault: layout === 'two' ? ('fit' as const) : undefined,
     onPin: p.onPin,
     onFeature: p.onFeature,
     onBack: p.onBack,
@@ -356,6 +376,7 @@ export function Stage(p: Props) {
             ),
           )
         )}
+        <div className="stage-bars" ref={setLayer} />
       </div>
       {p.controls}
       {p.swap && swapTile && (

@@ -2,6 +2,21 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — The scorebug next to the picture, and Side by side again (ez-083, 2026-12-31)
+
+- **The score moves off the picture when there is room above or below it,** on desktop and on the phone, both ways
+  round. It becomes a bar along the edge of the picture: a team at each end with its logo and its color, and the clock
+  between them. The games themselves stay where they are and as large as they were.
+- Without that room, the score is in the picture's top-left corner as before. That goes for a game between two others,
+  and for a picture that fills the screen.
+- **While the controls are open, a score below a picture goes back to its corner.** It returns when they close.
+- **Side by side (2 × 1) is back on the desktop.** It is in the Layout menu and on `G`, and a Side by side you had saved
+  counts again. It shows the whole picture until you pick another Picture setting.
+- **Auto puts two games side by side,** on the desktop and on a phone held sideways. A pinned game still gets the large
+  tile, Focus on one game still shows one, and a third game in a commercial still has its place. With two games there
+  are no spare tiles for headlines.
+- The phone has team logos in the bar. Where a team has none, its letters stand alone.
+
 ## [Unreleased] — Scores under the logos on the phone (ez-081, 2026-12-31)
 
 - **Each team's score is right below its own logo** on the phone's game cards: on Live, in Your teams, in Recommended

@@ -59,8 +59,8 @@ describe('Multiview keys', () => {
     const s = snapshot();
     const tiles = s.tiles.map((t, i) => (i < 2 ? t : { ...t, source: null }));
     await setup({ ...s, tiles });
-    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'main3');
-    expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'two');
+    expect(screen.getByRole('button', { name: 'Layout: Auto, Side by side' })).toBeInTheDocument();
   });
 
   it('uses the equal grid on Auto when the snapshot says no game stands out', async () => {
@@ -77,25 +77,24 @@ describe('Multiview keys', () => {
     expect(screen.getByRole('button', { name: 'Layout: Auto, Focus' })).toBeInTheDocument();
     // G leaves Auto for the next layout. The snapshot still says focus, and the pick stays.
     await user.keyboard('g');
-    expect(localStorage.getItem('endzone.layout')).toBe('main3');
-    expect(stage).toHaveAttribute('data-layout', 'main3');
+    expect(localStorage.getItem('endzone.layout')).toBe('two');
+    expect(stage).toHaveAttribute('data-layout', 'two');
   });
 
-  it('treats a saved Side by side pick as Auto and offers no Side by side', async () => {
+  it('takes a saved Side by side pick again, and offers it in the menu (ez-083)', async () => {
     localStorage.removeItem('endzone.rail');
     localStorage.removeItem('endzone.dock');
-    // Saved by an older build. The removed layout is not valid, so Auto applies.
+    // Saved by a build from before it was taken out. Four games have a stream: two are on, two wait.
     localStorage.setItem('endzone.layout', 'two');
     const user = userEvent.setup();
     render(<App bridge={mockBridge(snapshot(), DEFAULT_SETTINGS)} />);
     await screen.findByRole('slider', { name: 'Volume, all streams' });
-    expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Layout: Auto/ }));
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'two');
+    expect(document.querySelectorAll('.tile[data-tile]:not(.offscreen)')).toHaveLength(2);
+    expect(document.querySelectorAll('.tile.offscreen')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: /^Layout:/ }));
     const menu = screen.getByRole('dialog', { name: 'Layouts' });
-    expect(within(menu).queryByText('Side by side')).not.toBeInTheDocument();
-    expect(within(menu).queryByText('2×1')).not.toBeInTheDocument();
-    expect(within(menu).queryByText('2x1')).not.toBeInTheDocument();
-    expect(menu.querySelector('[data-layout="two"]')).toBeNull();
+    expect(within(menu).getByRole('radio', { name: /Side by side/ })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('G steps through the layouts and remembers the pick', async () => {

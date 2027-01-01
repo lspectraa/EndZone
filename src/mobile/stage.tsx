@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import type { PictureMode } from '../lib/picture';
 import type { GameView, TileScore, TileView, UiSnapshot } from '../types';
 import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
@@ -12,6 +12,7 @@ import { useGlide } from '../lib/useGlide';
 import { choiceText, nextChoice, type LayoutChoice, type Orientation } from './lib/tileSlots';
 import { gameFor, reasonFor, scoreLine, statusLine } from './lib/view';
 import type { Rise } from './lib/rotary';
+import { useWallSpots } from './lib/useWallSpots';
 
 // ---------------------------------------------------------------------------------------------
 // Wall: every shown tile, always mounted in tile order. Screens only change roles and CSS order,
@@ -60,8 +61,14 @@ export function Wall({
     landscape?: boolean;
     /** The tile whose menu is open, and how it lifts (ez-072). */
     risen?: (Rise & { tile: number }) | null;
+    /** The quick controls are up. */
+    controlsUp?: boolean;
   };
 }) {
+  const wall = useRef<HTMLDivElement>(null);
+  const [layer, setLayer] = useState<HTMLElement | null>(null);
+  const places = items.map((w) => `${w.tile.index}${w.role}${w.position}`).join();
+  const spots = useWallSpots(wall, layer, `${view} ${places} ${common.risen?.tile ?? ''}`);
   const sorted = [...items].sort((a, b) => a.tile.index - b.tile.index);
   const bare = view === 'single';
   /**
@@ -70,51 +77,57 @@ export function Wall({
    */
   const small = Math.min(3, Math.max(1, items.filter((w) => w.role === 'bench').length));
   return (
-    <div
-      className="m-wall"
-      data-view={view}
-      style={{ ['--m-span' as string]: 6 / small, ['--m-rows' as string]: small } as CSSProperties}
-    >
-      {sorted.map((w) => (
-        <PhoneTile
-          key={w.tile.index}
-          bare={bare}
-          tile={w.tile}
-          game={w.game}
-          role={w.role}
-          position={w.position * 10}
-          listening={common.listening === w.tile.index}
-          now={tileClock(w.tile, common.now)}
-          masterVolume={common.masterVolume}
-          masterMuted={common.masterMuted}
-          sampleMs={common.sampleMs(w.role, w.tile)}
-          maxHeight={common.maxHeight}
-          pinned={w.pinned}
-          promoted={w.promoted}
-          keep={w.keep}
-          crop={w.crop}
-          directorOn={common.directorOn}
-          landscape={common.landscape}
-          scorebug={common.scorebug}
-          captions={common.captions}
-          rise={common.risen?.tile === w.tile.index ? common.risen : null}
-          onTap={common.onTap}
-          onLongPress={common.onLongPress}
-          onItsBack={common.onItsBack}
-          onKeep={common.onKeep}
-          onKeepOut={common.onKeepOut}
-          onRemove={common.onRemove}
-          onNotBreak={common.onNotBreak}
-          onAudio={common.onAudio}
-          onListen={common.onListen}
-          onSources={common.onSources}
-          onFrame={common.onFrame}
-          onPlaybackFailed={common.onPlaybackFailed}
-          onStreamFrozen={common.onStreamFrozen}
-          onStreamError={common.onStreamError}
-        />
-      ))}
-    </div>
+    <>
+      <div className="m-bars" ref={setLayer} />
+      <div
+        ref={wall}
+        className="m-wall"
+        data-view={view}
+        style={{ ['--m-span' as string]: 6 / small, ['--m-rows' as string]: small } as CSSProperties}
+      >
+        {sorted.map((w) => (
+          <PhoneTile
+            key={w.tile.index}
+            bare={bare}
+            tile={w.tile}
+            game={w.game}
+            role={w.role}
+            position={w.position * 10}
+            listening={common.listening === w.tile.index}
+            now={tileClock(w.tile, common.now)}
+            masterVolume={common.masterVolume}
+            masterMuted={common.masterMuted}
+            sampleMs={common.sampleMs(w.role, w.tile)}
+            maxHeight={common.maxHeight}
+            pinned={w.pinned}
+            promoted={w.promoted}
+            keep={w.keep}
+            crop={w.crop}
+            directorOn={common.directorOn}
+            landscape={common.landscape}
+            scorebug={common.scorebug}
+            captions={common.captions}
+            rise={common.risen?.tile === w.tile.index ? common.risen : null}
+            spot={spots.get(w.tile.index) ?? null}
+            controlsUp={common.controlsUp}
+            onTap={common.onTap}
+            onLongPress={common.onLongPress}
+            onItsBack={common.onItsBack}
+            onKeep={common.onKeep}
+            onKeepOut={common.onKeepOut}
+            onRemove={common.onRemove}
+            onNotBreak={common.onNotBreak}
+            onAudio={common.onAudio}
+            onListen={common.onListen}
+            onSources={common.onSources}
+            onFrame={common.onFrame}
+            onPlaybackFailed={common.onPlaybackFailed}
+            onStreamFrozen={common.onStreamFrozen}
+            onStreamError={common.onStreamError}
+          />
+        ))}
+      </div>
+    </>
   );
 }
 

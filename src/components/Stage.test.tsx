@@ -97,9 +97,9 @@ describe('Stage', () => {
     expectRect(tileEl(3), rects[2]!);
   });
 
-  it('keeps every tile 16:9 in all seven layouts', () => {
+  it('keeps every tile 16:9 in all eight layouts', () => {
     const s = eight();
-    for (const layout of ['focus', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'] as const) {
+    for (const layout of ['focus', 'two', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'] as const) {
       const { unmount } = render(
         <Stage {...base} tiles={s.tiles} games={s.games} featured={0} layout={layout} />,
       );
@@ -143,13 +143,13 @@ describe('Stage', () => {
       alsoIn: 0,
     }));
     const { liveBrk } = { liveBrk: s.tiles[0]!.brk };
-    const away = [2, 3, 4, 5].map((index) =>
+    const away = [3, 4, 5].map((index) =>
       tile(index, `g${index}`, { brk: { ...liveBrk, state: 'halftime' } }),
     );
     render(
       <Stage
         {...base}
-        tiles={[...s.tiles.slice(0, 2), ...away]}
+        tiles={[...s.tiles.slice(0, 2), tile(2, 'g3'), ...away]}
         games={s.games}
         featured={0}
         news={cards}
@@ -382,7 +382,7 @@ describe('Stage', () => {
 
   it('has no "Also live" bench in any layout', () => {
     const s = eight();
-    for (const layout of ['focus', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'] as const) {
+    for (const layout of ['focus', 'two', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'] as const) {
       const { unmount } = render(
         <Stage {...base} tiles={s.tiles.slice(0, 4)} games={s.games} featured={0} layout={layout} />,
       );
