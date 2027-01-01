@@ -17,6 +17,7 @@ use endzone_core::model::{CatalogTeam, Game, GameStatus, Millis, Situation, Spor
 use endzone_core::news::schedule::{self, FeedState, SchedulePolicy};
 use endzone_core::news::store::{NewsPage, NewsQuery, NewsStore, RankCtx};
 use endzone_core::news::{self, FeedRun, FeedStatusView, ItemFeed, NewsCard};
+use endzone_core::open_times::RemovalReason;
 use endzone_core::session::{self, previous_day_at, slate_query_at, LivePoller, PollTarget};
 use endzone_core::sources::addon::{self, AcceptedStream, StreamTriage};
 use endzone_core::sources::entries::FallbackStep;
@@ -793,7 +794,8 @@ impl Runtime {
     }
 
     /// Saved sources open on a free tile when the stream's clock says the game is in progress.
-    /// One source per game. A game that was taken off as old stays off (ADR-019).
+    /// One source per game. A game that was taken off stays off, and so does a channel the user
+    /// took off (ADR-019).
     fn place_idle_sources(&mut self, now: Millis) -> bool {
         let session = &self.stored.session;
         let full = session.tiles.len() >= endzone_core::sources::MAX_TILES
@@ -827,7 +829,7 @@ impl Runtime {
         let mut taken: BTreeSet<String> = BTreeSet::new();
         for (at, s) in list.sources.iter().enumerate() {
             let on_tile = assigned.contains(s.id.as_str());
-            if !on_tile && s.origin == "Add-on manifest" {
+            if !on_tile && (s.origin == "Add-on manifest" || list.taken_off.contains(&s.id)) {
                 continue;
             }
             match best(at, s) {
@@ -1661,6 +1663,10 @@ impl Runtime {
                 label: None,
             };
         }
+        let removed = match &cmd {
+            Command::RemoveSlot { tile } => Some(*tile),
+            _ => None,
+        };
         let res = match &mut self.mode {
             Mode::Demo { driver, started } => {
                 driver.command(started.elapsed().as_millis() as u64, cmd)
@@ -1696,6 +1702,16 @@ impl Runtime {
                 r
             }
         };
+        // The engine has handed the program and the audio over. Now the tile itself goes.
+        if let Some(tile) = removed.filter(|_| res.ok) {
+            if self.retire_tile(now, tile, RemovalReason::ByUser) {
+                if self.after_sources_change(now).is_ok() {
+                    return res;
+                }
+                // Not saved, but gone from the screen all the same.
+                self.refresh_tiles();
+            }
+        }
         self.tick(now);
         res
     }
@@ -2253,16 +2269,31 @@ impl Runtime {
             .map(|s| s.id.clone())
     }
 
+    /// Remove on a desktop tile, by the stream it shows. The phone's is [`Command::RemoveSlot`], and
+    /// both follow the rule of old games: the game's own stream leaves Sources and the game does not
+    /// open by itself again, and a channel stays saved. ADR-019, see docs/adrs/019-old-games.md.
     pub fn remove_source(
         &mut self,
         now: Millis,
         id: &str,
     ) -> Result<session::SourcesState, String> {
-        if !self.stored.session.remove_source(id) {
-            return Err("No such source".into());
+        let tiles = self.stored.session.tiles.iter();
+        let on: Vec<u8> = tiles
+            .filter(|t| t.source_id.as_deref() == Some(id))
+            .map(|t| t.index)
+            .collect();
+        let mut removed = false;
+        for index in on {
+            removed |= self.retire_tile(now, index, RemovalReason::ByUser);
         }
-        self.watched.remove(id);
-        self.stored.session.watched.remove(id);
+        if !removed {
+            // On no tile any more, so there is no game to go by.
+            if !self.stored.session.remove_source(id) {
+                return Err("No such source".into());
+            }
+            self.watched.remove(id);
+            self.stored.session.watched.remove(id);
+        }
         self.after_sources_change(now)
     }
 

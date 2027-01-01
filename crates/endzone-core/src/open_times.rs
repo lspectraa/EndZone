@@ -59,6 +59,8 @@ pub enum RemovalReason {
     OpenTooLong,
     /// A saved add-on stream that names no game on the board any more.
     OffBoard,
+    /// The user removed the tile, on the desktop or the phone (ez-088).
+    ByUser,
 }
 
 impl RemovalReason {
@@ -143,6 +145,7 @@ impl Session {
             }
         }
         for id in self.tiles.iter().filter_map(|t| t.source_id.as_ref()) {
+            changed |= self.sources.taken_off.remove(id);
             if !self.sources.opened.contains_key(id) {
                 self.sources.opened.insert(id.clone(), Opened::new(now));
                 changed = true;
@@ -270,8 +273,9 @@ impl Session {
         }
     }
 
-    /// Free a tile whose game is old, and take the stream out of Sources when it is that game's. A
-    /// channel, and a stream of a game that has not started, stay in Sources.
+    /// Free a tile whose game is old or that the user removed, and take the stream out of Sources
+    /// when it is that game's. A channel stays in Sources. So does an old stream of a game that has
+    /// not started; the user who removes one does not want that game.
     pub fn retire(
         &mut self,
         index: u8,
@@ -287,10 +291,14 @@ impl Session {
         self.kept.remove(&index);
         self.watched.remove(&src.id);
         let opened = self.sources.opened.remove(&src.id);
-        let waiting = game.is_some_and(|g| g.status == GameStatus::Scheduled);
+        let by_user = reason == RemovalReason::ByUser;
+        let waiting = !by_user && game.is_some_and(|g| g.status == GameStatus::Scheduled);
         let goes = !waiting && matching::goes_with_game(&src, game);
         if goes {
             self.remove_source(&src.id);
+        } else if by_user {
+            // Else it opens again at once for another game it can show.
+            self.sources.taken_off.insert(src.id.clone());
         }
         let game_id = game
             .map(|g| g.id.clone())
@@ -740,6 +748,43 @@ mod tests {
         assert_eq!(gone, [true, false, false, true, false, true, false]);
         assert_eq!(s.barred(), ["cwt"].into());
         assert_eq!(s.removals.iter().filter(|r| r.barred).count(), 1);
+    }
+
+    #[test]
+    fn a_tile_the_user_removes_takes_the_games_own_stream_and_holds_a_channel_back() {
+        let mut s = Session::default();
+        let ids = [
+            link(&mut s, "Coldwater Tech at Ironwood State"),
+            add_on(&mut s, "Example Event 5", false),
+            link(&mut s, "Example Sports 1"),
+            add_on(&mut s, "Example Network", true),
+            playlist(&mut s, "Example Sports 2"),
+        ];
+        for id in &ids {
+            s.assign_next(id).unwrap();
+        }
+        s.stamp_open(T0);
+        // Not started, and still it goes: this one the user removed.
+        let soon = cwt(GameStatus::Scheduled);
+        for tile in 0..ids.len() as u8 {
+            s.retire(tile, T0 + HOUR, RemovalReason::ByUser, Some(&soon))
+                .unwrap();
+        }
+        let gone: Vec<bool> = s.removals.iter().map(|r| r.source_removed).collect();
+        assert_eq!(gone, [true, true, false, false, false]);
+        assert_eq!(s.barred(), ["cwt"].into());
+        let held = ids[2..].iter().cloned().collect();
+        assert_eq!(s.sources.taken_off, held);
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(text.contains(r#""reason":"by_user""#), "{text}");
+        let mut s: Session = serde_json::from_str(&text).unwrap();
+        s.sanitize();
+        assert_eq!(s.sources.taken_off, held, "also after a restart");
+        // Opened by hand, it is free again. Out of Sources, nothing is left of it.
+        s.assign_next(&ids[2]).unwrap();
+        assert!(s.stamp_open(T0 + 2 * HOUR));
+        s.remove_source(&ids[3]);
+        assert_eq!(s.sources.taken_off, [ids[4].clone()].into());
     }
 
     #[test]

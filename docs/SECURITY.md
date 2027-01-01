@@ -53,7 +53,8 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
   phone's tile commands, `set_slots`, `keep_slot`, `pin_slot`, `swap_slot`, `trade_slots`,
   `add_slot` and `remove_slot`; they only touch the core's slot layer, which bounds them (at most 4 screens,
   pins that fit) and refuses anything else with a fixed message (`SlotRefusal`). A swap or a remove of the
-  program or the heard tile also hands that role to another tile, as `feature` does.
+  program or the heard tile also hands that role to another tile, as `feature` does. In live mode a remove also closes
+  that tile and takes its game's own saved stream out of Sources (ADR-019); `remove_source` does the same by stream id.
 - **Settings:** `get_settings`, `save_settings`, `set_secret`
 - **Data feed:** `retry_data`
 - **Sources:** `list_sources`, `source_count`, `read_manifest`, `add_addon_stream`, `remove_source`,

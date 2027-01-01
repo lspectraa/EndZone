@@ -88,6 +88,7 @@ const REMOVAL_TEXT: Record<RemovalReason, string> = {
   called_off: 'the game was called off',
   open_too_long: 'open too long',
   off_board: 'the game is off the scoreboard',
+  by_user: 'you removed it',
 };
 
 export function tileWord(index: number): string {

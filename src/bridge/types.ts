@@ -77,6 +77,10 @@ export interface Bridge {
   pinStream(gameId: string, sourceId: string | null): Promise<SourcesState>;
   /** What an add-on provides, with catalog toggles and its configure page. */
   addonDetails(id: string): Promise<AddonInfo>;
+  /**
+   * Remove on a desktop tile: closes the tile with this stream. A game's own stream leaves Sources; a
+   * channel stays (ADR-019).
+   */
   removeSource(id: string): Promise<SourcesState>;
   /** With `was`, only while the tile still shows that. It rejects with `TILE_CHANGED` when not. */
   assignSource(tile: number, sourceId: string | null, was?: TileWas): Promise<SourcesState>;

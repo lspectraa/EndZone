@@ -1,7 +1,8 @@
 //! Takes games that are over, or that have been open too long, off the multiview and out of Sources
 //! (ez-087). The rules live in `endzone_core::open_times`; this applies them to the saved session:
 //! once before the first snapshot, and then on every tick, which is once a second and also the
-//! first thing after the computer or the phone wakes up. ADR-019, see docs/adrs/019-old-games.md.
+//! first thing after the computer or the phone wakes up. A tile the user removes goes the same way
+//! (ez-088). ADR-019, see docs/adrs/019-old-games.md.
 
 use super::{Mode, Runtime};
 use endzone_core::data::slate::Slate;
@@ -88,6 +89,10 @@ impl Runtime {
             if engine.director.pinned() == Some(index) {
                 engine.director.unpin(now);
             }
+            // So was a game mapped by hand, which would stay on a tile that only shows scores.
+            for t in engine.tiles.iter_mut().filter(|t| t.index == index) {
+                (t.game_id, t.matched_by) = (None, None);
+            }
         }
         // Other saved streams of this game are old as well.
         self.sweep_at = self.sweep_at.min(now.max(self.hold_until.unwrap_or(0)));
@@ -113,7 +118,7 @@ impl Runtime {
                 format!("Closed after {hours} hours · {}", r.name)
             }
             RemovalReason::CalledOff => format!("Called off · {}", r.name),
-            RemovalReason::Ended | RemovalReason::OffBoard => return,
+            RemovalReason::Ended | RemovalReason::OffBoard | RemovalReason::ByUser => return,
         };
         self.notice.get_or_insert(text);
     }
@@ -735,8 +740,9 @@ mod tests {
             let snap = r.tick(NOW + MIN + s * 1_000);
             assert!(off(&snap), "{s} s: {:?} {:?}", shown(&snap), snap.featured);
         }
-        // Off the phone's screens only. The stream stays in Sources.
-        assert!(r.stored.session.sources.get("src-1").is_some());
+        // The game's stream is gone as well (ez-088), and no other.
+        assert!(r.stored.session.sources.get("src-1").is_none());
+        assert_eq!(r.stored.session.sources.len(), 2);
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -765,7 +771,11 @@ mod tests {
             let snap = r.tick(at + 61_000);
             assert!(off(&snap));
             assert_eq!(snap.tiles.iter().filter(|t| t.index == 0).count(), 0);
-            assert_eq!(log(&r), [(RemovalReason::Ended, true)]);
+            let why = match removed_at {
+                Some(_) => RemovalReason::ByUser,
+                None => RemovalReason::Ended,
+            };
+            assert_eq!(log(&r), [(why, true)]);
             // It is gone. Asking again is answered, and holds nothing up.
             let res = r.command(at + 61_000, Command::RemoveSlot { tile: 0 });
             assert_eq!(res.message.as_deref(), Some("That game isn't on screen"));
@@ -783,6 +793,233 @@ mod tests {
             assert!(r.command(now + 1_000, Command::Feature { tile: 0 }).ok);
             assert!(r.command(now + 2_000, Command::RemoveSlot { tile: 0 }).ok);
             assert!(off(&r.tick(now + 3_000)));
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    const APPS: [&str; 2] = ["desktop", "phone"];
+
+    /// The app with these games on the board. On the phone its screens are on.
+    fn app(name: &str, on: &str, board: &[Game]) -> (Runtime, PathBuf) {
+        let (mut r, d) = rt(&format!("old-{name}-{on}"));
+        espn_on(&mut r);
+        screens(&mut r, NOW, on);
+        poll(&mut r, NOW, board);
+        (r, d)
+    }
+
+    fn screens(r: &mut Runtime, now: Millis, on: &str) {
+        let capacity = if on == "phone" { 4 } else { 0 };
+        let set = Command::SetSlots {
+            capacity,
+            unplayable: vec![],
+        };
+        assert!(r.command(now, set).ok);
+    }
+
+    /// Save a stream link and open it, as the user does.
+    fn open_link(r: &mut Runtime, now: Millis, url: &str, title: &str) -> String {
+        r.add_stream_url(now, url, Some(title.into())).unwrap();
+        let id = r.stored.session.sources.sources.last().unwrap().id.clone();
+        r.assign_saved(now, &id).unwrap();
+        id
+    }
+
+    /// Remove on the tile this stream is on, as each app sends it.
+    fn take_off(r: &mut Runtime, now: Millis, on: &str, id: &str) {
+        let snap = r.tick(now);
+        let here =
+            |t: &&endzone_core::engine::TileView| t.source.as_ref().is_some_and(|s| s.id == id);
+        let tile = snap.tiles.iter().find(here).expect("on a tile").index;
+        if on == "phone" {
+            let res = r.command(now, Command::RemoveSlot { tile });
+            assert!(res.ok, "{res:?}");
+        } else {
+            r.remove_source(now, id).unwrap();
+        }
+    }
+
+    /// The boards go on for `minutes`. No stream comes up, and no tile shows `game`.
+    fn stays_away(r: &mut Runtime, from: Millis, minutes: u64, board: &[Game], game: &str) {
+        for min in 0..=minutes {
+            let snap = poll(r, from + min * MIN, board);
+            assert_eq!(streams(&snap), 0, "{min}");
+            let on = |t: &endzone_core::engine::TileView| t.game_id.as_deref() == Some(game);
+            assert!(!snap.tiles.iter().any(on), "{min}");
+        }
+    }
+
+    /// Spectra, on ez-087's open question: "yes also clear it from sources", and "same for desktop".
+    #[test]
+    fn a_tile_removed_on_the_desktop_leaves_sources_and_does_not_come_back() {
+        removed_for_good("desktop");
+    }
+
+    #[test]
+    fn a_tile_removed_on_the_phone_leaves_sources_and_does_not_come_back() {
+        removed_for_good("phone");
+    }
+
+    fn removed_for_good(on: &str) {
+        for add_on in [false, true] {
+            let board = [g(InProgress), other()];
+            let (mut r, d) = app("removed", on, &board);
+            let url = "https://s.example.org/a.m3u8";
+            let id = if add_on {
+                add_on_tile(&mut r, NOW, &stream(url, "A"), TITLE, "", &[], false).unwrap();
+                r.stored.session.sources.sources[0].id.clone()
+            } else {
+                open_link(&mut r, NOW, url, TITLE)
+            };
+            let snap = poll(&mut r, NOW, &board);
+            let tile = snap.tiles.iter().find(|t| t.source.is_some()).unwrap();
+            assert_eq!(tile.game_id.as_deref(), Some("g"));
+            // Watch maps the tile by hand.
+            let map = Command::MapTile {
+                tile: tile.index,
+                game_id: Some("g".into()),
+            };
+            assert!(r.command(NOW, map).ok);
+            take_off(&mut r, NOW + MIN, on, &id);
+            assert!(r.stored.session.sources.is_empty(), "{on}: at once");
+            let snap = r.tick(NOW + MIN);
+            assert_eq!((streams(&snap), snap.removals.len()), (0, 1));
+            let line = &snap.removals[0];
+            assert_eq!((line.name.as_str(), line.tile), (TITLE, Some(tile.index)));
+            assert_eq!((line.at, line.opened_at), (NOW + MIN, Some(NOW)));
+            assert_eq!(log(&r), [(RemovalReason::ByUser, true)]);
+
+            // The phone brought it back after five minutes.
+            stays_away(&mut r, NOW + MIN, 7, &board, "g");
+            let later = NOW + 20 * MIN;
+            let mut r = opened_again(&d, later);
+            screens(&mut r, later, on);
+            assert!(r.stored.session.sources.is_empty(), "{on}");
+            assert_eq!(log(&r), [(RemovalReason::ByUser, true)]);
+            stays_away(&mut r, later, 7, &board, "g");
+
+            // The user can open it again, and then it stays.
+            let again = NOW + 40 * MIN;
+            open_link(&mut r, again, url, TITLE);
+            let snap = poll(&mut r, again + 6 * MIN, &board);
+            assert_eq!(streams(&snap), 1);
+            assert!(r.stored.session.barred().is_empty());
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn channels_networks_playlists_add_ons_and_tuners_stay_when_their_tile_is_removed() {
+        let shows = |id: &str, name: &str| {
+            let (a, b) = (format!("{id}a"), format!("{id}b"));
+            let (away, home) = (format!("Away {id}"), format!("Home {id}"));
+            let mut g = football_named(id, &a, &away, &b, &home);
+            g.broadcasts = vec![endzone_core::model::Broadcast { name: name.into() }];
+            g
+        };
+        // Two games on the first channel. Without one, the other would open on it.
+        let board = [
+            shows("one", "Example Sports 1"),
+            shows("two", "Example Sports 1"),
+            shows("three", "Example Sports 3"),
+            shows("four", "Example Sports 4"),
+        ];
+        let channel = |n: u8| endzone_core::sources::lineup::Channel {
+            number: None,
+            name: format!("Example Sports {n}"),
+            url: format!("https://c{n}.example.org/a.m3u8"),
+            hd: false,
+            drm: false,
+            group: None,
+            headers: vec![],
+        };
+        for on in APPS {
+            let (mut r, d) = app("channels", on, &board);
+            let manifest = "https://addon.example.org/manifest.json";
+            let list = &mut r.stored.session.sources;
+            list.add_playlist("List", "", &[channel(1), channel(2)], 0)
+                .unwrap();
+            list.add_tuner("Tuner", "http://tuner.example.org", &[channel(3)])
+                .unwrap();
+            list.add_addon("Sample add-on", manifest).unwrap();
+            r.sync_entries();
+            let hint = Some("Example Sports 4".to_string());
+            r.add_stream_url(NOW, "https://c4.example.org/a.m3u8", hint)
+                .unwrap();
+            let s = stream("https://n.example.org/a.m3u8", "N");
+            add_on_tile(&mut r, NOW, &s, "Example Network", "", &[], true).unwrap();
+            let saved = r.stored.session.sources.sources.to_vec();
+            assert_eq!(saved.len(), 5);
+            let mut opened: Vec<&str> = Vec::new();
+            for src in saved.iter().filter(|s| !s.label.contains("Sports 2")) {
+                r.assign_saved(NOW, &src.id).unwrap();
+                opened.push(&src.id);
+            }
+            let mut now = NOW + 1_000;
+            assert_eq!(streams(&poll(&mut r, now, &board)), 4, "{on}");
+            for left in (0..4).rev() {
+                take_off(&mut r, now, on, opened[left]);
+                now += 10_000;
+                // With the next boards as well, which is when a saved stream opens.
+                assert_eq!(streams(&poll(&mut r, now, &board)), left, "{on}");
+            }
+            let kept = |r: &Runtime| {
+                let list = &r.stored.session.sources;
+                let names: Vec<_> = list.entries.iter().map(|e| e.name.clone()).collect();
+                assert_eq!(names.len(), 4, "{on}: {names:?}");
+                assert_eq!(list.sources.to_vec(), saved, "{on}");
+                assert_eq!(r.addon_manifest_urls(), [manifest]);
+                let all = vec![(RemovalReason::ByUser, false); 4];
+                assert_eq!(log(r), all, "{on}");
+            };
+            kept(&r);
+            stays_away(&mut r, now, 7, &board, "one");
+            kept(&r);
+            let later = NOW + HOUR;
+            let mut r = opened_again(&d, later);
+            screens(&mut r, later, on);
+            stays_away(&mut r, later, 7, &board, "one");
+            kept(&r);
+            // Opened again, each one plays.
+            let again = NOW + 2 * HOUR;
+            r.assign_saved(again, &saved[0].id).unwrap();
+            assert_eq!(streams(&poll(&mut r, again + 6 * MIN, &board)), 1, "{on}");
+            assert_eq!(r.stored.session.sources.taken_off.len(), 3);
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// Only the stream on the tile goes. Another one the user saved is theirs, and waits.
+    #[test]
+    fn another_saved_stream_of_a_removed_game_stays_and_does_not_open() {
+        for on in APPS {
+            let board = [g(InProgress), other()];
+            let (mut r, d) = app("second", on, &board);
+            let id = open_link(&mut r, NOW, "https://a.example.org/a.m3u8", TITLE);
+            let second = "https://b.example.org/b.m3u8";
+            r.add_stream_url(NOW, second, Some(TITLE.into())).unwrap();
+            poll(&mut r, NOW + 1_000, &board);
+            take_off(&mut r, NOW + MIN, on, &id);
+            stays_away(&mut r, NOW + MIN, 7, &board, "g");
+            assert_eq!(r.stored.session.sources.len(), 1, "{on}");
+            // It leaves with the game.
+            poll(&mut r, NOW + HOUR, &[g(Final), other()]);
+            assert!(empty(&r), "{on}");
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// The cleanup keeps the stream of a game that has not started. The user who removes one means it.
+    #[test]
+    fn a_removed_game_that_has_not_started_does_not_open_when_it_does() {
+        for on in APPS {
+            let soon = [g(GameStatus::Scheduled), other()];
+            let (mut r, d) = app("soon", on, &soon);
+            let id = open_link(&mut r, NOW, "https://s.example.org/a.m3u8", TITLE);
+            poll(&mut r, NOW + 1_000, &soon);
+            take_off(&mut r, NOW + MIN, on, &id);
+            assert!(empty(&r), "{on}");
+            stays_away(&mut r, NOW + 2 * MIN, 8, &[g(InProgress), other()], "g");
             let _ = std::fs::remove_dir_all(d);
         }
     }
