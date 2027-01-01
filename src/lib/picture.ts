@@ -139,7 +139,7 @@ export function ownPicture(key: string, saved: Pictures = read()): PictureMode |
 
 /**
  * The picture of every tile without one of its own. `fallback` applies until the user sets a default
- * (the desktop fills its tiles; the phone shows the whole picture).
+ * (the desktop fills its tiles, but shows the whole picture side by side; so does the phone everywhere).
  */
 export function defaultPicture(fallback: PictureMode = 'fill', saved: Pictures = read()): PictureMode {
   return saved.mode ?? fallback;

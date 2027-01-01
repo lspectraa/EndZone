@@ -781,11 +781,13 @@ sup {
   white-space: nowrap;
 }
 .bug .outs,
+.cbar .outs,
 .tk-outs > span[aria-hidden] {
   display: inline-flex;
   gap: 3px;
 }
 .bug .outs i,
+.cbar .outs i,
 .tk-outs i {
   width: 6px;
   height: 6px;
@@ -793,11 +795,13 @@ sup {
   box-shadow: inset 0 0 0 1px var(--bb-off);
 }
 .bug .outs i.on,
+.cbar .outs i.on,
 .tk-outs i.on {
   background: var(--out-on);
   box-shadow: none;
 }
-.bug .dia {
+.bug .dia,
+.cbar .dia {
   width: 22px;
   height: 16px;
   flex: none;
@@ -806,13 +810,15 @@ sup {
   width: 26px;
   height: 19px;
 }
-.bug .dia rect {
+.bug .dia rect,
+.cbar .dia rect {
   fill: none;
   stroke: var(--bb-off);
   stroke-width: 1.2;
   transition: fill var(--t-fast);
 }
-.bug .dia rect.on {
+.bug .dia rect.on,
+.cbar .dia rect.on {
   fill: var(--base-on);
   stroke: var(--base-on);
 }
@@ -1636,7 +1642,8 @@ sup {
   .caption {
     animation-name: fade-in !important;
   }
-  .bug .dia rect {
+  .bug .dia rect,
+  .cbar .dia rect {
     transition: none;
   }
   /* The Live page's background (backdrop.css): sports swap at once and no plane moves. */
@@ -1668,7 +1675,8 @@ sup {
 .rm .tile .shade {
   transition-duration: var(--t-fast);
 }
-.rm .bug .dia rect {
+.rm .bug .dia rect,
+.rm .cbar .dia rect {
   transition: none;
 }
 @keyframes fade-in {

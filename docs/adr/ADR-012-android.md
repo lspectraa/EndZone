@@ -27,7 +27,7 @@ report proposed several options; Spectra decided the points below, and they over
    *Amended 2026-12-26 (ez-040):* the player for one stream is gone. Watch on Live opens Multiview, and a
    double tap focuses that game and leaves the others on screen. Sideways the games fill the screen and there is no
    navigation. Each way of holding the phone has a layout of its own, Auto until the user picks one.
-   Upright: Auto, 1×N, 2×2. Sideways: Auto, 2×1, Focus, 1+2, 1+3 and 2×2. Desktop has no 2×1.
+   Upright: Auto, 1×N, 2×2. Sideways: Auto, 2×1, Focus, 1+2, 1+3 and 2×2.
    Live and Multiview stay separate tabs. The desktop keeps Live and Multiview apart.
 
    *Amended 2026-12-26:* a double tap on Multiview makes that game the program and gives it the audio.

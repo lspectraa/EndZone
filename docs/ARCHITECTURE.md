@@ -445,7 +445,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Picture per tile (ez-071).** `src/lib/picture.ts` saves one default and a picture for each stream that was
   given one (`endzone.picture`: `mode` and `bySource`, the shape it always had). A tile without its own follows
   the default, also while it is on screen (`usePictures`). A pick changes only its stream; Set as default is the
-  one thing that changes the default. Until it is set, the desktop fills its tiles and the phone fits them.
+  one thing that changes the default. Until it is set, the desktop fills its tiles and the phone fits them;
+  the desktop's Side by side fits them too (ez-083), which is never saved.
 - **Live's look (ez-067, Broadcast Slash).** `src/theme/slash.css` has every value of the locked design as a
   `--sl-*` token, with the solid fallback beside it. `src/styles/slash.css` draws the desktop's Live page and
   the top bar, ticker and side panel; `src/styles/slashPhone.css` draws the phone's Live, chrome and tabs. Both
@@ -579,25 +580,41 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   catalog `search=` extra when the add-on declares one, and offers Test, Pin and Turn on. The
   top-bar Sources button, the `S` key and a tile's Sources button open Settings here. The
   per-tile delay lives in 07 Stream delay.
-- **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in seven named layouts (Focus, 1 + 3,
-  Quad, 1 + 5, Six, 1 + 7, Eight; Side by side and its "Also live" bench were removed on
-  2026-12-05); `src/lib/slots.ts` computes exact 16:9 rects for the measured stage and the slot
+- **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in eight named layouts (Focus, Side by
+  side, 1 + 3, Quad, 1 + 5, Six, 1 + 7, Eight; Side by side was away from 2026-12-05 to
+  2026-12-31, and its "Also live" bench did not come back); `src/lib/slots.ts` computes exact 16:9 rects for the measured stage and the slot
   order. The featured tile keeps its scores and clock; the scorebug has no PGM chip.
   - Layout: Auto until the user picks one (persisted); `G` cycles. Auto sizes by the games on
     and takes its shape from the core (`snap.autoStyle`, `director/auto_layout.rs`): an equal
     grid when no game leads the others by more than the switch margin, else 1 + n (ADR-010
     update 2026-12-05). A pinned game that is live keeps Auto on 1 + n; a pinned commercial or intermission uses the usual Auto shape (ez-050). While the featured game scores far above
     the rest, or a big moment is coming up on it, the shape is `focus`: that game alone (ez-080, `AutoFocusConfig`,
-    the `autoLayoutFocus` setting). Tiles past the layout's count stay mounted off-screen, muted and inert.
+    the `autoLayoutFocus` setting). Two games are side by side (ez-083), but for a live pin, and for a third
+    game in a commercial, which has no slot there. Tiles past the layout's count stay mounted off-screen, muted and inert.
     Positions animate unless reduced motion is on.
   - Slots: in 1 + N layouts the featured tile takes slot 0 and the old main takes its slot, so
-    nothing else moves; equal layouts (Quad, Six, Eight) don't reorder.
+    nothing else moves; equal layouts (Side by side, Quad, Six, Eight) don't reorder.
+  - Scorebug (ez-083): a bar on the edge of the picture when 48 px (the phone: 32) are free above it, else
+    below it, else the picture's top-left corner. Free is the tile's own letterbox and the empty stage past
+    the first and last row, never the gap between rows, the black at the sides, or what the control strip,
+    the phone's bars and the camera cover. Nothing moves or shrinks to make room. While the controls are
+    open nothing goes below a picture. `src/lib/scorebar.ts` decides, pure; `usePictureSize` reads the
+    stream's size, and until it is known the scorebug is in the corner; `ScoreBar.tsx` and
+    `scorebar.css` draw the bar for both apps. Tiles cut off what is outside them, so the bar is a portal
+    into a layer over them: `.stage-bars` (from the layout's rects, with the tiles' own transition) and the
+    phone's `.m-bars` (`lib/useWallSpots.ts` measures the wall; the layer's own box is the free zone).
+  - The phone's outline (ez-083) is around the picture, not the tile. `MobileTile` sets the picture's shape
+    (`pictureShape`; 16:9 until the stream has told, and the whole tile for a picture or a final card that fills
+    it). `mobile.css` works out the black from the tile's own size (`--pic-x`, `--pic-y`, in container units), so
+    it is right in the same frame. What is written on the tile keeps inside that (`--on-l`, `--on-t`, `--on-b`).
   - Control bar (`Dock.tsx`): score sync, one master volume (client gain on every player,
     `masterVolume`/`masterMuted` in settings), audio-follow, layout, director and view
     controls; it collapses to a strip (`useDockState`). No play/pause, Go live or LIVE.
   - Tile controls (Picture, make main, pin, swap): hidden until the pointer is over their corner, one of them
     has keyboard or controller focus, or a tap on the tile (4 s, `src/lib/tileControls.ts`). A tap on the hidden corner
-    only shows them. A pinned tile keeps a small mark there (ez-082).
+    only shows them. A pinned tile keeps a small mark there (ez-082). The corner is the picture's: with
+    room for the scorebug above or below the picture it starts at the picture's top (`--pic-top`, ez-083). It does
+    not move when the control bar opens or closes, because a press on a tile closes that bar.
   - Volume leveling (`src/players/loudness.ts`, ez-043, ez-082): every stream hls.js plays goes through Web Audio, where
     a BS.1770-style meter sets one gain per stream (target −23 dB, +24 to −14 dB), then a compressor, a limiter and one
     ceiling over the sum of all streams. Muted tiles are measured while another one is heard, so the level is right when
@@ -667,7 +684,7 @@ ADR-012; build and run steps in [`android.md`](android.md).
 - **Layouts.** `prefs.layouts` has one choice for `portrait` (`auto`, `stack`, `grid`) and one for
   `landscape` (`auto`, `focus`, `side` for 2×1, `main2`, `main3`, `quad`). `resolveLayout` in
   `src/mobile/lib/tileSlots.ts` turns it into the wall for the number of games on. Auto upright prefers
-  the vertical stack. Auto sideways follows the desktop shape. Desktop has no 2×1. The core is told to play one game only
+  the vertical stack. Auto sideways follows the desktop shape, with 2×1 for two games. The core is told to play one game only
   when both holds are a one-game mode (`capacityFor`), so turning the phone never stops a stream.
 - **What the phone says (ez-040).** The lane at the bottom is for errors: the app's own (`fail`) and the
   engine's `ToastKind::Error`. The engine's other toasts are not shown, and what went well is in a

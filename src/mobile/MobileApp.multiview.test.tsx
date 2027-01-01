@@ -321,7 +321,10 @@ describe('sideways it is the games only (ez-040)', () => {
     expect(document.querySelector('.m-chrome')).toBeNull();
     expect(liveTitle()).toBeNull();
     // Nothing else is in the page, so there is nothing to scroll to.
-    expect([...stage().children]).toEqual([wall()]);
+    // The layer for the scorebugs outside the pictures (ez-083) is as large as the stage, and empty here.
+    const layer = stage().querySelector('.m-bars');
+    expect([...stage().children]).toEqual([layer, wall()]);
+    expect(layer).toBeEmptyDOMElement();
     expect(seen()).toEqual([0, 1, 2, 3]);
     for (const tile of document.querySelectorAll('.m-wall .m-tile:not(.r-hidden)')) {
       expect(tile.querySelector('.m-bug .clk')).toHaveTextContent(/Q/);

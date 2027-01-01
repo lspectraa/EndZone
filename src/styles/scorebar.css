@@ -1,0 +1,245 @@
+/*
+ * The scorebug as a bar above or below the picture (ez-083, design "C3 Color Split"). The same bar on the
+ * desktop and the phone: `components/ScoreBar.tsx` draws it, `lib/scorebar.ts` says where. While there is
+ * no room for it the scorebug is in the picture's corner: `.bug` in multiview.css, `.m-bug` in mobile.css.
+ */
+
+/* Over the tiles, which cut off what is outside them, and under the controls. */
+.stage-bars {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+/* Where its tile is, and on the way there with it: the same times as `.tile`. */
+.barslot {
+  position: absolute;
+  pointer-events: none;
+}
+.stage-bars .barslot {
+  transition:
+    left 0.55s var(--snap),
+    top 0.55s var(--snap),
+    width 0.55s var(--snap),
+    height 0.55s var(--snap);
+}
+.stage-bars .cbar {
+  transition:
+    top 0.55s var(--snap),
+    bottom 0.55s var(--snap);
+}
+/* Dragged to trade places, as its tile (ez-063). */
+.barslot.is-dragging {
+  opacity: 0.72;
+}
+
+.cbar {
+  --slant: 8px;
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: 44px;
+  background: var(--bar-bg);
+  color: var(--monogram-ink);
+  line-height: 1;
+  white-space: nowrap;
+}
+.cbar[data-fit='no'] {
+  visibility: hidden;
+}
+.cbar .tm {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  background: var(--sl-scan), var(--c);
+}
+.cbar .tm.away {
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%);
+}
+.cbar .tm.home {
+  clip-path: polygon(var(--slant) 0, 100% 0, 100% 100%, 0 100%);
+}
+.cbar .lg {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+}
+/* No logo: the abbreviation beside it already names the team. */
+.cbar .lg[data-mark='monogram'] {
+  display: none;
+}
+.cbar sup {
+  margin: 0;
+  color: inherit;
+  font: 700 12px/1 var(--f-num);
+  vertical-align: baseline;
+}
+.cbar .ab {
+  font: 800 20px/1 var(--f-disp);
+  letter-spacing: 0.02em;
+}
+.cbar .sc {
+  margin-left: 3px;
+  padding-left: 3px;
+  font: 900 30px/1 var(--f-disp);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+.cbar .pos {
+  width: 0;
+  height: 0;
+  border: 4px solid transparent;
+  border-right: 0;
+  border-left: 6px solid var(--bar-amber);
+}
+.cbar .won {
+  padding: 2px 5px;
+  background: var(--paper);
+  color: var(--on-paper);
+  font: 800 12px/1 var(--f-num);
+}
+.cbar[data-card] :is(.ab, .clk) {
+  text-transform: uppercase;
+}
+/* A lost bout: the name goes quiet, as in the corner. */
+.cbar .tm.out {
+  background: color-mix(in srgb, var(--c) 45%, var(--black-plate));
+  color: var(--mut);
+}
+
+/* The clock and the situation, with a line from each team to them. */
+.cbar .mid {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 8px;
+  color: var(--paper);
+  font: 700 12px/1 var(--f-num);
+}
+.cbar .mid::before,
+.cbar .mid::after {
+  content: '';
+  flex: 1 1 2px;
+  min-width: 2px;
+  height: 1px;
+  background: var(--bar-rule);
+}
+.cbar .dd,
+.cbar .cnt {
+  color: var(--bar-amber);
+  text-transform: uppercase;
+}
+.cbar .dd.rz {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 5px;
+  background: var(--tally);
+  color: var(--on-acc);
+}
+.cbar .bb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cbar .dh {
+  color: var(--ink-2);
+}
+
+/* ---------- the tile's width: compact ≤ 560 px, tiny ≤ 400 ---------- */
+.cbar:is(.compact, .tiny) .tm {
+  gap: 5px;
+  padding: 0 9px;
+}
+.cbar:is(.compact, .tiny) .tm.home {
+  padding-left: 12px;
+}
+.cbar.tiny .ab {
+  font-size: 18px;
+}
+.cbar.tiny .sc {
+  font-size: 26px;
+}
+.cbar.tiny .clk {
+  display: none;
+}
+
+/* ---------- the phone, and its tiles of 260 px or less ---------- */
+.cbar:is(.phone, .dense) {
+  --slant: 6px;
+  height: 30px;
+}
+.cbar.phone .tm {
+  gap: 4px;
+  padding: 0 7px;
+}
+.cbar.phone .tm.home {
+  padding-left: 10px;
+}
+.cbar.phone .ab {
+  font-size: 14px;
+}
+.cbar.phone .sc {
+  margin-left: 2px;
+  padding-left: 2px;
+  font-size: 20px;
+}
+.cbar.phone .mid {
+  gap: 3px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+.cbar:is(.phone, .dense) .won {
+  padding: 2px 4px;
+  font-size: 10px;
+}
+.cbar.dense {
+  --slant: 0px;
+}
+.cbar.dense .tm {
+  gap: 2px;
+  padding: 0 2px;
+}
+.cbar.dense .ab {
+  font-size: 11px;
+  letter-spacing: 0;
+}
+.cbar.dense .sc {
+  margin-left: 1px;
+  padding-left: 0;
+  font-size: 14px;
+}
+.cbar.dense .mid {
+  gap: 0;
+  padding: 0 2px;
+  font-size: 10px;
+}
+.cbar.dense .mid::before,
+.cbar.dense .mid::after {
+  display: none;
+}
+.cbar.dense .mid > * + * {
+  margin-left: 4px;
+}
+
+/* ---------- one line too long for the tile: what is left out (ScoreBar `drops`) ---------- */
+.cbar[data-trim~='rank'] sup,
+.cbar[data-trim~='situation'] :is(.dd, .bb, .dh),
+.cbar[data-trim~='clock'] .clk,
+.cbar[data-trim~='logo'] .lg {
+  display: none;
+}
+
+.rm .stage-bars :is(.barslot, .cbar) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-bars :is(.barslot, .cbar) {
+    transition: none;
+  }
+}

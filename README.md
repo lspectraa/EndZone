@@ -35,7 +35,9 @@ telemetry of its own. On Android, a Google library that reads the score sends Go
 
 ### Multiview and the director
 
-- **Layouts:** Auto, Focus, 1 + 3, Quad, 1 + 5, Six, 1 + 7 and Eight on the desktop. Spare tiles show headlines.
+- **Layouts:** Auto, Focus, Side by side, 1 + 3, Quad, 1 + 5, Six, 1 + 7 and Eight on the desktop. Spare tiles show
+  headlines.
+- **The score stays off the picture** when there is room above or below it. Otherwise it is in the picture's corner.
 - **The director** gives each game a score from what is happening: a one-score finish, overtime, a scoring chance, a
   power play, a no-hit bid. Your teams count for more. A new game has to win by a margin, and an ordinary switch
   waits for play to stop ([ADR-010](docs/adr/ADR-010-featured-game-algorithm.md)).

@@ -42,6 +42,8 @@ import {
   tileSkipClickActive,
 } from '../lib/tileDrag';
 import { useFreezeRecovery } from '../lib/freezeRecovery';
+import { BAR_BAND, pictureInset, placeBar, type BarPlace, type Room } from '../lib/scorebar';
+import type { Rect } from '../lib/slots';
 import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
 import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
@@ -50,6 +52,7 @@ import { BACK, useBackLayer } from '../lib/backStack';
 import { isPadEvent } from '../lib/input/focusNav';
 import { useTapReveal } from '../lib/tileControls';
 import { useKeptCard } from '../lib/useKeptCard';
+import { usePictureSize } from '../lib/usePictureSize';
 import { useStable } from '../lib/useStable';
 import {
   CheckIcon,
@@ -67,6 +70,7 @@ import {
   SwapIcon,
   UnpinIcon,
 } from './icons';
+import { BarSlot, ScoreBar, type BarPart, type BarTeam } from './ScoreBar';
 import { TeamLogo } from './TeamLogo';
 import { BreakLowerThird, FinalCard, KeptFinalTag, LikelyChip } from './TileOverlays';
 
@@ -133,6 +137,15 @@ interface Props extends TileActions {
   breakCheckMs?: number;
   /** Slot size from the stage. Measured from the element when absent. */
   size?: { w: number; h: number } | null;
+  /**
+   * Where the scorebug may be a bar above or below the picture (ez-083): the tile's place on the stage,
+   * the free space around it, and the layer over the tiles. Absent: it is in the picture's corner.
+   */
+  bar?: { at: Rect; room: Room; layer: HTMLElement } | null;
+  /** The control bar is up. */
+  controlsUp?: boolean;
+  /** The layout's own picture, until the user sets a default. Absent: fill. */
+  pictureDefault?: PictureMode;
   /** Off-screen (past the layout's count): kept warm, hidden and muted. */
   offscreen?: boolean;
   /**
@@ -229,15 +242,40 @@ function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact:
   );
 }
 
-/** The per-tile score bug (top-left): team slabs with marks, clock, situation. */
-function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string | null; size: TileSize }) {
+interface BugProps {
+  t: TileView;
+  g: GameView;
+  clock?: string | null;
+  size: TileSize;
+}
+
+/** What the score bug says, in the picture's corner and as a bar outside it. */
+function bugText({ t, g, clock, size }: BugProps) {
   const st = t.brk.state;
   const live = st === 'live' || st === 'likely_break';
   const fin = st === 'final';
+  let label = clock || g.clockLabel;
+  if (fin) label = g.status === 'postponed' ? 'PPD' : 'FINAL';
+  else if (st === 'break' && !t.brk.halftime) label = `${label} · BRK`;
+  // A card's situation is the two names already here, so this says what kind of bout it is.
+  const situation = g.fightCard ? boutTag(g) : g.situationLabel;
+  const dd = live && !size.compact && situation && !g.baseball && !g.scorePending ? situation : '';
+  return {
+    fin,
+    label,
+    dd: dd && t.redZone ? `▲ ${dd}` : dd,
+    ball: live && !size.compact && !g.scorePending ? g.possession : null,
+    hideScore: !!g.scorePending,
+    won: winnerSide(g),
+    ...sidesNow(g),
+  };
+}
+
+/** The per-tile score bug (top-left): team slabs with marks, clock, situation. */
+function Bug(p: BugProps) {
+  const { t, g, size } = p;
+  const { fin, label, dd, ball, hideScore, won, away, home } = bugText(p);
   const mark = size.tiny ? 18 : size.compact ? 20 : 26;
-  const hideScore = !!g.scorePending;
-  const { away, home } = sidesNow(g);
-  const won = winnerSide(g);
   const team = (tm: GameView['home'], s: number, o: number, side: 'home' | 'away') => (
     <span
       className={`tm${(!hideScore && s < o) || (won != null && won !== side) ? ' trail' : ''}`}
@@ -246,19 +284,13 @@ function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string |
       <TeamLogo team={tm} size={mark} />
       {tm.rank && !size.compact ? <sup>{tm.rank}</sup> : null}
       <b className="ab">{tm.abbr}</b>
-      {live && g.possession === side && !size.compact && !g.scorePending ? <i className="pos" /> : null}
+      {ball === side ? <i className="pos" /> : null}
       {won === side ? <i className="won">W</i> : null}
       {g.fightCard ? null : <s className="sc">{hideScore ? '–' : s}</s>}
     </span>
   );
   const b = g.baseball;
   const dh = b?.doubleheaderGame;
-  let label = clock || g.clockLabel;
-  if (fin) label = g.status === 'postponed' ? 'PPD' : 'FINAL';
-  else if (st === 'break' && !t.brk.halftime) label = `${label} · BRK`;
-  // A card's situation is the two names already here, so this says what kind of bout it is.
-  const situation = g.fightCard ? boutTag(g) : g.situationLabel;
-  const dd = live && !size.compact && situation && !b && !g.scorePending ? situation : '';
   return (
     <div className="bug" aria-hidden="true" data-card={g.fightCard ? '' : undefined}>
       {team(away, g.awayScore, g.homeScore, 'away')}
@@ -269,8 +301,46 @@ function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string |
         <span className={`qc clk${fin ? ' fin' : ''}`}>{label}</span>
       )}
       {dh ? <span className="dh">G{dh}</span> : null}
-      {dd ? <span className={`dd${t.redZone ? ' rz' : ''}`}>{t.redZone ? `▲ ${dd}` : dd}</span> : null}
+      {dd ? <span className={`dd${t.redZone ? ' rz' : ''}`}>{dd}</span> : null}
     </div>
+  );
+}
+
+const BAR_DROPS: readonly BarPart[] = ['rank', 'situation', 'clock', 'logo'];
+
+/** The same score bug as a bar above or below the picture (ez-083). */
+function BugBar(p: BugProps & { place: BarPlace; onFit: (fits: boolean) => void }) {
+  const { t, g, size } = p;
+  const { label, dd, ball, hideScore, won, away, home } = bugText(p);
+  const team = (side: 'home' | 'away', tm: GameView['home'], score: number): BarTeam => ({
+    team: tm,
+    rank: size.compact ? null : tm.rank,
+    ball: ball === side,
+    won: won === side,
+    out: won != null && won !== side,
+    score: g.fightCard ? null : hideScore ? '–' : score,
+  });
+  const b = g.baseball;
+  const dh = b?.doubleheaderGame;
+  return (
+    <ScoreBar
+      tile={t.index}
+      place={p.place}
+      size={size.tiny ? 'tiny' : size.compact ? 'compact' : 'wide'}
+      away={team('away', away, g.awayScore)}
+      home={team('home', home, g.homeScore)}
+      card={!!g.fightCard}
+      drops={BAR_DROPS}
+      onFit={p.onFit}
+    >
+      {b && g.status === 'in_progress' ? (
+        <BaseballBug g={g} b={b} compact={size.compact} />
+      ) : label ? (
+        <span className="clk">{label}</span>
+      ) : null}
+      {dh ? <span className="dh">G{dh}</span> : null}
+      {dd ? <span className={`dd${t.redZone ? ' rz' : ''}`}>{dd}</span> : null}
+    </ScoreBar>
   );
 }
 
@@ -313,7 +383,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const [menu, setMenu] = useState<{ x: number; y: number; keyboard?: boolean } | null>(null);
   const cropId = pictureKey(t.source?.id, t.index);
   const pictures = usePictures();
-  const crop = loadPicture(cropId, undefined, pictures);
+  const crop = loadPicture(cropId, p.pictureDefault, pictures);
+  const media = usePictureSize(host);
+  const [barFits, setBarFits] = useState(true);
   const [cropSpot, setCropSpot] = useState<CropSpot | null>(null);
   const closeCrop = useCallback(() => setCropSpot(null), []);
   const cropOpen = cropSpot != null && 'button' in cropSpot;
@@ -703,6 +775,26 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     kind?.kind === 'demo' ||
     kind?.kind === 'video_embed' ||
     ((kind?.kind === 'stream_url' || kind?.kind === 'tuner') && !tsStream);
+  // The final card fills the tile, over the picture's own black too.
+  const cardFills = st === 'final' && !kept;
+  const inset = p.bar && g ? pictureInset(p.bar.at, media, crop) : null;
+  const barAt = (dockOpen: boolean) =>
+    p.bar && !p.offscreen
+      ? placeBar({
+          inset,
+          room: p.bar.room,
+          band: BAR_BAND.desktop,
+          dockOpen,
+          // A break, a likely break and a kept final are along the tile's foot.
+          covered: cardFills ? 'all' : st === 'live' ? null : 'bottom',
+        })
+      : null;
+  const place = barAt(p.controlsUp === true);
+  // Where the tile's own controls and the pinned mark start: on the picture wherever the score can be off it.
+  // Not by whether the control bar is open now: a press on a tile closes it, and a button that moved
+  // during that press would miss its click (ez-082).
+  const picTop = inset && !cardFills && barFits && barAt(false) ? inset : 0;
+  const bug = g && { t, g, clock: st === 'final' ? null : t.screenClock, size };
   const setRefs = (el: HTMLDivElement | null) => {
     host.current = el;
     if (typeof outerRef === 'function') outerRef(el);
@@ -712,6 +804,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     ...p.style,
     ...(w != null && h != null ? { '--tile-w': `${w}px`, '--tile-h': `${h}px` } : {}),
     '--safe': `${p.safe ?? 0}px`,
+    ...(picTop ? { '--pic-top': `${picTop}px` } : {}),
   } as CSSProperties;
   return (
     <div
@@ -910,7 +1003,12 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           onRemove={() => p.onRemove(t.index)}
         />
       )}
-      {g && <Bug t={t} g={g} clock={st === 'final' ? null : t.screenClock} size={size} />}
+      {bug && !(place && barFits) && <Bug {...bug} />}
+      {p.bar && (
+        <BarSlot layer={p.bar.layer} at={p.bar.at} className={p.dragging ? 'is-dragging' : ''}>
+          {bug && place && <BugBar {...bug} place={place} onFit={setBarFits} />}
+        </BarSlot>
+      )}
       {/* Hidden until the pointer is over this corner, a control in it has focus, or a tap (ez-082). */}
       <div className={`tact${tap.shown || cropOpen ? ' show' : ''}`}>
         {t.pinned && (
@@ -987,7 +1085,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           <CropMenu
             spot={cropSpot}
             own={ownPicture(cropId, pictures)}
-            base={defaultPicture(undefined, pictures)}
+            base={defaultPicture(p.pictureDefault, pictures)}
             onClose={closeCrop}
             onPick={(mode) => {
               savePicture(cropId, mode);

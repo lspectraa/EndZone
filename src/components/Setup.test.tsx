@@ -134,17 +134,17 @@ describe('Setup (Blitz ez-007)', () => {
     expect(bridge.saveSettings).not.toHaveBeenCalled();
   });
 
-  it('offers Auto and the seven layouts with the 8 / 4 tile caps, and the director choices', async () => {
+  it('offers Auto and the eight layouts with the 8 / 4 tile caps, and the director choices', async () => {
     const { props, user } = renderStep(6);
     const group = screen.getByRole('group', { name: 'Starting layout' });
     expect(
       within(group)
         .getAllByRole('button')
         .map((b) => b.querySelector('b')?.textContent),
-    ).toEqual(['Auto', 'Focus', '1 + 3', 'Quad', '1 + 5', 'Six', '1 + 7', 'Eight']);
+    ).toEqual(['Auto', 'Focus', 'Side by side', '1 + 3', 'Quad', '1 + 5', 'Six', '1 + 7', 'Eight']);
     expect(
       screen.getByText(
-        'Layout groups by tile count: 1 · 4 · 6 · 8. Up to 8 tiles on desktop and Steam Deck. Android is capped at 4.',
+        'Layout groups by tile count: 1 · 2 · 4 · 6 · 8. Up to 8 tiles on desktop and Steam Deck. Android is capped at 4.',
       ),
     ).toBeInTheDocument();
     await user.click(within(group).getByRole('button', { name: /Quad/ }));

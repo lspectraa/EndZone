@@ -14,8 +14,8 @@ export type { Promotion, SlotGuard, SlotsView };
 /** Portrait modes: Auto, a vertical stack, and 2×2. `single` is the one-game preview link. */
 export type PortraitChoice = 'auto' | 'stack' | 'grid' | 'single';
 /**
- * Landscape modes: Auto, 2×1, plus the desktop arrangements that fit four games (Focus, 1+2,
- * 1+3 and 2×2). Desktop itself has no 2×1. `single` is the same one-game preview link.
+ * Landscape modes: Auto, and the desktop arrangements that fit four games (Focus, 2×1, 1+3 and 2×2)
+ * with 1+2. `single` is the same one-game preview link.
  */
 export type LandscapeChoice = 'auto' | 'focus' | 'side' | 'main2' | 'main3' | 'quad' | 'single';
 /** What the user saved. `auto` picks a screen arrangement as the phone moves. */
@@ -39,7 +39,7 @@ export const PORTRAIT_CHOICES: readonly ChoiceInfo[] = [
   { value: 'grid', label: '2×2', aria: 'Two by two' },
 ];
 
-/** Landscape picker: Auto, 2×1, and the desktop arrangements that fit four games. */
+/** Landscape picker: Auto, and the arrangements that fit four games. */
 export const LANDSCAPE_CHOICES: readonly ChoiceInfo[] = [
   { value: 'auto', label: 'Auto', aria: 'Auto layout' },
   { value: 'focus', label: 'Focus', aria: 'Focus' },
@@ -119,9 +119,9 @@ export function layoutChoice(raw: string | null | undefined, held?: Orientation)
 }
 
 /**
- * Auto upright prefers a vertical stack. Auto sideways follows the desktop: Focus for one game,
- * otherwise 1+3 when one game leads and 2×2 when they are close. A pinned game that is still
- * live keeps Auto on 1+3 (ez-050). Sideways, Auto shows the program alone while the core's shape
+ * Auto upright prefers a vertical stack. Auto sideways follows the desktop: Focus for one game, 2×1 for
+ * two (ez-083), otherwise 1+3 when one game leads and 2×2 when they are close. A pinned game that is
+ * still live keeps Auto on 1+3 (ez-050). Sideways, Auto shows the program alone while the core's shape
  * is `focus` (ez-080, `phoneAutoStyle`). Upright it stays a stack: every game there is already as
  * wide as the phone, so one alone would be no larger. A chosen mode draws that arrangement; one
  * game still fills the screen.
@@ -168,6 +168,7 @@ export function resolveLayout(
       // ADR-010 / ez-050: a live pinned game keeps Auto on 1 + n. ez-080: Focus gives way to it too.
       // See docs/adr/ADR-010-featured-game-algorithm.md
       if (style === 'focus' && !pinned) return 'single';
+      if (shown === 2 && !pinned) return 'side';
       return pinned || style !== 'grid' ? 'one_plus_three' : 'grid';
     default: {
       const never: never = choice;

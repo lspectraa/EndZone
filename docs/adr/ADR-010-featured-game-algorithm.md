@@ -179,7 +179,7 @@ intermission and delay stay off) are unchanged.
   margin, and ties are all grid. Fewer than two scored games in play → 1 + n (nothing to
   compare; the director's pick stays large). One game on is Focus either way.
 - **Two games** use the 4-tile layouts (1 + 3 or Quad) since Side by side was removed; spare
-  slots take games in commercial or stay empty.
+  slots take games in commercial or stay empty. (Side by side again since 2026-12-31, see below.)
 - **Settle:** a new shape shows after it has been wanted for `AutoLayoutConfig::settle_ms`
   (8 s by default, bounds 0–60 s, Settings → Director → Auto layout wait). The UI sizes the
   named layout from games that are on. A game in a commercial does not size the grid; it fills
@@ -331,6 +331,20 @@ changed 50 times an hour instead of 33.5. The slates are synthetic, so the numbe
 (`docs/OPEN_QUESTIONS.md`).
 
 Code anchors: `crates/endzone-core/src/director/auto_layout.rs` (`focus_case`, `FocusGate`), `director/mod.rs` (`decides_soon`, `moment_step`), `director/situations.rs` (`decides_next`), `director/config.rs` (`AutoFocusConfig`), `src/lib/slots.ts` (`autoBoard`), `src/mobile/lib/tileSlots.ts` (`resolveLayout`).
+
+## Update (2026-12-31): two games are side by side (ez-083)
+
+Requested by Spectra. With two games on, Auto is Side by side in both of the core's shapes, `main_plus` and `grid`. The
+core and its shapes are unchanged: `autoLayout` in `src/lib/slots.ts` makes the choice, and `resolveLayout` on a phone
+held sideways. Three things come first, so that nothing that was on screen goes away:
+
+- a live pinned game keeps 1 + 3 and its large tile (ez-050);
+- Focus shows the featured game alone (ez-080);
+- a third game in a commercial keeps 1 + 3 or Quad on the desktop, where it has a spare slot.
+
+Neither game moves when the director cuts to the other one. Side by side has no spare tiles, so no headlines show in it.
+
+Code anchors: `src/lib/slots.ts` (`autoLayout`, `autoBoard`), `src/mobile/lib/tileSlots.ts` (`resolveLayout`).
 
 ## Update (2026-12-31): the barrier eases while a game stays up (ez-082)
 

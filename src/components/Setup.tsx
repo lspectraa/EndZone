@@ -436,8 +436,8 @@ export function Setup(p: Props) {
             ))}
           </div>
           <p className="su-note">
-            Layout groups by tile count: 1 · 4 · 6 · 8. Up to 8 tiles on desktop and Steam Deck. Android is
-            capped at 4.
+            Layout groups by tile count: 1 · 2 · 4 · 6 · 8. Up to 8 tiles on desktop and Steam Deck. Android
+            is capped at 4.
           </p>
         </section>
         <section aria-labelledby="su-dir-h">

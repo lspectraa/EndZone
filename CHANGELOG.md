@@ -2,6 +2,27 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — The scorebug next to the picture, and Side by side again (ez-083, 2026-12-31)
+
+- **The score moves off the picture when there is room above or below it,** on desktop and on the phone, both ways
+  round. It becomes a bar along the edge of the picture: a team at each end with its logo and its color, and the clock
+  between them. The games themselves stay where they are and as large as they were.
+- Without that room, the score is in the picture's top-left corner as before. That goes for a game between two others,
+  and for a picture that fills the screen.
+- **While the controls are open, a score below a picture goes back to its corner.** It returns when they close.
+- The buttons of a tile and the small pin of a pinned one are in the corner of the picture, not on the score or in the
+  black above the picture. They stay where they are when the control bar opens or closes.
+- **Side by side (2 × 1) is back on the desktop.** It is in the Layout menu and on `G`, and a Side by side you had saved
+  counts again. It shows the whole picture until you pick another Picture setting.
+- **Auto puts two games side by side,** on the desktop and on a phone held sideways. A pinned game still gets the large
+  tile, Focus on one game still shows one, and a third game in a commercial still has its place. With two games there
+  are no spare tiles for headlines.
+- The phone has team logos in the bar. Where a team has none, its letters stand alone.
+- **On the phone, the red outline is around the picture itself,** as on the desktop, and not around the black beside it.
+  It follows the picture when you turn the phone, open the controls, or change the layout, the stream or the Picture
+  setting. The score in the corner, the pin and a break's label are on the picture too, where the outline would cross
+  them.
+
 ## [Unreleased] — Even volume, hidden tile controls, more switches (ez-082, 2026-12-31)
 
 - **Streams play at the same volume.** A quiet stream is turned up much further than before (up to 24 dB instead of 7.6),

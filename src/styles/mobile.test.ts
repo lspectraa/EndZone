@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { pictureInset } from '../lib/scorebar';
 import { PHONE_MARKS } from '../lib/thumb/sizes';
 import { HOLD_REMOVE_MS } from '../mobile/lib/rotary';
 
@@ -136,9 +137,10 @@ describe('phone stylesheet: sideways playback fills the screen and never scrolls
     expect(rule(phone, `${LAND} .m-lane:not([data-over])`).bottom).toBe('max(var(--m-bot), var(--dock-s))');
     expect(rule(phone, `${LAND}[data-toast='1'] .m-tile.r-main`)['--m-lift']).toBe('var(--m-lane-h)');
     for (const part of ['.m-l3', '.m-likely', '.m-likely.sm'])
-      expect(rule(phone, part).bottom, part).toContain('var(--m-lift, 0px)');
+      expect(rule(phone, part).bottom, part).toContain('var(--on-b)');
     // The final-score screen is the desktop's: its lower edge is `--safe`, which is the lift here (ez-073).
-    expect(rule(phone, '.m-tile > :is(.ov.fin, .keptf)')['--safe']).toBe('var(--m-lift, 0px)');
+    expect(rule(phone, '.m-tile > .ov.fin')['--safe']).toBe('var(--m-lift, 0px)');
+    expect(rule(phone, '.m-tile > .keptf')['--safe']).toBe('var(--on-b)');
     for (const part of ['.ov.fin .fi', '.ov.fin.cmp .fi', '.ov.fin.short .fi'])
       expect(rule(desktop, part).inset, part).toContain('var(--safe, 0px)');
     expect(rule(phone, '.m-tile[data-tight] .ov.fin .fi').inset).toContain('var(--safe, 0px)');
@@ -177,6 +179,85 @@ describe('phone stylesheet: the multiview upright (ez-040)', () => {
     expect(rule(phone, ".m-app[data-nav='1']")['--nav-s']).toBe('calc(var(--m-nav-h) + var(--m-bot))');
     expect(rule(phone, '.m-dock').bottom).toBe('var(--nav-s)');
     expect(rule(phone, '.m-nav')['grid-template-columns']).toBe('repeat(3, minmax(0, 1fr))');
+  });
+});
+
+describe('phone stylesheet: the outline is around the picture (ez-083)', () => {
+  const WRITTEN = '.m-tile > :is(.m-bug, .m-pinb, .m-l3, .m-likely, .keptf)';
+  type Tile = [w: number, h: number];
+  /** A length of the sheet in px: in a tile of this size, with the properties of these rules and `set`. */
+  function px(value: string, [w, h]: Tile, parts: string[], set: Record<string, string | number>): number {
+    const all: Record<string, string | number> = Object.assign({}, ...parts.map((p) => rule(phone, p)), set);
+    let sum = value;
+    while (sum.includes('var('))
+      sum = sum.replace(/var\((--[\w-]+)(?:, ([^()]+))?\)/, (_, name: string, or?: string) => {
+        const got = all[name] ?? or;
+        if (got == null) throw new Error(`${name} is not set`);
+        return `(${got})`;
+      });
+    const js = sum
+      .replace(/([\d.]+)cqw/g, `($1 * ${w / 100})`)
+      .replace(/([\d.]+)cqh/g, `($1 * ${h / 100})`)
+      .replace(/([\d.]+)px/g, '$1')
+      .replace(/calc\(/g, '(')
+      .replace(/(min|max)\(/g, 'Math.$1(');
+    return Number(new Function(`return ${js}`)());
+  }
+  /** Sideways on a 915 × 412 phone, with the controls up, and upright. */
+  const HALF: Tile = [456.5, 412];
+  const HALF_DOCK: Tile = [456.5, 348];
+  const QUARTER: Tile = [456.5, 205];
+  const SIDE: Tile = [344.5, 136];
+  const UPRIGHT: Tile = [412, 231.75];
+  const HD = { '--pic-ratio': 16 / 9 };
+
+  it('has the edges of the picture in a tile and a stream of any shape', () => {
+    expect(rule(phone, '.m-tile')['container-type']).toBe('size');
+    expect(rule(phone, '.m-tile:is(.pgm, .promoted)::after').inset).toBe('var(--pic-y) var(--pic-x)');
+    for (const tile of [HALF, HALF_DOCK, QUARTER, SIDE, UPRIGHT])
+      for (const shape of [16 / 9, 4 / 3, 2.37, 9 / 16]) {
+        const [w, h] = tile;
+        const wide = Math.min(w, h * shape);
+        const at = (v: string) => px(v, tile, ['.m-tile'], { '--pic-ratio': shape });
+        expect(at('var(--pic-x)')).toBeCloseTo((w - wide) / 2, 6);
+        expect(at('var(--pic-y)')).toBeCloseTo((h - wide / shape) / 2, 6);
+        // The scorebug's bar is on the same edge.
+        expect(at('var(--pic-y)')).toBeCloseTo(pictureInset({ w, h }, { w: shape, h: 1 }, 'fit')!, 6);
+      }
+  });
+
+  it('does not run over a break: that is on the picture, or in the black where all of it fits', () => {
+    const band = rule(phone, '.m-l3');
+    const at = (side: 'left' | 'bottom', tile: Tile, set = {}) =>
+      px(band[side]!, tile, ['.m-tile', WRITTEN, '.m-l3'], { ...HD, ...set });
+    expect(at('bottom', HALF)).toBe(0);
+    expect(at('bottom', HALF_DOCK)).toBeCloseTo(45.6, 1);
+    expect(at('left', QUARTER)).toBeCloseTo(46, 1);
+    // An error lies over the lower edge, as high as this.
+    expect(at('bottom', QUARTER, { '--m-lift': '44px' })).toBe(44);
+    expect(at('bottom', HALF, { '--m-lift': '44px' })).toBeCloseTo(77.6, 1);
+    expect(at('bottom', [456.5, 700], { '--m-lift': '44px' })).toBe(44);
+    // As wide as the tile where the picture is too narrow for one line.
+    expect(at('left', [300, 136])).toBe(0);
+  });
+
+  it('does not run over the scorebug in the corner, or the pin', () => {
+    const bug = ['.m-tile', WRITTEN, '.m-bug'];
+    const left = (tile: Tile, set = {}) => px('var(--in)', tile, bug, { ...HD, ...set });
+    expect(left(QUARTER)).toBeCloseTo(46, 1);
+    expect(left(SIDE)).toBeCloseTo(51.4, 1);
+    // The camera's margin is part of the way, and may be all of it.
+    expect(left(QUARTER, { '--m-in-l': '40px' })).toBeCloseTo(6, 1);
+    expect(left(QUARTER, { '--m-in-l': '60px' })).toBe(0);
+    // No further in than leaves it one line.
+    expect(left([205, 115.3], { '--pic-ratio': 4 / 3 })).toBe(0);
+    const top = (tile: Tile, more: string[] = []) => px('var(--on-t)', tile, [...bug, ...more], HD);
+    expect(top(HALF)).toBe(0);
+    expect(top([568.5, 412])).toBe(0);
+    expect(top([568.5, 412], ['.m-bug:has(.dd)'])).toBeCloseTo(46.1, 1);
+    expect(top([385.7, 254.7])).toBeCloseTo(18.9, 1);
+    const pin = rule(phone, '.m-pinb').right!;
+    expect(px(pin, QUARTER, ['.m-tile', WRITTEN, '.m-pinb'], HD)).toBeCloseTo(52, 1);
   });
 });
 

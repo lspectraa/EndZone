@@ -318,7 +318,9 @@
 .tact {
   position: absolute;
   z-index: 7;
-  top: 0;
+  /* The corner of the picture, not of the black above it: `--pic-top` is set while the scorebug has room
+     off the picture (ez-083). */
+  top: var(--pic-top, 0px);
   right: 0;
   display: flex;
   gap: 6px;
@@ -1755,6 +1757,10 @@ html.ez-pad .tact:focus-within .pinmk {
 }
 .g-focus {
   grid-template: 1fr / 1fr;
+}
+.g-two {
+  grid-template: 1fr / 1fr 1fr;
+  padding: 4px 0;
 }
 .g-main3 {
   grid-template: repeat(3, 1fr) / 3fr 1fr;

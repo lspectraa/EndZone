@@ -198,6 +198,10 @@
   /* multiview: tile plates, the break lower-third, the control bar */
   --band: #050506;
   --tile-bg: #050607;
+  /* the scorebug's bar above or below a picture (ez-083): its middle, the lines there, the situation */
+  --bar-bg: #101722;
+  --bar-rule: rgba(243, 239, 230, 0.55);
+  --bar-amber: #ffca78;
   --plate: rgba(8, 9, 11, 0.82);
   --plate-2: rgba(10, 11, 13, 0.92);
   --band-bg: rgba(5, 5, 6, 0.9);

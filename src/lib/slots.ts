@@ -89,7 +89,7 @@ export function nextSlotOrder(
 // ---- Named layouts (multiview v3): picked from the Layout menu, `G` cycles. ----
 // They sit next to the count-based n1…n8 above. Every tile stays 16:9.
 
-export type NamedLayout = 'focus' | 'main3' | 'quad' | 'main5' | 'grid6' | 'main7' | 'grid8';
+export type NamedLayout = 'focus' | 'two' | 'main3' | 'quad' | 'main5' | 'grid6' | 'main7' | 'grid8';
 
 export interface LayoutInfo {
   id: NamedLayout;
@@ -104,6 +104,7 @@ export interface LayoutInfo {
 
 export const NAMED_LAYOUTS: readonly LayoutInfo[] = [
   { id: 'focus', label: 'Focus', desc: 'one game', tiles: 1, equal: false },
+  { id: 'two', label: 'Side by side', desc: '2 × 1', tiles: 2, equal: true },
   { id: 'main3', label: '1 + 3', desc: 'main + three', tiles: 4, equal: false },
   { id: 'quad', label: 'Quad', desc: '2 × 2', tiles: 4, equal: true },
   { id: 'main5', label: '1 + 5', desc: 'main + five', tiles: 6, equal: false },
@@ -112,9 +113,10 @@ export const NAMED_LAYOUTS: readonly LayoutInfo[] = [
   { id: 'grid8', label: 'Eight', desc: '3 · 3 · 2', tiles: 8, equal: true },
 ];
 
-/** The Layout menu, grouped by tile count (1 · 4 · 6 · 8). */
+/** The Layout menu, grouped by tile count (1 · 2 · 4 · 6 · 8). */
 export const LAYOUT_GROUPS: readonly (readonly [number, readonly NamedLayout[]])[] = [
   [1, ['focus']],
+  [2, ['two']],
   [4, ['main3', 'quad']],
   [6, ['main5', 'grid6']],
   [8, ['main7', 'grid8']],
@@ -137,12 +139,13 @@ export function layoutInfo(id: NamedLayout): LayoutInfo {
  * game leads the others by more than the switch margin, `grid` when they are close. A pinned
  * game that is still live keeps `main_plus` so Auto stays on 1 + n (ez-050). `focus` is the
  * featured game alone, however many are on: it leads by a lot, or a big moment is coming up
- * (ez-080). One game is Focus either way. Two
- * games use the 4-tile layouts (1 + 3 or Quad); the spare slots take games in commercial, else
- * stay empty.
+ * (ez-080). One game is Focus either way. Two games are side by side in either shape (ez-083),
+ * unless `spare` asks for the 4-tile layouts (1 + 3 or Quad): a game in commercial has a slot
+ * there, and a pinned game its large tile.
  */
-export function autoLayout(count: number, style: AutoStyle = 'main_plus'): NamedLayout {
+export function autoLayout(count: number, style: AutoStyle = 'main_plus', spare = false): NamedLayout {
   if (count <= 1 || style === 'focus') return 'focus';
+  if (count === 2 && !spare) return 'two';
   const grid = style === 'grid';
   if (count <= 4) return grid ? 'quad' : 'main3';
   if (count <= 6) return grid ? 'grid6' : 'main5';
@@ -220,9 +223,10 @@ export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty
 /**
  * Auto's grid: sized by games actually on, in the shape the core picked (`style`, see
  * `autoLayout`). Commercials do not raise the count; they fill a spare slot of that layout when
- * one is left. A pinned commercial, halftime or intermission takes a spare slot and does not
- * raise the count. Any other intermission, halftime, or delay stays off (the panel still lists
- * it). A final stays up.
+ * one is left. Two games on with a third in a commercial keep the 4-tile layouts for that: side
+ * by side has no slot for it. A pinned commercial, halftime or intermission takes a spare slot and
+ * does not raise the count. Any other intermission, halftime, or delay stays off (the panel still
+ * lists it). A final stays up.
  * One game on is Focus until another is on. When every game is in a
  * commercial, the layout follows those. The core's own Focus needs its featured game on: without
  * it the shape is 1 + n, so Auto never leaves some other game alone on screen.
@@ -269,10 +273,12 @@ export function autoBoard(
   // ADR-010 / ez-050: a live pinned game keeps Auto on 1 + n. ez-080: Focus is only ever the
   // featured game. See docs/adr/ADR-010-featured-game-algorithm.md
   const alone = featured != null && on.includes(featured);
-  const mainPlus = pinHoldsMainPlus(tiles) || (style === 'focus' && !alone);
-  const layout = autoLayout(count, mainPlus ? 'main_plus' : style);
-  const spare = Math.max(0, layoutInfo(layout).tiles - (on.length > 0 ? on.length : 0));
+  const held = pinHoldsMainPlus(tiles);
+  const mainPlus = held || (style === 'focus' && !alone);
   const sparePool = commercial.filter((i) => !on.includes(i));
+  const waiting = on.length > 0 && sparePool.length > 0;
+  const layout = autoLayout(count, mainPlus ? 'main_plus' : style, held || waiting);
+  const spare = Math.max(0, layoutInfo(layout).tiles - (on.length > 0 ? on.length : 0));
   const pinIds = new Set(tiles.filter((t) => t.pinned).map((t) => t.index));
   // A pinned commercial or intermission takes a spare ahead of any other commercial, and never
   // raises the layout count.
@@ -362,6 +368,12 @@ export function layoutGeometry(id: NamedLayout, width: number, height: number, g
     case 'focus':
       put(0, 0, W, H);
       break;
+    case 'two': {
+      const [w, h] = cell(2, 1);
+      const x0 = (W - (2 * w + G)) / 2;
+      for (let k = 0; k < 2; k++) put(x0 + k * (w + G), 0, w, h);
+      break;
+    }
     case 'main3': {
       const { w, h, mw, mh, x0 } = mainPlus(3, 3);
       put(x0, 0, mw, mh);
@@ -420,8 +432,8 @@ export function layoutGeometry(id: NamedLayout, width: number, height: number, g
  *
  * - 1 + N layouts (and Focus): the featured tile takes slot 0, and the tile it
  *   replaces takes the slot it left, so nothing else reshuffles.
- * - Equal layouts (Quad, Six, Eight): nothing moves when another tile becomes main, unless it
- *   was off-screen; then it trades places with the old main (or the last slot).
+ * - Equal layouts (Side by side, Quad, Six, Eight): nothing moves when another tile becomes main,
+ *   unless it was off-screen; then it trades places with the old main (or the last slot).
  * - New tiles join at the end; removed tiles drop out.
  */
 export function arrangeOrder(

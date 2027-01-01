@@ -87,6 +87,21 @@ describe('when a tile’s controls show', () => {
   });
 });
 
+describe('where a tile’s controls are', () => {
+  it('is the corner of the picture, also below a scorebug bar, and a small tile changes only the size (ez-083)', () => {
+    expect(prop('.tact', 'top')).toBe('var(--pic-top, 0px)');
+    expect(prop('.tact', 'right')).toBe('0');
+    expect(prop('.tile.s-cmp .tact', 'top')).toBeUndefined();
+    expect(prop('.tile.s-cmp .tact', 'right')).toBeUndefined();
+  });
+
+  it('has the pinned mark in the same corner, so it goes along', () => {
+    expect(prop('.pinmk', 'position')).toBe('absolute');
+    expect(prop('.pinmk', 'top')).toBe(prop('.tact', 'padding')?.split(' ')[0]);
+    expect(prop('.tile.s-cmp .pinmk', 'top')).toBe(prop('.tile.s-cmp .tact', 'padding')?.split(' ')[0]);
+  });
+});
+
 describe('the outline of a tile’s controls', () => {
   it('is not cut: the button clips nothing, and its slanted plate leans past its box', () => {
     for (const r of [...sheet, ...rules(pad)]) {
