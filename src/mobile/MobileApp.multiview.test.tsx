@@ -681,3 +681,89 @@ describe('old links into the phone preview (ez-040)', () => {
     expect(seen()).toEqual([0]);
   });
 });
+
+// The report (ez-087): "I'm unable to remove a tile, the message is that the tile is still leaving". The
+// phone gave the program to another game first and waited for that to show. With no other game on the
+// air it never did, and every other removal was refused for as long as it waited. What the core answers
+// is tested with it: `the_program_can_be_removed_whatever_the_other_tiles_are_doing` in `slots/tests.rs`.
+describe.each([
+  ['portrait', false],
+  ['landscape', true],
+])('Remove tile, %s (ez-087)', (_, landscape) => {
+  beforeEach(() => void hold(landscape));
+
+  const screens = (bridge: Bridge) => sent(bridge).filter((c) => c.type !== 'set_slots');
+  const remove = async (user: ReturnType<typeof userEvent.setup>, n: number) => {
+    await tileMenu(user, n);
+    await removeByKeys(user);
+  };
+  /** The snapshot after the core took the program off: the next best game has its screen and its role. */
+  const without0 = (s = board()): UiSnapshot => ({
+    ...s,
+    now: T0 + 500,
+    featured: 1,
+    audioTile: 1,
+    tiles: s.tiles.map((t) => ({ ...t, featured: t.index === 1, audible: t.index === 1 })),
+    slots: slotsView([90, 70, 50, 40, 10], [4, 1, 2, 3]),
+  });
+
+  it.each([
+    ['live', {}],
+    ['in a commercial', { 1: 'break', 2: 'break', 3: 'break', 4: 'break' }],
+    ['delayed', { 1: 'delay', 2: 'delay', 3: 'delay', 4: 'delay' }],
+    ['over', { 1: 'final', 2: 'final', 3: 'final', 4: 'final' }],
+  ] as const)('the program goes with one command while the others are %s', async (_what, brk) => {
+    const first = board({}, brk);
+    const { bridge, user, push } = await open(first);
+    await remove(user, 1);
+    expect(screens(bridge)).toEqual([{ type: 'remove_slot', tile: 0 }]);
+    expect(await screen.findByText('AAA–HOM off screen · the next best game fills it')).toBeInTheDocument();
+    push(without0(first));
+    expect(seen()).not.toContain(0);
+    // Nothing follows later, and the new program can go right away.
+    await remove(user, 2);
+    expect(screens(bridge)).toEqual([
+      { type: 'remove_slot', tile: 0 },
+      { type: 'remove_slot', tile: 1 },
+    ]);
+  });
+
+  it('a tile that is stuck on its way out does not hold anything up', async () => {
+    const { bridge, user, push } = await open();
+    // The core does not answer, and the snapshots go on showing the tile, as the program.
+    vi.mocked(bridge.command).mockImplementation(() => new Promise(() => undefined));
+    await remove(user, 1);
+    push({ ...board(), now: T0 + 500 });
+    await remove(user, 1);
+    await remove(user, 3);
+    push({ ...board(), now: T0 + 60_000 });
+    await remove(user, 1);
+    expect(screens(bridge)).toEqual([0, 0, 2, 0].map((tile) => ({ type: 'remove_slot', tile })));
+    expect(screen.queryByText(/still leaving|try again/)).toBeNull();
+  });
+
+  it('a tile the cleanup closes meanwhile leaves nothing behind for the next game on it', async () => {
+    const { bridge, user, push } = await open();
+    await remove(user, 1);
+    // The cleanup of old games closes the tile, and the next game gets its number.
+    const gone = without0();
+    push({
+      ...gone,
+      tiles: gone.tiles.filter((t) => t.index !== 0),
+      slots: slotsView([0, 70, 50, 40], [1, 2, 3]),
+    });
+    expect(seen()).not.toContain(0);
+    const next = { ...without0(), now: T0 + 10_000, slots: slotsView([95, 70, 50, 40, 10], [0, 1, 2, 3]) };
+    next.games = next.games.map((g) =>
+      g.id === 'g0' ? { ...g, id: 'g9', away: { ...g.away, abbr: 'NEW', name: 'Next' } } : g,
+    );
+    next.tiles = next.tiles.map((t) => (t.index === 0 ? { ...t, gameId: 'g9' } : t));
+    push(next);
+    expect(gameTile(1)).toHaveAccessibleName(/Next/);
+    push({ ...next, now: T0 + 20_000 });
+    expect(screens(bridge)).toEqual([{ type: 'remove_slot', tile: 0 }]);
+    await remove(user, 1);
+    expect(screens(bridge)).toHaveLength(2);
+    expect(await screen.findByText('NEW–HOM off screen · the next best game fills it')).toBeInTheDocument();
+  });
+});

@@ -471,33 +471,37 @@ fn labels_an_audio_move_to_an_off_screen_game_as_a_listening_promotion() {
 }
 
 #[test]
-fn ignores_a_suppression_for_a_cut() {
+fn a_cut_does_not_bring_back_a_tile_the_user_removed() {
     let scores = with(&BASE4, &[(4, 1.0)]);
     let o = lp(0, 0);
     let (s, t) = settled(&scores, &o);
     let removed = remove(&s, &inp(t, &scores, &o), &rules(), 3).unwrap();
-    assert_eq!(removed.suppressed[&3], t + rules().remove_ms);
+    assert_eq!(removed.removed[&3], t + rules().remove_ms);
     let filled = run(&removed, &inp(t, &scores, &o));
     assert_eq!(filled.order, [0, 1, 2, 4]);
     let cut = run(&filled, &inp(t + 1000, &scores, &lp(3, 3)));
-    assert!(cut.order.contains(&3));
+    assert!(!cut.order.contains(&3), "{:?}", cut.order);
+    let later = run(&cut, &inp(t + rules().remove_ms, &scores, &lp(3, 3)));
+    assert!(later.order.contains(&3), "{:?}", later.order);
 }
 
-// Dec 9 audit E1: the `protect_ms` suppressions never hold back a cut either.
-
 #[test]
-fn a_swapped_out_tile_comes_back_for_a_cut_inside_its_protection() {
+fn a_swapped_out_tile_comes_back_for_a_cut_after_its_protection() {
     let o = lp(0, 0);
     let (s, t) = settled(&SIX, &o);
     let sw = swap(&s, &inp(t, &SIX, &o), &rules(), 1, 5).unwrap();
-    assert_eq!(sw.suppressed[&1], t + rules().protect_ms);
-    let cut = run(&sw, &inp(t + 1000, &SIX, &lp(1, 1)));
+    assert_eq!(sw.removed[&1], t + rules().protect_ms);
+    let early = run(&sw, &inp(t + 1000, &SIX, &lp(1, 1)));
+    assert!(!early.order.contains(&1), "{:?}", early.order);
+    let cut = run(&early, &inp(t + rules().protect_ms, &SIX, &lp(1, 1)));
     assert!(cut.order.contains(&1), "{:?}", cut.order);
     assert_eq!(
         (last(&cut).kind, last(&cut).incoming),
         (PromotionKind::Program, 1)
     );
 }
+
+// Dec 9 audit E1: the other `protect_ms` suppressions never hold back a cut.
 
 #[test]
 fn a_cut_victim_comes_back_for_a_cut_inside_its_protection() {
@@ -523,7 +527,7 @@ fn an_add_victim_comes_back_for_a_cut_inside_its_protection() {
 }
 
 #[test]
-fn only_a_stream_that_left_unplayable_holds_back_a_cut() {
+fn a_stream_that_left_unplayable_holds_back_a_cut() {
     let o = lp(0, 0);
     let (s, t) = settled(&SIX, &o);
     let mut left = s.clone();
@@ -666,17 +670,18 @@ const SIX: [(u8, f32); 6] = [
 ];
 
 #[test]
-fn remove_refuses_the_audio_tile_refills_and_keeps_the_removed_game_off() {
+fn remove_takes_any_tile_refills_and_keeps_the_removed_game_off() {
     let o = lp(0, 0);
     let (s, t) = settled(&SIX, &o);
     let r = rules();
+    // The audio tile and the program too, and they stay off although they are still required.
+    for o in [lp(0, 1), lp(1, 0), lp(0, 0)] {
+        let gone = remove(&s, &inp(t, &SIX, &o), &r, 0).unwrap();
+        assert_eq!(run(&gone, &inp(t, &SIX, &o)).order, [1, 2, 3, 4]);
+    }
     assert_eq!(
-        remove(&s, &inp(t, &SIX, &o), &r, 0),
-        Err(SlotRefusal::HoldsAudio)
-    );
-    assert_eq!(
-        remove(&s, &inp(t, &SIX, &lp(1, 0)), &r, 0),
-        Err(SlotRefusal::IsProgram)
+        remove(&s, &inp(t, &SIX, &o), &r, 5),
+        Err(SlotRefusal::NotShown)
     );
     let removed = remove(&s, &inp(t, &SIX, &o), &r, 1).unwrap();
     let filled = run(&removed, &inp(t, &SIX, &o));
@@ -717,7 +722,7 @@ fn swap_puts_the_game_in_that_screen_protects_it_and_keeps_the_old_one_off() {
     let (s, t) = settled(&SIX, &o);
     let i = inp(t, &SIX, &o);
     let r = rules();
-    assert_eq!(swap(&s, &i, &r, 0, 5), Err(SlotRefusal::HoldsAudio));
+    assert_eq!(swap(&s, &i, &r, 0, 5).unwrap().order, [5, 1, 2, 3]);
     assert_eq!(swap(&s, &i, &r, 1, 2), Err(SlotRefusal::AlreadyShown));
     assert_eq!(swap(&s, &i, &r, 1, 9), Err(SlotRefusal::NotPlayable));
     let sw = swap(&s, &i, &r, 1, 5).unwrap();
@@ -728,8 +733,8 @@ fn swap_puts_the_game_in_that_screen_protects_it_and_keeps_the_old_one_off() {
         (PromotionKind::Manual, 5, 1)
     );
     assert_eq!(sw.promoted_at[&5], t);
-    assert_eq!(sw.suppressed[&1], t + r.protect_ms);
-    // 5 is weakest but protected; 1 is hot but suppressed.
+    assert_eq!(sw.removed[&1], t + r.protect_ms);
+    // 5 is weakest but protected; 1 is hot but was swapped out.
     assert_eq!(
         run(&sw, &inp(t + 10_000, &with(&SIX, &[(1, 99.0)]), &o)).order,
         [0, 5, 2, 3]
@@ -1038,7 +1043,7 @@ fn e4_a_removed_tile_stays_off_through_a_stream_blip() {
     // Tile 3's stream blips (no source for a step)…
     let blip: Vec<(u8, f32)> = SIX.iter().copied().filter(|(x, _)| *x != 3).collect();
     let gone = run(&filled, &inp(t + 1000, &blip, &o));
-    assert!(gone.suppressed.contains_key(&3));
+    assert!(gone.removed.contains_key(&3));
     // …and comes back hotter, still inside the remove window: it stays off.
     let back = run(&gone, &inp(t + 2000, &with(&SIX, &[(3, 99.0)]), &o));
     assert!(!back.order.contains(&3), "{:?}", back.order);
@@ -1048,9 +1053,10 @@ fn e4_a_removed_tile_stays_off_through_a_stream_blip() {
 fn e4_a_restart_with_nothing_on_screen_clears_old_deadlines() {
     let mut s = SlotState::default();
     s.suppressed.insert(3, 10_000_000);
+    s.removed.insert(2, 10_000_000);
     s.last_now = Some(9_000_000);
     let restarted = run(&s, &inp(1_000, &SIX, &lp(0, 0)));
-    assert!(restarted.suppressed.is_empty());
+    assert!(restarted.suppressed.is_empty() && restarted.removed.is_empty());
     assert!(restarted.order.contains(&3), "{:?}", restarted.order);
     // A deadline from another clock is caught even without a stored step time.
     let mut t = SlotState::default();
@@ -1136,8 +1142,6 @@ fn refusals_have_text() {
         SlotRefusal::AlreadyShown,
         SlotRefusal::NotPlayable,
         SlotRefusal::PinLimit,
-        SlotRefusal::HoldsAudio,
-        SlotRefusal::IsProgram,
         SlotRefusal::Expired,
         SlotRefusal::NoRoom,
         SlotRefusal::Off,
@@ -1154,7 +1158,9 @@ mod real {
     use crate::director::auto_layout::in_play;
     use crate::engine::{Command, Engine, EngineConfig, EngineMode, TileSource};
     use crate::model::test_support::game;
-    use crate::model::{DetectionMode, Game, Play, PlayType, Side, SourceKind, Tile, WinProb};
+    use crate::model::{
+        DetectionMode, Game, GameStatus, Play, PlayType, Side, SourceKind, Tile, WinProb,
+    };
     use std::collections::BTreeMap;
 
     fn tile(i: u8) -> Tile {
@@ -1478,12 +1484,9 @@ mod real {
     fn slot_commands_go_through_the_engine() {
         let (mut e, s) = phone();
         let w = weakest_shown(&s);
-        let r = e.command(2_000, Command::RemoveSlot { tile: 0 });
+        let r = e.command(2_000, Command::RemoveSlot { tile: 4 });
         assert!(!r.ok);
-        assert_eq!(
-            r.message.as_deref(),
-            Some(SlotRefusal::HoldsAudio.message())
-        );
+        assert_eq!(r.message.as_deref(), Some(SlotRefusal::NotShown.message()));
         assert!(e.command(2_000, Command::RemoveSlot { tile: w }).ok);
         let s = e.tick(2_000);
         assert!(!shown(&s).contains(&w));
@@ -1553,6 +1556,165 @@ mod real {
             shown(&s).contains(&0),
             "after the removal window the program can return"
         );
+    }
+
+    /// Four tiles on a phone. Tile 0 is the program; `others` is how the other games stand, or None
+    /// for streams without a game, such as a channel.
+    fn phone_where(others: Option<GameStatus>, director: bool) -> (Engine, Millis) {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let tiles = (0..4).map(|i| {
+            let mut t = tile(i);
+            t.detection = DetectionMode::DataOnly;
+            t.source_id = Some(format!("src-{i}"));
+            if others.is_none() && i > 0 {
+                (t.game_id, t.matched_by) = (None, None);
+            }
+            t
+        });
+        e.set_tiles(tiles.collect(), (0..4).map(|i| (i, source(i))).collect());
+        let mut board = games();
+        board.truncate(4);
+        for g in board.iter_mut().skip(1) {
+            g.status = others.unwrap_or(GameStatus::InProgress);
+        }
+        e.ingest_scoreboard(0, board);
+        e.tick(0);
+        let on = Command::SetSlots {
+            capacity: 4,
+            unplayable: vec![],
+        };
+        assert!(e.command(0, on).ok);
+        let mut now = 0;
+        while now < 120_000 {
+            now += 1_000;
+            e.tick(now);
+        }
+        assert!(e.command(now, Command::SetDirector { on: director }).ok);
+        let s = e.tick(now);
+        assert_eq!((s.featured, s.audio_tile), (Some(0), Some(0)));
+        assert!(shown(&s).contains(&0));
+        (e, now)
+    }
+
+    /// The report (ez-087): "I'm unable to remove a tile, the message is that the tile is still
+    /// leaving". The phone gave the program to another tile first and waited for that to show. With
+    /// nothing on air on the others the director took it back in the same tick, every time.
+    #[test]
+    fn the_program_can_be_removed_whatever_the_other_tiles_are_doing() {
+        use GameStatus::{Delayed, Final, Halftime, InProgress, Scheduled};
+        let all = [InProgress, Halftime, Delayed, Final, Scheduled].map(Some);
+        for others in all.into_iter().chain([None]) {
+            for director in [true, false] {
+                let (mut e, now) = phone_where(others, director);
+                let what = format!("{others:?}, director {director}");
+                assert!(e.command(now, Command::RemoveSlot { tile: 0 }).ok);
+                // Gone on the next snapshot, and for the whole removal window.
+                for s in 1..300 {
+                    let snap = e.tick(now + s * 1_000);
+                    assert!(!shown(&snap).contains(&0), "{what}, {s} s");
+                    assert_ne!(snap.featured, Some(0), "{what}, {s} s");
+                    assert_ne!(snap.audio_tile, Some(0), "{what}, {s} s");
+                    assert!(snap.audio_tile.is_some(), "{what}: another game is heard");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_tile_can_be_removed_one_after_the_other_without_a_tick_between() {
+        for director in [true, false] {
+            let (mut e, now) = phone_where(Some(GameStatus::InProgress), director);
+            for left in (0..4).rev() {
+                let program = e.director.featured().unwrap();
+                assert!(e.command(now, Command::RemoveSlot { tile: program }).ok);
+                assert_eq!(e.director.featured().is_some(), left > 0);
+            }
+            // The last one as well: nothing is on screen, and nothing is heard.
+            for s in 1..60 {
+                let snap = e.tick(now + s * 1_000);
+                assert!(shown(&snap).is_empty(), "{s}");
+                assert_eq!((snap.featured, snap.audio_tile), (None, None), "{s}");
+                assert!(!snap.tiles.iter().any(|t| t.audible));
+            }
+            // The user opens one again. It takes back the Remove.
+            let at = now + 60_000;
+            assert!(e.command(at, Command::Feature { tile: 2 }).ok);
+            let snap = e.tick(at);
+            assert_eq!((snap.featured, shown(&snap)), (Some(2), &[2u8][..]));
+        }
+    }
+
+    #[test]
+    fn a_pinned_program_can_be_removed_and_loses_its_pin() {
+        let (mut e, s) = phone();
+        assert_eq!(s.pinned, Some(0));
+        assert!(e.command(2_000, Command::PinSlot { tile: 0 }).ok);
+        assert!(e.command(2_000, Command::RemoveSlot { tile: 0 }).ok);
+        let s = e.tick(2_000);
+        assert_eq!(s.pinned, None);
+        assert!(!shown(&s).contains(&0) && s.slots.as_ref().unwrap().pins.is_empty());
+        // Its row stays, for the lists with the scores. The director does not pick it.
+        assert!(row(&s, 0).excluded && row(&s, 0).score > row(&s, 4).score);
+    }
+
+    #[test]
+    fn the_program_can_be_swapped_for_a_game_that_is_off_the_air() {
+        let (mut e, s) = phone();
+        let at = shown(&s).iter().position(|t| *t == 0).unwrap();
+        let mut board = games();
+        board[4].status = GameStatus::Delayed;
+        e.ingest_scoreboard(2_000, board);
+        e.tick(2_000);
+        let swap = Command::SwapSlot {
+            outgoing: 0,
+            incoming: 4,
+        };
+        assert!(e.command(3_000, swap).ok);
+        for s in 3..22 {
+            let snap = e.tick(s * 1_000);
+            assert_eq!(shown(&snap)[at], 4, "{s}");
+            assert!(!shown(&snap).contains(&0), "{s}");
+            assert_ne!(snap.featured, Some(0), "{s}");
+        }
+    }
+
+    /// The cleanup of old games closes a tile while the user is removing it, and the next game gets
+    /// its number. What was asked for the old game is not for the new one.
+    #[test]
+    fn a_closed_tile_leaves_nothing_behind_for_the_next_game_on_it() {
+        for ends_first in [true, false] {
+            let (mut e, now) = phone_where(Some(GameStatus::InProgress), true);
+            let mut tiles = e.tiles.clone();
+            let sources: BTreeMap<u8, TileSource> = (1..4).map(|i| (i, source(i))).collect();
+            let rest: Vec<Tile> = tiles.drain(..).filter(|t| t.index != 0).collect();
+            if ends_first {
+                e.set_tiles(rest.clone(), sources.clone());
+                // It is not on screen any more, and there is nothing to wait for.
+                e.tick(now + 1_000);
+                let r = e.command(now + 1_000, Command::RemoveSlot { tile: 0 });
+                assert_eq!(r.message.as_deref(), Some(SlotRefusal::NotShown.message()));
+            } else {
+                assert!(e.command(now, Command::RemoveSlot { tile: 0 }).ok);
+                e.set_tiles(rest.clone(), sources.clone());
+            }
+            let s = e.tick(now + 2_000);
+            assert!(!shown(&s).contains(&0) && s.featured != Some(0));
+            assert!(s.audio_tile.is_some_and(|t| t != 0));
+            let mut next = tile(0);
+            next.game_id = Some("g4".into());
+            next.source_id = Some("src-new".into());
+            let mut board = games();
+            board[4].id = "g4".into();
+            e.ingest_scoreboard(now + 3_000, board);
+            e.set_tiles(
+                rest.into_iter().chain([next]).collect(),
+                sources.into_iter().chain([(0, source(0))]).collect(),
+            );
+            let s = e.tick(now + 3_000);
+            assert!(shown(&s).contains(&0), "the new game fills the free screen");
+            assert!(e.command(now + 4_000, Command::RemoveSlot { tile: 0 }).ok);
+            assert!(!shown(&e.tick(now + 4_000)).contains(&0));
+        }
     }
 
     #[test]

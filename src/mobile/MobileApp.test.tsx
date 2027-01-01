@@ -652,7 +652,7 @@ describe('MobileApp', () => {
     expect(document.querySelector('.dscore')).toBeNull();
   });
 
-  it('removes a broken program tile by taking it off the screens', async () => {
+  it('removes a broken program tile like any other', async () => {
     failPlayback.tile = 0;
     const { user, nav, bridge } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
@@ -665,11 +665,9 @@ describe('MobileApp', () => {
     });
     expect(remove).toBeEnabled();
     await removeByKeys(user);
-    await waitFor(() =>
-      expect(commands(bridge)).toContainEqual({ type: 'set_slots', capacity: 4, unplayable: [0] }),
-    );
-    expect(commands(bridge).some((c) => c.type === 'remove_slot')).toBe(false);
-    expect(screen.getByText('AAA–HOM off screen · the next best game fills it')).toBeInTheDocument();
+    expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 });
+    expect(commands(bridge)).not.toContainEqual({ type: 'set_slots', capacity: 4, unplayable: [0] });
+    expect(await screen.findByText('AAA–HOM off screen · the next best game fills it')).toBeInTheDocument();
   });
 
   it('the back gesture closes the open page and leaves the app only from Live', async () => {
@@ -829,54 +827,13 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     expect(commands(bridge)).toContainEqual({ type: 'clear_audio' });
   });
 
-  it('Remove works on the program too: its audio moves to the next best game first', async () => {
-    const { user, menu, bridge, push } = await menuFor(1);
+  it('Remove works on the program too, and says where its audio goes', async () => {
+    const { user, menu, bridge } = await menuFor(1);
     const remove = within(menu).getByRole('button', { name: /Remove tile/ });
     expect(remove).toBeEnabled();
     expect(remove).toHaveAccessibleDescription('Its audio moves to the next best game');
     await removeByKeys(user);
-    expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 1 });
-    expect(commands(bridge).some((c) => c.type === 'remove_slot')).toBe(false);
-    // The core sees the hand-off on the next tick; then tile 1 can leave.
-    const next = five(T0 + 1_000, [100, 70, 50, 40, 10]);
-    next.featured = 1;
-    next.audioTile = 1;
-    push(next);
-    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 }));
-  });
-
-  it('a second listening or program removal waits for the first hand-off (2026-12-12 E4)', async () => {
-    // The audio on tile 1 (index 0), the program on tile 2 (index 1).
-    const s = five(T0, [100, 70, 50, 40, 10]);
-    s.featured = 1;
-    s.audioTile = 0;
-    s.tiles = s.tiles.map((t) => ({ ...t, featured: t.index === 1 }));
-    // With the director off, the audio hands over with set_audio_tile and the program with feature.
-    s.directorOn = false;
-    const { user, bridge, push } = await menuFor(1, s);
-    await removeByKeys(user);
-    expect(commands(bridge)).toContainEqual({ type: 'set_audio_tile', tile: 1 });
-    const removeTile = async (n: number) => {
-      screen.getByRole('button', { name: new RegExp(`^Tile ${n}:`) }).focus();
-      await user.keyboard('{ContextMenu}');
-      expect(screen.getByRole('dialog', { name: new RegExp(`Tile ${n}`) })).toBeInTheDocument();
-      await removeByKeys(user);
-    };
-    // Before the next snapshot, the program is refused with a message instead of overwriting
-    // tile 1's leave.
-    await removeTile(2);
-    expect(await screen.findByText('AAA–HOM is still leaving · try again in a moment')).toBeInTheDocument();
-    expect(commands(bridge).filter((c) => c.type === 'feature')).toEqual([]);
-    // The core sees the hand-off: tile 1 leaves, and the program can go next.
-    const next = five(T0 + 1_000, [100, 70, 50, 40, 10]);
-    next.featured = 1;
-    next.audioTile = 1;
-    next.tiles = next.tiles.map((t) => ({ ...t, featured: t.index === 1, audible: t.index === 1 }));
-    next.directorOn = false;
-    push(next);
-    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 }));
-    await removeTile(2);
-    await waitFor(() => expect(commands(bridge).some((c) => c.type === 'feature')).toBe(true));
+    expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 });
   });
 
   it('Score sync opens Controls for the long-pressed tile', async () => {
@@ -960,21 +917,17 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
   });
 
   it('swapping the program hands its audio to the picked game, which lands on that screen', async () => {
-    const { user, menu, bridge, push } = await menuFor(1);
+    const { user, menu, bridge } = await menuFor(1);
     await user.click(within(menu).getByRole('button', { name: /Swap game/ }));
     const sheet = await screen.findByRole('dialog', { name: 'Swap game' });
     expect(within(sheet).getByText(/The one you pick takes that over/)).toBeInTheDocument();
     await user.click(
       within(within(sheet).getByRole('list', { name: 'Streams off screen' })).getByRole('button'),
     );
-    expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 4 });
-    // The core forced the new program in over the weakest screen; it trades into tile 1's place.
-    const next = five(T0 + 1_000, [100, 70, 50, 40, 10], { order: [0, 1, 2, 4] });
-    next.featured = 4;
-    next.audioTile = 4;
-    push(next);
-    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 }));
-    expect(commands(bridge)).toContainEqual({ type: 'trade_slots', a: 0, b: 4 });
+    // One command: the core puts it there and hands the program and the audio over.
+    expect(commands(bridge).filter((c) => c.type !== 'set_slots')).toEqual([
+      { type: 'swap_slot', outgoing: 0, incoming: 4 },
+    ]);
   });
 
   it('the stream error card has Sources next to Retry', async () => {

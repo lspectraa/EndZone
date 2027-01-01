@@ -681,7 +681,9 @@ ADR-012; build and run steps in [`android.md`](android.md).
   (30 s), Keep = revert + suppress. Tunables in `SlotConfig` (`director/config.rs`). It is off
   until the phone sends `set_slots` (capacity from `prefs.ts`, lower on mobile data, plus the
   tiles it can't play); the result rides on the snapshot as `slots`, and Keep / pin / swap /
-  add / remove are engine commands. The desktop never turns it on, so its snapshot has no
+  add / remove are engine commands. Remove and swap work on any tile: `Engine::hand_over` moves the pin, the
+  program and the audio in the same command, and `Director::leave_out` keeps the tile out of the director's
+  choice until the time is up or the user asks for it. The desktop never turns the layer on, so its snapshot has no
   `slots`. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser preview mirrors the
   commands approximately over the recorded frames (`src/bridge/browserSlots.ts`).
 - **Live, Multiview and News (ez-033, ez-040).** Three tabs along the bottom while the phone is upright.

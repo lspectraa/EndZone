@@ -271,10 +271,17 @@ mod tests {
     }
 
     fn other() -> Game {
-        let mut g = football("other", InProgress);
-        (g.away.id, g.away.abbr, g.away.name) =
-            ("grb".into(), "GRB".into(), "Granite Bluff".into());
-        (g.home.id, g.home.abbr, g.home.name) = ("emr".into(), "EMR".into(), "Ember Ridge".into());
+        football_named("other", "grb", "Granite Bluff", "emr", "Ember Ridge")
+    }
+
+    fn football_named(id: &str, away: &str, away_name: &str, home: &str, home_name: &str) -> Game {
+        let mut g = football(id, InProgress);
+        for (t, abbr, name) in [
+            (&mut g.away, away, away_name),
+            (&mut g.home, home, home_name),
+        ] {
+            (t.id, t.abbr, t.name) = (abbr.into(), abbr.to_uppercase(), name.into());
+        }
         g
     }
 
@@ -668,5 +675,115 @@ mod tests {
         assert!(r.stored.session.sources.is_empty());
         assert_eq!(log(&r), [(RemovalReason::OffBoard, true)]);
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A phone with a tile for "g", which is the program, and one for each of these.
+    fn phone(name: &str, others: &[Game]) -> (Runtime, PathBuf) {
+        let (mut r, d) = rt(&format!("old-{name}"));
+        espn_on(&mut r);
+        let on = Command::SetSlots {
+            capacity: 4,
+            unplayable: vec![],
+        };
+        assert!(r.command(NOW, on).ok);
+        let all: Vec<Game> = std::iter::once(g(InProgress))
+            .chain(others.iter().cloned())
+            .collect();
+        for (i, game) in all.iter().enumerate() {
+            let title = format!("{} at {}", game.away.name, game.home.name);
+            let url = format!("https://s{i}.example.org/a.m3u8");
+            r.add_stream_url(NOW, &url, Some(title)).unwrap();
+        }
+        let on = |g: &Game| Game {
+            status: InProgress,
+            ..g.clone()
+        };
+        let snap = poll(&mut r, NOW, &all.iter().map(on).collect::<Vec<_>>());
+        assert_eq!(shown(&snap).len(), all.len());
+        assert!(r.command(NOW, Command::Feature { tile: 0 }).ok);
+        (r, d)
+    }
+
+    fn shown(snap: &UiSnapshot) -> &[u8] {
+        &snap.slots.as_ref().expect("the phone's screens").order
+    }
+
+    /// Tile 0 has no screen, no sound and is not the program.
+    fn off(snap: &UiSnapshot) -> bool {
+        !shown(snap).contains(&0) && snap.featured != Some(0) && snap.audio_tile != Some(0)
+    }
+
+    /// The report: "I'm unable to remove a tile, the message is that the tile is still leaving". It
+    /// was the program, and nothing else was on the air to take that over.
+    #[test]
+    fn the_phone_removes_the_program_with_nothing_else_on() {
+        let waits = football_named("late", "hlw", "Hollow Creek", "brm", "Bramble U");
+        let late = Game {
+            status: GameStatus::Delayed,
+            ..waits
+        };
+        let (mut r, d) = phone("phone-removes", &[other(), late.clone()]);
+        let over = Game {
+            status: Final,
+            ..other()
+        };
+        let board = [g(InProgress), over, late];
+        let snap = poll(&mut r, NOW + MIN, &board);
+        assert_eq!((snap.featured, snap.audio_tile), (Some(0), Some(0)));
+        assert!(r.command(NOW + MIN, Command::RemoveSlot { tile: 0 }).ok);
+        for s in 1..300 {
+            let snap = r.tick(NOW + MIN + s * 1_000);
+            assert!(off(&snap), "{s} s: {:?} {:?}", shown(&snap), snap.featured);
+        }
+        // Off the phone's screens only. The stream stays in Sources.
+        assert!(r.stored.session.sources.get("src-1").is_some());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// The cleanup closes the tile, before, while and after the user takes it off. None of them
+    /// leaves something behind for the next game, which gets the same number.
+    #[test]
+    fn a_closed_tile_is_free_for_the_next_game_on_the_phone() {
+        for removed_at in [None, Some(30), Some(59)] {
+            let (mut r, d) = phone("phone-closes", &[other()]);
+            let board = [g(Final), other()];
+            poll(&mut r, NOW + MIN, &board);
+            let at = NOW + 12 * MIN;
+            let close = poll(&mut r, at, &board).tiles[0].closes_at;
+            assert_eq!(close, Some(at + MIN), "the countdown");
+            for s in 1..=60 {
+                let now = at + s * 1_000;
+                if removed_at == Some(s) {
+                    let res = r.command(now, Command::RemoveSlot { tile: 0 });
+                    assert!(res.ok, "{s} s: {:?}", res.message);
+                }
+                let snap = r.tick(now);
+                if removed_at.is_some_and(|from| s >= from) {
+                    assert!(off(&snap), "{s} s");
+                }
+            }
+            let snap = r.tick(at + 61_000);
+            assert!(off(&snap));
+            assert_eq!(snap.tiles.iter().filter(|t| t.index == 0).count(), 0);
+            assert_eq!(log(&r), [(RemovalReason::Ended, true)]);
+            // It is gone. Asking again is answered, and holds nothing up.
+            let res = r.command(at + 61_000, Command::RemoveSlot { tile: 0 });
+            assert_eq!(res.message.as_deref(), Some("That game isn't on screen"));
+
+            let next = football_named("next", "hlw", "Hollow Creek", "brm", "Bramble U");
+            let board = [other(), next];
+            let now = at + 62_000;
+            let title = Some("Hollow Creek at Bramble U".into());
+            r.add_stream_url(now, "https://n.example.org/a.m3u8", title)
+                .unwrap();
+            let snap = poll(&mut r, now, &board);
+            let tile = snap.tiles.iter().find(|t| t.index == 0);
+            assert_eq!(tile.unwrap().game_id.as_deref(), Some("next"));
+            assert!(shown(&snap).contains(&0), "{removed_at:?}");
+            assert!(r.command(now + 1_000, Command::Feature { tile: 0 }).ok);
+            assert!(r.command(now + 2_000, Command::RemoveSlot { tile: 0 }).ok);
+            assert!(off(&r.tick(now + 3_000)));
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 }

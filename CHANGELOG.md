@@ -2,6 +2,17 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — The phone removes any tile (ez-087, 2027-01-01)
+
+- **Remove tile works on every tile, every time.** The main game could refuse to go while the other games were in a
+  commercial, delayed, over or had no score, and "… is still leaving · try again in a moment" came up for any tile you
+  tried next. It is now gone at once, and its sound goes to the next best game on screen.
+- **It stays off.** The director brought the main game back 30 seconds after you removed it. Now it leaves a removed game
+  alone for five minutes, and one you swapped out for 20 seconds, big moments included. Open the game to have it back
+  sooner.
+- Swap game on the main game puts your pick on that screen at once, also when its game is in a break.
+- A tile that closes by itself leaves nothing behind for the next game that gets its place.
+
 ## [Unreleased] — Old games leave the multiview and Sources (ez-087, 2027-01-01)
 
 - **A game that ends now closes on every tile.** The Final card counts down for a minute, and the tile is free. Before,
