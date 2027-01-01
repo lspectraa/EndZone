@@ -67,7 +67,7 @@ pub enum CheckOutcome {
     Unsupported,
     #[serde(rename_all = "camelCase")]
     UpToDate { current_version: String },
-    /// The latest release has no `android-latest.json` (the Android publish is held): there is no
+    /// The latest release has no `android-latest.json` (a release from before the first APK): there is no
     /// build for this device, which is not an error (Dec 7 audit, E2).
     #[serde(rename_all = "camelCase")]
     NoBuild { current_version: String },
@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn a_missing_android_manifest_is_no_build_not_an_error() {
-        // Dec 7 audit, E2: the Android publish is held, so releases have no android-latest.json.
+        // Dec 7 audit, E2: the releases from before the first APK have no android-latest.json.
         let outcome = manifest_status_outcome(404, "0.1.0").unwrap().unwrap();
         assert_eq!(
             outcome,
