@@ -76,7 +76,7 @@ telemetry of its own. On Android, a Google library that reads the score sends Go
 | macOS (Apple Silicon, Intel) | `.dmg` from Releases | Ad-hoc signed, not notarized. Updates itself |
 | Linux | Build from source | No release build and no auto updater yet |
 | Steam Deck | Build the Flatpak ([guide](docs/STEAM_DECK.md)) | Controller support; not yet checked on a real Deck |
-| Android 7.0 or newer | Build the APK ([guide](docs/android.md)) | Phone UI, up to four games. Releases have no APK yet |
+| Android 7.0 or newer (arm64) | `.apk` from Releases, from 0.4.0 on | Phone UI, up to four games. Updates from inside the app |
 
 The phone app has the same engine with its own screens: Live, Multiview and News, upright and sideways, with
 background audio and picture-in-picture (Android 8.0 or newer). Provider windows and MPEG-TS streams don't play on it. The
@@ -85,8 +85,9 @@ background audio and picture-in-picture (Android 8.0 or newer). Provider windows
 ## Install
 
 1. Open the [latest release](https://github.com/lspectraa/EndZone/releases/latest).
-2. Download the installer: the **`.msi`** for Windows, or the **`.dmg`** for macOS (`aarch64` for Apple Silicon, `x64`
-   for Intel). The `.sig`, `.app.tar.gz` and `latest.json` files are for the updater.
+2. Download the installer: the **`.msi`** for Windows, the **`.dmg`** for macOS (`aarch64` for Apple Silicon, `x64`
+   for Intel), or the **`.apk`** for Android. The `.sig`, `.app.tar.gz`, `latest.json` and `android-latest.json` files
+   are for the updater.
 3. Install and open **EndZone**.
 
 ### macOS: the first start
@@ -100,11 +101,17 @@ If macOS says the app is damaged, run this in Terminal and open it again:
 xattr -cr "/Applications/EndZone.app"
 ```
 
+### Android: the first install
+
+Open the `.apk` on the phone. Android asks you to allow installs from your browser or file app; allow it and go on. If you
+have a test build you made yourself, uninstall it first: it has another signing key, and Android refuses to install
+over it. Uninstalling deletes its sources and settings.
+
 ### Updates
 
-On Windows and macOS, EndZone checks for a newer release when it starts and shows a banner when there is one.
-**Settings › Updates** checks on demand. An update is verified against EndZone's signing key before it is installed,
-and your sources and settings are kept.
+On Windows, macOS and Android, EndZone checks for a newer release when it starts and shows a banner when there is one.
+**Settings › Updates** checks on demand (on the phone, **Settings › About**). An update has to be signed with EndZone's
+key or it isn't installed, and your sources and settings are kept. On Android, the phone asks before it installs.
 
 ## First steps
 
@@ -254,8 +261,8 @@ Setup, Wi-Fi debugging, release signing and the device checklist are in [docs/an
 `package.json` holds the version. After changing it, run `npm run sync:version` to copy it to the Cargo, Tauri and lock
 files; `node scripts/sync-version.mjs --check` reports a mismatch.
 
-Pushing a `v*` tag builds the Windows and macOS installers and a **draft** release, which a person publishes. The
-Android job is switched off for now. Signing keys and every step: [docs/RELEASING.md](docs/RELEASING.md).
+Pushing a `v*` tag builds the Windows and macOS installers and the signed Android APK into a **draft** release, which a
+person publishes. Signing keys and every step: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## How it is built
 

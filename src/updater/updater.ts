@@ -40,7 +40,7 @@ export type AvailableAppUpdate = {
 export type UpdateCheckResult =
   | { status: 'unsupported' }
   | { status: 'upToDate'; currentVersion: string }
-  /** The releases carry no build for this platform (Linux; an Android release held back). */
+  /** The releases carry no build for this platform (Linux; a release without an APK). */
   | { status: 'noBuild'; currentVersion: string }
   | { status: 'available'; update: AvailableAppUpdate }
   | { status: 'error'; message: string; currentVersion: string };

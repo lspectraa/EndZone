@@ -25,6 +25,16 @@ All notable changes to EndZone. Dates are UTC.
   an error.
 - Screen readers announce it, and with reduced motion it stands still.
 
+## [Unreleased] — Signed Android builds in the release (ez-077, 2026-12-31)
+
+- **Releases get an Android APK.** The release workflow builds it for arm64 phones after the Windows and macOS
+  installers, signs it with EndZone's release key and adds it to the same draft with `android-latest.json`, which the
+  phone's updater reads.
+- The build stops when a signing secret is missing. A manual run no longer falls back to a debug-signed APK, and the
+  workflow refuses to upload one.
+- The workflow checks the APK and its manifest on the draft, because a published release can't be changed.
+- The README has the steps to install the app on a phone.
+
 ## [Unreleased] — The scorebug next to the picture, and Side by side again (ez-083, 2026-12-31)
 
 - **The score moves off the picture when there is room above or below it,** on desktop and on the phone, both ways

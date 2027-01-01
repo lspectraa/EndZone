@@ -329,10 +329,12 @@ fn publish_workflow_matches_tm2() {
         "find target -type f -name '*.app.tar.gz' -path '*bundle/macos*' -print0",
         "Updater archive has no signature:",
         "Updater archive contains no .app:",
-        // EndZone's Gradle needs all 4 keystore keys, or an explicit debug-signing opt-in.
+        // EndZone's Gradle needs all 4 keystore keys. CI has no debug-signing opt-in.
         "echo \"storePassword=$ANDROID_KEYSTORE_PASSWORD\"",
         "echo \"keyPassword=$ANDROID_KEYSTORE_PASSWORD\"",
-        "echo \"ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1\" >> \"$GITHUB_ENV\"",
+        "verify --print-certs \"$APK\"",
+        "grep -q \"CN=Android Debug\"",
+        "name: Check the Android files on the draft",
         "EndZone ships with no sources: add your own after installing.",
     ] {
         assert!(publish.contains(needle), "publish.yml should contain {needle}");
@@ -353,8 +355,9 @@ fn publish_workflow_matches_tm2() {
     assert!(!publish.contains("APPLE_CERTIFICATE:"));
     assert!(!publish.contains("APPLE_ID:"));
 
-    // Android release builds stay off until this condition is removed. The job body
-    // remains so turning it on is a one-line change, and a publish never schedules it.
+    // The phone build runs after the desktop jobs, and never for a publish-time rebuild.
+    // Without a debug-signed fallback, such an APK can't reach a draft.
+    assert!(!publish.contains("ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE"));
     let android = publish
         .split_once("\n  publish-android:\n")
         .expect("publish-android job")
@@ -364,10 +367,8 @@ fn publish_workflow_matches_tm2() {
         .map(str::trim)
         .find(|l| !l.is_empty() && !l.starts_with('#'))
         .expect("publish-android body");
-    assert_eq!(
-        first_key, "if: false",
-        "publish-android must stay skipped so the release workflow does not build Android"
-    );
+    assert_eq!(first_key, "needs: [pin-release-tag, publish-tauri]");
+    assert!(android.contains("\n    if: needs.pin-release-tag.outputs.proceed == 'true'\n"));
 }
 
 #[test]
