@@ -145,7 +145,7 @@ jobs:
             - **Windows:** Download the `.msi` installer (e.g. `EndZone_..._x64_en-US.msi`).
             - **macOS (Apple Silicon - M1/M2/M3/M4):** Download `EndZone_..._aarch64.dmg`.
             - **macOS (Intel):** Download `EndZone_..._x64.dmg`.
-            - **Android 8 or newer (arm64):** Download `EndZone-...-android-aarch64.apk`. Android asks you to allow installs from your browser.
+            - **Android 7.0 or newer (arm64):** Download `EndZone-...-android-aarch64.apk`. Android asks you to allow installs from your browser.
 
             ### macOS
             These DMGs are ad-hoc signed and are not notarized. After copying the app to Applications, macOS usually shows an unidentified-developer warning: right-click **EndZone** and choose **Open**, or use **System Settings → Privacy & Security → Open Anyway**.
@@ -341,7 +341,7 @@ jobs:
         - **Windows:** Download the `.msi` installer (e.g. `EndZone_..._x64_en-US.msi`).
         - **macOS (Apple Silicon - M1/M2/M3/M4):** Download `EndZone_..._aarch64.dmg`.
         - **macOS (Intel):** Download `EndZone_..._x64.dmg`.
-        - **Android 8 or newer (arm64):** Download `EndZone-...-android-aarch64.apk`. Android asks you to allow installs from your browser.
+        - **Android 7.0 or newer (arm64):** Download `EndZone-...-android-aarch64.apk`. Android asks you to allow installs from your browser.
 
         ### macOS
         These DMGs are ad-hoc signed and are not notarized. After copying the app to Applications, macOS usually shows an unidentified-developer warning: right-click **EndZone** and choose **Open**, or use **System Settings → Privacy & Security → Open Anyway**.
