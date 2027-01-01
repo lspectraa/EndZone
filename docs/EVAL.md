@@ -250,7 +250,8 @@ Across the sweep that is 1,078 scoring plays and 991 red-zone trips.
 | Return lag, data only | 41.3 s ± 7.2 | 72.2 s – 35.5 s |
 
 Refreshed 2026-11-23 for big moments (ADR-011); see the next section. The detector rows are
-unchanged.
+unchanged. The director rows changed again on 2026-12-31: see
+[Baseline refresh for more switches](#baseline-refresh-for-more-switches-2026-12-31).
 
 ### What the baseline says
 
@@ -391,6 +392,31 @@ commercial. `cargo test -p endzone-core --release --lib see_through_sweep -- --i
 A commercial needs eight samples without the scorebug, so 8 s is on time. The last row is the rule
 for a channel with no mark, which did not change: nothing on the picture says it is a highlight.
 These are made-up pictures. Real broadcasts still have to confirm the numbers.
+
+## Baseline refresh for more switches (2026-12-31)
+
+Spectra asked for more switches between games (ez-082). The switch barrier now eases from 22 to 4 points while a game
+stays up, with a guard against cutting straight back (ADR-010, last update). That is an intended move on two metrics,
+which the gate reports as regressions: more switches and a shorter dwell. So the old files were moved aside and both were
+written again from a debug build with the default config. The floors (at most 40 switches an hour, a median dwell of at
+least 60 s, no time in a muted break) and every tolerance are the same, and both suites clear them.
+
+| Metric, mean of 24 seeds | Football before | after | Baseball before | after |
+|---|---|---|---|---|
+| Switches per live hour | 32.8 | 36.6 | 18.1 | 20.7 |
+| Median dwell | 75.8 s | 65.8 s | 107.7 s | 86.3 s |
+| FeatureScore cuts over the sweep | 1,923 | 2,328 | 1,411 | 1,749 |
+| Of them back within 60 s to the game just left | 196 (10.2%) | 259 (11.1%) | 132 (9.4%) | 153 (8.7%) |
+| Scoring plays / runs caught live | 90.4% | 90.4% | 76.3% | 76.7% |
+| Red-zone trips / late, close spots featured | 89.9% | 92.0% | 91.1% | 92.2% |
+| Featured while muted in a break | 0 s | 0 s | 0 s | 0 s |
+
+"Before" is the code right before the change, measured again with the same 24 seeds. It is a little off the old baseline
+files (32.2 and 18.0 switches), which later changes had moved inside the tolerance. With fewer games on: football 22.0 →
+24.4 with three and 27.0 → 30.0 with four; baseball 18.6 → 20.8 and 20.1 → 23.0.
+
+The sweep report now prints the quick returns next to the cut timing (`CutTiming::quick_returns`): a FeatureScore cut
+back to the game that was left less than 60 s before. It is the number to watch when the barrier changes.
 
 ## Baseline refresh for the FeatureScore director (2026-11-22)
 
@@ -533,7 +559,8 @@ counts as a mid-drive cutaway.
 ### Baseball baseline (24 seeds, default config)
 
 From `fixtures/replay/baseline-baseball.json`, debug build: 856 run-scoring plays and 1,268
-half-innings with a runner in scoring position. Refreshed 2026-11-23 for ADR-011 (big moments).
+half-innings with a runner in scoring position. Refreshed 2026-11-23 for ADR-011 (big moments); the director rows
+changed again on 2026-12-31 (see [Baseline refresh for more switches](#baseline-refresh-for-more-switches-2026-12-31)).
 
 | Metric | Mean ± sd | Range |
 |---|---|---|

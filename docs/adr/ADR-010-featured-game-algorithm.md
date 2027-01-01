@@ -75,7 +75,8 @@ SituationScore = top trigger score
    the smallest margin, then the highest excitement index (SPEC §7).
 3. Rank: FeatureScore, then leverage index, then the game that finishes sooner, then the user
    bonus, then live over highlight, then excitement, then the lower tile number.
-4. Hysteresis: a challenger must beat featured + stickiness 10 + margin 12 (a barrier of 22).
+4. Hysteresis: a challenger must beat featured + stickiness 10 + margin 12 (a barrier of 22). Since
+   ez-082 that is the barrier right after a cut, and it eases while a game stays up (see the last update).
    The barrier is waived when the featured game entered garbage time, its strongest trigger
    since the cut ended, or its picture degraded (live → unknown → highlight). The first two
    waivers wait while a held moment is still on its way to the stream. With the must-feature
@@ -328,3 +329,48 @@ changed 50 times an hour instead of 33.5. The slates are synthetic, so the numbe
 (`docs/OPEN_QUESTIONS.md`).
 
 Code anchors: `crates/endzone-core/src/director/auto_layout.rs` (`focus_case`, `FocusGate`), `director/mod.rs` (`decides_soon`, `moment_step`), `director/situations.rs` (`decides_next`), `director/config.rs` (`AutoFocusConfig`), `src/lib/slots.ts` (`autoBoard`), `src/mobile/lib/tileSlots.ts` (`resolveLayout`).
+
+## Update (2026-12-31): the barrier eases while a game stays up (ez-082)
+
+Requested by Spectra: more switches between games. The barrier of 22 points was the same a second after a cut and ten
+minutes after it. Most games score within 22 points of each other, so an ordinary game stayed up until it went to a
+commercial or another one reached a big moment.
+
+**Now the barrier depends on how long the featured game has been up** (`HysteresisConfig`, `eased_barrier`).
+
+| Time on air | Barrier before | Barrier now |
+|---|---|---|
+| 0–15 s (`ease_after_ms`) | 22 | 22 |
+| 30 s | 22 | 13 |
+| 45 s and later (`ease_over_ms` 30 s) | 22 | 4 (`ease_floor`) |
+
+It falls by 18 points (`ease_points`), not by a share. Switch margin and Stickiness keep their defaults, range and saved
+values: a margin of 40 eases from 50 to 32, so a user who asked for few cuts still gets few.
+
+**Against flapping.**
+
+- The barrier is whole for 15 s after every cut and at 13 points after 30 s.
+- The game a cut just left has to clear the whole barrier for 90 s (`return_guard_ms`) to come straight back. Two games
+  that take turns therefore stay where they are; a third game is not held. Without this guard the quick returns (back
+  within a minute) rose from 196 to 337 over the football sweep. With it there are 259, among 21% more cuts.
+- It never falls under 4 points, so scores that drift by a point or two move nothing.
+- The waits that were there stay: a cut still waits for play to stop (ez-058), for a score to reach the stream, and for
+  a big moment's hold.
+- A pin and the director's off switch keep the whole barrier, since there the result is a suggestion.
+
+**What was tried** (24 seeds, 8 games; switches per live hour, football and baseball; quick returns, both added up):
+
+| Variant | Football | Baseball | Quick returns |
+|---|---|---|---|
+| Before: 22 points, always | 32.8 | 18.1 | 328 |
+| Flat 10 | 35.1 | 19.6 | not counted |
+| Flat 5 | 37.2 | 21.0 | 569 |
+| Eased, no return guard | 37.1 | 21.0 | 554 |
+| **Shipped: eased, with the guard** | **36.6** | **20.7** | **412** |
+| No barrier at all (the ceiling) | 42.4 | 28.9 | not counted |
+
+The switch margin itself was left alone, because the phone's screen swaps (`slots.rs`) and the Auto layout compare games
+by it too, and those should not move more often.
+
+Code anchors: `crates/endzone-core/src/director/config.rs` (`HysteresisConfig`, `eased_barrier`), `director/mod.rs`
+(`just_left`, `required_for`), `replay/mod.rs` (`quick_returns`). Numbers: [EVAL.md](../EVAL.md#baseline-refresh-for-more-switches-2026-12-31).

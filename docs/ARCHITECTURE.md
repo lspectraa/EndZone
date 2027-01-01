@@ -97,8 +97,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     favourite with no clean game left; ties go to leverage, then the game that ends sooner,
     then the user bonus, then live over highlight. If nothing passes, the favourite, then the
     closest game, then the wildest one.
-  - Hysteresis: a challenger must beat the featured score by stickiness 10 + margin 12. The
-    bar drops to 0 when the featured game enters garbage time, its moment ends, or its picture
+  - Hysteresis: a challenger must beat the featured score by stickiness 10 + margin 12 right after
+    a cut. From 15 s on that eases to 4 points at 45 s, and the game a cut just left needs all 22
+    for 90 s (ADR-010 update 2026-12-31, ez-082). The bar drops to 0 when the featured game enters garbage time, its moment ends, or its picture
     degrades. The featured game keeps the higher of what its stream shows and what is about to
     arrive, so it is never dropped before the moment is on screen. A moment that ended in the
     data before the stream showed it keeps its score until the stream catches up, and the
@@ -592,6 +593,14 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Control bar (`Dock.tsx`): score sync, one master volume (client gain on every player,
     `masterVolume`/`masterMuted` in settings), audio-follow, layout, director and view
     controls; it collapses to a strip (`useDockState`). No play/pause, Go live or LIVE.
+  - Tile controls (Picture, make main, pin, swap): hidden until the pointer is over their corner, one of them
+    has keyboard or controller focus, or a tap on the tile (4 s, `src/lib/tileControls.ts`). A tap on the hidden corner
+    only shows them. A pinned tile keeps a small mark there (ez-082).
+  - Volume leveling (`src/players/loudness.ts`, ez-043, ez-082): every stream hls.js plays goes through Web Audio, where
+    a BS.1770-style meter sets one gain per stream (target −23 dB, +24 to −14 dB), then a compressor, a limiter and one
+    ceiling over the sum of all streams. Muted tiles are measured while another one is heard, so the level is right when
+    the audio moves. The gain is remembered per stream (`sourceTrim.ts`). Always on, no setting. Native playback of another
+    site's stream can only be turned down by the remembered gain; embeds, provider windows and mpv are outside the app's audio.
   - Fullscreen is two modes (`src/lib/useFullscreen.ts`). **App fullscreen** is the OS window
     (Game Mode and `--fullscreen` at startup, then the frame from `window_mode`). It hides the
     window frame; the app chrome stays. **Game fullscreen** (Y, F on the Multiview, the Dock
