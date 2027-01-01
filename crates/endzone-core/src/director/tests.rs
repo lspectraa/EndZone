@@ -248,6 +248,115 @@ fn small_swings_never_thrash() {
     assert_eq!(cuts, 0, "{:?}", d.decisions());
 }
 
+/// `b` leads `a` by +21: under the whole barrier (22) and over the eased one.
+fn a_lead_of_21(d: &mut Director) {
+    d.cfg.favorite_teams = vec![FavoriteTeamRef {
+        key: "college_football:ab".into(),
+        weight: 0.6,
+    }];
+}
+
+#[test]
+fn a_challenger_needs_less_the_longer_a_game_has_been_up() {
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
+    let cands = [cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(plain());
+    d.tick(0, &s, &cands[..1]);
+    a_lead_of_21(&mut d);
+    let cut = (1..=60).map(|s| s * 1_000).find(|t| {
+        let out = d.tick(*t, &s, &cands);
+        let barrier = out.dwell.unwrap().barrier;
+        assert!(*t > 15_000 || (out.featured == Some(0) && barrier == 22.0));
+        out.switched
+    });
+    assert_eq!(cut, Some(17_000), "the barrier is under 21 from 17 s on");
+    // The barrier is whole again for the game that was just cut to.
+    let out = d.tick(18_000, &s, &cands);
+    assert_eq!((out.featured, out.dwell.unwrap().barrier), (Some(1), 22.0));
+}
+
+#[test]
+fn a_pin_and_the_off_switch_keep_the_whole_barrier() {
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
+    let cands = [cand(0, "a"), cand(1, "b")];
+    for pinned in [true, false] {
+        let mut d = Director::new(plain());
+        d.tick(0, &s, &cands[..1]);
+        if pinned {
+            d.toggle_pin(0, 0, &s, &cands).unwrap();
+        } else {
+            d.set_enabled(false);
+        }
+        a_lead_of_21(&mut d);
+        for t in (1_000..=120_000).step_by(1_000) {
+            let out = d.tick(t, &s, &cands);
+            assert_eq!((out.featured, out.dwell.unwrap().barrier), (Some(0), 22.0));
+            assert!(
+                !out.toasts.iter().any(|t| t.kind == ToastKind::Suggestion),
+                "+21 is not worth a suggestion"
+            );
+        }
+    }
+}
+
+#[test]
+fn two_games_that_take_turns_do_not_trade_places() {
+    // a and b lead by +21 in turns, 20 s each, for ten minutes: every turn beats the eased barrier.
+    let run = |guard_ms: u64| {
+        let s = slate_of(vec![close_late("a"), close_late("b")]);
+        let cands = [cand(0, "a"), cand(1, "b")];
+        let mut cfg = plain();
+        cfg.hysteresis.return_guard_ms = guard_ms;
+        let mut d = Director::new(cfg);
+        d.tick(0, &s, &cands[..1]);
+        a_lead_of_21(&mut d);
+        let teams = ["college_football:ab", "college_football:aa"];
+        for t in (1_000..=600_000u64).step_by(1_000) {
+            d.cfg.favorite_teams[0].key = teams[(t / 20_000 % 2) as usize].into();
+            d.tick(t, &s, &cands);
+        }
+        d.decisions()
+            .iter()
+            .filter(|x| x.kind == DecisionKind::Switch)
+            .map(|x| x.at)
+            .collect::<Vec<_>>()
+    };
+    let cuts = run(DirectorConfig::default().hysteresis.return_guard_ms);
+    assert!(cuts.len() >= 2, "it still moves: {cuts:?}");
+    assert!(
+        cuts.windows(2).all(|w| w[1] - w[0] >= 90_000),
+        "never straight back: {cuts:?}"
+    );
+    assert!(run(0).len() > cuts.len(), "the guard is what holds them");
+}
+
+#[test]
+fn a_third_game_is_not_held_by_the_return_guard() {
+    // a is left for b, and c comes up level with b's old lead: c needs only the eased barrier.
+    let mut s = slate_of(vec![close_late("a"), close_late("b")]);
+    let mut d = Director::new(plain());
+    d.tick(0, &s, &[cand(0, "a")]);
+    a_lead_of_21(&mut d);
+    let two = [cand(0, "a"), cand(1, "b")];
+    for t in (1_000..=17_000).step_by(1_000) {
+        d.tick(t, &s, &two);
+    }
+    assert_eq!(d.featured(), Some(1));
+    update(&mut s, 17_000, close_late("c"));
+    // Now a and c are both 21 ahead of b.
+    d.cfg.favorite_teams = ["aa", "ac"]
+        .map(|id| FavoriteTeamRef {
+            key: format!("college_football:{id}"),
+            weight: 0.6,
+        })
+        .to_vec();
+    let three = [cand(0, "a"), cand(1, "b"), cand(2, "c")];
+    let cut = (18..=60)
+        .map(|s| s * 1_000)
+        .find(|t| d.tick(*t, &s, &three).switched);
+    assert_eq!((cut, d.featured()), (Some(34_000), Some(2)));
+}
+
 #[test]
 fn a_sharp_drop_waives_the_hysteresis() {
     // b: close and late at 2:00 (27) + tension 13.5 = 40.5.
@@ -371,7 +480,8 @@ fn a_moment_in_the_data_airs_before_the_director_cuts_away() {
             let (fd, fc) = (row(&out, 0).score, row(&out, 1).score);
             assert!(fd < fc && fc < fd + 22.0, "{fd} {fc}");
             let dwell = out.dwell.unwrap();
-            assert!(!dwell.free && dwell.barrier == 22.0, "{dwell:?}");
+            assert!(!dwell.free, "{dwell:?}");
+            assert_eq!(dwell.barrier, d.cfg.eased_barrier(20_000));
         }
         assert_eq!(out.featured, Some(0), "t={t}: the drill hasn't aired yet");
     }
@@ -641,9 +751,11 @@ fn anticipation_is_time_aware_and_can_be_turned_off() {
         (40.0, 85.0)
     );
 
-    // Lookahead off: the director follows the stream and cuts when the drill is on screen.
+    // Lookahead off: the director follows the stream and cuts when the drill is on screen. The
+    // barrier stays whole here, or the close game would win on its own after 45 s.
     let mut cfg = plain();
     cfg.anticipation.enabled = false;
+    cfg.hysteresis.ease_points = 0.0;
     let mut delayed = cand(1, "d");
     delayed.delay_ms = 45_000;
     let cands = vec![cand(0, "q"), delayed];

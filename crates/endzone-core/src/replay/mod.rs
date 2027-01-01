@@ -380,7 +380,14 @@ pub struct CutTiming {
     /// Cuts that waited for play to stop, and for how long in all.
     pub waited: usize,
     pub waited_ms: u64,
+    /// Cuts straight back to the game that the last cut left, within [`QUICK_RETURN_MS`]: the two
+    /// games traded places (ez-082). A commercial or a big moment in between does not count.
+    #[serde(default)]
+    pub quick_returns: usize,
 }
+
+/// See [`CutTiming::quick_returns`].
+pub const QUICK_RETURN_MS: u64 = 60_000;
 
 impl CutTiming {
     pub fn add(&mut self, other: CutTiming) {
@@ -388,6 +395,7 @@ impl CutTiming {
         self.mid_play += other.mid_play;
         self.waited += other.waited;
         self.waited_ms += other.waited_ms;
+        self.quick_returns += other.quick_returns;
     }
 
     /// "1922 FeatureScore cuts, 60 in the middle of a play. 900 waited, 9.1 s on average".
@@ -399,8 +407,9 @@ impl CutTiming {
         };
         let mean = self.waited_ms as f64 / self.waited.max(1) as f64 / 1_000.0;
         format!(
-            "{} FeatureScore cuts{mid}. {} waited for play to stop, {mean:.1} s on average",
-            self.cuts, self.waited
+            "{} FeatureScore cuts{mid}. {} waited for play to stop, {mean:.1} s on average. {} went \
+             straight back within a minute",
+            self.cuts, self.waited, self.quick_returns
         )
     }
 
@@ -415,8 +424,21 @@ impl CutTiming {
                 mid_play: running.into(),
                 waited: (d.waited_ms > 0).into(),
                 waited_ms: d.waited_ms,
+                quick_returns: 0,
             });
         }
+        let moves: Vec<&Decision> = decisions
+            .iter()
+            .filter(|d| d.kind != DecisionKind::Unpin)
+            .collect();
+        out.quick_returns = moves
+            .windows(2)
+            .filter(|w| {
+                w.iter().all(|d| d.kind == DecisionKind::Switch)
+                    && w[0].from == Some(w[1].to)
+                    && w[1].at.saturating_sub(w[0].at) <= QUICK_RETURN_MS
+            })
+            .count();
         out
     }
 }

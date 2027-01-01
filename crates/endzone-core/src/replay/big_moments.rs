@@ -512,8 +512,9 @@ fn hockey_goal_in_a_game_that_is_not_featured() {
     assert_eq!(featured_at(&snaps, goal_at - TICK), Some(0));
     let air = goal_at + delay;
     assert_eq!(featured_at(&snaps, air), Some(1));
-    let d = e.director.decisions().last().unwrap();
-    assert_eq!(d.kind, DecisionKind::BigMoment);
+    let cuts: Vec<_> = e.director.decisions().iter().skip(1).collect();
+    let d = cuts[0];
+    assert_eq!((d.kind, d.to), (DecisionKind::BigMoment, 1));
     let m = d.big_moment.as_ref().unwrap();
     assert_eq!(
         (m.kind, m.label.as_str()),
@@ -523,6 +524,13 @@ fn hockey_goal_in_a_game_that_is_not_featured() {
     for t in (air..air + HOLD).step_by(TICK as usize) {
         assert_eq!(featured_at(&snaps, t), Some(1), "t={t}");
     }
+    // The playoff game is still the better one, so the feature goes back after the hold (ez-082).
+    let back = cuts.get(1).expect("back to the playoff game");
+    assert_eq!(
+        (back.kind, back.to, cuts.len()),
+        (DecisionKind::Switch, 0, 2)
+    );
+    assert!(back.at >= air + HOLD, "{back:?}");
 }
 
 /// Basketball: a go-ahead basket in the late window cuts; a basket that only extends a lead

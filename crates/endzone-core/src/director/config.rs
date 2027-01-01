@@ -458,7 +458,9 @@ impl Default for UpsetConfig {
     }
 }
 
-/// Switching logic (SPEC §4.4).
+/// Switching logic (SPEC §4.4). Stickiness and margin together are the switch barrier. It counts in
+/// full right after a cut, so two close games cannot trade places, and eases the longer a game has
+/// been featured (ez-082). See docs/adr/ADR-010-featured-game-algorithm.md
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct HysteresisConfig {
@@ -466,6 +468,18 @@ pub struct HysteresisConfig {
     pub stickiness: f32,
     /// A challenger must beat the featured item (with its stickiness) by this much (SPEC "e.g. +12").
     pub margin: f32,
+    /// The barrier is whole for this long after a cut. Suggested default.
+    pub ease_after_ms: u64,
+    /// It then falls in a straight line for this long. Suggested default.
+    pub ease_over_ms: u64,
+    /// How many points it falls by. Points and not a share: a user who asked for a wide margin still
+    /// has most of it. 0 never eases. Suggested default.
+    pub ease_points: f32,
+    /// It never falls below this, so two games that swing by a few points stay put. Suggested default.
+    pub ease_floor: f32,
+    /// The game a cut just left has to clear the whole barrier to come straight back, for this long.
+    /// Suggested default.
+    pub return_guard_ms: u64,
 }
 
 impl Default for HysteresisConfig {
@@ -473,6 +487,11 @@ impl Default for HysteresisConfig {
         Self {
             stickiness: 10.0,
             margin: 12.0,
+            ease_after_ms: 15_000,
+            ease_over_ms: 30_000,
+            ease_points: 18.0,
+            ease_floor: 4.0,
+            return_guard_ms: 90_000,
         }
     }
 }
@@ -1303,9 +1322,19 @@ impl Default for DirectorConfig {
 }
 
 impl DirectorConfig {
-    /// Points a challenger needs over the featured item's FeatureScore (stickiness + margin).
+    /// Points a challenger needs over the featured item's FeatureScore right after a cut
+    /// (stickiness + margin).
     pub fn switch_barrier(&self) -> f32 {
         self.hysteresis.stickiness + self.hysteresis.margin
+    }
+
+    /// The barrier once the featured item has been up for `featured_ms` (ez-082).
+    pub fn eased_barrier(&self, featured_ms: u64) -> f32 {
+        let h = &self.hysteresis;
+        let whole = self.switch_barrier();
+        let past = featured_ms.saturating_sub(h.ease_after_ms) as f32;
+        let eased = (past / h.ease_over_ms.max(1) as f32).min(1.0);
+        (whole - eased * h.ease_points.max(0.0)).max(h.ease_floor.min(whole))
     }
 
     /// SportBaseWeight for `sport` (SPEC §3.3).
@@ -1400,6 +1429,26 @@ mod tests {
         assert_eq!(c.hysteresis.margin, 12.0);
         assert!((5.0..=10.0).contains(&c.hysteresis.stickiness));
         assert_eq!(c.switch_barrier(), 22.0);
+    }
+
+    #[test]
+    fn the_barrier_is_whole_after_a_cut_and_eases_while_a_game_stays_up() {
+        let mut c = DirectorConfig::default();
+        let at = |c: &DirectorConfig, secs: u64| c.eased_barrier(secs * 1_000);
+        assert_eq!((at(&c, 0), at(&c, 15)), (22.0, 22.0));
+        assert_eq!(at(&c, 30), 13.0);
+        assert_eq!((at(&c, 45), at(&c, 3_600)), (4.0, 4.0));
+        // A user who asked for few cuts keeps most of a wide margin.
+        c.hysteresis.margin = 40.0;
+        assert_eq!((at(&c, 0), at(&c, 3_600)), (50.0, 32.0));
+        // The floor never raises a barrier the user turned down.
+        c.hysteresis.margin = 0.0;
+        c.hysteresis.stickiness = 1.0;
+        assert_eq!((at(&c, 0), at(&c, 3_600)), (1.0, 1.0));
+        // Off.
+        c = DirectorConfig::default();
+        c.hysteresis.ease_points = 0.0;
+        assert_eq!(at(&c, 3_600), 22.0);
     }
 
     #[test]

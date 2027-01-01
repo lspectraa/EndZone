@@ -21,7 +21,8 @@
 //!    highlight.
 //! 5. **Hysteresis** — the featured item keeps a stickiness bonus and a challenger must beat it by
 //!    a margin, unless the featured item's score dropped sharply (it entered garbage time, its
-//!    situation ended, or its content type degraded).
+//!    situation ended, or its content type degraded). The two are whole right after a cut and ease
+//!    while the item stays up (`DirectorConfig::eased_barrier`, ez-082).
 //! 6. **Don't cut away before the play is on screen** — the featured game is judged on the better
 //!    of its stream's state and its freshest state, a moment that ended in the data before the
 //!    stream showed it keeps its score until the stream catches up (`InFlight`), and a score in
@@ -314,7 +315,8 @@ fn unknown_content() -> ContentType {
 pub struct Dwell {
     /// When the tile became featured.
     pub since: Millis,
-    /// Points a challenger needs over the featured FeatureScore (stickiness + margin, or 0).
+    /// Points a challenger needs over the featured FeatureScore now: stickiness + margin, eased
+    /// while the tile stays up, or 0.
     pub barrier: f32,
     /// The featured item's score dropped sharply: any higher challenger may take over.
     pub free: bool,
@@ -644,6 +646,8 @@ pub struct Director {
     left_for_gap: BTreeSet<GameId>,
     /// The cut that is waiting for a stoppage. Gone on the first tick that does not want it.
     waiting: Option<StoppageWait>,
+    /// The game the last FeatureScore cut left, and when (`HysteresisConfig::return_guard_ms`).
+    just_left: Option<(GameId, Millis)>,
 }
 
 /// A commercial, a halftime or an intermission: the pin stays, but it does not keep the picture
@@ -685,6 +689,7 @@ impl Director {
             moment_log: vec![],
             left_for_gap: BTreeSet::new(),
             waiting: None,
+            just_left: None,
         }
     }
 
@@ -733,6 +738,7 @@ impl Director {
     /// The user pinned, unpinned or picked a tile: what the director kept about the last one goes.
     fn reset_hold(&mut self) {
         self.left_for_gap.clear();
+        self.just_left = None;
         self.peak_tier = None;
         self.peak_content = None;
         self.replay_since = None;
@@ -1322,7 +1328,13 @@ impl Director {
         let featured_entry = self
             .featured
             .and_then(|f| scored.iter().find(|s| s.c.tile == f).cloned());
-        let barrier = cfg.switch_barrier();
+        // The barrier eases while a game stays up (ez-082). A suggestion moves nothing, so a pin and
+        // the director's off switch keep the whole one.
+        let barrier = if cfg.enabled && self.pinned.is_none() {
+            cfg.eased_barrier(now.saturating_sub(self.featured_since))
+        } else {
+            cfg.switch_barrier()
+        };
         let mut free = false;
         // The challenger the featured game is measured against (the dwell's switch pressure).
         let mut rival: Option<(u8, f32)> = best.as_ref().map(|b| (b.c.tile, b.challenger.total));
@@ -1492,14 +1504,29 @@ impl Director {
                 if replay && !dropped && cfg.content.replay_rebound_guard {
                     // The challenger must also be within the barrier of the featured game's
                     // live-picture score, or the end of the replay would cut straight back
-                    // (two cuts for one replay).
+                    // (two cuts for one replay). The way back meets the whole barrier.
                     let live = f.incumbent.with_content(cfg.content.live_gameplay);
-                    floor = floor.max(live - barrier);
+                    floor = floor.max(live - cfg.switch_barrier());
                 }
                 let required = if free {
                     floor
                 } else {
                     floor.max(incumbent_total + barrier)
+                };
+                // The game the last cut left meets the whole barrier for a while, or the eased one
+                // would let two close games trade places (ez-082).
+                let guarded = self
+                    .just_left
+                    .as_ref()
+                    .filter(|(_, at)| now.saturating_sub(*at) < cfg.hysteresis.return_guard_ms)
+                    .map(|(id, _)| id.clone())
+                    .filter(|_| !free);
+                let required_for = |b: &Scored| {
+                    if guarded.as_ref() == Some(&b.c.game_id) {
+                        required.max(incumbent_total + cfg.switch_barrier())
+                    } else {
+                        required
+                    }
                 };
                 // The next bout of a card that was left for the gap before it: no barrier.
                 let returning: Option<Scored> = scored
@@ -1521,10 +1548,19 @@ impl Director {
                 let challenger = if featured_is_must {
                     must.clone().filter(|m| m.c.tile != f.c.tile)
                 } else {
-                    let clears = |b: &Scored| b.c.tile != f.c.tile && b.challenger.total > required;
+                    // The best game that clears its own bar, not only the best game.
+                    let clears = |b: &&Scored| {
+                        b.c.tile != f.c.tile && passes(b) && b.challenger.total > required_for(b)
+                    };
                     forced
                         .clone()
-                        .or_else(|| best.clone().filter(clears))
+                        .or_else(|| {
+                            scored
+                                .iter()
+                                .filter(clears)
+                                .max_by(|a, b| rank(a, b, |s| s.challenger.total))
+                                .cloned()
+                        })
                         .or_else(|| returning.clone())
                         .or_else(|| best.clone())
                 };
@@ -1534,7 +1570,7 @@ impl Director {
                     .map(|b| (b.c.tile, b.challenger.total));
                 if let Some(b) = challenger {
                     let returns = returning.is_some_and(|r| r.c.tile == b.c.tile);
-                    let wins = forced.is_some() || b.challenger.total > required || returns;
+                    let wins = forced.is_some() || b.challenger.total > required_for(&b) || returns;
                     if b.c.tile != f.c.tile && wins {
                         if let Some(until) = holding.filter(|_| cfg.enabled) {
                             pending = Some(Pending {
@@ -1576,6 +1612,7 @@ impl Director {
                                 && (b.lookahead_reason == Some(b.reason)
                                     || b.challenger.total - b.challenger.anticipation <= required);
                             self.cut(now, Some(f.c.tile), &b, DecisionKind::Switch, pre);
+                            self.just_left = Some((f.c.game_id.clone(), now));
                             if let (Some(cut), Some(w)) = (self.log.last_mut(), waited) {
                                 cut.waited_ms = now.saturating_sub(w.since);
                             }
@@ -1866,6 +1903,7 @@ impl Director {
         self.replay_since = None;
         self.in_flight = s.in_flight.into_iter().collect();
         self.hold = None;
+        self.just_left = None;
         self.push_log(Decision {
             at: now,
             kind,
