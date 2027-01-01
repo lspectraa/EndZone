@@ -2,6 +2,7 @@
 // Keep in sync with the Rust structs: field names are camelCase, enum values snake_case.
 
 import type { FavoriteTeam } from './lib/favorites';
+import type { SportMultipliers, TeamMultiplier } from './lib/multipliers';
 
 export type Side = 'home' | 'away';
 export type GameStatus =
@@ -550,6 +551,8 @@ export interface FeatureBreakdown {
   highImplication: number;
   /** ImminentBonus: a score may be one snap, shot or pitch away (older snapshots omit it). */
   imminent?: number;
+  /** The user's sport and team multiplier on the whole score (ez-085). Absent at 1x. */
+  userMultiplier?: number;
   total: number;
 }
 
@@ -1029,6 +1032,10 @@ export interface Settings {
   favoriteSports: string[];
   /** Teams the user starred. The director adds a UserTeamBonus when they play. */
   favoriteTeams: FavoriteTeam[];
+  /** How much the director wants each sport's games, by favorite-sport id (ez-085). Absent: 1x. */
+  sportMultipliers: SportMultipliers;
+  /** The same for the teams the user picked. */
+  teamMultipliers: TeamMultiplier[];
   /** Baseball: feature late no-hit and perfect-game bids. */
   baseballNoHitWatch: boolean;
   /** Baseball: a mid-inning pitching change dims the tile like a break. */

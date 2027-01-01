@@ -1,4 +1,4 @@
-import type { GameView, RosterTeam } from '../types';
+import type { GameView, RosterTeam, Team } from '../types';
 import { boardFor } from './boards';
 import { sidesNow, starTeams } from './fightCard';
 
@@ -131,6 +131,25 @@ export function teamsForFavorites(games: GameView[], roster: readonly RosterTeam
   }
   groups.sort((a, b) => a.label.localeCompare(b.label));
   return groups;
+}
+
+/** What draws a team's logo or monogram. */
+export type TeamMark = Pick<Team, 'abbr' | 'color' | 'logo'>;
+
+/** The marks of the teams on the scoreboard and the league list, by [`favoriteKey`]. */
+export function teamMarks(games: readonly GameView[], roster: readonly RosterTeam[]): Map<string, TeamMark> {
+  const marks = new Map<string, TeamMark>();
+  for (const g of games) {
+    const sport = boardFor(g.sport).favoriteId;
+    for (const t of starTeams(g)) marks.set(favoriteKey(sport, t.id), t);
+  }
+  for (const team of roster) {
+    const key = favoriteKey(boardFor(team.sport).favoriteId, team.id);
+    if (!marks.has(key)) {
+      marks.set(key, { abbr: team.abbr || team.name, color: team.color, logo: team.logo });
+    }
+  }
+  return marks;
 }
 
 /** Postal codes and state names a search may add to tell two schools apart. */

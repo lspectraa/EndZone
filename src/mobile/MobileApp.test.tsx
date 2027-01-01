@@ -771,8 +771,16 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     expect(commands(bridge)).toContainEqual({ type: 'set_commercials', tile: 2, on: false });
     screen.getByRole('button', { name: /^Tile 3:/ }).focus();
     await user.keyboard('{ContextMenu}');
+    let found: () => void = () => undefined;
+    vi.mocked(bridge.findAnother).mockImplementation(
+      () => new Promise((resolve) => (found = () => resolve(undefined as never))),
+    );
     await user.click(screen.getByRole('button', { name: /Find another stream/ }));
     expect(bridge.findAnother).toHaveBeenCalledWith(2);
+    // The tile says so while it runs (ez-084).
+    const note = await screen.findByText('Finding a new stream…');
+    expect(note.closest('.m-tile')).toHaveAttribute('data-tile', '2');
+    await act(async () => found());
     // That went as asked, so it is read out only.
     expect(await screen.findByText('Found another stream')).toHaveClass('sr-only');
   });

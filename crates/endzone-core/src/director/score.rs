@@ -10,7 +10,7 @@
 //! Every function here is pure and deterministic: the same inputs give the same breakdown, and the
 //! breakdown is what the rail and the replay report show, so each point can be explained.
 
-use super::config::DirectorConfig;
+use super::config::{DirectorConfig, MultiplierConfig};
 use super::inputs::Swing;
 use super::situations::{ActiveTrigger, Reason, SituationEval};
 use crate::model::{Game, GameStatus, Side, Sport};
@@ -238,7 +238,7 @@ pub struct FeatureParts {
 }
 
 /// One FeatureScore with its explanation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeatureBreakdown {
     pub situation: f32,
@@ -254,7 +254,25 @@ pub struct FeatureBreakdown {
     pub high_implication: f32,
     #[serde(default)]
     pub imminent: f32,
+    /// The user's multiplier on the whole score, bonuses included (ez-085). Left out of the JSON
+    /// at 1x, so a user who never set one has the same snapshot as before.
+    #[serde(default = "neutral", skip_serializing_if = "is_neutral")]
+    pub user_multiplier: f32,
     pub total: f32,
+}
+
+fn neutral() -> f32 {
+    MultiplierConfig::NEUTRAL
+}
+
+fn is_neutral(x: &f32) -> bool {
+    *x == MultiplierConfig::NEUTRAL
+}
+
+impl Default for FeatureBreakdown {
+    fn default() -> Self {
+        combine(&FeatureParts::default())
+    }
 }
 
 impl FeatureBreakdown {
@@ -262,7 +280,27 @@ impl FeatureBreakdown {
     /// score on a live picture. The bonuses are additive and do not change.
     pub fn with_content(&self, content: f32) -> f32 {
         let base = self.situation * self.sport_weight * self.playoff * self.liveness;
-        self.total - base * (self.content - content)
+        self.total - base * (self.content - content) * self.user_multiplier
+    }
+
+    /// The same score under the user's multiplier (ez-085). It scales the finished score, so it
+    /// also scales the favorite bonuses.
+    pub fn times(self, multiplier: f32) -> Self {
+        Self {
+            user_multiplier: multiplier,
+            total: self.total * multiplier,
+            ..self
+        }
+    }
+
+    /// The score without the lookahead bonus.
+    pub fn without_anticipation(&self) -> f32 {
+        self.total - self.anticipation * self.user_multiplier
+    }
+
+    /// The user set this game's sport or one of its teams to 0x.
+    pub fn avoided(&self) -> bool {
+        self.user_multiplier <= 0.0
     }
 
     /// Every number rounded to 0.1, for the snapshot.
@@ -282,6 +320,7 @@ impl FeatureBreakdown {
             upset_ranked: r(self.upset_ranked),
             high_implication: r(self.high_implication),
             imminent: r(self.imminent),
+            user_multiplier: r2(self.user_multiplier),
             total: r(self.total),
         }
     }
@@ -311,6 +350,7 @@ pub fn combine(p: &FeatureParts) -> FeatureBreakdown {
         upset_ranked: p.upset_ranked,
         high_implication: p.high_implication,
         imminent: p.imminent,
+        user_multiplier: MultiplierConfig::NEUTRAL,
         total,
     }
 }

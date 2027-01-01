@@ -7,16 +7,14 @@ import type {
   GameView,
   RosterTeam,
   Settings,
-  Team,
   TileView,
   UiSnapshot,
 } from '../types';
-import { boardFor } from '../lib/boards';
-import { starTeams } from '../lib/fightCard';
 import { matchup } from '../lib/format';
 import {
   favoriteGroups,
   favoriteKey,
+  teamMarks,
   teamsForFavorites,
   visibleFavoriteTeams,
   type FavoriteTeam,
@@ -51,6 +49,8 @@ import { Box, SectionHead, type SectionId } from './settings/parts';
 import { DiagnosticsPanel } from './settings/DiagnosticsPanel';
 import { SourcesSection } from './settings/SourcesSection';
 import { ClipSources } from './settings/ClipSources';
+import { MultiplierBoxes } from './settings/Multipliers';
+import { MULTIPLIER_TEXT, multiplierSummary } from '../lib/multipliers';
 import { CLIP_SOURCES_TEXT } from '../lib/clipSources';
 import { RefreshIcon } from './icons';
 import { isAndroidPlatform, isSimulateUpdateEnabled, updatesShown } from '../updater/platform';
@@ -105,13 +105,14 @@ const SECTIONS: [SectionId, string, string][] = [
   ['src', '02', 'Sources'],
   ['fav', '03', 'Favorites'],
   ['dir', '04', 'Director'],
-  ['bb', '05', 'Baseball'],
-  ['brk', '06', 'Breaks & display'],
-  ['delay', '07', 'Stream delay'],
-  ['news', '08', 'News & clips'],
-  ['time', '09', 'Timing'],
-  ['diag', '10', 'Diagnostics'],
-  ['upd', '11', 'Updates'],
+  ['mult', '05', MULTIPLIER_TEXT.title],
+  ['bb', '06', 'Baseball'],
+  ['brk', '07', 'Breaks & display'],
+  ['delay', '08', 'Stream delay'],
+  ['news', '09', 'News & clips'],
+  ['time', '10', 'Timing'],
+  ['diag', '11', 'Diagnostics'],
+  ['upd', '12', 'Updates'],
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
@@ -245,22 +246,8 @@ export function FavoriteTeams({
 }) {
   const [query, setQuery] = useState('');
   const groups = teamsForFavorites(games, roster);
-  const marks = new Map<string, Pick<Team, 'abbr' | 'color' | 'logo'>>();
-  const onSlate = new Set<string>();
-  for (const g of games) {
-    const sport = boardFor(g.sport).favoriteId;
-    for (const t of starTeams(g)) {
-      const key = favoriteKey(sport, t.id);
-      marks.set(key, t);
-      onSlate.add(key);
-    }
-  }
-  for (const team of roster) {
-    const key = favoriteKey(boardFor(team.sport).favoriteId, team.id);
-    if (!marks.has(key)) {
-      marks.set(key, { abbr: team.abbr || team.name, color: team.color, logo: team.logo });
-    }
-  }
+  const marks = teamMarks(games, roster);
+  const onSlate = new Set(teamMarks(games, []).keys());
   for (const team of saved) {
     const label =
       groups.find((g) => g.sportId === team.sport)?.label ??
@@ -511,7 +498,7 @@ function useSections({
   const [srcSummary, setSrcSummary] = useState('');
   const [roster, setRoster] = useState<RosterTeam[]>([]);
   useEffect(() => {
-    if (tab !== 'fav') return;
+    if (tab !== 'fav' && tab !== 'mult') return;
     let live = true;
     const load = () => {
       void bridge
@@ -551,9 +538,12 @@ function useSections({
   const save = async (patch: Partial<Settings>) => {
     setErr(null);
     try {
-      onChange(await bridge.saveSettings(patch));
+      const next = await bridge.saveSettings(patch);
+      onChange(next);
+      return next;
     } catch (e) {
       setErr(errText(e));
+      return null;
     }
   };
   const saveSecret = async (kind: 'youtube', value: string, clear: () => void) => {
@@ -572,6 +562,7 @@ function useSections({
     src: srcSummary,
     fav: `${s.favoriteSports.length} sports · ${s.favoriteTeams.length} teams`,
     dir: `+${sticky + margin} to cut`,
+    mult: multiplierSummary({ sports: s.sportMultipliers, teams: s.teamMultipliers }),
     bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
     brk: s.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
@@ -855,9 +846,26 @@ function useSections({
         </div>
       </>
     ),
+    mult: () => (
+      <>
+        <SectionHead id="mult" n={numberOf('mult')} title={MULTIPLIER_TEXT.title} total={total}>
+          {MULTIPLIER_TEXT.intro}
+        </SectionHead>
+        <MultiplierBoxes
+          settings={s}
+          games={games}
+          roster={roster}
+          onSave={save}
+          onError={setErr}
+          picker={(chosen, onToggle) => (
+            <FavoriteTeams games={games} roster={roster} saved={chosen} onToggle={onToggle} />
+          )}
+        />
+      </>
+    ),
     bb: () => (
       <>
-        <SectionHead id="bb" n="05" title="Baseball" total={total}>
+        <SectionHead id="bb" n={numberOf('bb')} title="Baseball" total={total}>
           Breaks and features for baseball boards.
         </SectionHead>
         <div className="grid2">
@@ -880,7 +888,7 @@ function useSections({
     ),
     brk: () => (
       <>
-        <SectionHead id="brk" n="06" title="Breaks & display" total={total}>
+        <SectionHead id="brk" n={numberOf('brk')} title="Breaks & display" total={total}>
           A tile in a commercial break keeps its picture: a lower-third shows the break, and the sound comes
           back on its own when play resumes.
         </SectionHead>
@@ -910,7 +918,7 @@ function useSections({
     ),
     delay: () => (
       <>
-        <SectionHead id="delay" n="07" title="Stream delay" total={total}>
+        <SectionHead id="delay" n={numberOf('delay')} title="Stream delay" total={total}>
           Line each tile’s picture up with the scoreboard. Each tile keeps its own delay; you can also nudge
           it on the tile itself.
         </SectionHead>
@@ -929,7 +937,7 @@ function useSections({
     ),
     news: () => (
       <>
-        <SectionHead id="news" n="08" title="News & clips" total={total}>
+        <SectionHead id="news" n={numberOf('news')} title="News & clips" total={total}>
           EndZone ships a few news feeds (ESPN, Yahoo Sports) and clip channels. Turn any of them off, or add
           your own. Stories open in your browser; clips play in the app.
         </SectionHead>
@@ -983,7 +991,7 @@ function useSections({
     ),
     time: () => (
       <>
-        <SectionHead id="time" n="09" title="Timing" total={total}>
+        <SectionHead id="time" n={numberOf('time')} title="Timing" total={total}>
           How often EndZone checks for commercials and asks your score feed for updates, how long a big moment
           holds the big tile, and how far behind the feed a stream is assumed to run. Changes apply at once.
         </SectionHead>

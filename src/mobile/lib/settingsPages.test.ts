@@ -30,13 +30,14 @@ describe('the phone’s Settings pages (ez-033)', () => {
     // Sources has its card on the list; the director's other settings open from Multiview.
     expect(PAGES.filter((p) => !listed.includes(p))).toEqual(['sources', 'dir']);
     expect(SETTINGS_GROUPS.find((g) => g.title === 'About')?.pages).toEqual(['about', 'diag']);
+    expect(SETTINGS_GROUPS.find((g) => g.title === 'Multiview')?.pages).toEqual(['director', 'mult']);
     expect(pageAbove('dir')).toBe('director');
     for (const p of PAGES.filter((x) => x !== 'dir')) expect(pageAbove(p), p).toBeNull();
   });
 
   it('every shared section is on the phone, but not the one with the desktop player’s switch', () => {
     expect(Object.values(PAGE_SECTION).sort()).toEqual(
-      ['src', 'fav', 'news', 'data', 'bb', 'time', 'dir', 'delay', 'diag'].sort(),
+      ['src', 'fav', 'news', 'data', 'bb', 'time', 'dir', 'mult', 'delay', 'diag'].sort(),
     );
     // A link in a shared section leads to where the phone has it.
     for (const [page, section] of Object.entries(PAGE_SECTION)) expect(pageOfSection(section)).toBe(page);

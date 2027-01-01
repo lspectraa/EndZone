@@ -323,22 +323,28 @@ pub fn excitement(slate: &Slate, id: &str, at: Millis) -> f32 {
         .sum()
 }
 
-/// Favorite sides in `g` with their weights (SPEC §2.2). On a fight card they are the two fighters
-/// of the bout that is on, or of the next one, not the main event's all night: a starred fighter's
-/// card is worth more while that fighter is in the cage.
+/// The team ids playing in `g`, home first. On a fight card they are the two fighters of the bout
+/// that is on, or of the next one, not the main event's all night: a starred fighter's card is
+/// worth more while that fighter is in the cage.
+fn side_ids(g: &Game) -> [&str; 2] {
+    match g.card().and_then(FightCard::current) {
+        Some(b) => [&b.fighters[1].id, &b.fighters[0].id],
+        None => [&g.home.id, &g.away.id],
+    }
+}
+
+/// Favorite sides in `g` with their weights (SPEC §2.2).
 pub fn favorite_sides(g: &Game, cfg: &DirectorConfig) -> Vec<(Side, f32)> {
-    let bout = g.card().and_then(FightCard::current);
     [Side::Home, Side::Away]
         .into_iter()
-        .filter_map(|s| {
-            let id = match (bout, s) {
-                (Some(b), Side::Away) => &b.fighters[0].id,
-                (Some(b), Side::Home) => &b.fighters[1].id,
-                (None, s) => &g.team(s).id,
-            };
-            cfg.favorite_weight(g.sport, id).map(|w| (s, w))
-        })
+        .zip(side_ids(g))
+        .filter_map(|(s, id)| cfg.favorite_weight(g.sport, id).map(|w| (s, w)))
         .collect()
+}
+
+/// The user's multiplier on this game's FeatureScore (ez-085).
+pub fn user_multiplier(g: &Game, cfg: &DirectorConfig) -> f32 {
+    cfg.multipliers.for_game(g.sport, side_ids(g))
 }
 
 /// Baseball: the side being held hitless from the watch inning on, and whether it is perfect

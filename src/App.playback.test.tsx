@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { resetDiagStore } from './lib/diagnosticsStore';
@@ -190,5 +190,76 @@ describe('the display while a stream plays (ez-055)', () => {
     await screen.findByRole('slider', { name: 'Volume, all streams' });
     await settle(20_000);
     expect(awake).not.toContain(true);
+  });
+});
+
+describe('a stream the user asked for, on the desktop multiview (ez-084)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.clear();
+    resetFailedSources();
+    state.frozen = null;
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+  const note = (tile: number) => document.querySelector(`.tile[data-tile="${tile}"] .finding b`)?.textContent;
+  const findAnother = (tile: number) => {
+    fireEvent.contextMenu(document.querySelector(`.tile[data-tile="${tile}"]`)!);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Find another stream' }));
+  };
+
+  it('its tile says so from the press until the new stream is there', async () => {
+    const first = wall();
+    const { bridge, push } = liveBridge(first);
+    let found: () => void = () => undefined;
+    vi.mocked(bridge.findAnother).mockImplementation(
+      () => new Promise((resolve) => (found = () => resolve(undefined as never))),
+    );
+    render(<App bridge={bridge} />);
+    await screen.findByRole('slider', { name: 'Volume, all streams' });
+    findAnother(1);
+    await settle(1_000);
+    expect(note(1)).toBe('Finding a new stream…');
+    expect(note(0)).toBeUndefined();
+    await act(async () => found());
+    // The shell sends the new stream with its next snapshot.
+    await settle(800);
+    expect(note(1)).toBe('Finding a new stream…');
+    push({
+      ...first,
+      tiles: first.tiles.map((t) =>
+        t.index === 1
+          ? {
+              ...t,
+              source: {
+                ...t.source,
+                id: 'new',
+                kind: { kind: 'stream_url' as const, url: 'https://stream.example.org/new.m3u8' },
+              },
+            }
+          : t,
+      ),
+    });
+    await settle(1_000);
+    expect(note(1)).toBeUndefined();
+  });
+
+  it('and stops at once when there is none', async () => {
+    const { bridge } = liveBridge(wall());
+    let none: () => void = () => undefined;
+    vi.mocked(bridge.findAnother).mockImplementation(
+      () => new Promise((_, reject) => (none = () => reject(new Error('No other stream for this game')))),
+    );
+    render(<App bridge={bridge} />);
+    await screen.findByRole('slider', { name: 'Volume, all streams' });
+    findAnother(1);
+    await settle(1_000);
+    expect(note(1)).toBe('Finding a new stream…');
+    await act(async () => none());
+    await settle(50);
+    expect(note(1)).toBeUndefined();
+    expect(screen.getByText('No other stream for this game')).toBeInTheDocument();
   });
 });

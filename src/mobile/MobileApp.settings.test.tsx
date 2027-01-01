@@ -113,7 +113,7 @@ describe('the phone’s Settings (ez-033)', () => {
     expect(rows.map((r) => r.textContent)).toEqual([
       '01 General Appearance, favorites, news',
       '02 Live & Scores Data, baseball, timing',
-      '03 Multiview Layout, director',
+      '03 Multiview Layout, director, multipliers',
       '04 Playback Phone, stream delay',
       '05 Notifications Playback',
       expect.stringMatching(/^06 About v\d+\.\d+\.\d+$/),

@@ -391,3 +391,61 @@ by it too, and those should not move more often.
 
 Code anchors: `crates/endzone-core/src/director/config.rs` (`HysteresisConfig`, `eased_barrier`), `director/mod.rs`
 (`just_left`, `required_for`), `replay/mod.rs` (`quick_returns`). Numbers: [EVAL.md](../EVAL.md#baseline-refresh-for-more-switches-2026-12-31).
+
+## Update (2026-12-31): the user's multipliers on sports and teams (ez-085)
+
+Requested by Spectra: a number per sport and per team that turns its games up or down for the director. Settings →
+Multipliers has one for each of the eight sports, and a list of teams the user picks. Each goes from 0× to 3× in
+steps of 0.25, and 1× is the default.
+
+```
+final score = FeatureScore × sport multiplier × team multiplier
+```
+
+- **It multiplies the finished score,** after the additive bonuses. So it is not one more factor beside
+  `SportBaseWeight`, which leaves the bonuses alone: 0.5× on a favorite team's game halves its favorite bonus too. A
+  user who sets a number on a favorite wants that number to win.
+- **Sport and team multiply.** A 2× team in a 0.5× sport is at 1×, and the range of the product is 0× to 9×. A 0× sport
+  stays out whatever its teams have.
+- **Two teams with a number:** the higher one counts. A team the user wants to see is worth watching whoever it
+  plays, and the order of home and away must not matter. A team at 1× has no number of its own, so 0× against such a team
+  is 0×. On a fight card the two sides are the fighters of the bout that is on, as for favorites.
+- **With every multiplier at 1× nothing changes.** The product is exactly 1, and the breakdown leaves the field out of
+  its JSON, so snapshots, replay reports and the eval baselines are the same bytes as before.
+
+**Points that are compared with a score scale too.** A switch needs 22 points over the featured game right after a
+cut, and 4 from 45 s on (ez-082, above). With every game at 0.25× no game could ever lead by 22, and at 3× a lead of 8
+would be enough. So these are multiplied by the multiplier of the game they are measured against:
+
+| Points | By the multiplier of |
+|---|---|
+| Switch barrier, whole or eased, also for the return guard, a replay's way back, a pin's suggestion and the dwell meter | The featured (or pinned) game |
+| `min_feature_score` | The challenger itself: it asks whether the game is worth featuring at all |
+| The margin of 1 + n | The game with the highest score |
+| `enter_lead`, `exit_lead` and `min_score` of Focus | The featured game |
+
+The same number on every game therefore gives the same cuts and the same layouts as 1× on every game. Only the
+differences count.
+
+**0× is "only when nothing else is on".** It is a last resort, not a ban, so the stage is never empty:
+
+- The game never passes the filter, whatever its favorite bonus or the must-feature setting says. It comes last in
+  the fallback, and last in the first pick.
+- A big moment in it does not cut in. At any other number big moments cut in as before: a user who turns a sport
+  down still sees the touchdown.
+- A 0× game on the stage gives way to the first game that can take over. Its barrier is 0. It is an ordinary cut
+  otherwise, so it waits for play to stop (ez-058) and a click still holds.
+- The user's own choices come first. A pin and a click feature a 0× game as they do any other.
+
+**What does not know the multipliers.** The swap margin of the phone's small slots is the same for every score. The
+order of the games on Live, the game a frozen tile is handed to, and which stream a game gets are about the games
+themselves and stay as they are. The play-by-play polls do follow the scores: the three games that matter most come first,
+so a game turned far down is read less often.
+
+**Limits.** Values are clamped to 0–3 in `Prefs::sanitized` and again in `MultiplierConfig::for_game`; what is not a
+number is 1×. An unknown sport is dropped, a team counts once, and 40 teams is the most.
+
+Code anchors: `crates/endzone-core/src/director/config.rs` (`MultiplierConfig`), `director/score.rs`
+(`FeatureBreakdown::times`, `avoided`), `director/inputs.rs` (`user_multiplier`), `director/mod.rs` (`barrier_over`),
+`director/auto_layout.rs` (`leader_multiplier`), `session.rs` (`Prefs::sport_multipliers`), `director/tests/multipliers.rs`,
+`src/lib/multipliers.ts`.

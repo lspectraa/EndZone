@@ -24,7 +24,6 @@ import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze';
 import {
   STREAM_FALLBACK_CAP,
-  STREAM_FALLBACK_TEXT,
   clearFailedPlayback,
   failedForGame,
   fallbackWasTried,
@@ -42,6 +41,7 @@ import {
   tileSkipClickActive,
 } from '../lib/tileDrag';
 import { useFreezeRecovery } from '../lib/freezeRecovery';
+import { useAskedFor } from '../lib/streamSearch';
 import { BAR_BAND, pictureInset, placeBar, type BarPlace, type Room } from '../lib/scorebar';
 import type { Rect } from '../lib/slots';
 import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
@@ -70,6 +70,7 @@ import {
   SwapIcon,
   UnpinIcon,
 } from './icons';
+import { FindingPill } from './FindingPill';
 import { BarSlot, ScoreBar, type BarPart, type BarTeam } from './ScoreBar';
 import { TeamLogo } from './TeamLogo';
 import { BreakLowerThird, FinalCard, KeptFinalTag, LikelyChip } from './TileOverlays';
@@ -162,6 +163,8 @@ interface Props extends TileActions {
   away?: boolean;
   /** False when no system text engine reads the OCR bands (Settings `systemText`, ez-006). */
   systemText?: boolean;
+  /** The user asked for another stream or game here, and it is being looked for (ez-084). */
+  finding?: boolean;
   /** Slot 0 of a 1 + N layout: the large main tile. */
   isMain?: boolean;
   /** Engine clock, for time in break. Left out while the game is on. */
@@ -775,6 +778,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     kind?.kind === 'demo' ||
     kind?.kind === 'video_embed' ||
     ((kind?.kind === 'stream_url' || kind?.kind === 'tuner') && !tsStream);
+  // What the tile waits for while it has no moving picture (ez-084). An error card and a final score
+  // explain themselves; only a search the user asked for shows over the card.
+  const asked = useAskedFor(p.finding === true, key);
+  const stream = {
+    on: t.source != null && !p.offscreen && !stopped && (!playError || asked) && (st !== 'final' || kept),
+    watched: decoded && !tsStream && !playError,
+    finding: switching || asked,
+    stay: `${key} ${attempt} ${life}`,
+    video: () => host.current?.querySelector('video') ?? null,
+  };
   // The final card fills the tile, over the picture's own black too.
   const cardFills = st === 'final' && !kept;
   const inset = p.bar && g ? pictureInset(p.bar.at, media, crop) : null;
@@ -794,6 +807,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   // Not by whether the control bar is open now: a press on a tile closes it, and a button that moved
   // during that press would miss its click (ez-082).
   const picTop = inset && !cardFills && barFits && barAt(false) ? inset : 0;
+  // And where the stream note stands (ez-084): the scorebug's bar may be in the black under the picture.
+  const picBottom = inset && !cardFills ? inset : 0;
   const bug = g && { t, g, clock: st === 'final' ? null : t.screenClock, size };
   const setRefs = (el: HTMLDivElement | null) => {
     host.current = el;
@@ -805,6 +820,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     ...(w != null && h != null ? { '--tile-w': `${w}px`, '--tile-h': `${h}px` } : {}),
     '--safe': `${p.safe ?? 0}px`,
     ...(picTop ? { '--pic-top': `${picTop}px` } : {}),
+    ...(picBottom ? { '--pic-bottom': `${picBottom}px` } : {}),
   } as CSSProperties;
   return (
     <div
@@ -942,13 +958,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           )}
         </div>
       )}
-      {switching && !playError && (
-        <div className="player-note play-error" role="status">
-          <div>
-            <b>{STREAM_FALLBACK_TEXT.switching}</b>
-          </div>
-        </div>
-      )}
+      <FindingPill stream={stream} tile={t.index} width={w} corner={st === 'live'} />
       {playError && (
         <div className="player-note play-error" role="status">
           <div>

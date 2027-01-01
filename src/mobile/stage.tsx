@@ -59,6 +59,8 @@ export function Wall({
     captions: boolean;
     /** Sideways Multiview keeps clocks and scores on every tile. */
     landscape?: boolean;
+    /** Tiles whose stream is being looked for because the user asked (ez-084). */
+    finding?: ReadonlySet<number>;
     /** The tile whose menu is open, and how it lifts (ez-072). */
     risen?: (Rise & { tile: number }) | null;
     /** The quick controls are up. */
@@ -107,6 +109,7 @@ export function Wall({
             landscape={common.landscape}
             scorebug={common.scorebug}
             captions={common.captions}
+            finding={common.finding?.has(w.tile.index)}
             rise={common.risen?.tile === w.tile.index ? common.risen : null}
             spot={spots.get(w.tile.index) ?? null}
             controlsUp={common.controlsUp}

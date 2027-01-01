@@ -2,6 +2,29 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Multipliers for sports and teams (ez-085, 2026-12-31)
+
+- **Settings › Multipliers turns a sport or a team up or down for the director,** on the desktop and the phone. Each
+  of the eight sports has a number from 0× to 3×, and so does every team you add, up to 40. 1× changes nothing, and
+  that is where everything starts.
+- A game's score is multiplied by its sport's number and its team's. When both teams have one, the higher one counts.
+  Your favorite bonuses are part of the score, so they go up and down with it.
+- **At 0× a game is on the big screen only when nothing else is on,** and its big moments don't cut in. Your own pins
+  and clicks still work.
+- **Reset to defaults** puts everything back to 1×, with an undo.
+
+## [Unreleased] — A tile says when it is finding a stream (ez-084, 2026-12-31)
+
+- **A tile with no moving picture tells you why.** A small note says "Finding a new stream…", "Loading stream…" or
+  "Reconnecting…" on the desktop and the phone, in every layout: when a stream fails or freezes, when you ask for
+  another one or swap to a game with no stream yet, and while a new one starts.
+- **The picture stays in view.** The note replaces the cover that hid the whole tile during a search. It is in the
+  picture's corner while the picture moves, and in the middle while there is none, it stands still or a break has the
+  corner.
+- It waits half a second, so a quick change shows nothing, and it is gone when the picture is back or the tile shows
+  an error.
+- Screen readers announce it, and with reduced motion it stands still.
+
 ## [Unreleased] — Signed Android builds in the release (ez-077, 2026-12-31)
 
 - **Releases get an Android APK.** The release workflow builds it for arm64 phones after the Windows and macOS

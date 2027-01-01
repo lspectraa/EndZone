@@ -99,7 +99,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     closest game, then the wildest one.
   - Hysteresis: a challenger must beat the featured score by stickiness 10 + margin 12 right after
     a cut. From 15 s on that eases to 4 points at 45 s, and the game a cut just left needs all 22
-    for 90 s (ADR-010 update 2026-12-31, ez-082). The bar drops to 0 when the featured game enters garbage time, its moment ends, or its picture
+    for 90 s (ADR-010 update 2026-12-31, ez-082). Every one of these points is multiplied by the
+    user's multiplier on the featured game (ez-085). The bar drops to 0 when the featured game enters garbage time, its moment ends, or its picture
     degrades. The featured game keeps the higher of what its stream shows and what is about to
     arrive, so it is never dropped before the moment is on screen. A moment that ended in the
     data before the stream showed it keeps its score until the stream catches up, and the
@@ -543,15 +544,21 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and no sources); finishing or skipping saves `setupDone` (core `Prefs::setup_done`: false in
   `Prefs::default()`, true for a stored file without the key). Picking a sport only sets
   `favoriteSports`; the ESPN adapter finds that board's path on its own (`BOARDS`, discovery).
-- **Settings.** A full-screen control room: up to eleven sections in a vertical tablist (02 Sources, the source
-  manager below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
-  10 Diagnostics: read-only stream, delay and commercial-break state, plus a Copy report that strips URLs and secrets;
+- **Settings.** A full-screen control room: up to twelve sections in a vertical tablist (02 Sources, the source
+  manager below; 05 Multipliers, below; 10 Timing: commercial check, scoreboard and play-by-play polls, big-moment
+  hold, default stream delay; 11 Diagnostics: read-only stream, delay and commercial-break state, plus a Copy report
+  that strips URLs and secrets;
   Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches,
   and a knob for each tile's real stream delay). Esc closes it and focus
   returns to the gear. `useSections` builds the sections, for this panel and for the phone, which shows
   one at a time on pages of its own (`SettingsSection`, below), with `touch`: buttons for the knob, which
   answers keys only. The phone lists Diagnostics under About. Session freeze and fallback events live in
   `src/lib/diagnosticsStore.ts` (a bounded ring); tiles report playing / loading / frozen / error / idle.
+- **Settings › Multipliers (ez-085).** `src/components/settings/Multipliers.tsx` on both apps: one number from 0× to
+  3× per sport, and one for each team the user picks (40 at most). Saved as `Prefs::sport_multipliers` (by favorite
+  id; a sport at 1× is left out) and `Prefs::team_multipliers`. `Prefs` reads them leniently and `sanitized` clamps
+  them, so an older file, or a value it cannot use, is 1×. `src/lib/multipliers.ts` mirrors the range and the limit.
+  What they do to the score is in ADR-010.
 - **A frozen stream (ez-045, ez-054).** `src/players/freeze.ts` calls a stream frozen when its media clock
   stands still for 5 seconds. `src/lib/freezeRecovery.ts`, shared by the desktop and the phone tile, then takes
   one step at a time: reload the stream at the live edge (`Player.reloadAtLiveEdge`), put another stream of the
@@ -559,6 +566,14 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (`freezeSwitch.ts`, `freezeReplace.ts`, 30-second cooldown). Two quiet minutes start it over.
   A stream that fails for good during that search starts no second one: its error waits, and shows only when the
   search finds nothing (`failedInSearch`, ez-075).
+- **A tile with no moving picture says why (ez-084).** `useStreamSearch` (`src/lib/streamSearch.ts`), used by the
+  note on both tiles, looks at the tile's picture every 250 ms and gives one of three notes: "Finding a new
+  stream…" (a fallback after an error or a freeze, Find another stream, a swap to a game with no stream yet),
+  "Loading stream…" and "Reconnecting…". `FindingPill` draws it as a pill, in the picture's corner while the
+  picture moves and nothing else is there, and else in the middle. That corner is above a scorebug in the black
+  under the picture (`--pic-bottom`; the phone: `--pic-x` and `--pic-y`, ez-083). It waits 500 ms, stays 500 ms, and goes at once when an error or a final score
+  takes the tile. A stream the app does not decode (a provider window, an embed) only ever says "Finding a new
+  stream…".
 - **A search for another stream belongs to one game (ez-075).** It takes seconds, and the tile can change
   meanwhile. The page sends what the tile showed when the search began (`TileWas`: game and source) with
   `try_mirror`, `assign_source` and `find_another_stream`. The shell compares it under the lock it makes the change
@@ -579,7 +594,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   / headers / Test. Find streams searches enabled sources and add-on catalogs, including a
   catalog `search=` extra when the add-on declares one, and offers Test, Pin and Turn on. The
   top-bar Sources button, the `S` key and a tile's Sources button open Settings here. The
-  per-tile delay lives in 07 Stream delay.
+  per-tile delay lives in 08 Stream delay.
 - **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in eight named layouts (Focus, Side by
   side, 1 + 3, Quad, 1 + 5, Six, 1 + 7, Eight; Side by side was away from 2026-12-05 to
   2026-12-31, and its "Also live" bench did not come back); `src/lib/slots.ts` computes exact 16:9 rects for the measured stage and the slot
@@ -747,7 +762,7 @@ flowchart LR
 ```
 
 - **UI** (`src/updater/`): `useAppUpdate` runs one silent check 1500 ms after settings load (once per launch, no
-  interval) in the installed app, plus manual checks from Settings › Updates (desktop section 11; on the phone,
+  interval) in the installed app, plus manual checks from Settings › Updates (desktop section 12; on the phone,
   Settings › About).
   `updater.ts` is TM2's `tauriUpdater.ts`: it picks the desktop plugin or the Android commands by OS (not by UI, so
   `?mobile=1` on the desktop still uses the desktop updater), times checks out after 25 s, and maps download

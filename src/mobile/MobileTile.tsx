@@ -2,18 +2,15 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } fr
 import { canEmbed } from '../lib/embed';
 import { tileAriaLabel } from '../lib/format';
 import { useFreezeRecovery } from '../lib/freezeRecovery';
-import {
-  isTileChanged,
-  resetFallbackTried,
-  STREAM_FALLBACK_CAP,
-  STREAM_FALLBACK_TEXT,
-} from '../lib/streamFallback';
+import { isTileChanged, resetFallbackTried, STREAM_FALLBACK_CAP } from '../lib/streamFallback';
+import { useAskedFor } from '../lib/streamSearch';
 import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
 import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { createPlayer, DemoFieldPlayer, type CapturedFrame, type Player } from '../players';
 import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze';
 import type { GameView, TileView } from '../types';
+import { FindingPill } from '../components/FindingPill';
 import { BarSlot, ScoreBar, type BarPart, type BarTeam } from '../components/ScoreBar';
 import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
@@ -99,6 +96,8 @@ interface Props extends TileHandlers {
   captions: boolean;
   /** Its menu is open: it lifts out of the disc's way (ez-072). */
   rise?: Rise | null;
+  /** The user asked for another stream or game here, and it is being looked for (ez-084). */
+  finding?: boolean;
   /** Where the scorebug may be a bar above or below the picture (ez-083). Absent: in its corner. */
   spot?: WallSpot | null;
   /** The quick controls are up. */
@@ -434,6 +433,15 @@ export function MobileTile(p: Props) {
   const keptCard = useKeptCard(kept);
   const cardUp = over && !kept;
   const bands = tileSize(size?.w ?? null, size?.h ?? null);
+  // As on the desktop: what the tile waits for while it has no moving picture (ez-084).
+  const asked = useAskedFor(p.finding === true, key);
+  const stream = {
+    on: hasSource && role !== 'hidden' && !blocked && !cardUp && (!error || asked),
+    watched: decoded && !error,
+    finding: switching || asked,
+    stay: `${key} ${attempt}`,
+    video: () => host.current?.querySelector('video') ?? null,
+  };
   const tight = over && size != null && (size.w <= TIGHT_FINAL.w || size.h <= TIGHT_FINAL.h);
   // Portrait bench and grid tiles are small. Sideways every tile keeps the clock, scores and matchup.
   const small = !p.landscape && (role === 'bench' || role === 'grid');
@@ -602,12 +610,8 @@ export function MobileTile(p: Props) {
           onClose={() => p.onRemove(t.index)}
         />
       )}
+      <FindingPill stream={stream} tile={t.index} width={size?.w} corner={st === 'live'} />
       {/* As on the desktop, a final's score is over its stream's error. */}
-      {switching && !error && !cardUp && (
-        <div className="m-note" role="status">
-          <b>{STREAM_FALLBACK_TEXT.switching}</b>
-        </div>
-      )}
       {error && !cardUp && (
         <div className="m-note err" role="status">
           <b>Stream won’t play</b>

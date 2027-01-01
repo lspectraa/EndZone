@@ -27,6 +27,7 @@ const MULTIPLIERS: [keyof FeatureBreakdown, string][] = [
   ['playoff', 'Playoff stakes'],
   ['liveness', 'Garbage time'],
   ['content', 'Highlight or replay'],
+  ['userMultiplier', 'Your multiplier'],
 ];
 
 const BONUSES: [keyof FeatureBreakdown, string][] = [

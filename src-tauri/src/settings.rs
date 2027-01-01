@@ -464,6 +464,31 @@ mod tests {
     }
 
     #[test]
+    fn multipliers_survive_a_save_and_an_older_file_has_none() {
+        let dir = tmp_dir("multipliers");
+        let store = Store::new(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE_NAME), r#"{"prefs":{"masterVolume":40}}"#).unwrap();
+        let (mut s, warning) = store.load_report();
+        assert!(warning.is_none());
+        assert!(s.prefs.sport_multipliers.is_empty() && s.prefs.team_multipliers.is_empty());
+        s.prefs = s
+            .prefs
+            .patched(&serde_json::json!({
+                "sportMultipliers": { "hockey": 1.75 },
+                "teamMultipliers": [{ "id": "t1", "name": "Lakeshire", "abbr": "LKS",
+                    "sport": "hockey", "multiplier": 0 }]
+            }))
+            .unwrap();
+        store.save(&s).unwrap();
+        let back = store.load().prefs;
+        assert_eq!(back.master_volume, 40);
+        assert_eq!(back.sport_multipliers["hockey"], 1.75);
+        assert_eq!(back.team_multipliers, s.prefs.team_multipliers);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn an_unreadable_file_is_kept_aside_and_survives_the_next_save() {
         let dir = tmp_dir("backup");
         let store = Store::new(&dir);
