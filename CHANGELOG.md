@@ -15,6 +15,10 @@ All notable changes to EndZone. Dates are UTC.
 - **The director switches games more often:** about 12% more on a full football slate and 14% more in baseball. Right after
   a switch a game is as hard to replace as before. From 15 seconds on it gets easier, and the game it just left has to be
   clearly better to come straight back. Your Switch margin and Stickiness settings keep their values.
+- **The switch for a big play lands at least 10 seconds before the play starts on your stream.** It used to come 10 seconds
+  before the score reached your stream, so the play was often already on. Auto's one-game layout keeps to the same 10
+  seconds. EndZone has to know of the play first: a stream less than about 20 to 35 seconds behind the score feed gets
+  the switch as soon as the feed has the play.
 - **The outline of the tile buttons is whole.** The slanted corners were cut off.
 ## [Unreleased] — Scores under the logos on the phone (ez-081, 2026-12-31)
 

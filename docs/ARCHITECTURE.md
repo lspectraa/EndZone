@@ -118,9 +118,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     score of a sport with no play-by-play, also two within a minute (ez-075). Football also
     cuts to interceptions, fumbles, blocked kicks, turnovers on downs, 4th-down stops, big
     sacks and explosive plays; baseball to a triple play; soccer to a red card (ez-048). The cut is
-    scheduled for `air − 10 s`, where `air` is the data time plus the tile's stream delay (its
-    own, else Settings → Timing's default stream delay), and preempts the hysteresis; a late
-    moment still cuts up to 30 s after it aired. Guards: pin, director off and a recent click
+    scheduled for 15 s before the play starts on the tile's stream, and at least 10 (ez-082): the
+    snap, or the earliest start the boards allow, plus the tile's stream delay (its
+    own, else Settings → Timing's default stream delay). It preempts the hysteresis. A play the
+    feed has later than that is cut to at once, up to 30 s after it aired. Guards: pin, director off and a recent click
     make it a suggestion, the target must be cut-eligible, a hold lets only a stronger tier
     through, and a featured decisive spot yields only to a decisive moment. The game is then
     held for the big-moment hold (15 s, Settings → Timing), longer while its stream shows the
@@ -131,7 +132,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     that has stood still for 3 s, 8 to 24 s after a football snap, or a board whose last play is a
     whistle. Where nothing says, as in soccer, the cut goes at once. Big moments, breaks, a
     degraded picture, a fight that starts again and a target already in its final two minutes
-    never wait, and a wait ends early when the reason for the cut is about to air. The
+    never wait, and a wait ends early when the reason for the cut is about to air, or
+    15 s before a snap that could decide the other game (ez-082). The
     snapshot's dwell label says "switching when play stops"; no screen draws that label today.
   - Safeguards: a tile in BREAK is never featured, and the director never cuts to a tile in
     LIKELY break. A featured tile in LIKELY break is left once its stream delay has passed. The

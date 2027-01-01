@@ -282,8 +282,9 @@ back is the one Auto would have had anyway.
   `enter_lead` (30), so by more than 42 with the default margin of 12, and is at least `min_score` (60). 1 + n
   still needs only the margin. Garbage time is never a standout. A second stream of the same game is not another
   game, and a stream nobody decodes is compared at its score on a live picture.
-- **A big moment coming up** (`TileScore::moment_next`), which needs no lead. From 20 s before the stream reaches it
-  (`lead_ms`) until the stream has shown it:
+- **A big moment coming up** (`TileScore::moment_next`), which needs no lead. From 30 s before the stream reaches it
+  (`lead_ms`, 20 s until ez-082) until the stream has shown it. Focus does not start in the last 10 s before the play
+  (ADR-011, last update):
   - a P1–P4 situation: sudden death, a walk-off chance, the two-minute drill, a one-possession game in the final
     2:00, a last shot, an empty net, high leverage late, any overtime;
   - a scoring chance in a close game late: the red zone, goal to go, 4th down, a two-point try, an onside kick, a
@@ -301,6 +302,7 @@ waits for that cut.
 | Stay | While the lead is over the margin plus `exit_lead` (15; 27 in all), a moment is coming up, or the director holds the game for one. The others going to commercial changes nothing |
 | Out | When none of that has held for the Auto layout wait, and after `hold_ms` (20 s) at the earliest |
 | Out at once | A pin, the director or the setting turned off, a stream added, the featured game off the air, or the feature moving to a game with no reason of its own |
+| In time | Another game's big moment ends it 15 s before that play at the latest, ahead of the wait and the hold (ez-082) |
 | Rest | The usual layout stays for `rest_ms` (15 s) before the next Focus. A cut from one such game to another stays in Focus |
 
 **What it gives way to.** A pinned game, in any state, and a screen pinned on the phone (ez-050). Another game with a big
@@ -349,7 +351,8 @@ values: a margin of 40 eases from 50 to 32, so a user who asked for few cuts sti
 
 **Against flapping.**
 
-- The barrier is whole for 15 s after every cut and at 13 points after 30 s.
+- The barrier is whole for 15 s after every cut and at 13 points after 30 s. A big-moment cut is made early on purpose, so
+  there the time counts from the start of the play (ADR-011, last update).
 - The game a cut just left has to clear the whole barrier for 90 s (`return_guard_ms`) to come straight back. Two games
   that take turns therefore stay where they are; a third game is not held. Without this guard the quick returns (back
   within a minute) rose from 196 to 337 over the football sweep. With it there are 259, among 21% more cuts.

@@ -316,7 +316,7 @@ Why, and what it costs:
   The hold, the one-moment-per-tick rule and the "a hold lets only a stronger tier through"
   rule are what keep two simultaneous scores to one cut.
 - **Red-zone coverage rose** with the imminent bonus (goal to go +10, red zone +5) and because a
-  touchdown cut lands on the drive's last snaps (the 10 s pre-roll).
+  touchdown cut lands on the drive's last snaps (the 10 s pre-roll; 15 s since ez-082).
 - **Ablations** (24-seed sweeps on the final code unless noted):
 
   | Variant | Caught live | Red-zone trips | Switches/h | Median dwell |
@@ -417,6 +417,36 @@ files (32.2 and 18.0 switches), which later changes had moved inside the toleran
 
 The sweep report now prints the quick returns next to the cut timing (`CutTiming::quick_returns`): a FeatureScore cut
 back to the game that was left less than 60 s before. It is the number to watch when the barrier changes.
+
+## How long before the play (2026-12-31)
+
+A switch for an exciting play has to be on screen ten seconds before the play starts on the stream (ez-082, ADR-011). The
+sweep report's "Lead before exciting plays" (`replay/lead.rs`, not gated) measures that against the slate's own plays.
+The gate's feed hands over a play the moment it starts, which no real feed does, so two options make it behave like
+the app's:
+
+```
+cargo run --release -p endzone-core --bin replay -- --sweep 24 --poll-ms 15000 --extra-delay-ms 40000
+```
+
+`--poll-ms` reads the feed that often and has a football play only 8 s after the snap, when it is over.
+`--extra-delay-ms` is added to the slate's own stream delays (4.5 to 11 s). In time, of all such switches over 24 seeds,
+with the old rules and the new:
+
+| Streams behind the feed by | Football big moments | Baseball big moments | Auto's Focus (football) | Cuts for a situation (football) |
+|---|---|---|---|---|
+| 45 to 51 s | 1 of 406 → **367 of 424** | 0 of 256 → **258 of 290** | 226 of 417 → **408 of 408** | 60 of 61 → 64 of 65 |
+| 25 to 31 s | 1 of 397 → **207 of 397** | 0 of 260 → **137 of 280** | 145 of 439 → **267 of 267** | 61 of 61 → 66 of 66 |
+| 4.5 to 11 s | 0 of 321 → 0 of 321 | 0 of 266 → 0 of 266 | 17 of 45 → **21 of 21** | 51 of 58 → 57 of 61 |
+
+In the last row the feed has no play in time. In the first it had all of them in time, and the cuts that missed were held
+back: mostly by the featured game's own big play, some because the other game was in a commercial or the featured one in a
+decisive spot of its own.
+
+More lead did not bring more switching. On the gate's feed football has 36.5 switches an hour (36.6 before) with the same
+259 quick returns, and baseball 20.6 (20.7) with the same 153. Big-moment cuts that went back within a minute of the
+moment: 162 (165) in football and 111 (110) in baseball, and 92 (101) and 66 (89) with streams 45 to 51 s behind. The
+baselines did not need a refresh.
 
 ## Baseline refresh for the FeatureScore director (2026-11-22)
 
