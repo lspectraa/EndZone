@@ -19,7 +19,7 @@ import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
 import { FinalCard, KeptFinalTag } from '../components/TileOverlays';
 import { boutTag, sidesNow, winnerSide } from '../lib/fightCard';
-import { BAR_BAND, pictureInset, placeBar, type BarPlace } from '../lib/scorebar';
+import { BAR_BAND, pictureInset, pictureShape, placeBar, type BarPlace } from '../lib/scorebar';
 import { useKeptCard } from '../lib/useKeptCard';
 import { usePictureSize } from '../lib/usePictureSize';
 import { useStable } from '../lib/useStable';
@@ -470,9 +470,12 @@ export function MobileTile(p: Props) {
         })
       : null;
   const bugOut = place != null && barFits;
+  // Where the picture is, for the outline and what is written on it (`--pic-x` and `--pic-y` in mobile.css).
+  // The final card fills the tile, so then the tile is the picture.
+  const shape = cardUp ? null : pictureShape(media, p.crop);
   const style = {
     order: p.position,
-    ...(bugOut ? { '--pic-top': `${inset}px` } : {}),
+    ...(shape == null ? { '--pic-x': '0px', '--pic-y': '0px' } : { '--pic-ratio': shape }),
     ...(size ? { '--tile-w': `${size.w}px`, '--tile-h': `${size.h}px` } : {}),
     ...(rise ? { '--m-rise': `${-rise.up}px` } : {}),
   } as CSSProperties;

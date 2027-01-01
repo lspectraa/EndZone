@@ -16,6 +16,10 @@ All notable changes to EndZone. Dates are UTC.
   tile, Focus on one game still shows one, and a third game in a commercial still has its place. With two games there
   are no spare tiles for headlines.
 - The phone has team logos in the bar. Where a team has none, its letters stand alone.
+- **On the phone, the red outline is around the picture itself,** as on the desktop, and not around the black beside it.
+  It follows the picture when you turn the phone, open the controls, or change the layout, the stream or the Picture
+  setting. The score in the corner, the pin and a break's label are on the picture too, where the outline would cross
+  them.
 
 ## [Unreleased] — Scores under the logos on the phone (ez-081, 2026-12-31)
 

@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { useRef } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resizePicture, showPicture } from '../test/picture';
 import { usePictureSize } from './usePictureSize';
 
@@ -17,6 +17,8 @@ function Host() {
 const told = () => screen.getByRole('status').textContent;
 
 describe('usePictureSize', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('has the size once the stream says it, and follows it', () => {
     render(<Host />);
     expect(told()).toBe('unknown');
@@ -39,6 +41,27 @@ describe('usePictureSize', () => {
     expect(told()).toBe('640x480');
     await act(async () => host.replaceChildren());
     await waitFor(() => expect(told()).toBe('unknown'));
+  });
+
+  it('goes by the box of a canvas, which has a size of its own before it is drawn', async () => {
+    let seen: (() => void) | undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          seen = cb;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    render(<Host />);
+    const canvas = document.createElement('canvas');
+    Object.defineProperties(canvas, { clientWidth: { value: 456 }, clientHeight: { value: 205 } });
+    expect([canvas.width, canvas.height]).toEqual([300, 150]);
+    await act(async () => screen.getByTestId('host').append(canvas));
+    act(() => seen!());
+    expect(told()).toBe('456x205');
   });
 
   it('knows nothing of a tile without a picture of its own', () => {

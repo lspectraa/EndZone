@@ -3,7 +3,7 @@ import { type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PictureMode } from '../lib/picture';
 import { game, liveBrk, tile } from '../test/fixtures';
-import { showPicture } from '../test/picture';
+import { resizePicture, showPicture } from '../test/picture';
 import { layOut } from '../test/rotary';
 import type { BreakState, GameView } from '../types';
 import type { TileRole } from './MobileTile';
@@ -219,7 +219,6 @@ describe('the phone’s scorebug outside the picture, sideways (ez-083)', () => 
     const bottom = /calc\(100% - ([\d.]+)px\)/.exec(barEl(1)!.style.bottom)![1];
     expect(Number(bottom)).toBeCloseTo(inset, 3);
     expect(tileEl(1)).toHaveAttribute('data-bug', 'out');
-    expect(parseFloat(tileEl(1).style.getPropertyValue('--pic-top'))).toBeCloseTo(inset, 3);
     expect(tileEl(1).querySelector('.m-pinb')).not.toBeNull();
   });
 
@@ -253,5 +252,59 @@ describe('the phone’s scorebug outside the picture, sideways (ez-083)', () => 
     show(side);
     await act(async () => tileEl(0).querySelector('video')!.remove());
     expect(places(2)).toEqual(['corner', 'top']);
+  });
+});
+
+// Where the lines are is worked out in mobile.css (`--pic-x`, `--pic-y`; styles/mobile.test.ts). A tile says
+// what shape its picture has, or that it fills the tile.
+describe('the outline of the featured game, on the phone (ez-083)', () => {
+  const PAIR = { n: 2, view: 'side' };
+  const picture = (i: number) => {
+    const { style } = tileEl(i);
+    const shape = style.getPropertyValue('--pic-ratio');
+    if (shape) return Number(shape);
+    expect([style.getPropertyValue('--pic-x'), style.getPropertyValue('--pic-y')]).toEqual(['0px', '0px']);
+    return 'tile';
+  };
+  beforeEach(() => {
+    free = SIDEWAYS;
+    boxes = [at(0, 0, 456.5, 412), at(458.5, 0, 456.5, 412)];
+  });
+
+  it('follows each game’s own stream, and a change of it', async () => {
+    render(wall(PAIR));
+    expect(picture(0)).toBeCloseTo(16 / 9, 6);
+    const surface = tileEl(0).querySelector('.m-surface')!;
+    const video = showPicture(surface, 640, 480);
+    showPicture(tileEl(1).querySelector('.m-surface')!, 2370, 1000);
+    expect(picture(0)).toBeCloseTo(4 / 3, 6);
+    expect(picture(1)).toBeCloseTo(2.37, 6);
+    resizePicture(video, 1280, 720);
+    expect(picture(0)).toBeCloseTo(16 / 9, 6);
+    await act(async () => video.remove());
+    showPicture(surface, 1000, 1000);
+    expect(picture(0)).toBe(1);
+  });
+
+  it('follows the Picture setting', () => {
+    const { again } = show({ ...PAIR, crop: '43' });
+    expect(picture(0)).toBeCloseTo(4 / 3, 6);
+    again({ ...PAIR, crop: '169' });
+    expect(picture(0)).toBeCloseTo(16 / 9, 6);
+    for (const crop of ['fill', 'stretch', 'zoom'] as const) {
+      again({ ...PAIR, crop });
+      expect(picture(0), crop).toBe('tile');
+    }
+  });
+
+  it('does not need the scorebug', () => {
+    show({ ...PAIR, common: { scorebug: false } });
+    expect(picture(0)).toBeCloseTo(16 / 9, 6);
+  });
+
+  it('is around the whole tile while the final card fills it', () => {
+    show({ ...PAIR, states: ['final', 'live'] });
+    expect(picture(0)).toBe('tile');
+    expect(picture(1)).toBeCloseTo(16 / 9, 6);
   });
 });

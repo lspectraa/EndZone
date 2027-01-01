@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BAR_BAND, NO_ROOM, pictureInset, placeBar, roomAround } from './scorebar';
+import { BAR_BAND, NO_ROOM, pictureInset, pictureShape, placeBar, roomAround } from './scorebar';
 import { layoutGeometry, type NamedLayout } from './slots';
 import type { PictureMode } from './picture';
 
@@ -127,5 +127,24 @@ describe('the black inside a tile', () => {
     expect(pictureInset(tile, null, 'fill')).toBeNull();
     expect(pictureInset(tile, { w: 0, h: 0 }, 'fit')).toBeNull();
     expect(pictureInset({ w: 0, h: 0 }, HD, 'fit')).toBeNull();
+  });
+});
+
+describe('the shape of the picture, for the phone’s outline (ez-083)', () => {
+  it('is the stream’s, or the frame of a fixed Picture, and none where the picture fills its tile', () => {
+    const SD = { w: 640, h: 480 };
+    expect(pictureShape(HD, 'fit')).toBeCloseTo(16 / 9, 9);
+    expect(pictureShape(SD, null)).toBeCloseTo(4 / 3, 9);
+    expect(pictureShape(HD, '43')).toBeCloseTo(4 / 3, 9);
+    expect(pictureShape(SD, '169')).toBeCloseTo(16 / 9, 9);
+    for (const mode of ['fill', 'stretch', 'zoom'] as const) expect(pictureShape(SD, mode)).toBeNull();
+  });
+
+  it('is 16:9 until the stream has told, when the scorebug still waits', () => {
+    const tile = { w: 456.5, h: 412 };
+    for (const stream of [null, { w: 0, h: 0 }]) {
+      expect(pictureShape(stream, 'fit')).toBeCloseTo(16 / 9, 9);
+      expect(pictureInset(tile, stream, 'fit')).toBeNull();
+    }
   });
 });

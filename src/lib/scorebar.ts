@@ -52,29 +52,39 @@ function letterbox(tile: Size, ratio: number): number {
 }
 
 /**
- * How far the picture's top edge is inside its tile (the bottom edge is as far). Null until the stream has
- * said how large it is: then nobody knows where the picture will be. Black bars that are part of the video
- * are picture. `mode` null is a tile without a Picture choice, which shows the whole picture.
+ * The shape of the picture in its tile, width over height. Null: it fills the tile, whatever shape that is.
+ * `mode` null is a tile without a Picture choice, which shows the whole picture. Until the stream has said
+ * how large it is, a whole picture counts as 16:9, as nearly all of them are.
  */
-export function pictureInset(tile: Size, stream: Size | null, mode: PictureMode | null): number | null {
-  if (!stream || !(stream.w > 0) || !(stream.h > 0) || !(tile.w > 0) || !(tile.h > 0)) return null;
+export function pictureShape(stream: Size | null, mode: PictureMode | null): number | null {
   switch (mode) {
     case 'fill':
     case 'stretch':
     case 'zoom':
-      return 0;
+      return null;
     case '43':
-      return letterbox(tile, 4 / 3);
+      return 4 / 3;
     case '169':
-      return letterbox(tile, 16 / 9);
+      return 16 / 9;
     case 'fit':
     case null:
-      return letterbox(tile, stream.w / stream.h);
+      return stream && stream.w > 0 && stream.h > 0 ? stream.w / stream.h : 16 / 9;
     default: {
       const never: never = mode;
       return never;
     }
   }
+}
+
+/**
+ * How far the picture's top edge is inside its tile (the bottom edge is as far). Null until the stream has
+ * said how large it is: a scorebug does not move for a guess. Black bars that are part of the video are
+ * picture.
+ */
+export function pictureInset(tile: Size, stream: Size | null, mode: PictureMode | null): number | null {
+  if (!stream || !(stream.w > 0) || !(stream.h > 0) || !(tile.w > 0) || !(tile.h > 0)) return null;
+  const shape = pictureShape(stream, mode);
+  return shape == null ? 0 : letterbox(tile, shape);
 }
 
 export type BarSide = 'top' | 'bottom';

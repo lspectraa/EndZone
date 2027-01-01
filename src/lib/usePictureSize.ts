@@ -14,12 +14,13 @@ export function usePictureSize(host: RefObject<HTMLElement | null>): Size | null
     let seen: HTMLVideoElement | HTMLCanvasElement | null = null;
     const take = (w: number, h: number) =>
       setSize((was) => (w > 0 && h > 0 ? (was?.w === w && was.h === h ? was : { w, h }) : null));
-    // A canvas is redrawn at the size of its box, and has a made-up size until the first time.
+    // A canvas is drawn at the size of its box. Its own size is a made-up one until the first time, and a
+    // change of it is not told.
     const ro =
       typeof ResizeObserver === 'undefined'
         ? null
         : new ResizeObserver(() => {
-            if (seen instanceof HTMLCanvasElement) take(seen.width, seen.height);
+            if (seen instanceof HTMLCanvasElement) take(seen.clientWidth, seen.clientHeight);
           });
     const read = () => {
       const media = el.querySelector<HTMLVideoElement | HTMLCanvasElement>('video, canvas');

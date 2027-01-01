@@ -600,6 +600,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     `scorebar.css` draw the bar for both apps. Tiles cut off what is outside them, so the bar is a portal
     into a layer over them: `.stage-bars` (from the layout's rects, with the tiles' own transition) and the
     phone's `.m-bars` (`lib/useWallSpots.ts` measures the wall; the layer's own box is the free zone).
+  - The phone's outline (ez-083) is around the picture, not the tile. `MobileTile` sets the picture's shape
+    (`pictureShape`; 16:9 until the stream has told, and the whole tile for a picture or a final card that fills
+    it). `mobile.css` works out the black from the tile's own size (`--pic-x`, `--pic-y`, in container units), so
+    it is right in the same frame. What is written on the tile keeps inside that (`--on-l`, `--on-t`, `--on-b`).
   - Control bar (`Dock.tsx`): score sync, one master volume (client gain on every player,
     `masterVolume`/`masterMuted` in settings), audio-follow, layout, director and view
     controls; it collapses to a strip (`useDockState`). No play/pause, Go live or LIVE.
