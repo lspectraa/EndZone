@@ -731,15 +731,15 @@ ADR-012; build and run steps in [`android.md`](android.md).
 
 Two channels, as in Texture Manager 2 (ADR-013, `docs/RELEASING.md`). A tag push `v*` (or a manual run) of
 `.github/workflows/publish.yml` builds the desktop installers and uploads them with `latest.json` to a draft
-release; a person publishes it. `publish-android` is skipped (`if: false`), so that run does not build an Android
-target or upload `android-latest.json`. Installed desktop apps read `releases/latest/download/latest.json`, so they
-only see published releases. The phone updater still reads `android-latest.json` when a published release has one.
+release. `publish-android` then adds the release-signed arm64 APK and `android-latest.json` to the same draft, and a
+person publishes it. Installed apps read `releases/latest/download/latest.json` (desktop) or `android-latest.json`
+(phone), so they only see published releases.
 
 ```mermaid
 flowchart LR
   tag["tag vX.Y.Z"] --> wf["publish.yml (draft release)"]
   wf --> lj["latest.json + .sig (signed with TAURI_SIGNING_PRIVATE_KEY)"]
-  wf -.->|"held (if: false)"| alj["android-latest.json (not uploaded yet)"]
+  wf --> alj["APK (signed with the ANDROID_* keystore) + android-latest.json"]
   lj --> desk["Desktop: tauri-plugin-updater check, verify (pubkey), install, relaunch"]
   alj --> phone["Android: android_update.rs check, download, SHA-256, ApkUpdatePlugin installer"]
   desk --> ui["AppUpdateBanner + Settings › Updates"]

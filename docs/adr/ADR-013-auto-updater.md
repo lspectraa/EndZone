@@ -58,7 +58,7 @@ second later) and failed with `Cannot delete asset from an immutable release`. `
 creates the missing tag with `GITHUB_TOKEN` before the matrix builds. Those pushes do not start
 workflows. A tag push whose release is already published skips the build.
 
-## Amendment (2026-12-07)
+## Amendment (2026-12-07), replaced on 2026-12-31
 
 Android release builds are held. `publish-android` stays in `publish.yml` with `if: false` as its first key, so a
 tag push or a manual run builds only the desktop matrix (Windows MSI, macOS DMG arm64 and x64). It does not
@@ -80,6 +80,20 @@ archive, which is why v0.2.0's `latest.json` has no Mac platform and a Mac updat
 `check-updater-manifest` fails the workflow when the draft manifest is missing Windows, Apple
 Silicon, or Intel. The published v0.2.0 release stays as it is; the next release is what Mac
 installs can update to.
+
+## Amendment (2026-12-31)
+
+Android release builds are on (ez-077). Spectra added the three `ANDROID_*` secrets and approved the change. This
+replaces the 2026-12-07 amendment, and the debug-signed manual run in decision 5.
+
+- `publish-android` runs after the desktop jobs, so the two never race to create the draft. It is skipped when
+  `pin-release-tag` skips the build or a desktop job fails.
+- Every run needs all three secrets, a manual one too. There is no debug-signed fallback: an installed copy only
+  accepts updates signed with the key it was installed with, so a debug-signed APK must never reach a draft.
+- The job stops unless it finds exactly one signed release APK, and refuses one with the Android debug certificate.
+  At the end it downloads the APK and `android-latest.json` from the draft and compares the SHA-256.
+- Published releases are immutable, so the draft is published only when every job is green.
+- The release key can't be replaced. `release_config_tests.rs` pins the job's conditions and these checks.
 
 ## Consequences
 

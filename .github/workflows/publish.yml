@@ -3,9 +3,8 @@
 # Windows MSI and the macOS DMGs, plus the signed macOS updater archives
 # (EndZone.app.tar.gz), signs the updater artifacts with the
 # TAURI_SIGNING_PRIVATE_KEY secret, and uploads them with latest.json to a DRAFT release.
-# publish-android is kept and skipped (`if: false`): a publish does not build an Android
-# target or upload an APK until that condition is removed. Nothing is public until a person
-# publishes the draft. See docs/RELEASING.md.
+# publish-android then adds the release-signed APK and android-latest.json to the same draft.
+# Nothing is public until a person publishes the draft. See docs/RELEASING.md.
 #
 # GitHub does not create the git tag for a draft release. Publishing the draft creates it,
 # and that push matches the v* trigger below — v0.1.0 did this and the second run failed,
@@ -138,7 +137,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: "EndZone v__VERSION__"
           releaseBody: |
-            EndZone builds — Windows MSI and macOS DMG (Apple Silicon + Intel).
+            EndZone builds — Windows MSI, macOS DMG (Apple Silicon + Intel) and Android APK.
 
             EndZone ships with no sources: add your own after installing.
 
@@ -146,6 +145,7 @@ jobs:
             - **Windows:** Download the `.msi` installer (e.g. `EndZone_..._x64_en-US.msi`).
             - **macOS (Apple Silicon - M1/M2/M3/M4):** Download `EndZone_..._aarch64.dmg`.
             - **macOS (Intel):** Download `EndZone_..._x64.dmg`.
+            - **Android 8 or newer (arm64):** Download `EndZone-...-android-aarch64.apk`. Android asks you to allow installs from your browser.
 
             ### macOS
             These DMGs are ad-hoc signed and are not notarized. After copying the app to Applications, macOS usually shows an unidentified-developer warning: right-click **EndZone** and choose **Open**, or use **System Settings → Privacy & Security → Open Anyway**.
@@ -321,18 +321,19 @@ jobs:
           print("latest.json has an updater entry for every desktop target")
           PY
 
-  # Held off. The steps below are ready, and they do not run: a tag push or a manual
-  # publish builds no Android target, APK, or android-latest.json. To ship the phone
-  # build later, delete `if: false` and put the Android download line back in both
-  # copies of the release notes.
+  # Runs after the desktop jobs, so they create the draft and the two never race. It always
+  # needs the three ANDROID_* secrets: a debug-signed APK must never reach a draft.
+  # Publish the draft only when this job is green too. Published releases are immutable, so
+  # the APK and android-latest.json can't be added afterwards.
   publish-android:
-    if: false
+    needs: [pin-release-tag, publish-tauri]
+    if: needs.pin-release-tag.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     # Typical run is ~10 min; allow headroom for cold Gradle/Rust caches.
     timeout-minutes: 45
     env:
       NOTES: |
-        EndZone builds — Windows MSI and macOS DMG (Apple Silicon + Intel).
+        EndZone builds — Windows MSI, macOS DMG (Apple Silicon + Intel) and Android APK.
 
         EndZone ships with no sources: add your own after installing.
 
@@ -340,6 +341,7 @@ jobs:
         - **Windows:** Download the `.msi` installer (e.g. `EndZone_..._x64_en-US.msi`).
         - **macOS (Apple Silicon - M1/M2/M3/M4):** Download `EndZone_..._aarch64.dmg`.
         - **macOS (Intel):** Download `EndZone_..._x64.dmg`.
+        - **Android 8 or newer (arm64):** Download `EndZone-...-android-aarch64.apk`. Android asks you to allow installs from your browser.
 
         ### macOS
         These DMGs are ad-hoc signed and are not notarized. After copying the app to Applications, macOS usually shows an unidentified-developer warning: right-click **EndZone** and choose **Open**, or use **System Settings → Privacy & Security → Open Anyway**.
@@ -399,23 +401,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          REQUIRE_SIGNING=false
-          if [ "${{ github.event_name }}" = "push" ] && { [ "${{ github.ref_type }}" = "tag" ] || [[ "${{ github.ref }}" == refs/tags/v* ]]; }; then
-            REQUIRE_SIGNING=true
-          fi
-
-          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-            if [ "$REQUIRE_SIGNING" = true ]; then
-              echo "Tagged Android publish requires ANDROID_KEYSTORE_BASE64 (and alias/password). Refusing debug-signed fallback on tags."
-              exit 1
-            fi
-            echo "No ANDROID_KEYSTORE_BASE64 secret; workflow_dispatch fallback — release APK will be debug-signed for sideload (ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1)."
-            # EndZone's Gradle refuses an unsigned release unless this is set (docs/android.md).
-            echo "ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          if [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then
-            echo "ANDROID_KEYSTORE_BASE64 is set but ANDROID_KEY_ALIAS / ANDROID_KEYSTORE_PASSWORD are missing."
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            echo "Android publish requires ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS and ANDROID_KEYSTORE_PASSWORD. There is no debug-signed fallback."
             exit 1
           fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/endzone-release.jks"
@@ -458,16 +445,22 @@ jobs:
           ASSET_NAME="EndZone-${VERSION}-android-aarch64.apk"
 
           mapfile -t APKS < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' ! -name '*-unsigned.apk' | sort)
-          if [ "${#APKS[@]}" -eq 0 ]; then
-            mapfile -t APKS < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
-          fi
-          if [ "${#APKS[@]}" -eq 0 ]; then
-            echo "No APK found under src-tauri/gen/android/app/build/outputs/apk"
+          if [ "${#APKS[@]}" -ne 1 ]; then
+            echo "Expected exactly one signed release APK, found ${#APKS[@]}."
             find src-tauri/gen/android/app/build/outputs -type f | head -n 100 || true
             exit 1
           fi
           APK="${APKS[0]}"
           echo "Found built APK: ${APK}"
+
+          # Installed apps only accept updates signed with this same certificate.
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
+          printf '%s\n' "$CERTS"
+          if printf '%s\n' "$CERTS" | grep -q "CN=Android Debug"; then
+            echo "The APK is signed with the Android debug key. Refusing to upload it."
+            exit 1
+          fi
 
           TARGET_APK="${RUNNER_TEMP}/${ASSET_NAME}"
           cp "${APK}" "${TARGET_APK}"
@@ -528,3 +521,18 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$TAG" android-latest.json --clobber
+
+      # Published releases are immutable, so a missing or wrong file has to fail the run now.
+      - name: Check the Android files on the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.upload-apk.outputs.tag }}
+          ASSET: ${{ steps.upload-apk.outputs.asset_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/check"
+          gh release download "$TAG" --pattern android-latest.json --pattern "$ASSET" --dir "$RUNNER_TEMP/check" --clobber
+          want="$(jq -r '.platforms["aarch64-linux-android"].sha256' "$RUNNER_TEMP/check/android-latest.json")"
+          got="$(sha256sum "$RUNNER_TEMP/check/$ASSET" | awk '{print $1}')"
+          [ "$want" = "$got" ] || { echo "android-latest.json does not match ${ASSET}."; exit 1; }
+          echo "The draft has ${ASSET} and a matching android-latest.json."
