@@ -44,12 +44,20 @@
   }
 }
 
-/* The picture is on: keep to the bottom-left corner, above the controls. */
+/* The picture is on: keep to its bottom-left corner, above the controls. Not to the tile's: the scorebug
+   may be in the black under the picture, and that bar is drawn over the tile (ez-083). */
 .finding[data-at='corner'] {
   left: 8px;
   top: auto;
-  bottom: calc(var(--safe, var(--m-lift, 0px)) + 8px);
+  bottom: calc(max(var(--safe, 0px), var(--pic-bottom, 0px)) + 8px);
   transform: none;
+}
+/* The phone draws its outline around the picture, and the camera may be over the tile's side. */
+.m-tile > .finding[data-at='corner'] {
+  --in: max(var(--m-in-l, 0px), min(var(--pic-x), max(0px, 100cqw - 200px)));
+  left: calc(var(--in) + 8px);
+  bottom: calc(max(var(--m-lift, 0px), var(--pic-y)) + 8px);
+  max-width: calc(100% - var(--in) - 14px);
 }
 /* The phone's "Director · in" stamp has the middle. */
 .m-stamp ~ .finding[data-at='mid'] {

@@ -569,8 +569,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **A tile with no moving picture says why (ez-084).** `useStreamSearch` (`src/lib/streamSearch.ts`), used by the
   note on both tiles, looks at the tile's picture every 250 ms and gives one of three notes: "Finding a new
   stream…" (a fallback after an error or a freeze, Find another stream, a swap to a game with no stream yet),
-  "Loading stream…" and "Reconnecting…". `FindingPill` draws it as a pill, in the corner while the picture moves
-  and nothing else is there, and else in the middle. It waits 500 ms, stays 500 ms, and goes at once when an error or a final score
+  "Loading stream…" and "Reconnecting…". `FindingPill` draws it as a pill, in the picture's corner while the
+  picture moves and nothing else is there, and else in the middle. That corner is above a scorebug in the black
+  under the picture (`--pic-bottom`; the phone: `--pic-x` and `--pic-y`, ez-083). It waits 500 ms, stays 500 ms, and goes at once when an error or a final score
   takes the tile. A stream the app does not decode (a provider window, an embed) only ever says "Finding a new
   stream…".
 - **A search for another stream belongs to one game (ez-075).** It takes seconds, and the tile can change

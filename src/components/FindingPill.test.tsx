@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
-import type { ReactElement } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetFailedSources } from '../lib/streamFallback';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../lib/streamSearch';
 import type { Player } from '../players';
 import { game, tile } from '../test/fixtures';
+import { resizePicture } from '../test/picture';
 import type { BreakState, TileView } from '../types';
 
 /** The fake stream's picture: `ready` is `readyState`, and `stuck` holds its clock. */
@@ -65,15 +66,19 @@ interface Opts {
   finding?: boolean;
   /** The tile is mounted and not drawn. */
   away?: boolean;
+  /** Desktop: where the scorebug may go (ez-083). */
+  bar?: ComponentProps<typeof Tile>['bar'];
   onPlaybackFailed?: () => Promise<void>;
 }
 
-const desktop = (t: TileView, { finding, away, onPlaybackFailed }: Opts = {}): ReactElement => (
+const desktop = (t: TileView, { finding, away, bar, onPlaybackFailed }: Opts = {}): ReactElement => (
   <Tile
     tile={t}
     game={game(t.gameId ?? 'g1')}
     useMpvForTuners={false}
     offscreen={away}
+    bar={bar}
+    pictureDefault={bar ? 'fit' : undefined}
     finding={finding}
     onPin={noop}
     onFeature={noop}
@@ -367,6 +372,40 @@ describe('the picture and the searches behind it', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('stands on the picture, above a scorebug in the black under it', async () => {
+    vi.useFakeTimers();
+    const layer = document.body.appendChild(document.createElement('div'));
+    try {
+      // 16:9 in a 600 × 500 tile has 81.25 px of black above and below. Something lies over the top.
+      const bar = { at: { x: 0, y: 0, w: 600, h: 500 }, room: { above: -60, below: 0 }, layer };
+      render(desktop(hls('a'), { finding: true, bar }));
+      resizePicture(document.querySelector('video')!, 1920, 1080);
+      await wait(SHOWN_MS);
+      const scorebug = layer.querySelector<HTMLElement>('.cbar')!;
+      expect(scorebug.dataset.side).toBe('bottom');
+      expect(scorebug.style.top).toBe('calc(100% - 81.25px)');
+      expect(pill()).toHaveAttribute('data-at', 'corner');
+      expect(pill()!.closest<HTMLElement>('.tile')!.style.getPropertyValue('--pic-bottom')).toBe('81.25px');
+    } finally {
+      cleanup();
+      layer.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps above that line on the desktop, and inside the outline and off the camera on the phone', () => {
+    const css = readFileSync('src/styles/finding.css', 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\s+/g, ' ');
+    const rule = (selector: string) => css.split(`} ${selector} {`)[1]?.split('}')[0] ?? '';
+    const desk = rule(".finding[data-at='corner']");
+    expect(desk).toContain('bottom: calc(max(var(--safe, 0px), var(--pic-bottom, 0px)) + 8px)');
+    const onPhone = rule(".m-tile > .finding[data-at='corner']");
+    expect(onPhone).toContain('bottom: calc(max(var(--m-lift, 0px), var(--pic-y)) + 8px)');
+    expect(onPhone).toMatch(/--in: max\(var\(--m-in-l, 0px\), min\(var\(--pic-x\),/);
+    expect(onPhone).toContain('left: calc(var(--in) + 8px)');
   });
 
   it('stands still with reduced motion, from the system and from the app', () => {

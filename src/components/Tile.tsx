@@ -807,6 +807,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   // Not by whether the control bar is open now: a press on a tile closes it, and a button that moved
   // during that press would miss its click (ez-082).
   const picTop = inset && !cardFills && barFits && barAt(false) ? inset : 0;
+  // And where the stream note stands (ez-084): the scorebug's bar may be in the black under the picture.
+  const picBottom = inset && !cardFills ? inset : 0;
   const bug = g && { t, g, clock: st === 'final' ? null : t.screenClock, size };
   const setRefs = (el: HTMLDivElement | null) => {
     host.current = el;
@@ -818,6 +820,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     ...(w != null && h != null ? { '--tile-w': `${w}px`, '--tile-h': `${h}px` } : {}),
     '--safe': `${p.safe ?? 0}px`,
     ...(picTop ? { '--pic-top': `${picTop}px` } : {}),
+    ...(picBottom ? { '--pic-bottom': `${picBottom}px` } : {}),
   } as CSSProperties;
   return (
     <div
