@@ -37,8 +37,8 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.04,
-      "mean": 0.9224,
-      "sd": 0.0841,
+      "mean": 0.917,
+      "sd": 0.0811,
       "min": 0.6667,
       "max": 1.0
     },
@@ -47,40 +47,40 @@
       "unit": "s",
       "better": "lower",
       "tolerance": 2.0,
-      "mean": 2.375,
-      "sd": 1.0014,
-      "min": 0.8,
-      "max": 3.9
+      "mean": 0.1458,
+      "sd": 0.0644,
+      "min": 0.0,
+      "max": 0.2
     },
     "dataOnlyPrecision": {
       "label": "Break precision, data only",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.8624,
-      "sd": 0.0136,
-      "min": 0.839,
-      "max": 0.885
+      "mean": 0.8879,
+      "sd": 0.007,
+      "min": 0.879,
+      "max": 0.915
     },
     "dataOnlyRecall": {
       "label": "Break recall, data only",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.9834,
-      "sd": 0.0071,
-      "min": 0.971,
-      "max": 0.995
+      "mean": 0.9218,
+      "sd": 0.035,
+      "min": 0.862,
+      "max": 0.975
     },
     "dataOnlyReturnLagS": {
       "label": "Return lag, data only",
       "unit": "s",
       "better": "lower",
       "tolerance": 2.0,
-      "mean": 17.2375,
-      "sd": 10.9052,
-      "min": 12.5,
-      "max": 68.5
+      "mean": 15.1292,
+      "sd": 12.4303,
+      "min": 11.6,
+      "max": 74.7
     },
     "featuredInBreakS": {
       "label": "Featured while muted in a break (hard rule)",
@@ -97,29 +97,29 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.0245,
-      "sd": 0.0064,
-      "min": 0.0146,
-      "max": 0.0371
+      "mean": 0.0196,
+      "sd": 0.0059,
+      "min": 0.0096,
+      "max": 0.0303
     },
     "featuredTrueBreakShare": {
       "label": "Share of live time the featured stream really showed a break",
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.1161,
+      "mean": 0.1191,
       "sd": 0.0206,
-      "min": 0.0725,
-      "max": 0.1385
+      "min": 0.0726,
+      "max": 0.1416
     },
     "medianDwellS": {
       "label": "Median dwell on a featured game",
       "unit": "s",
       "better": "higher",
       "tolerance": 3.0,
-      "mean": 86.3125,
-      "sd": 11.9633,
-      "min": 65.0,
+      "mean": 86.4792,
+      "sd": 11.7982,
+      "min": 66.0,
       "max": 119.5
     },
     "rispFeatured": {
@@ -127,18 +127,18 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.03,
-      "mean": 0.6481,
-      "sd": 0.0705,
+      "mean": 0.6451,
+      "sd": 0.0681,
       "min": 0.5,
-      "max": 0.7895
+      "max": 0.7719
     },
     "runsCaughtLive": {
       "label": "Run-scoring plays caught live",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.03,
-      "mean": 0.7667,
-      "sd": 0.0819,
+      "mean": 0.7663,
+      "sd": 0.0798,
       "min": 0.5714,
       "max": 0.9211
     },
@@ -147,8 +147,8 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.03,
-      "mean": 0.8243,
-      "sd": 0.0731,
+      "mean": 0.8225,
+      "sd": 0.0701,
       "min": 0.6571,
       "max": 0.9211
     },
@@ -167,8 +167,8 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.03,
-      "mean": 0.0894,
-      "sd": 0.0287,
+      "mean": 0.0886,
+      "sd": 0.0286,
       "min": 0.0364,
       "max": 0.1496
     },
@@ -178,7 +178,7 @@
       "better": "higher",
       "tolerance": 0.01,
       "mean": 0.9882,
-      "sd": 0.0012,
+      "sd": 0.0013,
       "min": 0.985,
       "max": 0.99
     },
@@ -207,10 +207,10 @@
       "unit": "/h",
       "better": "lower",
       "tolerance": 1.5,
-      "mean": 20.6542,
-      "sd": 2.7669,
+      "mean": 20.3042,
+      "sd": 2.7384,
       "min": 15.6,
-      "max": 25.1
+      "max": 24.5
     }
   }
 }

@@ -69,7 +69,6 @@ export type Stoppage =
   | 'two_minute_mark'
   | 'halftime'
   | 'half_inning'
-  | 'pitching_change'
   | 'review'
   | 'weather_delay'
   | 'media_timeout'
@@ -1055,10 +1054,6 @@ export interface Settings {
   sportMultipliers: SportMultipliers;
   /** The same for the teams the user picked. */
   teamMultipliers: TeamMultiplier[];
-  /** Baseball: feature late no-hit and perfect-game bids. */
-  baseballNoHitWatch: boolean;
-  /** Baseball: a mid-inning pitching change dims the tile like a break. */
-  baseballPitchingChangeBreaks: boolean;
   /** Extra scoreboards for the ESPN adapter. Empty means the college board only. */
   espnSportPaths: EspnSportPath[];
   /** One volume for every stream, 0–100 (client gain, applied after the audio rules). */

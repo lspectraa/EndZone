@@ -767,7 +767,7 @@ fn baseball(
     if tying {
         push(t, Reason::TyingRunUp, p.baseball_tying_run_up);
     }
-    if r.no_hit_watch && inning >= r.no_hit_from_inning && ctx.hitless.is_some() {
+    if inning >= r.no_hit_from_inning && ctx.hitless.is_some() {
         let extra = f32::from(inning - r.no_hit_from_inning) * p.p7_no_hitter_per_inning;
         push(
             t,
@@ -1223,7 +1223,7 @@ mod tests {
     }
 
     #[test]
-    fn no_hit_watch_rises_by_inning_and_can_be_turned_off() {
+    fn no_hit_watch_rises_by_inning() {
         let g = bb(6, InningHalf::Top, 0, 3, |b| b.away_hits = 0);
         let ctx = EvalCtx {
             hitless: Some((Side::Away, false)),
@@ -1244,9 +1244,9 @@ mod tests {
         let mut g12 = g.clone();
         g12.period = 12;
         assert_eq!(score(&g12, &cfg), Some(40.0), "capped at 40");
-        let mut off = cfg.clone();
-        off.rules.baseball.no_hit_watch = false;
-        assert_eq!(score(&g9, &off), None);
+        let mut g5 = g.clone();
+        g5.period = 5;
+        assert_eq!(score(&g5, &cfg), None, "too early to watch");
     }
 
     #[test]

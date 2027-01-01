@@ -122,7 +122,7 @@ describe('SettingsPanel', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' }).querySelector('.set-titlebar')).toBeNull();
   });
 
-  it('is a full-screen dialog with eleven sections in a vertical tablist, Sources second', () => {
+  it('is a full-screen dialog with ten sections in a vertical tablist, Sources second', () => {
     open();
     const d = screen.getByRole('dialog', { name: 'Settings' });
     expect(d).toHaveClass('set-screen');
@@ -138,7 +138,6 @@ describe('SettingsPanel', () => {
       expect.stringMatching(/^Favorites/),
       expect.stringMatching(/^Director/),
       expect.stringMatching(/^Multipliers/),
-      expect.stringMatching(/^Baseball/),
       expect.stringMatching(/^Breaks & display/),
       expect.stringMatching(/^Stream delay/),
       expect.stringMatching(/^News & clips/),
@@ -495,17 +494,15 @@ describe('SettingsPanel', () => {
     expect(bridge.saveSettings).toHaveBeenCalledWith({ favoriteSports: ['college_hockey'] });
   });
 
-  it('saves the two baseball toggles', async () => {
-    const { bridge, user } = open();
-    await user.click(tab('Baseball'));
-    const noHit = screen.getByRole('switch', { name: /No-hit watch/ });
-    const pitching = screen.getByRole('switch', { name: /Pitching changes are breaks/ });
-    expect(noHit).toBeChecked();
-    expect(pitching).toBeChecked();
-    await user.click(noHit);
-    expect(bridge.saveSettings).toHaveBeenCalledWith({ baseballNoHitWatch: false });
-    await user.click(pitching);
-    expect(bridge.saveSettings).toHaveBeenCalledWith({ baseballPitchingChangeBreaks: false });
+  it('has no Baseball section, and its menu has no gap in the numbers (ez-089)', async () => {
+    const { user } = open();
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.map((t) => t.textContent).join(' ')).not.toMatch(/baseball|no-hit/i);
+    for (const [i, t] of tabs.entries()) {
+      expect(t).toHaveTextContent(new RegExp(`^${String(i + 1).padStart(2, '0')}`));
+      await user.click(t);
+      expect(screen.queryByRole('switch', { name: /No-hit watch|Pitching changes/ })).toBeNull();
+    }
   });
 
   describe('stream delay knob (real per-tile delay)', () => {

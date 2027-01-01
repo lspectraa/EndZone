@@ -112,7 +112,7 @@ describe('the phone’s Settings (ez-033)', () => {
     const rows = within(settings().getByRole('list')).getAllByRole('button');
     expect(rows.map((r) => r.textContent)).toEqual([
       '01 General Appearance, favorites, news',
-      '02 Live & Scores Data, baseball, timing',
+      '02 Live & Scores Data, timing',
       '03 Multiview Layout, director, multipliers',
       '04 Playback Phone, stream delay',
       '05 Notifications Playback',
@@ -205,6 +205,18 @@ describe('the phone’s Settings (ez-033)', () => {
     }
     expect(seen).toHaveLength(SETTINGS_GROUPS.flatMap((g) => g.pages).length);
     for (const text of seen) expect(text).not.toMatch(/mpv|Breaks & display/i);
+  });
+
+  it('Live & Scores has Data and Timing, and no Baseball page (ez-089)', async () => {
+    const { user } = await open();
+    await user.click(row(/^02 /));
+    const rail = settings().getByRole('region', { name: 'Live & Scores settings' });
+    expect(
+      within(rail)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Data', 'Timing']);
+    expect(settings().queryByRole('switch', { name: /No-hit watch|Pitching changes/ })).toBeNull();
   });
 
   it('General has the Dynamic background switch (ez-026)', async () => {

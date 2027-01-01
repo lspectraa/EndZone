@@ -35,8 +35,8 @@ a stoppage the way a snap does.
 - **Half-inning end** (the third out, or the half flipping): prior 0.95, pod 2:15. A data-only
   tile calls the break after 20 s with no pitch, sooner than football's 45 s, because the third
   out is an explicit cue. On a decoded tile the scorebug decides, as before.
-- **Pitching change inside a half**: prior 0.8, pod 2:05. A toggle turns it off for broadcasts
-  that stay on the air.
+- **Pitching change inside a half**: not a stoppage since 2027-01-01 (see the last update). It was
+  one, with a prior of 0.8, a pod of 2:05 and a toggle.
 - **Review**: an on-air hold. The tile goes LIKELY with the chip showing but never mutes, and
   the next pitch clears it.
 - **Mound visit**: not a stoppage.
@@ -199,3 +199,19 @@ much as Windows has done since 2026-12-18.
 
 Code anchors: `crates/endzone-core/src/breaks/picture.rs` (`colon_seconds`), `src-tauri/src/ocr.rs`
 (`read_or_rest`, `add_missed_clock`).
+
+## Update (2027-01-01): a pitching change is not a break
+
+Spectra (ez-089): "do not count pitching changes as breaks going forward." `Stoppage::PitchingChange`, its
+setting and `BreakConfig::pitching_change_breaks` are gone. The slate still reads the change
+(`Cue::PitchingChange`), and the detector does nothing with it, as with a mound visit.
+
+- **A tile with no picture to read** stays live through a pitching change, also when the broadcast goes to
+  a commercial. Nothing else in the feed tells the two apart.
+- **A tile with a picture** still calls a commercial it sees: the scorebug is gone for eight samples. That is a
+  real commercial, and the change has no part in it.
+- **The other baseball breaks** (the half-inning end, a weather delay, a final) are as they were. A change on the
+  board during the half-inning commercial neither ends it nor starts it over.
+
+The cost in the replays is in [EVAL.md](../EVAL.md), "Baseball refresh for pitching changes". Code anchor:
+`Cue::PitchingChange` in `crates/endzone-core/src/breaks/mod.rs`.

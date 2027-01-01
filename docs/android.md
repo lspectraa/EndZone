@@ -58,7 +58,7 @@ Settings open they show on top of it. What went well ("Added", "Layout: Auto") i
 not drawn. Settings › Playback › Stream delay has buttons for the steps of its dial.
 
 Settings has the add-on sources on top and six groups: General (dynamic background, favorites, news and
-clips), Live & Scores (data, baseball, timing), Multiview (layout, director), Playback (this phone, stream
+clips), Live & Scores (data, timing), Multiview (layout, director), Playback (this phone, stream
 delay), Notifications and About (version, updates).
 
 ## Android versions

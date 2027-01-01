@@ -270,6 +270,23 @@ describe('browser bridge settings', () => {
     }
   });
 
+  it('drops the old baseball switches from a stored file and from a patch (ez-089)', async () => {
+    const old = { baseballNoHitWatch: false, baseballPitchingChangeBreaks: true };
+    localStorage.setItem('endzone.preview.settings', JSON.stringify({ ...old, masterVolume: 40 }));
+    try {
+      const b = new BrowserBridge(2000, '?freeze=1');
+      const s = await b.getSettings();
+      expect(s.masterVolume).toBe(40);
+      expect(Object.keys(s).filter((k) => k.startsWith('baseball'))).toEqual([]);
+      await b.saveSettings({ ...old, masterVolume: 50 });
+      const saved = JSON.parse(localStorage.getItem('endzone.preview.settings') ?? '{}') as object;
+      expect(saved).toMatchObject({ masterVolume: 50 });
+      expect(Object.keys(saved).filter((k) => k.startsWith('baseball'))).toEqual([]);
+    } finally {
+      localStorage.removeItem('endzone.preview.settings');
+    }
+  });
+
   it('clamps timing values like the shell and persists them', async () => {
     localStorage.removeItem('endzone.preview.settings');
     try {

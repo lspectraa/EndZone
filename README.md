@@ -63,8 +63,8 @@ telemetry of its own. On Android, a Google library that reads the score sends Go
 
 ### Sport notes
 
-- **Baseball** knows outs, runners, walk-off chances, extra innings and no-hit bids. Settings › Baseball has the
-  no-hit watch and whether a pitching change counts as a break.
+- **Baseball** knows outs, runners, walk-off chances, extra innings and no-hit bids. The no-hit watch is always
+  on, and a pitching change doesn't count as a break.
 - **UFC and PFL:** a card is one tile with all its bouts. The director follows the bout and leaves between two. This
   was built without a live card to check it on; the first one planned is January 16, 2027. Boxing is not included.
 

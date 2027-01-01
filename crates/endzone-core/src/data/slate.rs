@@ -65,7 +65,7 @@ pub enum SlateEvent {
 pub enum Cue {
     /// Third out: the half-inning is over (a commercial follows on almost every broadcast).
     HalfInningEnd,
-    /// A new pitcher inside a half-inning.
+    /// A new pitcher inside a half-inning (never a break, ez-089).
     PitchingChange,
     /// A call is under replay review (the broadcast usually stays on).
     Review,

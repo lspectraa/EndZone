@@ -106,13 +106,12 @@ const SECTIONS: [SectionId, string, string][] = [
   ['fav', '03', 'Favorites'],
   ['dir', '04', 'Director'],
   ['mult', '05', MULTIPLIER_TEXT.title],
-  ['bb', '06', 'Baseball'],
-  ['brk', '07', 'Breaks & display'],
-  ['delay', '08', 'Stream delay'],
-  ['news', '09', 'News & clips'],
-  ['time', '10', 'Timing'],
-  ['diag', '11', 'Diagnostics'],
-  ['upd', '12', 'Updates'],
+  ['brk', '06', 'Breaks & display'],
+  ['delay', '07', 'Stream delay'],
+  ['news', '08', 'News & clips'],
+  ['time', '09', 'Timing'],
+  ['diag', '10', 'Diagnostics'],
+  ['upd', '11', 'Updates'],
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
@@ -563,7 +562,6 @@ function useSections({
     fav: `${s.favoriteSports.length} sports · ${s.favoriteTeams.length} teams`,
     dir: `+${sticky + margin} to cut`,
     mult: multiplierSummary({ sports: s.sportMultipliers, teams: s.teamMultipliers }),
-    bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
     brk: s.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
     news: `${s.newsFeeds.filter((f) => f.enabled).length} on`,
@@ -861,29 +859,6 @@ function useSections({
             <FavoriteTeams games={games} roster={roster} saved={chosen} onToggle={onToggle} />
           )}
         />
-      </>
-    ),
-    bb: () => (
-      <>
-        <SectionHead id="bb" n={numberOf('bb')} title="Baseball" total={total}>
-          Breaks and features for baseball boards.
-        </SectionHead>
-        <div className="grid2">
-          <Box span>
-            <BigSwitch
-              label="No-hit watch"
-              description="Feature late no-hit and perfect-game bids"
-              checked={s.baseballNoHitWatch}
-              onChange={(on) => void save({ baseballNoHitWatch: on })}
-            />
-            <BigSwitch
-              label="Pitching changes are breaks"
-              description="Dim a tile when a new pitcher warms up mid-inning"
-              checked={s.baseballPitchingChangeBreaks}
-              onChange={(on) => void save({ baseballPitchingChangeBreaks: on })}
-            />
-          </Box>
-        </div>
       </>
     ),
     brk: () => (

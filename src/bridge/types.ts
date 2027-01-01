@@ -179,8 +179,6 @@ export const DEFAULT_SETTINGS: Settings = {
   favoriteTeams: [],
   sportMultipliers: {},
   teamMultipliers: [],
-  baseballNoHitWatch: true,
-  baseballPitchingChangeBreaks: true,
   espnSportPaths: [],
   masterVolume: 100,
   masterMuted: false,
