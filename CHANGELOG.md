@@ -2,6 +2,14 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — The release workflow guards the signing keys (ez-086, 2027-01-01)
+
+- **The Android release key no longer shares a job with the build.** One job builds an unsigned APK and has no secrets. A
+  second one signs it, deletes the key file right away and adds the APK to the draft. Releases have the same files as
+  before.
+- Every GitHub Action in the release workflow is pinned to an exact commit, so a moved tag can't bring in other code.
+- The workflow's token can only read, except in the jobs that push the tag or work with the draft.
+
 ## [Unreleased] — Multipliers for sports and teams (ez-085, 2026-12-31)
 
 - **Settings › Multipliers turns a sport or a team up or down for the director,** on the desktop and the phone. Each

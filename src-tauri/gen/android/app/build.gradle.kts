@@ -20,6 +20,8 @@ val tauriProperties = Properties().apply {
 // build fails, unless you ask for a debug-signed release to sideload:
 // ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1 or -Pendzone.allowDebugSignedRelease=true. Debug builds never
 // need any of it. See docs/android.md. scripts/android-signing.mjs has the same rules.
+// ENDZONE_ALLOW_UNSIGNED_RELEASE=1 is for publish.yml only (ADR-013): its build job has no key and makes an
+// unsigned APK, which a second job signs. Android doesn't install an unsigned APK.
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
@@ -53,7 +55,9 @@ fun keystoreNames(keys: List<String>): String =
 val allowDebugSignedRelease =
     providers.environmentVariable("ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE").orNull == "1" ||
         providers.gradleProperty("endzone.allowDebugSignedRelease").orNull == "true"
-// Why a release build can't be signed, or null when it can.
+val allowUnsignedRelease =
+    providers.environmentVariable("ENDZONE_ALLOW_UNSIGNED_RELEASE").orNull == "1"
+// Why a release build can't go ahead, or null when it can.
 val releaseSigningProblem: String? = when {
     keystoreGiven && keystoreMissing.isNotEmpty() ->
         "$keystoreSource is missing ${keystoreNames(keystoreMissing)}. It needs all of: " +
@@ -61,6 +65,11 @@ val releaseSigningProblem: String? = when {
     keystoreGiven && keystoreStoreFile?.isFile != true ->
         "$keystoreSource points at a keystore that doesn't exist: $keystoreStoreFile. " +
             "See docs/android.md (Release signing)."
+    allowUnsignedRelease && (keystoreGiven || allowDebugSignedRelease) ->
+        "ENDZONE_ALLOW_UNSIGNED_RELEASE=1 asks for an APK without a signature, so it can't be used " +
+            "together with a release key or ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE. " +
+            "See docs/android.md (Release signing)."
+    allowUnsignedRelease -> null
     releaseKeystoreReady || allowDebugSignedRelease -> null
     else ->
         "No release keystore: add src-tauri/gen/android/keystore.properties (storeFile, " +
@@ -115,6 +124,7 @@ android {
         }
         getByName("release") {
             // No silent fallback: the debug key only when asked for (checkReleaseSigning below).
+            // null is an unsigned APK, which the same check allows only for publish.yml.
             signingConfig =
                 when {
                     releaseKeystoreReady -> signingConfigs.getByName("release")
@@ -171,7 +181,8 @@ val checkReleaseSigning by tasks.registering {
     group = "verification"
     description = "Fails a release build without a complete release key (keystore.properties or the " +
         "ENDZONE_ANDROID_* variables), unless a debug-signed release was asked for " +
-        "(ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1)."
+        "(ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1) or publish.yml's unsigned one " +
+        "(ENDZONE_ALLOW_UNSIGNED_RELEASE=1)."
     val problem = releaseSigningProblem
     doLast {
         if (problem != null) throw GradleException(problem)

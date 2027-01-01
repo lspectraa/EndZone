@@ -3,8 +3,16 @@
 # Windows MSI and the macOS DMGs, plus the signed macOS updater archives
 # (EndZone.app.tar.gz), signs the updater artifacts with the
 # TAURI_SIGNING_PRIVATE_KEY secret, and uploads them with latest.json to a DRAFT release.
-# publish-android then adds the release-signed APK and android-latest.json to the same draft.
+# build-android then builds an unsigned APK without any secret, and publish-android signs it and
+# adds it with android-latest.json to the same draft.
 # Nothing is public until a person publishes the draft. See docs/RELEASING.md.
+#
+# Keep the signing keys out of reach (docs/adr/ADR-013-auto-updater.md, 2027-01-01; release_config_tests.rs
+# checks all of this):
+# - Every action is pinned to a full commit SHA, because a tag can be moved. To update one, look up the
+#   commit of the new tag (`^{}` for an annotated tag) and change the SHA and the comment together.
+# - The token is read-only unless a job asks for more, and only pin-release-tag keeps it in git.
+# - The ANDROID_* secrets exist in one step of publish-android, a job without third-party actions.
 #
 # GitHub does not create the git tag for a draft release. Publishing the draft creates it,
 # and that push matches the v* trigger below — v0.1.0 did this and the second run failed,
@@ -21,7 +29,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 # One publish per ref at a time. Never cancel an in-progress run: a cancelled
 # publish can leave a half-uploaded draft release. A newer run for the same
@@ -34,10 +42,15 @@ jobs:
   pin-release-tag:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write # pushes the tag, and sees draft releases
     outputs:
       proceed: ${{ steps.decide.outputs.proceed }}
     steps:
-      - uses: actions/checkout@v5
+      # The one job that pushes, so the one checkout that keeps the token in git.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: true
 
       - name: Create the release tag, or skip a publish-time rebuild
         id: decide
@@ -94,22 +107,27 @@ jobs:
           - platform: macos-latest
             args: "--target x86_64-apple-darwin --bundles app,dmg -- --locked"
     runs-on: ${{ matrix.platform }}
+    permissions:
+      contents: write # tauri-action creates the draft and uploads to it
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: ".nvmrc"
           cache: npm
 
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2027-01-01
         with:
+          toolchain: stable
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ". -> target"
 
@@ -126,7 +144,7 @@ jobs:
         run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
 
       - name: Build installer and draft GitHub release
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Key was generated with no password. Do not set
@@ -264,8 +282,12 @@ jobs:
     if: needs.pin-release-tag.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write # only reads, but GitHub hides drafts from a read-only token
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Require every desktop platform in latest.json
         env:
@@ -321,16 +343,120 @@ jobs:
           print("latest.json has an updater entry for every desktop target")
           PY
 
-  # Runs after the desktop jobs, so they create the draft and the two never race. It always
-  # needs the three ANDROID_* secrets: a debug-signed APK must never reach a draft.
-  # Publish the draft only when this job is green too. Published releases are immutable, so
-  # the APK and android-latest.json can't be added afterwards.
-  publish-android:
+  # Everything the APK needs, and nothing secret: these actions, npm packages, crates and Gradle plugins
+  # must not run next to the Android key, which can never be replaced. The APK leaves here unsigned.
+  # Runs after the desktop jobs, so a failed desktop build never gets an APK.
+  build-android:
     needs: [pin-release-tag, publish-tauri]
     if: needs.pin-release-tag.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     # Typical run is ~10 min; allow headroom for cold Gradle/Rust caches.
     timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            src-tauri/gen/android/**/*.gradle*
+            src-tauri/gen/android/**/gradle-wrapper.properties
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+          link-to-sdk: true
+
+      - name: Install Rust stable (Android targets)
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2027-01-01
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          key: android-aarch64
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Sync version from package.json
+        run: npm run sync:version
+
+      - name: Build Android APK
+        env:
+          CI: true
+          # No key here on purpose: publish-android signs the APK.
+          ENDZONE_ALLOW_UNSIGNED_RELEASE: "1"
+          NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dkotlin.compiler.execution.strategy=in-process"
+        # Use `npx tauri` like TM2 (EndZone's `tauri` npm script is plain `tauri`).
+        # `@v0` of tauri-action does not support `mobile: android`, so build here directly.
+        run: npx tauri android build --apk --target aarch64 --ci -- --locked
+
+      - name: Stage the unsigned APK
+        run: |
+          set -euo pipefail
+          mapfile -t APKS < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | sort)
+          if [ "${#APKS[@]}" -ne 1 ] || [[ "${APKS[0]}" != *-unsigned.apk ]]; then
+            echo "Expected exactly one release APK, and an unsigned one. Found ${#APKS[@]}:"
+            printf '%s\n' "${APKS[@]}"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/unsigned"
+          cp "${APKS[0]}" "$RUNNER_TEMP/unsigned/endzone-unsigned.apk"
+
+      - name: Hand the unsigned APK to publish-android
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned-apk
+          path: ${{ runner.temp }}/unsigned/endzone-unsigned.apk
+          if-no-files-found: error
+          # A re-run replaces the file of the attempt before it.
+          overwrite: true
+          # An APK is a zip already.
+          compression-level: 0
+          retention-days: 7
+
+      - name: Stop Gradle daemons
+        if: always()
+        run: (cd src-tauri/gen/android && bash ./gradlew --stop) || true
+
+  # Signs the APK and adds it to the draft. Needs publish-tauri, which creates the draft, so the two never
+  # race. It always needs the three ANDROID_* secrets: a debug-signed or unsigned APK must never reach a
+  # draft. Keep third-party actions, caches and npm/cargo/Gradle out of this job (ADR-013): only
+  # GitHub's checkout and the tools on the runner image (gh, Java, the Android build-tools) run here.
+  # Publish the draft only when this job is green too. Published releases are immutable, so
+  # the APK and android-latest.json can't be added afterwards.
+  publish-android:
+    needs: [pin-release-tag, publish-tauri, build-android]
+    if: needs.pin-release-tag.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # uploads to the draft
+      actions: read # downloads the unsigned APK of this run
     env:
       NOTES: |
         EndZone builds — Windows MSI, macOS DMG (Apple Silicon + Intel) and Android APK.
@@ -348,53 +474,18 @@ jobs:
 
         macOS: If the app says it's damaged or won't open after installing from the DMG, Gatekeeper is blocking the download because the build isn't notarized. Open Terminal and run `xattr -cr "/Applications/EndZone.app"`, then open EndZone again.
     steps:
-      - uses: actions/checkout@v5
-
-      - name: Setup Node
-        uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          node-version-file: ".nvmrc"
-          cache: npm
+          persist-credentials: false
 
-      - name: Setup Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
-          cache-dependency-path: |
-            src-tauri/gen/android/**/*.gradle*
-            src-tauri/gen/android/**/gradle-wrapper.properties
+      - name: Download the unsigned APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name android-unsigned-apk --dir "$RUNNER_TEMP/unsigned"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Setup Android NDK
-        uses: nttld/setup-ndk@v1
-        id: setup-ndk
-        with:
-          ndk-version: r27c
-          link-to-sdk: true
-
-      - name: Install Rust stable (Android targets)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: ". -> target"
-          key: android-aarch64
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Sync version from package.json
-        run: npm run sync:version
-
-      - name: Configure Android release signing
-        working-directory: src-tauri/gen/android
+      # The only step that sees the Android secrets. The passwords stay in this step's environment; the
+      # keystore is a file only while apksigner runs.
+      - name: Sign the release APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -405,29 +496,33 @@ jobs:
             echo "Android publish requires ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS and ANDROID_KEYSTORE_PASSWORD. There is no debug-signed fallback."
             exit 1
           fi
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/endzone-release.jks"
-          # EndZone's Gradle reads 4 keys (app/build.gradle.kts); one password for store and key, as in TM2.
-          {
-            echo "storeFile=$RUNNER_TEMP/endzone-release.jks"
-            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
-            echo "keyAlias=$ANDROID_KEY_ALIAS"
-            echo "keyPassword=$ANDROID_KEYSTORE_PASSWORD"
-          } > keystore.properties
-          echo "Wrote keystore.properties for release signing."
+          # A line break pasted after the secret is not part of it.
+          ANDROID_KEY_ALIAS="${ANDROID_KEY_ALIAS%%[$'\r\n']*}"
+          ANDROID_KEYSTORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD%%[$'\r\n']*}"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          [ -n "$APKSIGNER" ] || { echo "No apksigner under $ANDROID_HOME/build-tools."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/signed"
 
-      - name: Build Android APK
-        env:
-          CI: true
-          NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dkotlin.compiler.execution.strategy=in-process"
-        # Use `npx tauri` like TM2 (EndZone's `tauri` npm script is plain `tauri`).
-        # `@v0` of tauri-action does not support `mobile: android`, so build here directly.
-        run: npx tauri android build --apk --target aarch64 --ci -- --locked
+          KEYSTORE="$RUNNER_TEMP/endzone-release.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          (umask 077 && printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE")
+          # One password for store and key, as in TM2. env: keeps it off the command line.
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --v4-signing-enabled false \
+            --out "$RUNNER_TEMP/signed/endzone-release.apk" \
+            "$RUNNER_TEMP/unsigned/endzone-unsigned.apk"
+          # Native libraries on 16 KB pages, which newer phones need.
+          "$(dirname "$APKSIGNER")/zipalign" -c -P 16 4 "$RUNNER_TEMP/signed/endzone-release.apk"
+          echo "Signed the release APK."
 
-      - name: Stop Gradle daemons
+      # The step above removes the keystore itself. This one also covers a cancelled or killed run.
+      - name: Delete the Android signing key
         if: always()
-        run: (cd src-tauri/gen/android && bash ./gradlew --stop) || true
+        run: rm -f "$RUNNER_TEMP/endzone-release.jks"
 
       - name: Resolve version
         id: ver
@@ -444,16 +539,10 @@ jobs:
           TITLE="EndZone v${VERSION}"
           ASSET_NAME="EndZone-${VERSION}-android-aarch64.apk"
 
-          mapfile -t APKS < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' ! -name '*-unsigned.apk' | sort)
-          if [ "${#APKS[@]}" -ne 1 ]; then
-            echo "Expected exactly one signed release APK, found ${#APKS[@]}."
-            find src-tauri/gen/android/app/build/outputs -type f | head -n 100 || true
-            exit 1
-          fi
-          APK="${APKS[0]}"
-          echo "Found built APK: ${APK}"
+          APK="$RUNNER_TEMP/signed/endzone-release.apk"
 
-          # Installed apps only accept updates signed with this same certificate.
+          # Installed apps only accept updates signed with this same certificate. An unsigned APK
+          # fails here too.
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
           printf '%s\n' "$CERTS"

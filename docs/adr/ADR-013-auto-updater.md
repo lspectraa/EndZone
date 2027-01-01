@@ -95,6 +95,24 @@ replaces the 2026-12-07 amendment, and the debug-signed manual run in decision 5
 - Published releases are immutable, so the draft is published only when every job is green.
 - The release key can't be replaced. `release_config_tests.rs` pins the job's conditions and these checks.
 
+## Amendment (2027-01-01)
+
+The signing keys are kept away from code that doesn't need them (Dec 31 audit, E1). Spectra approved the change to
+`publish.yml`. Triggers, job order, file names and the draft stay the same.
+
+- **The Android build and its signing are two jobs.** `build-android` runs the third-party actions, npm, cargo and Gradle
+  and has no secrets. `publish-android` has the secrets in one step and runs only GitHub's checkout and the runner's own
+  tools. The choice was between this and deleting the key files after the build in one job. That is the smaller change,
+  but the whole build would still run next to a key that can never be replaced. A publish run is the only full test
+  either way, and a mistake in the split stops the run before it touches the draft's Android files.
+- Gradle refused an unsigned release build. `ENDZONE_ALLOW_UNSIGNED_RELEASE=1` allows one, for this workflow only.
+- The APK goes from one job to the other as a run artifact (`actions/upload-artifact`, and `gh run download`). An APK
+  whose signature doesn't verify is refused before the upload to the draft.
+- Every action is pinned to a commit SHA. Updating one is now a deliberate edit.
+- The workflow token is read-only by default, and only `pin-release-tag` keeps it in the git configuration.
+- Still open: `tauri-action` builds the desktop app and signs the updater files in one step, so the updater key is in the
+  environment of that build. A GitHub Environment with an approval for the signing job is the owner's call.
+
 ## Consequences
 
 - Releases are a version bump, `npm run sync:version`, a tag, a review of the draft and a click on Publish.

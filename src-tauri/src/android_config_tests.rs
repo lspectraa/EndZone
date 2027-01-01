@@ -539,6 +539,39 @@ fn the_release_key_can_come_from_the_environment() {
     }
 }
 
+/// Dec 31 audit, E1: publish.yml builds without the key and signs in another job. Only it may ask for an
+/// unsigned APK, and never together with a key.
+#[test]
+fn only_the_release_workflow_asks_for_an_unsigned_apk() {
+    const NAME: &str = "ENDZONE_ALLOW_UNSIGNED_RELEASE";
+    assert!(APP_GRADLE.contains(&format!(
+        "providers.environmentVariable(\"{NAME}\").orNull == \"1\""
+    )));
+    let problem = APP_GRADLE
+        .split_once("val releaseSigningProblem: String? = when {")
+        .expect("releaseSigningProblem")
+        .1;
+    let at = |needle: &str| problem.find(needle).expect(needle);
+    let refused = at("allowUnsignedRelease && (keystoreGiven || allowDebugSignedRelease) ->");
+    assert!(at("keystoreGiven && keystoreStoreFile?.isFile != true ->") < refused);
+    assert!(refused < at("\n    allowUnsignedRelease -> null\n"));
+
+    let publish =
+        std::fs::read_to_string(repo_root().join(".github/workflows/publish.yml")).unwrap();
+    assert_eq!(publish.matches(NAME).count(), 1);
+    for file in [
+        "package.json",
+        "scripts/android.mjs",
+        "scripts/android-signing.mjs",
+        "scripts/android-dev.ps1",
+        ".vscode/tasks.json",
+        ".github/workflows/ci.yml",
+    ] {
+        let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
+        assert!(!text.contains(NAME), "{file}");
+    }
+}
+
 /// ez-077 R5: Google's ML Kit terms ask the app to tell its users about the metrics. While the library
 /// is in the build, each place that talks about privacy says so.
 #[test]

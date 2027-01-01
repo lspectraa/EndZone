@@ -738,7 +738,8 @@ ADR-012; build and run steps in [`android.md`](android.md).
 - **Release signing.** `gen/android/app/build.gradle.kts` signs with `keystore.properties` or, when that
   file isn't there, the key the `ENDZONE_ANDROID_*` variables name;
   without either a release build fails (`checkReleaseSigning`) unless
-  `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1` asks for a debug-signed sideload build.
+  `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1` asks for a debug-signed sideload build. The release workflow sets
+  `ENDZONE_ALLOW_UNSIGNED_RELEASE=1` instead and signs in a separate job.
 - **Android-only Rust** (`cfg(target_os = "android")` / `cfg(mobile)`) is type-checked by
   `npm run clippy:android`, since `cargo clippy --workspace` only builds the host.
 
@@ -746,8 +747,8 @@ ADR-012; build and run steps in [`android.md`](android.md).
 
 Two channels, as in Texture Manager 2 (ADR-013, `docs/RELEASING.md`). A tag push `v*` (or a manual run) of
 `.github/workflows/publish.yml` builds the desktop installers and uploads them with `latest.json` to a draft
-release. `publish-android` then adds the release-signed arm64 APK and `android-latest.json` to the same draft, and a
-person publishes it. Installed apps read `releases/latest/download/latest.json` (desktop) or `android-latest.json`
+release. `build-android` then builds an unsigned arm64 APK in a job without secrets; `publish-android` signs it and adds
+it with `android-latest.json` to the same draft, and a person publishes it. Installed apps read `releases/latest/download/latest.json` (desktop) or `android-latest.json`
 (phone), so they only see published releases.
 
 ```mermaid
@@ -842,7 +843,7 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
 | News shows what feeds provide, never bodies; clips embed or link out | `news/` keeps headline, plain-text teaser, picture (through `ezimg:`), date, author and categories; the parser skips `content:encoded` and Atom `content`; articles open through `open_news` with the stored URL. Clips: embed ids only, checked by `video_id_ok` in the core and `videoIdOk` in the UI; one autoplaying embed, ≥ 200×200 |
 | No live network in tests | Tests parse files in `crates/endzone-core/fixtures/`; shell tests use temp dirs and fixture bodies |
 | CI: one Linux workflow, PR-only | `.github/workflows/ci.yml` |
-| Releases: tag `v*` or manual only, draft release, `--locked` builds | `.github/workflows/publish.yml`; `release_config_tests.rs` pins its triggers, secrets and versions |
+| Releases: tag `v*` or manual only, draft release, `--locked` builds | `.github/workflows/publish.yml`; `release_config_tests.rs` pins its triggers, actions, token rights, secrets and versions |
 | Updater desktop-only plugins, narrow Android update surface | `security_tests.rs` (capabilities, plugin config), `android_config_tests.rs` (FileProvider, install permission) |
 
 ## Testing and evaluation
