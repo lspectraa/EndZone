@@ -498,8 +498,7 @@ export function Setup(p: Props) {
           ))}
         </div>
         <p className="su-note">
-          Also in Settings, set up later: stream delay, breaks &amp; display, timing, baseball no-hit watch,
-          updates.
+          Also in Settings, set up later: stream delay, breaks &amp; display, timing, updates.
         </p>
         <div className="su-row2 open" role="group" aria-label="Where to go">
           <button type="button" className="su-btn pri" onClick={() => p.onFinish('home')}>

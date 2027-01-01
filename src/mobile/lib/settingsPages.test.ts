@@ -37,7 +37,7 @@ describe('the phone’s Settings pages (ez-033)', () => {
 
   it('every shared section is on the phone, but not the one with the desktop player’s switch', () => {
     expect(Object.values(PAGE_SECTION).sort()).toEqual(
-      ['src', 'fav', 'news', 'data', 'bb', 'time', 'dir', 'mult', 'delay', 'diag'].sort(),
+      ['src', 'fav', 'news', 'data', 'time', 'dir', 'mult', 'delay', 'diag'].sort(),
     );
     // A link in a shared section leads to where the phone has it.
     for (const [page, section] of Object.entries(PAGE_SECTION)) expect(pageOfSection(section)).toBe(page);
@@ -51,6 +51,8 @@ describe('the phone’s Settings pages (ez-033)', () => {
     expect(settingsPage('brk')).toBe('look');
     expect(settingsPage('upd')).toBe('about');
     expect(settingsPage('nope')).toBeNull();
+    // Baseball had a page until ez-089. A link to it opens the list.
+    expect(settingsPage('bb')).toBeNull();
     expect(settingsPage(null)).toBeNull();
     expect(groupOf('delay')?.title).toBe('Playback');
     expect(groupOf('sources')).toBeUndefined();

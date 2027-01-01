@@ -838,8 +838,6 @@ pub struct BaseballRules {
     pub high_leverage: f32,
     /// Start the no-hit watch in this inning. Suggested default.
     pub no_hit_from_inning: u8,
-    /// Turn the no-hit watch off (Settings → Baseball).
-    pub no_hit_watch: bool,
 }
 
 impl Default for BaseballRules {
@@ -854,7 +852,6 @@ impl Default for BaseballRules {
             blowout_wp: 0.95,
             high_leverage: 2.0,
             no_hit_from_inning: 6,
-            no_hit_watch: true,
         }
     }
 }

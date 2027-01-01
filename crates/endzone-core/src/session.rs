@@ -235,10 +235,9 @@ pub struct Prefs {
     /// Extra scoreboard paths. Empty favorites poll every supported board; a typed path replaces
     /// that sport's built-in board.
     pub espn_sport_paths: Vec<EspnSportPath>,
-    /// Baseball: feature late no-hit and perfect-game bids ("No-hit watch").
-    pub baseball_no_hit_watch: bool,
-    /// Baseball: treat a pitching change inside a half-inning as a likely commercial.
-    pub baseball_pitching_change_breaks: bool,
+    // Baseball has no settings (ez-089): the no-hit watch is always on, and a pitching change is
+    // never a break. The old `baseballNoHitWatch` and `baseballPitchingChangeBreaks` are unknown
+    // keys and are ignored on load.
     /// One volume for every stream, 0–100. A client gain applied after the audio rules; the
     /// engine never sees it.
     pub master_volume: u8,
@@ -367,8 +366,6 @@ impl Default for Prefs {
             sport_multipliers: BTreeMap::new(),
             team_multipliers: vec![],
             espn_sport_paths: vec![],
-            baseball_no_hit_watch: true,
-            baseball_pitching_change_breaks: true,
             master_volume: 100,
             master_muted: false,
             break_check_ms: BreakConfig::CHECK_INTERVAL.default,
@@ -699,7 +696,6 @@ impl Prefs {
         d.user.must_feature_close_late = self.favorite_must_feature;
         d.on_featured_break = self.featured_break_policy;
         d.pin_mode = self.pin_mode;
-        d.rules.baseball.no_hit_watch = self.baseball_no_hit_watch;
         d.favorite_sports = self
             .favorite_sports
             .iter()
@@ -746,7 +742,6 @@ impl Prefs {
                 })
                 .collect(),
         };
-        cfg.breaks.pitching_change_breaks = self.baseball_pitching_change_breaks;
         cfg.breaks.check_interval_ms = BreakConfig::CHECK_INTERVAL.clamp(self.break_check_ms);
         d.big_moment.hold_ms = BigMomentConfig::HOLD.clamp(self.big_moment_hold_ms);
         d.latency.default_stream_delay_ms =
@@ -2660,29 +2655,85 @@ mod tests {
     }
 
     #[test]
-    fn baseball_toggles_default_on_and_reach_the_engine() {
-        let p = Prefs::default();
-        assert!(p.baseball_no_hit_watch && p.baseball_pitching_change_breaks);
-        let c = p.engine_config();
-        assert!(c.director.rules.baseball.no_hit_watch);
-        assert!(c.breaks.pitching_change_breaks);
-        // Older settings files without the keys keep the defaults.
-        let old: Prefs = serde_json::from_str(r#"{"masterVolume": 5}"#).unwrap();
-        assert!(old.baseball_no_hit_watch && old.baseball_pitching_change_breaks);
-        let off = p
-            .patched(&serde_json::json!({
-                "baseballNoHitWatch": false,
-                "baseballPitchingChangeBreaks": false
-            }))
+    fn retired_baseball_settings_are_ignored_on_load_and_leave_the_file() {
+        // Settings files from before ez-089, with the two switches in every position. The last
+        // one is a value the old app never wrote.
+        for (watch, pitching) in [
+            ("false", "false"),
+            ("false", "true"),
+            ("true", "false"),
+            ("true", "true"),
+            ("null", "\"off\""),
+        ] {
+            let old: Prefs = serde_json::from_str(&format!(
+                r#"{{"masterVolume": 5, "baseballNoHitWatch": {watch},
+                    "baseballPitchingChangeBreaks": {pitching}}}"#
+            ))
             .unwrap();
-        let c = off.engine_config();
-        assert!(!c.director.rules.baseball.no_hit_watch);
-        assert!(!c.breaks.pitching_change_breaks);
-        assert_eq!(
-            c.director.priorities,
-            DirectorConfig::default().priorities,
-            "priority scores untouched"
+            assert_eq!(old.master_volume, 5, "a kept key still loads");
+            let kept = Prefs {
+                master_volume: 5,
+                setup_done: true,
+                ..Prefs::default()
+            };
+            assert_eq!(old, kept, "the retired keys change nothing else");
+            assert_eq!(old.engine_config(), kept.engine_config());
+            // The next save leaves them out, and a late patch can't put them back.
+            let next = old
+                .patched(&serde_json::json!({
+                    "masterVolume": 6,
+                    "baseballNoHitWatch": false,
+                    "baseballPitchingChangeBreaks": true
+                }))
+                .unwrap();
+            assert_eq!(next.master_volume, 6);
+            assert_eq!(next.engine_config(), kept.engine_config());
+            let saved = serde_json::to_value(&next).unwrap();
+            assert!(saved
+                .as_object()
+                .unwrap()
+                .keys()
+                .all(|k| !k.starts_with("baseball")));
+        }
+    }
+
+    #[test]
+    fn a_user_who_had_the_no_hit_watch_off_gets_it_and_no_pitching_change_breaks() {
+        use crate::breaks::BreakDetector;
+        use crate::data::slate::{Cue, Slate, SlateEvent};
+        use crate::director::situations::{evaluate, EvalCtx, Reason};
+        let old: Prefs = serde_json::from_str(
+            r#"{"baseballNoHitWatch": false, "baseballPitchingChangeBreaks": true}"#,
+        )
+        .unwrap();
+        let cfg = old.engine_config();
+
+        let mut g = crate::model::test_support::baseball_game("b");
+        g.period = 7;
+        let b = g.baseball.as_mut().unwrap();
+        (b.away_hits, b.home_hits) = (0, 4);
+        let ctx = EvalCtx {
+            hitless: crate::director::inputs::hitless_side(&g, &Slate::new(), &cfg.director),
+            ..Default::default()
+        };
+        assert!(evaluate(&g, &ctx, &cfg.director).has(Reason::NoHitter));
+
+        let mut d = BreakDetector::new(cfg.breaks);
+        d.bind(0, "b", 0);
+        let change = SlateEvent::Cue {
+            at: 0,
+            game_id: "b".into(),
+            cue: Cue::PitchingChange,
+        };
+        d.on_event_for(0, &change, 0, Sport::Baseball);
+        let v = d.tick(
+            0,
+            150_000,
+            Some(&g),
+            0,
+            crate::model::DetectionMode::DataOnly,
         );
+        assert_eq!(v.state, crate::model::BreakState::Live);
     }
 
     #[test]

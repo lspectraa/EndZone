@@ -48,7 +48,8 @@ eval is unchanged on every seed.
   (≥ 0.9). So does a scoring-position spot of 0.7 or more.
 - **No-hit watch** (30, `NoHitter` reason) covers a team still hitless in the 6th or later, and
   it rises each inning. A perfect
-  game ranks higher. It is a user toggle, because some viewers treat a no-hit bid as a spoiler.
+  game ranks higher. It was a user toggle, because some viewers treat a no-hit bid as a spoiler.
+  Since 2027-01-01 (ez-089, Spectra's decision) it is always on.
 - **Captions** read inning, outs, runners and count ("LKS runners on 2nd & 3rd, 1 out · down 1
   · Bot 8th"). Each baseball caption also carries a spoiler-safe twin with no score, margin or
   win probability, for the UI's spoiler-free mode (spoiler-free mode was removed on 2026-12-10).

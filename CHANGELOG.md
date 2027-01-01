@@ -2,6 +2,14 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — No more Baseball settings (ez-089, 2027-01-01)
+
+- **The Baseball section is gone from Settings,** on the desktop and the phone. It had two switches, and both are now
+  fixed. What you had saved for them no longer counts.
+- **The no-hit watch is always on,** also if you had turned it off.
+- **A pitching change is never a break.** The tile keeps its sound, and the director doesn't leave the game for it. If
+  the picture shows that a commercial is on, the tile still goes to a break. Breaks between half-innings are as before.
+
 ## [Unreleased] — Remove clears Sources too (ez-088, 2027-01-01)
 
 - **Removing a game on the phone also takes its stream out of Sources.** Before, the tile was only off the screen: the

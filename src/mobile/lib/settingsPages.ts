@@ -10,7 +10,6 @@ export type SettingsPage =
   | 'fav'
   | 'news'
   | 'data'
-  | 'bb'
   | 'time'
   | 'director'
   | 'dir'
@@ -32,7 +31,7 @@ export interface SettingsGroup {
 
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   { n: '01', title: 'General', hint: 'Appearance, favorites, news', pages: ['look', 'fav', 'news'] },
-  { n: '02', title: 'Live & Scores', hint: 'Data, baseball, timing', pages: ['data', 'bb', 'time'] },
+  { n: '02', title: 'Live & Scores', hint: 'Data, timing', pages: ['data', 'time'] },
   { n: '03', title: 'Multiview', hint: 'Layout, director, multipliers', pages: ['director', 'mult'] },
   { n: '04', title: 'Playback', hint: 'Phone, stream delay', pages: ['phone', 'delay'] },
   { n: '05', title: 'Notifications', hint: 'Playback', pages: ['alerts'] },
@@ -46,7 +45,6 @@ export const PAGE_NAME: Record<SettingsPage, string> = {
   fav: 'Favorites',
   news: 'News & clips',
   data: 'Data',
-  bb: 'Baseball',
   time: 'Timing',
   director: 'Multiview',
   dir: 'Director',
@@ -64,7 +62,6 @@ export const PAGE_SECTION: Partial<Record<SettingsPage, SectionId>> = {
   fav: 'fav',
   news: 'news',
   data: 'data',
-  bb: 'bb',
   time: 'time',
   dir: 'dir',
   mult: 'mult',

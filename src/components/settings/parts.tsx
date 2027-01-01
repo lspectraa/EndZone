@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Heading, KickerLine } from '../Heading';
 
 export type SectionId =
-  'data' | 'src' | 'fav' | 'dir' | 'mult' | 'bb' | 'brk' | 'delay' | 'news' | 'time' | 'diag' | 'upd';
+  'data' | 'src' | 'fav' | 'dir' | 'mult' | 'brk' | 'delay' | 'news' | 'time' | 'diag' | 'upd';
 
 /** Section art for the head plate (decoration; colours come from settings.css classes). */
 const SECTION_ICON: Record<SectionId, ReactNode> = {
@@ -34,12 +34,6 @@ const SECTION_ICON: Record<SectionId, ReactNode> = {
     <svg viewBox="0 0 60 60">
       <path d="M6 14h48v4H6zM6 28h48v4H6zM6 42h48v4H6z" />
       <path className="a" d="M36 8h8v16h-8zM14 22h8v16h-8zM28 36h8v16h-8z" />
-    </svg>
-  ),
-  bb: (
-    <svg viewBox="0 0 60 60" className="stroke">
-      <path d="M30 6l24 24-24 24L6 30z" />
-      <circle className="dot" cx="30" cy="30" r="5" />
     </svg>
   ),
   brk: (

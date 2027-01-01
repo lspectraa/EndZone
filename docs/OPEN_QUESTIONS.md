@@ -750,3 +750,14 @@ from sources", and then "same for desktop". The other rows are still to confirm.
 | How long does a tile removed by hand stay off? | **Answered 2027-01-01 (ez-088):** until you open the game again, on the phone and the desktop. The game's own stream leaves Sources with it. Channels, networks, playlists, add-ons and tuners stay |
 | And a game swapped out on the phone? | 20 seconds, as before, with the same rule |
 | What does an update do to streams saved before it? | They count as opened at the update, so they go 12 hours later at the latest, or when the board has their game as over |
+
+## Baseball has no settings (ez-089, 2027-01-01)
+
+**Answered by Spectra on 2027-01-01:** "get rid of the baseball section in the settings. have no hit watch on going
+forward, do not count pitching changes as breaks going forward." The section had only those two switches. The saved
+values of both are ignored, whatever they were.
+
+| Question | Shipped default |
+|---|---|
+| A commercial does run during a pitching change? | A tile with a picture to read still calls it, when the scorebug is gone. A tile with only the data stays live |
+| Can the no-hit watch be turned off some other way? | Not by itself. A multiplier below 1× turns all of baseball down for the director |

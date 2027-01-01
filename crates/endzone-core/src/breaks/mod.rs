@@ -39,8 +39,6 @@ pub enum Stoppage {
     Unknown,
     /// Baseball: the third out. Broadcasts go to commercial between halves.
     HalfInning,
-    /// Baseball: a new pitcher inside a half-inning (the warm-up is usually a commercial).
-    PitchingChange,
     /// Baseball: a call under replay review. The broadcast stays on, so this never mutes.
     Review,
     /// Baseball: play stopped for weather or field conditions.
@@ -65,7 +63,6 @@ impl Stoppage {
             Stoppage::Halftime => "halftime",
             Stoppage::Unknown => "no TV-timeout pattern",
             Stoppage::HalfInning => "end of half-inning",
-            Stoppage::PitchingChange => "pitching change",
             Stoppage::Review => "replay review",
             Stoppage::WeatherDelay => "weather delay",
             Stoppage::MediaTimeout => "media timeout",
@@ -105,7 +102,6 @@ impl Stoppage {
             Stoppage::ChangeOfPossession => 0.45,
             Stoppage::Unknown => 0.38,
             Stoppage::HalfInning => 0.95,
-            Stoppage::PitchingChange => 0.8,
             Stoppage::Review => 0.3,
             Stoppage::WeatherDelay | Stoppage::BetweenBouts => 1.0,
             Stoppage::MediaTimeout => 0.9,
@@ -121,7 +117,6 @@ impl Stoppage {
             Stoppage::QuarterEnd => 165_000,
             Stoppage::ScorePat | Stoppage::TwoMinuteMark | Stoppage::MediaTimeout => 150_000,
             Stoppage::HalfInning => 135_000,
-            Stoppage::PitchingChange => 125_000,
             Stoppage::Review => 90_000,
             Stoppage::WeatherDelay => 30 * 60_000,
             Stoppage::BetweenBouts => 17 * 60_000,
@@ -161,10 +156,6 @@ pub struct BreakConfig {
     pub bug_back: u8,
     /// After a touchdown, wait this long for the try before treating it as score + PAT.
     pub try_wait_ms: u64,
-    /// Baseball: a pitching change inside a half-inning is a likely commercial. Off keeps the
-    /// tile live through the warm-up.
-    #[serde(default = "default_true")]
-    pub pitching_change_breaks: bool,
     /// Baseball: a data-only tile calls the half-inning break after this long with no pitch.
     #[serde(default = "default_half_inning_break_ms")]
     pub half_inning_break_ms: u64,
@@ -198,10 +189,6 @@ impl BreakConfig {
     };
 }
 
-fn default_true() -> bool {
-    true
-}
-
 fn default_half_inning_break_ms() -> u64 {
     BreakConfig::default().half_inning_break_ms
 }
@@ -216,7 +203,6 @@ impl Default for BreakConfig {
             bug_missing_live: 8,
             bug_back: 2,
             try_wait_ms: 75_000,
-            pitching_change_breaks: true,
             half_inning_break_ms: 20_000,
             check_interval_ms: Self::CHECK_INTERVAL.default,
             network_highlight_max_ms: 30_000,
@@ -916,11 +902,9 @@ impl BreakDetector {
                 }
                 match cue {
                     Cue::HalfInningEnd => self.enter_likely(tile, *at, Stoppage::HalfInning),
-                    Cue::PitchingChange if self.cfg.pitching_change_breaks => {
-                        self.enter_likely(tile, *at, Stoppage::PitchingChange)
-                    }
                     Cue::Review => self.enter_likely(tile, *at, Stoppage::Review),
-                    // A mound visit is half a minute on the air: not a break.
+                    // Neither is a break (a pitching change since ez-089, ADR-007). If the
+                    // broadcast does go to a commercial, the picture calls it.
                     Cue::PitchingChange | Cue::MoundVisit => {}
                     Cue::MediaTimeout => self.enter_likely(tile, *at, Stoppage::MediaTimeout),
                 }

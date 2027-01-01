@@ -217,7 +217,7 @@ fn special_events(
             {
                 out.push(SpecialEvent::BasesLoaded);
             }
-            if r.baseball.no_hit_watch && inputs::hitless_side(g, slate, director).is_some() {
+            if inputs::hitless_side(g, slate, director).is_some() {
                 out.push(SpecialEvent::NoHitterWatch);
             }
         }
@@ -607,11 +607,6 @@ mod tests {
         assert_eq!(events(&bid), [SpecialEvent::NoHitterWatch]);
         bid.period = 5;
         assert_eq!(events(&bid), [], "too early to watch");
-        // The user can turn the no-hit watch off.
-        bid.period = 6;
-        let mut director = DirectorConfig::default();
-        director.rules.baseball.no_hit_watch = false;
-        assert_eq!(special_events(&bid, 0, &Slate::new(), &director), []);
         // Hockey's two events are in no feed.
         let hockey = of_sport(Sport::Hockey, 3, 30);
         assert_eq!(events(&hockey), []);

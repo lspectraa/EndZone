@@ -418,6 +418,30 @@ files (32.2 and 18.0 switches), which later changes had moved inside the toleran
 The sweep report now prints the quick returns next to the cut timing (`CutTiming::quick_returns`): a FeatureScore cut
 back to the game that was left less than 60 s before. It is the number to watch when the barrier changes.
 
+## Baseball refresh for pitching changes (2027-01-01)
+
+Spectra asked that a pitching change no longer counts as a break (ez-089, ADR-007). In the slate most changes still go
+to a commercial, because real ones do, so a tile that only has the data now stays live through those. The gate reports
+that as a regression of its recall, and of its worst return lag. It is the change that was asked for, so the old baseball
+file was moved aside and written again from a debug build with the default config. The floors (recall at least 50%) and
+every tolerance are the same. Football has no such rule and its file is unchanged.
+
+| Metric, mean of 24 seeds (range) | Before | After |
+|---|---|---|
+| Recall, data only | 98.3% (97.1% – 99.5%) | 92.2% (86.2% – 97.5%) |
+| Precision, data only | 86.2% | 88.8% |
+| Detect lag, data only | 2.4 s | 0.1 s |
+| Return lag, data only | 17.2 s (worst 68.5 s) | 15.1 s (worst 74.7 s) |
+| Precision / recall, data + scorebug | 98.8% / 95.2% | 98.8% / 95.2% |
+| Detect / return lag, data + scorebug | 7.3 s / 1.8 s | 7.3 s / 1.8 s |
+| Switches per live hour | 20.7 | 20.3 |
+| Runs caught live | 76.7% | 76.6% |
+| Featured stream really in a break | 11.6% | 11.9% |
+| Featured while muted in a break | 0 s | 0 s |
+
+Tiles with a scorebug to read call these commercials from the picture, as before. The mean return lag is shorter. The
+worst one is a day with a long weather delay, which counts for more now that fewer breaks share the average.
+
 ## How long before the play (2026-12-31)
 
 A switch for an exciting play has to be on screen ten seconds before the play starts on the stream (ez-082, ADR-011). The
@@ -555,7 +579,8 @@ There is no play feed, because a baseball path through the ESPN-style adapter do
 
 - a half-inning commercial on every half, starting about 12 s after the third out and lasting
   2:00–2:25 (2:45 in the middle of the 7th);
-- a mid-inning pitching change, which goes to commercial 85% of the time;
+- a mid-inning pitching change, which goes to commercial 85% of the time (the detector doesn't count the change
+  as a break, so a data-only tile misses these);
 - a weather delay in about 6% of games, lasting 25–60 min while the board reads "Delayed".
 
 Mound visits (about 30 s) and replay reviews (1–2 min) are on-air pauses in the data with no
@@ -590,7 +615,9 @@ counts as a mid-drive cutaway.
 
 From `fixtures/replay/baseline-baseball.json`, debug build: 856 run-scoring plays and 1,268
 half-innings with a runner in scoring position. Refreshed 2026-11-23 for ADR-011 (big moments); the director rows
-changed again on 2026-12-31 (see [Baseline refresh for more switches](#baseline-refresh-for-more-switches-2026-12-31)).
+changed again on 2026-12-31 (see [Baseline refresh for more switches](#baseline-refresh-for-more-switches-2026-12-31)),
+and the data-only rows on 2027-01-01 (see
+[Baseball refresh for pitching changes](#baseball-refresh-for-pitching-changes-2027-01-01)).
 
 | Metric | Mean ± sd | Range |
 |---|---|---|
@@ -606,8 +633,8 @@ changed again on 2026-12-31 (see [Baseline refresh for more switches](#baseline-
 | Precision / recall, data + scorebug | 98.8% / 95.2% | — |
 | Short false episodes, data + scorebug | 8.9% ± 2.9 pp | 3.6% – 15.0% |
 | Detect / return lag, data + scorebug | 7.3 s / 1.8 s | — |
-| Precision / recall, data only | 86.2% / 98.3% | — |
-| Detect / return lag, data only | 2.4 s / 17.2 s | return worst 68.5 s (a weather delay) |
+| Precision / recall, data only | 88.8% / 92.2% | — |
+| Detect / return lag, data only | 0.1 s / 15.1 s | return worst 74.7 s (a weather delay) |
 
 Big moments over the sweep: 262 cut before air, 11 cut late, 256 held on the featured game,
 10 missed (their window closed behind a stronger hold).

@@ -205,12 +205,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   pitching change, review, mound visit), and keeps the board's win probability as history.
   - Director: baseball's triggers are a walk-off chance (P1), leverage index ≥ 2.0 with the
     tying run up late (P3), extra innings (P4), high leverage (LI ≥ 2.0) and the tying run up
-    from the 7th (35 each), no-hit and perfect-game bids from the 6th (P7, toggle) and close
+    from the 7th (35 each), no-hit and perfect-game bids from the 6th (P7, always on) and close
     and late (the 7th on; a one-run game, a save-situation lead in the 9th, or the tying run on
     deck, at bat or on base). The leverage index is approximated from the base/out state. Captions use
     inning, outs, runners and count.
   - Breaks: a half-inning end (prior 0.95, pod 2:15, called after 20 s with no pitch on a
-    data-only tile) and a mid-inning pitching change (0.8, toggle) are commercials. A review
+    data-only tile) is a commercial. A mid-inning pitching change is not a stoppage (ez-089); a
+    commercial the picture shows then is still called. A review
     is an on-air hold that never mutes, a mound visit is not a stoppage, a weather delay is
     `BreakState::Delay` ("Back when play resumes"), and a postponement is handled like a final
     (final card; the user decides).
@@ -544,9 +545,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and no sources); finishing or skipping saves `setupDone` (core `Prefs::setup_done`: false in
   `Prefs::default()`, true for a stored file without the key). Picking a sport only sets
   `favoriteSports`; the ESPN adapter finds that board's path on its own (`BOARDS`, discovery).
-- **Settings.** A full-screen control room: up to twelve sections in a vertical tablist (02 Sources, the source
-  manager below; 05 Multipliers, below; 10 Timing: commercial check, scoreboard and play-by-play polls, big-moment
-  hold, default stream delay; 11 Diagnostics: read-only stream, delay and commercial-break state, plus a Copy report
+- **Settings.** A full-screen control room: up to eleven sections in a vertical tablist (02 Sources, the source
+  manager below; 05 Multipliers, below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment
+  hold, default stream delay; 10 Diagnostics: read-only stream, delay and commercial-break state, plus a Copy report
   that strips URLs and secrets;
   Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches,
   and a knob for each tile's real stream delay). Esc closes it and focus

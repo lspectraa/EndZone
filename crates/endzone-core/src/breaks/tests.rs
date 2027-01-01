@@ -796,28 +796,69 @@ fn a_decoded_baseball_tile_follows_the_scorebug_through_the_inning_break() {
 }
 
 #[test]
-fn a_pitching_change_is_a_likely_break_unless_turned_off() {
+fn a_pitching_change_is_never_a_break() {
+    // Data only: the tile stays live through the longest warm-up, with its sound.
     let (mut d, g) = baseball_setup();
-    on(&mut d, &cue(Cue::PitchingChange, 0), 0);
-    let v = d.tick(T, 10_000, Some(&g), 0, DetectionMode::DataOnly);
-    assert_eq!(v.state, BreakState::LikelyBreak);
-    assert!(v.chip.contains("pitching change"), "{}", v.chip);
+    on(&mut d, &pitch(0), 0);
+    on(&mut d, &cue(Cue::PitchingChange, 5_000), 0);
+    for s in (5..=300).step_by(5) {
+        let v = d.tick(T, s * 1_000, Some(&g), 0, DetectionMode::DataOnly);
+        assert_eq!(v.state, BreakState::Live, "{s} s");
+        assert!(!v.muted, "{s} s");
+    }
+    // A decoded tile with its scorebug up stays live too.
+    let (mut d, g) = baseball_setup();
+    d.on_bug_sample(T, 0, true);
+    on(&mut d, &cue(Cue::PitchingChange, 1_000), 0);
+    for s in 2..=150 {
+        d.on_bug_sample(T, s * 1_000, true);
+        assert_eq!(tick(&mut d, &g, s * 1_000).state, BreakState::Live, "{s} s");
+    }
+}
+
+#[test]
+fn a_commercial_on_screen_in_a_pitching_change_is_still_called() {
+    let misses = |with_change: bool| {
+        let (mut d, _) = baseball_setup();
+        d.on_bug_sample(T, 0, true);
+        if with_change {
+            on(&mut d, &cue(Cue::PitchingChange, 500), 0);
+        }
+        let called = (1..=30).find(|s| {
+            d.on_bug_sample(T, s * 1_000, false);
+            d.state(T) == BreakState::Break
+        });
+        assert_eq!(d.cause(T), Some(Stoppage::Unknown));
+        called
+    };
+    // The picture decides, and the change doesn't make it any quicker.
+    let without = misses(false);
     assert_eq!(
-        d.tick(T, 46_000, Some(&g), 0, DetectionMode::DataOnly)
-            .state,
-        BreakState::Break
+        without,
+        Some(u64::from(BreakConfig::default().bug_missing_live))
     );
-    let mut off = BreakDetector::new(BreakConfig {
-        pitching_change_breaks: false,
-        ..BreakConfig::default()
-    });
-    off.bind(T, "g", 0);
-    off.on_event_for(T, &cue(Cue::PitchingChange, 0), 0, Sport::Baseball);
+    assert_eq!(misses(true), without);
+}
+
+#[test]
+fn a_pitching_change_leaves_the_other_baseball_breaks_alone() {
+    let data = DetectionMode::DataOnly;
+    // The inning ends right after a change: the half-inning break comes as always.
+    let (mut d, g) = baseball_setup();
+    on(&mut d, &cue(Cue::PitchingChange, 1_000), 0);
+    on(&mut d, &cue(Cue::HalfInningEnd, 60_000), 0);
     assert_eq!(
-        off.tick(T, 90_000, Some(&g), 0, DetectionMode::DataOnly)
-            .state,
-        BreakState::Live
+        d.tick(T, 62_000, Some(&g), 0, data).state,
+        BreakState::LikelyBreak
     );
+    let v = d.tick(T, 81_000, Some(&g), 0, data);
+    assert_eq!(v.state, BreakState::Break);
+    assert!(v.muted);
+    // A new arm on the board during that commercial doesn't end it or start it over.
+    on(&mut d, &cue(Cue::PitchingChange, 90_000), 0);
+    let v = d.tick(T, 91_000, Some(&g), 0, data);
+    assert_eq!(v.state, BreakState::Break);
+    assert_eq!(d.cause(T), Some(Stoppage::HalfInning));
 }
 
 #[test]
