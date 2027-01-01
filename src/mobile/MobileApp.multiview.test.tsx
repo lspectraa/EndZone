@@ -684,7 +684,7 @@ describe('old links into the phone preview (ez-040)', () => {
 
 // The report (ez-087): "I'm unable to remove a tile, the message is that the tile is still leaving". The
 // phone gave the program to another game first and waited for that to show. With no other game on the
-// air it never did, and every other removal was refused for as long as it waited. What the core answers
+// air it never did, and trying again was refused for as long as it waited. What the core answers
 // is tested with it: `the_program_can_be_removed_whatever_the_other_tiles_are_doing` in `slots/tests.rs`.
 describe.each([
   ['portrait', false],
