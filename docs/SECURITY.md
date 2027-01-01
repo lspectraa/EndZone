@@ -349,6 +349,11 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
   the `TAURI_SIGNING_PRIVATE_KEY` Actions secret; `.gitignore` blocks `*.key`, `*.jks` and `*.keystore`, and
   `release_config_tests.rs` checks that. The real public key is committed, and `release_config_tests.rs` pins its
   exact value: changing it would leave every installed copy unable to verify updates.
+- **The release workflow keeps the signing keys apart** (Dec 31 audit, E1; `docs/RELEASING.md`). Every action in
+  `publish.yml` is pinned to a commit SHA and the workflow token is read-only unless a job needs more. The Android key
+  can never be replaced, so only one step sees it, in a job that runs no third-party action and no npm, cargo or Gradle
+  code; the keystore file is deleted right after signing. The updater key goes to the pinned `tauri-action` step, which
+  also builds the app, so code in that build could still read it.
 - **Android integrity.** The manifest is **not signed** (as in TM2): its integrity rests on HTTPS to GitHub, checked
   against the bundled public roots only (a CA the user added is not trusted for updates), and on the repository's
   release permissions. The APK URL must be exactly `https://github.com/lspectraa/EndZone/releases/download/v<version>/EndZone-<version>-android-aarch64.apk`

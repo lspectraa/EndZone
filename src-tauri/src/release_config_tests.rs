@@ -292,7 +292,7 @@ fn publish_workflow_matches_tm2() {
     );
 
     for needle in [
-        "permissions:\n  contents: write",
+        "\npermissions:\n  contents: read\n",
         "cancel-in-progress: false",
         "fail-fast: false",
         "args: \"--bundles msi -- --locked\"",
@@ -329,9 +329,6 @@ fn publish_workflow_matches_tm2() {
         "find target -type f -name '*.app.tar.gz' -path '*bundle/macos*' -print0",
         "Updater archive has no signature:",
         "Updater archive contains no .app:",
-        // EndZone's Gradle needs all 4 keystore keys. CI has no debug-signing opt-in.
-        "echo \"storePassword=$ANDROID_KEYSTORE_PASSWORD\"",
-        "echo \"keyPassword=$ANDROID_KEYSTORE_PASSWORD\"",
         "verify --print-certs \"$APK\"",
         "grep -q \"CN=Android Debug\"",
         "name: Check the Android files on the draft",
@@ -355,20 +352,447 @@ fn publish_workflow_matches_tm2() {
     assert!(!publish.contains("APPLE_CERTIFICATE:"));
     assert!(!publish.contains("APPLE_ID:"));
 
-    // The phone build runs after the desktop jobs, and never for a publish-time rebuild.
+    // The phone jobs run after the desktop jobs, and never for a publish-time rebuild.
     // Without a debug-signed fallback, such an APK can't reach a draft.
     assert!(!publish.contains("ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE"));
-    let android = publish
-        .split_once("\n  publish-android:\n")
-        .expect("publish-android job")
-        .1;
-    let first_key = android
+    for (name, needs) in [
+        ("build-android", "needs: [pin-release-tag, publish-tauri]"),
+        (
+            "publish-android",
+            "needs: [pin-release-tag, publish-tauri, build-android]",
+        ),
+    ] {
+        let job = job(&publish, name);
+        assert_eq!(job.lines().next().unwrap().trim(), needs, "{name}");
+        assert!(
+            job.contains("\n    if: needs.pin-release-tag.outputs.proceed == 'true'\n"),
+            "{name}"
+        );
+    }
+}
+
+// --- Signing keys in publish.yml (Dec 31 audit, E1; ADR-013) -------------------------------------
+
+/// publish.yml as the Linux runner sees it, without comment lines.
+fn publish_code() -> String {
+    let code: Vec<&str> = PUBLISH
         .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty() && !l.starts_with('#'))
-        .expect("publish-android body");
-    assert_eq!(first_key, "needs: [pin-release-tag, publish-tauri]");
-    assert!(android.contains("\n    if: needs.pin-release-tag.outputs.proceed == 'true'\n"));
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect();
+    code.join("\n") + "\n"
+}
+
+/// The names under `jobs:`, in order.
+fn job_names(workflow: &str) -> Vec<&str> {
+    let jobs = workflow.split_once("\njobs:\n").expect("jobs:").1;
+    jobs.lines()
+        .filter(|l| l.starts_with("  ") && !l[2..].starts_with([' ', '#']))
+        .filter_map(|l| l.trim().strip_suffix(':'))
+        .collect()
+}
+
+/// The body of one job, up to the next line indented like a job name.
+fn job<'a>(workflow: &'a str, name: &str) -> &'a str {
+    let body = workflow
+        .split_once(&format!("\n  {name}:\n"))
+        .unwrap_or_else(|| panic!("job {name}"))
+        .1;
+    let end = body
+        .match_indices("\n  ")
+        .find(|(i, _)| !body[i + 3..].starts_with(' '))
+        .map_or(body.len(), |(i, _)| i + 1);
+    &body[..end]
+}
+
+/// The steps of a job, each from its first key.
+fn steps(job: &str) -> Vec<&str> {
+    let steps = job.split_once("    steps:\n").expect("steps:").1;
+    steps.split("      - ").skip(1).collect()
+}
+
+fn step<'a>(job: &'a str, name: &str) -> &'a str {
+    steps(job)
+        .into_iter()
+        .find(|s| s.starts_with(&format!("name: {name}\n")))
+        .unwrap_or_else(|| panic!("step {name}"))
+}
+
+/// The entries of a `permissions:` block at one indentation.
+fn permissions<'a>(text: &'a str, indent: &str) -> Vec<&'a str> {
+    let start = format!("{indent}permissions:");
+    let inner = format!("{indent}  ");
+    text.lines()
+        .skip_while(|l| *l != start)
+        .skip(1)
+        .take_while(|l| l.starts_with(&inner))
+        .map(|l| l.split('#').next().unwrap().trim())
+        .collect()
+}
+
+#[test]
+fn every_action_in_publish_is_pinned_to_a_commit() {
+    let code = publish_code();
+    let mut pins = std::collections::BTreeMap::new();
+    for line in code.lines() {
+        let Some(uses) = line.trim().trim_start_matches("- ").strip_prefix("uses:") else {
+            continue;
+        };
+        let (action, version) = uses
+            .split_once(" # ")
+            .unwrap_or_else(|| panic!("no version comment: {line}"));
+        let (repo, sha) = action.trim().split_once('@').expect("action@sha");
+        assert!(
+            sha.len() == 40 && sha.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
+            "{repo} must be pinned to a full commit SHA, not {sha}"
+        );
+        assert!(!version.trim().is_empty(), "{line}");
+        // One version of each action in the whole file.
+        assert_eq!(*pins.entry(repo).or_insert(uses), uses, "{repo}");
+    }
+    assert_eq!(pins.len(), 9, "{pins:?}");
+    // A bare SHA says nothing about the toolchain, so each use names it.
+    for name in job_names(&code) {
+        for step in steps(job(&code, name)) {
+            if step.contains("uses: dtolnay/rust-toolchain@") {
+                assert!(step.contains("\n          toolchain: stable\n"), "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn publish_jobs_get_only_the_token_rights_they_need() {
+    let code = publish_code();
+    assert_eq!(permissions(&code, ""), ["contents: read"]);
+    let jobs = [
+        // Pushes the tag.
+        ("pin-release-tag", vec!["contents: write"]),
+        // Creates the draft and uploads to it.
+        ("publish-tauri", vec!["contents: write"]),
+        // Reads the draft, which GitHub shows only to a token that can write.
+        ("check-updater-manifest", vec!["contents: write"]),
+        ("build-android", vec!["contents: read"]),
+        // Uploads to the draft; reads this run's artifact.
+        ("publish-android", vec!["contents: write", "actions: read"]),
+    ];
+    assert_eq!(job_names(&code), jobs.each_ref().map(|(name, _)| *name));
+    for (name, rights) in jobs {
+        let job = job(&code, name);
+        assert_eq!(permissions(job, "    "), rights, "{name}");
+        // Only the job that pushes the tag keeps the token in the git config.
+        let keep = name == "pin-release-tag";
+        let checkouts: Vec<&str> = steps(job)
+            .into_iter()
+            .filter(|s| s.contains("uses: actions/checkout@"))
+            .collect();
+        assert_eq!(checkouts.len(), 1, "{name}");
+        assert!(
+            checkouts[0].contains(&format!("\n          persist-credentials: {keep}\n")),
+            "{name}"
+        );
+        assert_eq!(job.contains("git push"), keep, "{name}");
+    }
+}
+
+#[test]
+fn signing_secrets_reach_one_step_each() {
+    let code = publish_code();
+    let secret_of = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|l| l.contains("secrets") && !l.contains("${{ secrets.GITHUB_TOKEN }}"))
+            .map(|l| l.trim().to_string())
+            .collect()
+    };
+    // Nothing at workflow or job level, where every step would get it.
+    let head = code.split_once("\njobs:\n").unwrap().0;
+    assert!(secret_of(head).is_empty(), "{:?}", secret_of(head));
+    let mut found = Vec::new();
+    for name in job_names(&code) {
+        let job = job(&code, name);
+        let head = job.split_once("    steps:\n").unwrap().0;
+        assert!(secret_of(head).is_empty(), "{name}: {:?}", secret_of(head));
+        for step in steps(job) {
+            let secrets = secret_of(step);
+            if !secrets.is_empty() {
+                let title = step.lines().next().unwrap().to_string();
+                found.push((name.to_string(), title, secrets));
+            }
+            // Later steps would get a value written there.
+            if step.contains("GITHUB_ENV") || step.contains("GITHUB_OUTPUT") {
+                assert!(!step.contains("ANDROID_KEY"), "{name}: {step}");
+                assert!(!step.contains("TAURI_SIGNING"), "{name}: {step}");
+            }
+        }
+    }
+    let same = |name: &str| format!("{name}: ${{{{ secrets.{name} }}}}");
+    assert_eq!(
+        found,
+        [
+            (
+                "publish-tauri".to_string(),
+                "name: Build installer and draft GitHub release".to_string(),
+                vec![same("TAURI_SIGNING_PRIVATE_KEY")]
+            ),
+            (
+                "publish-android".to_string(),
+                "name: Sign the release APK".to_string(),
+                vec![
+                    same("ANDROID_KEYSTORE_BASE64"),
+                    same("ANDROID_KEY_ALIAS"),
+                    same("ANDROID_KEYSTORE_PASSWORD")
+                ]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_android_key_never_meets_third_party_code() {
+    let code = publish_code();
+    let build = job(&code, "build-android");
+    assert!(!build.contains("secrets."), "the build job has no secrets");
+    assert!(build.contains("\n          ENDZONE_ALLOW_UNSIGNED_RELEASE: \"1\"\n"));
+
+    let sign = job(&code, "publish-android");
+    for step in steps(sign) {
+        if let Some((_, action)) = step.split_once("uses: ") {
+            assert!(action.starts_with("actions/checkout@"), "{step}");
+        }
+    }
+    for tool in ["npm ", "npx ", "cargo ", "gradlew", "keystore.properties"] {
+        assert!(!sign.contains(tool), "publish-android runs {tool}");
+    }
+
+    // The key goes right after signing, also when that failed or the run was cancelled.
+    let titles: Vec<&str> = steps(sign)
+        .iter()
+        .map(|s| s.lines().next().unwrap())
+        .collect();
+    let at = |name: &str| {
+        let title = format!("name: {name}");
+        titles.iter().position(|t| *t == title).expect(name)
+    };
+    let delete = at("Delete the Android signing key");
+    assert_eq!(delete, at("Sign the release APK") + 1);
+    assert!(delete < at("Upload APK to draft GitHub release"));
+    let delete = step(sign, "Delete the Android signing key");
+    assert!(delete.contains("\n        if: always()\n"));
+    assert!(delete.contains("rm -f \"$RUNNER_TEMP/endzone-release.jks\""));
+    assert!(step(sign, "Sign the release APK")
+        .contains("KEYSTORE=\"$RUNNER_TEMP/endzone-release.jks\""));
+}
+
+/// Runs the shell of publish.yml's Android steps with stand-ins for apksigner, zipalign and gh. Real
+/// signing needs the real key, so only a publish run covers that.
+#[cfg(target_os = "linux")]
+mod android_steps {
+    use super::{job, publish_code, step};
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output};
+
+    /// Writes down how it was called and whether the key file was there, then does as told.
+    const APKSIGNER: &str = r#"#!/bin/bash
+printf '%s\n' "$@" >> "$RUNNER_TEMP/apksigner.args"
+if [ "$1" = sign ]; then
+  stat -c %a "$RUNNER_TEMP/endzone-release.jks" > "$RUNNER_TEMP/key.mode"
+  cat "$RUNNER_TEMP/endzone-release.jks" > "$RUNNER_TEMP/key.seen"
+  printf '%s' "$ANDROID_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/password.seen"
+  while [ $# -gt 1 ]; do [ "$1" = --out ] && echo signed > "$2"; shift; done
+fi
+echo "$STUB_CERTS"
+exit "${STUB_EXIT:-0}"
+"#;
+    const ZIPALIGN: &str = "#!/bin/bash\nexit 0\n";
+    const GH: &str = "#!/bin/bash\necho \"$*\" >> \"$RUNNER_TEMP/gh.calls\"\n";
+
+    struct Runner(PathBuf);
+
+    impl Drop for Runner {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    impl Runner {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("endzone-publish-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let runner = Self(dir);
+            for (path, body) in [
+                ("sdk/build-tools/9.0.0/apksigner", "#!/bin/bash\nexit 9\n"),
+                ("sdk/build-tools/36.0.0/apksigner", APKSIGNER),
+                ("sdk/build-tools/36.0.0/zipalign", ZIPALIGN),
+                ("bin/gh", GH),
+                ("unsigned/endzone-unsigned.apk", "unsigned"),
+            ] {
+                runner.write(path, body);
+            }
+            runner
+        }
+
+        fn write(&self, path: &str, body: &str) {
+            let path = self.0.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, body).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        fn read(&self, path: &str) -> Option<String> {
+            std::fs::read_to_string(self.0.join(path)).ok()
+        }
+
+        fn exists(&self, path: &str) -> bool {
+            self.0.join(path).exists()
+        }
+
+        /// A step's `run: |` script, started as GitHub does.
+        fn run(&self, job_name: &str, step_name: &str, env: &[(&str, &str)]) -> Output {
+            let code = publish_code();
+            let script: String = step(job(&code, job_name), step_name)
+                .split_once("        run: |\n")
+                .expect("run: |")
+                .1
+                .lines()
+                .map(|l| l.strip_prefix("          ").unwrap_or("").to_string() + "\n")
+                .collect();
+            let path = std::env::var("PATH").unwrap();
+            Command::new("bash")
+                .args(["-e", "-c", &script])
+                .current_dir(&self.0)
+                .env_clear()
+                .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
+                .env("RUNNER_TEMP", &self.0)
+                .env("GITHUB_OUTPUT", self.0.join("output"))
+                .env("ANDROID_HOME", self.0.join("sdk"))
+                .envs(env.iter().copied())
+                .output()
+                .unwrap()
+        }
+
+        fn sign(&self, extra: &[(&str, &str)]) -> Output {
+            let mut env = vec![
+                // "not a key"
+                ("ANDROID_KEYSTORE_BASE64", "bm90IGEga2V5\n"),
+                ("ANDROID_KEY_ALIAS", "release\r\n"),
+                ("ANDROID_KEYSTORE_PASSWORD", "pa ss\\$word\n"),
+            ];
+            env.extend(extra);
+            self.run("publish-android", "Sign the release APK", &env)
+        }
+    }
+
+    fn text(out: &Output) -> String {
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+    }
+
+    #[test]
+    fn signing_keeps_the_password_off_the_command_line_and_removes_the_key() {
+        let runner = Runner::new("sign");
+        let out = runner.sign(&[]);
+        assert!(out.status.success(), "{}", text(&out));
+        assert!(!text(&out).contains("word"), "{}", text(&out));
+        assert_eq!(runner.read("key.seen").unwrap(), "not a key");
+        assert_eq!(runner.read("key.mode").unwrap(), "600\n");
+        assert_eq!(runner.read("password.seen").unwrap(), "pa ss\\$word");
+        let args = runner.read("apksigner.args").unwrap();
+        assert!(args.contains("--ks-key-alias\nrelease\n"), "{args}");
+        assert!(!args.contains("word"), "{args}");
+        assert!(runner.exists("signed/endzone-release.apk"));
+        assert!(!runner.exists("endzone-release.jks"));
+    }
+
+    #[test]
+    fn a_failed_signing_removes_the_key_too() {
+        let runner = Runner::new("sign-fails");
+        let out = runner.sign(&[("STUB_EXIT", "1")]);
+        assert!(!out.status.success());
+        assert!(runner.exists("key.seen"), "{}", text(&out));
+        assert!(!runner.exists("endzone-release.jks"));
+    }
+
+    #[test]
+    fn a_missing_secret_stops_before_anything_is_written() {
+        for name in [
+            "ANDROID_KEYSTORE_BASE64",
+            "ANDROID_KEY_ALIAS",
+            "ANDROID_KEYSTORE_PASSWORD",
+        ] {
+            let runner = Runner::new(&format!("no-{name}"));
+            let out = runner.sign(&[(name, "")]);
+            assert!(!out.status.success(), "{name}");
+            assert!(text(&out).contains("There is no debug-signed fallback."));
+            assert!(!runner.exists("apksigner.args"), "{name}");
+            assert!(!runner.exists("endzone-release.jks"), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_one_unsigned_apk_leaves_the_build_job() {
+        let stage = |name: &str, apks: &[&str]| {
+            let runner = Runner::new(name);
+            std::fs::remove_dir_all(runner.0.join("unsigned")).unwrap();
+            let dir = "src-tauri/gen/android/app/build/outputs/apk/universal/release";
+            std::fs::create_dir_all(runner.0.join(dir)).unwrap();
+            for apk in apks {
+                runner.write(&format!("{dir}/{apk}"), apk);
+            }
+            let out = runner.run("build-android", "Stage the unsigned APK", &[]);
+            let staged = runner.read("unsigned/endzone-unsigned.apk");
+            assert_eq!(out.status.success(), staged.is_some(), "{}", text(&out));
+            staged
+        };
+        let unsigned = "app-universal-release-unsigned.apk";
+        let signed = "app-universal-release.apk";
+        assert_eq!(stage("stage", &[unsigned]).as_deref(), Some(unsigned));
+        assert_eq!(stage("stage-none", &[]), None);
+        assert_eq!(stage("stage-signed", &[signed]), None);
+        assert_eq!(stage("stage-both", &[unsigned, signed]), None);
+    }
+
+    #[test]
+    fn an_unsigned_or_debug_signed_apk_never_reaches_the_draft() {
+        let upload = |name: &str, env: &[(&str, &str)]| {
+            let runner = Runner::new(name);
+            runner.write("signed/endzone-release.apk", "apk");
+            let mut all = vec![("VERSION", "1.2.3"), ("NOTES", "notes")];
+            all.extend(env);
+            let out = runner.run(
+                "publish-android",
+                "Upload APK to draft GitHub release",
+                &all,
+            );
+            (out.status.success(), runner.read("gh.calls"))
+        };
+        let (ok, calls) = upload("upload", &[("STUB_CERTS", "CN=EndZone")]);
+        assert!(ok);
+        let calls = calls.unwrap();
+        assert!(calls.contains("release upload v1.2.3 "), "{calls}");
+        assert!(calls.contains("/EndZone-1.2.3-android-aarch64.apk --clobber"));
+        assert_eq!(
+            upload("upload-unsigned", &[("STUB_EXIT", "1")]),
+            (false, None)
+        );
+        assert_eq!(
+            upload(
+                "upload-debug",
+                &[("STUB_CERTS", "CN=Android Debug, O=Android")]
+            ),
+            (false, None)
+        );
+    }
+
+    #[test]
+    fn a_runner_without_apksigner_says_so() {
+        let runner = Runner::new("no-tools");
+        std::fs::remove_dir_all(runner.0.join("sdk/build-tools")).unwrap();
+        std::fs::create_dir_all(Path::new(&runner.0).join("sdk/build-tools")).unwrap();
+        let out = runner.sign(&[]);
+        assert!(!out.status.success());
+        assert!(text(&out).contains("No apksigner under"), "{}", text(&out));
+        assert!(!runner.exists("endzone-release.jks"));
+    }
 }
 
 #[test]
@@ -407,6 +831,22 @@ fn signing_helper_writes_the_pubkey_and_keeps_the_key_outside_the_repo() {
         "powershell -ExecutionPolicy Bypass -File ./scripts/setup-updater-signing.ps1"
     );
     assert_eq!(scripts["sync:version"], "node ./scripts/sync-version.mjs");
+}
+
+#[test]
+fn job_and_step_readers() {
+    let wf = "permissions:\n  contents: read\n\njobs:\n  one:\n    permissions:\n      contents: write # why\n      actions: read\n    steps:\n      - uses: a/b@c\n      - name: Two\n        run: |\n          echo 2\n\n  # About three.\n  three:\n    steps:\n      - run: echo 3\n";
+    assert_eq!(job_names(wf), ["one", "three"]);
+    assert_eq!(permissions(wf, ""), ["contents: read"]);
+    let one = job(wf, "one");
+    assert!(!one.contains("About three"));
+    assert_eq!(
+        permissions(one, "    "),
+        ["contents: write", "actions: read"]
+    );
+    assert_eq!(steps(one).len(), 2);
+    assert!(step(one, "Two").contains("echo 2"));
+    assert_eq!(steps(job(wf, "three")), ["run: echo 3\n"]);
 }
 
 #[test]

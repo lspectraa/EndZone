@@ -213,12 +213,14 @@ phones (the S26 Ultra is arm64). Debug and release are signed differently:
   signed by another key), and that uninstall deletes the app's settings.
 - Debug builds never check any of this.
 - **Release builds in CI** (`.github/workflows/publish.yml`, `docs/RELEASING.md`): on a tag or a
-  manual publish, the `publish-android` job builds the arm64 APK and adds it to the draft release.
-  It writes the same four-key `keystore.properties` from three repository secrets,
-  `ANDROID_KEYSTORE_BASE64` (the `.jks`, base64), `ANDROID_KEY_ALIAS` and
+  manual publish, the `build-android` job builds an unsigned arm64 APK without any secret, and the
+  `publish-android` job signs it with `apksigner` and adds it to the draft release. Signing uses three
+  repository secrets, `ANDROID_KEYSTORE_BASE64` (the `.jks`, base64), `ANDROID_KEY_ALIAS` and
   `ANDROID_KEYSTORE_PASSWORD` (used as store and key password, as in Texture Manager 2). Without
-  all three the job fails: CI has no debug-signed fallback, and it refuses to upload an APK signed
-  with the debug key.
+  all three the job fails: CI has no debug-signed fallback, and it refuses to upload an APK that is
+  unsigned or signed with the debug key.
+- **`ENDZONE_ALLOW_UNSIGNED_RELEASE=1`** makes that unsigned APK. It is only for the workflow: a phone doesn't
+  install an unsigned APK. Together with a release key or the debug opt-in the build stops.
 
 The Gradle download is pinned: `gradle/wrapper/gradle-wrapper.properties` carries the official
 `distributionSha256Sum` from gradle.org, so a tampered or wrong distribution fails the wrapper.

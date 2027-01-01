@@ -33,7 +33,9 @@ The PR CI (`.github/workflows/ci.yml`) is unchanged: one Linux workflow, `pull_r
 | Job | Runner | Output |
 | --- | --- | --- |
 | `publish-tauri` | Windows + macOS matrix | MSI; DMG arm64; DMG x64; draft GitHub release; desktop updater `latest.json` and `.sig` files |
-| `publish-android` | Linux, after `publish-tauri` | Release-signed arm64 APK and `android-latest.json`, on the same draft |
+| `check-updater-manifest` | Linux, after `publish-tauri` | Nothing; fails the run when `latest.json` misses a desktop platform |
+| `build-android` | Linux, after `publish-tauri` | Unsigned arm64 APK, as the run's `android-unsigned-apk` artifact (7 days), never on the draft |
+| `publish-android` | Linux, after `build-android` | Release-signed arm64 APK and `android-latest.json`, on the same draft |
 
 The desktop job runs `npm ci` → `npm run sync:version` → `tauri-apps/tauri-action` with `includeUpdaterJson: true` and
 `releaseDraft: true`. The matrix `args` end with `-- --locked`, so a release build can't quietly re-resolve
@@ -55,7 +57,7 @@ a desktop platform, a signature, or the file the manifest points at. That publis
 cannot be repaired; Macs update from the next release.
 
 Runs for the same ref queue up instead of cancelling each other (`cancel-in-progress: false`): a cancelled publish
-can leave a half-uploaded draft. Each job has a 45-minute limit.
+can leave a half-uploaded draft. The build jobs have a 45-minute limit, the others 5 to 15 minutes.
 
 EndZone is a Cargo workspace, so the Rust cache (`workspaces: ". -> target"`) and the bundles live in the root
 `target/`, not `src-tauri/target/` as in TM2.
@@ -63,6 +65,21 @@ EndZone is a Cargo workspace, so the Rust cache (`workspaces: ". -> target"`) an
 There are no Linux release builds (TM2 has none either; see the open question in ADR-013). Linux developers still
 build locally (`bundle.targets` stays `"all"`). Until Linux builds ship, the Linux app doesn't ask the updater and
 Settings › Updates says no update is published for this device (Dec 6 audit, E8).
+
+## Actions and token rights
+
+- **Every action is pinned to a full commit SHA,** with its version in a comment, because a tag or branch can be moved
+  to other code. To update one, look up the commit of the new version
+  (`git ls-remote https://github.com/<owner>/<repo>.git`; for an annotated tag take the `^{}` line), read what changed,
+  and change the SHA and the comment in every place at once. `dtolnay/rust-toolchain` is pinned to a commit of its
+  `stable` branch and gets `toolchain: stable`, so Rust itself still follows the stable release.
+- **The workflow token is read-only by default** (`contents: read`). `pin-release-tag`, `publish-tauri` and
+  `publish-android` get `contents: write` to push the tag and fill the draft. `check-updater-manifest` only reads, but
+  GitHub hides draft releases from a token that can't write. `publish-android` also gets `actions: read` for the
+  unsigned APK.
+- Only `pin-release-tag` leaves the token in the git configuration (`persist-credentials`), because it pushes.
+
+`release_config_tests.rs` checks all of this (Dec 31 audit, E1).
 
 ## macOS signing
 
@@ -101,28 +118,38 @@ flowchart LR
 
 ## Android
 
-`publish-android` runs on every tag push and manual run, after the desktop jobs, so they create the draft and the two
-never race. It is skipped when a desktop job fails or `pin-release-tag` skips the build. Re-running the failed jobs
-then runs it too.
+`build-android` and `publish-android` run on every tag push and manual run, after the desktop jobs, so they create the
+draft and the two never race. They are skipped when a desktop job fails or `pin-release-tag` skips the build.
+Re-running the failed jobs then runs them too.
 
-It builds with `npx tauri android build --apk --target aarch64 --ci -- --locked` (tauri-action `@v0` can't build
-Android). It needs JDK 17, the Android SDK and NDK r27c, all set up by the workflow.
+The release key can never be replaced, so the code that builds the app never runs next to it (Dec 31 audit, E1):
 
-Signing (EndZone's Gradle contract, `docs/android.md` (Release signing)):
+1. **`build-android` has no secrets.** It sets up JDK 17, the Android SDK and NDK r27c and builds with
+   `npx tauri android build --apk --target aarch64 --ci -- --locked` (tauri-action `@v0` can't build Android) and
+   `ENDZONE_ALLOW_UNSIGNED_RELEASE=1`. It fails unless that gives exactly one release APK, an unsigned one. Android
+   doesn't install an unsigned APK.
+2. **`publish-android` signs it** with `apksigner` from the runner image. GitHub's own checkout is the only action in
+   this job; npm, cargo and Gradle don't run in it, and it uses no cache.
+
+This keeps the key from third-party code. It doesn't vouch for the APK: what the build job makes is what gets signed.
+
+Signing:
 
 - **Every run needs all three secrets**, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS` and
-  `ANDROID_KEYSTORE_PASSWORD`, a manual run too. The job decodes the keystore to `$RUNNER_TEMP/endzone-release.jks`
-  and writes a `keystore.properties` with the four keys EndZone's Gradle reads (`storeFile`, `storePassword`,
-  `keyAlias`, `keyPassword`). One password serves as store and key password, as in TM2. A password with a backslash
-  doesn't work: a properties file reads it as an escape.
-- **There is no debug-signed fallback.** The job fails when a secret is missing, when there isn't exactly one signed
-  release APK, or when the APK has the Android debug certificate. To sideload a debug-signed release, build it
+  `ANDROID_KEYSTORE_PASSWORD`, a manual run too. Only the step "Sign the release APK" gets them. One password serves as
+  store and key password, as in TM2. It goes to `apksigner` through the environment, never into a file. A line break
+  after the alias or the password is ignored.
+- **The keystore is a file only while `apksigner` runs** (`$RUNNER_TEMP/endzone-release.jks`). The step deletes it, also
+  when signing fails. "Delete the Android signing key" right after it runs on a failure or a cancelled run too, before
+  anything is uploaded.
+- **There is no debug-signed fallback.** The job fails when a secret is missing, when the APK's signature doesn't
+  verify, or when it has the Android debug certificate. To sideload a debug-signed release, build it
   yourself with `npm run android:build:sideload`.
 - **The key can never change.** An installed copy only accepts an update signed with the same certificate. Keep an
   offline backup of the keystore and its password. The log shows the certificate's details (`apksigner verify
   --print-certs`). They are public, because every APK contains them. They should be the same for every release.
 
-The job uploads `EndZone-X.Y.Z-android-aarch64.apk` to the draft release, then writes and uploads
+`publish-android` uploads `EndZone-X.Y.Z-android-aarch64.apk` to the draft release, then writes and uploads
 `android-latest.json`:
 
 ```json
@@ -232,7 +259,8 @@ Names only; set them in the repo's **Settings → Secrets and variables → Acti
 | `ANDROID_KEY_ALIAS` | Key alias in that keystore | `publish-android` |
 | `ANDROID_KEYSTORE_PASSWORD` | Store password (also used as key password) | `publish-android` |
 
-`GITHUB_TOKEN` is provided by Actions. It needs **Settings → Actions → General → Workflow permissions → Read and write**
+The Android secrets are in one step of that job ("Sign the release APK"), the updater key in one step of
+`publish-tauri`. `GITHUB_TOKEN` is provided by Actions. It needs **Settings → Actions → General → Workflow permissions → Read and write**
 to create the draft release. There is deliberately no `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and no Apple secret.
 
 ## First release
