@@ -110,6 +110,9 @@ pub struct BigMoment {
     pub game_id: GameId,
     /// Data time of the play (the stream shows it one stream delay later).
     pub at: Millis,
+    /// Data time the play started, or the earliest it can have ([`started_by`]).
+    #[serde(default)]
+    pub starts_at: Millis,
     pub side: Side,
     pub kind: MomentKind,
     /// The scoring side took the lead.
@@ -147,6 +150,26 @@ impl BigMoment {
     /// featured game and keep their labels (ez-048).
     pub fn preempts(&self) -> bool {
         self.kind.scoring() || self.tier == 1
+    }
+}
+
+/// When the play the feed has at `at` started, in data time.
+///
+/// Football's play-by-play carries the snap. Every other time in the feed is when the result was
+/// known, and a board is only read every so often: then the play started at most one play's length
+/// before the last board that did not have it (`seen_without`).
+fn started_by(
+    sport: Sport,
+    at: Millis,
+    seen_without: Option<Millis>,
+    cfg: &DirectorConfig,
+) -> Millis {
+    match seen_without {
+        None if sport.is_football() => at,
+        board => board
+            .unwrap_or(at)
+            .min(at)
+            .saturating_sub(cfg.big_moment.play_ms),
     }
 }
 
@@ -345,6 +368,7 @@ fn classify_exciting(
     slate: &Slate,
     game_id: &str,
     at: Millis,
+    seen_without: Option<Millis>,
     text: &str,
     play: Option<&Play>,
     cfg: &DirectorConfig,
@@ -365,6 +389,7 @@ fn classify_exciting(
     Some(BigMoment {
         game_id: game_id.to_string(),
         at,
+        starts_at: started_by(board.sport, at, seen_without, cfg),
         side: exciting_side(kind, board, play),
         kind,
         go_ahead: false,
@@ -509,6 +534,7 @@ pub fn classify(
     Some(BigMoment {
         game_id: game_id.to_string(),
         at: s.at,
+        starts_at: started_by(board.sport, s.at, s.seen_without, cfg),
         side: s.side,
         kind,
         go_ahead,
@@ -563,6 +589,7 @@ pub fn detect(
             if prev.play_type.is_none() && s.play_type.is_some() {
                 let merged = LastScore {
                     at: prev.at,
+                    seen_without: prev.seen_without,
                     play_type: s.play_type,
                     ..s
                 };
@@ -586,15 +613,15 @@ pub fn detect(
     // Non-scoring exciting plays (ez-048): play-by-play when the game has it, else the
     // scoreboard's last-play text. A pick-six stays a touchdown on the score path.
     if slate.plays(game_id).is_empty() {
-        for (at, text) in slate.last_play_texts_between(game_id, from, to) {
-            if let Some(m) = classify_exciting(slate, game_id, at, &text, None, cfg) {
+        for (at, before, text) in slate.last_play_texts_between(game_id, from, to) {
+            if let Some(m) = classify_exciting(slate, game_id, at, Some(before), &text, None, cfg) {
                 moments.push(m);
             }
         }
     } else {
         for p in slate.plays_between(game_id, from, to) {
             let at = p.wallclock.unwrap_or(from);
-            if let Some(m) = classify_exciting(slate, game_id, at, &p.text, Some(&p), cfg) {
+            if let Some(m) = classify_exciting(slate, game_id, at, None, &p.text, Some(&p), cfg) {
                 moments.push(m);
             }
         }
@@ -1151,6 +1178,7 @@ mod tests {
         let scored = BigMoment {
             game_id: "f".into(),
             at: 0,
+            starts_at: 0,
             side: Side::Away,
             kind: MomentKind::Touchdown,
             go_ahead: false,

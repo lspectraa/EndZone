@@ -152,6 +152,10 @@ pub struct TileScore {
     /// (`auto_layout`, ez-080).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub moment_next: bool,
+    /// When the first play of it starts on the stream, or the earliest it can. Not after `now` while
+    /// it is on. Only Auto reads it, to leave the layout alone right before the play (ez-082).
+    #[serde(skip)]
+    pub moment_play_at: Option<Millis>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +202,9 @@ pub struct MomentCut {
     pub tier: u8,
     /// When the moment reaches the stream (data time + the tile's stream delay).
     pub air_at: Millis,
+    /// When its play starts there, or the earliest it can (ez-082).
+    #[serde(default)]
+    pub play_at: Millis,
     /// The cut landed this long before the moment aired. Negative: the director learned of it
     /// too late and cut after it aired (logged, still cut).
     pub lead_ms: i64,
@@ -271,6 +278,8 @@ struct DueMoment {
     m: BigMoment,
     seen_at: Millis,
     air_at: Millis,
+    /// When the play starts on the stream.
+    play_at: Millis,
     cut_at: Millis,
 }
 
@@ -420,6 +429,8 @@ struct Scored<'a> {
     lookahead_reason: Option<Reason>,
     /// When the lookahead's situation reaches this stream.
     lookahead_airs_at: Option<Millis>,
+    /// When the next play starts on this stream, if it could decide the game (football).
+    deciding_play: Option<Millis>,
     /// A stronger situation in the scored state than on the stream: what it is worth and when
     /// the stream reaches it.
     in_flight: Option<InFlight>,
@@ -605,6 +616,9 @@ pub struct Director {
     pub cfg: DirectorConfig,
     featured: Option<u8>,
     featured_since: Millis,
+    /// The tile of a big-moment cut, and when its play starts there. The switch barrier eases from
+    /// then, not from the cut (ez-082).
+    early_for: Option<(u8, Millis)>,
     reason: Reason,
     pinned: Option<u8>,
     /// Strongest tier the featured game has shown since the cut ("situation ended" detection).
@@ -630,8 +644,9 @@ pub struct Director {
     hold: Option<MomentHold>,
     /// When each tile's game had a situation that decides it, in the data (ez-080).
     deciding: BTreeMap<u8, Deciding>,
-    /// Tiles with a big moment coming up on this tick ([`TileScore::moment_next`]).
-    moments_next: BTreeSet<u8>,
+    /// Tiles with a big moment coming up on this tick, and when its play starts
+    /// ([`TileScore::moment_next`], [`TileScore::moment_play_at`]).
+    moments_next: BTreeMap<u8, Option<Millis>>,
     /// A click (manual feature) holds this tile until this time. Big moments become
     /// suggestions, and a challenger cannot cut in. A game that goes off (a commercial,
     /// halftime, an intermission, a delay or the final) still leaves.
@@ -668,6 +683,7 @@ impl Director {
             cfg,
             featured: None,
             featured_since: 0,
+            early_for: None,
             reason: Reason::BestAvailable,
             pinned: None,
             peak_tier: None,
@@ -683,7 +699,7 @@ impl Director {
             moments: BTreeMap::new(),
             hold: None,
             deciding: BTreeMap::new(),
-            moments_next: BTreeSet::new(),
+            moments_next: BTreeMap::new(),
             manual_until: 0,
             manual_tile: None,
             moment_log: vec![],
@@ -1218,6 +1234,7 @@ impl Director {
             favorite,
             lookahead_reason,
             lookahead_airs_at,
+            deciding_play: None,
             in_flight,
             swing_stream,
             no_round: on_stream.game.card().is_some() && !playing(on_stream.game),
@@ -1284,9 +1301,11 @@ impl Director {
         // 1. Score every tile.
         let mut scored: Vec<Scored> = Vec::new();
         for c in cands {
-            if let Some(s) = self.score_candidate(now, slate, c) {
+            if let Some(mut s) = self.score_candidate(now, slate, c) {
                 if self.decides_soon(now, &s) {
-                    self.moments_next.insert(c.tile);
+                    let play = &self.cfg.stoppage;
+                    s.deciding_play = stoppage::next_play(slate, s.stream.game, c, now, play);
+                    self.moments_next.insert(c.tile, s.deciding_play);
                 }
                 scored.push(s);
             }
@@ -1331,7 +1350,9 @@ impl Director {
         // The barrier eases while a game stays up (ez-082). A suggestion moves nothing, so a pin and
         // the director's off switch keep the whole one.
         let barrier = if cfg.enabled && self.pinned.is_none() {
-            cfg.eased_barrier(now.saturating_sub(self.featured_since))
+            let early = self.early_for.filter(|(t, _)| Some(*t) == self.featured);
+            let since = early.map_or(0, |(_, at)| at).max(self.featured_since);
+            cfg.eased_barrier(now.saturating_sub(since))
         } else {
             cfg.switch_barrier()
         };
@@ -1715,7 +1736,8 @@ impl Director {
                     excluded: !s.eligible,
                     break_state: s.c.break_state,
                     breakdown: b.rounded(),
-                    moment_next: self.moments_next.contains(&s.c.tile),
+                    moment_next: self.moments_next.contains_key(&s.c.tile),
+                    moment_play_at: self.moments_next.get(&s.c.tile).copied().flatten(),
                 }
             })
             .collect();
@@ -1865,6 +1887,16 @@ impl Director {
         if let Some(airs_at) = b.lookahead_airs_at {
             until = until.min(airs_at);
         }
+        // And its play: well before the snap, if the cut came up while there was time for that.
+        // ADR-011 / ez-082. See docs/adr/ADR-011-big-moments-latency-watermarks.md
+        let in_time = |at: &Millis| *at >= since + config::BigMomentConfig::MIN_LEAD_MS;
+        if let Some(play_at) = b.deciding_play.filter(in_time) {
+            until = until.min(
+                play_at
+                    .saturating_sub(self.cfg.big_moment.lead_ms())
+                    .max(since),
+            );
+        }
         (now < until).then_some(StoppageWait { tile, since, until })
     }
 
@@ -1894,6 +1926,7 @@ impl Director {
     ) {
         self.featured = Some(s.c.tile);
         self.featured_since = now;
+        self.early_for = None;
         self.reason = s.reason;
         // The director's own cut ends a click's hold (Nov 28 audit, E4).
         self.manual_until = 0;
@@ -2012,9 +2045,12 @@ impl Director {
     /// one that airs first, then the higher FeatureScore, then the lower tile).
     ///
     /// Timing: a moment at data time `at` reaches its stream at `air = at + delay` (the tile's
-    /// learned or set delay, else the default stream delay). The cut is scheduled for
-    /// `air − pre_roll` (never before the director saw it). If the director only learns of it
-    /// after `air`, it still cuts, logged as late, until `air + late_window`.
+    /// learned or set delay, else the default stream delay), and its play starts there at
+    /// `starts_at + delay`. The cut is scheduled for `pre_roll` before that start, ten seconds at
+    /// the least (ez-082), and never before the director saw it: with a short delay the feed has
+    /// the play too late for the whole lead, and the cut goes at once. If the director only learns
+    /// of it after `air`, it still cuts, logged as late, until `air + late_window`.
+    /// See docs/adr/ADR-011-big-moments-latency-watermarks.md
     ///
     /// Guards: a pin, director off or a recent click turn it into a suggestion; the target must
     /// be cut-eligible (live, never a break); a score still reaching the featured stream holds
@@ -2063,23 +2099,26 @@ impl Director {
                 }
                 let st = self.moments[&key];
                 let air_at = m.at.saturating_add(delay);
+                let play_at = m.starts_at.saturating_add(delay);
                 // Also one the featured game is already held for: its stream has yet to show it.
                 if m.preempts()
                     && m.tier <= focus.play_tier
                     && air_at > now
-                    && air_at - now <= focus.lead_ms
+                    && play_at <= now.saturating_add(focus.lead_ms)
                 {
-                    self.moments_next.insert(s.c.tile);
+                    let first = self.moments_next.entry(s.c.tile).or_default();
+                    *first = Some(first.map_or(play_at, |at| at.min(play_at)));
                 }
                 if st.done {
                     continue;
                 }
-                let cut_at = st.seen_at.max(air_at.saturating_sub(bm.pre_roll_ms));
+                let cut_at = st.seen_at.max(play_at.saturating_sub(bm.lead_ms()));
                 due.push(DueMoment {
                     idx,
                     m,
                     seen_at: st.seen_at,
                     air_at,
+                    play_at,
                     cut_at,
                 });
             }
@@ -2187,7 +2226,12 @@ impl Director {
                     .filter(|h| h.tile == f.c.tile && now < h.until)
                 {
                     if best.m.tier >= h.tier {
-                        ready = ready.max(h.until);
+                        // Its own moment has been seen: the rest of the hold is worth less than
+                        // being at the next one in time (ez-082).
+                        let seen = h.air_at + self.cfg.safeguards.score_on_stream_grace_ms;
+                        let leave = seen.max(best.cut_at).max(now);
+                        let in_time = leave + config::BigMomentConfig::MIN_LEAD_MS <= best.play_at;
+                        ready = ready.max(if in_time { leave.min(h.until) } else { h.until });
                     }
                 }
             }
@@ -2206,6 +2250,9 @@ impl Director {
         let lead = d.air_at as i64 - now as i64;
         self.cut(now, from, s, DecisionKind::BigMoment, lead > 0);
         self.reason = Reason::BigMoment;
+        // The time before the play is not time the game has had on screen. Without this, a cut made
+        // early would meet the lowest barrier when the hold ends.
+        self.early_for = Some((s.c.tile, d.play_at));
         if let Some(last) = self.log.last_mut() {
             last.reason = Reason::BigMoment;
             last.big_moment = Some(MomentCut {
@@ -2213,6 +2260,7 @@ impl Director {
                 label: d.m.label(),
                 tier: d.m.tier,
                 air_at: d.air_at,
+                play_at: d.play_at,
                 lead_ms: lead,
             });
         }

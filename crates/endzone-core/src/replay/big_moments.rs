@@ -2,8 +2,8 @@
 //! [`Engine`] path the replay harness and the app use (fixture events → slate → break detector →
 //! director → snapshot). Every fixture is fictional.
 
-use super::{apply_event, engine_for, Fixture, FixtureEvent, TileSpec};
-use crate::director::{DecisionKind, MomentKind, MomentOutcome};
+use super::{apply_event, engine_for, run, Fixture, FixtureEvent, ReplayOptions, TileSpec};
+use crate::director::{AutoStyle, DecisionKind, MomentKind, MomentOutcome};
 use crate::engine::{Engine, EngineConfig, EngineMode, UiSnapshot};
 use crate::model::test_support::{baseball_game, game, team};
 use crate::model::{DetectionMode, Game, InningHalf, Millis, Play, PlayType, Side, Sport, WinProb};
@@ -357,8 +357,8 @@ fn two_simultaneous_touchdowns_do_not_thrash() {
         .into_iter()
         .filter(|(t, _)| (60_000..=200_000).contains(t))
         .collect();
-    // b airs first (85 s): cut at 75 s and held to 100 s; c (aired 86 s) is cut at 100 s.
-    assert_eq!(changes[0], (75_000, Some(1)), "{changes:?}");
+    // b airs first (85 s): cut at 70 s and held to 100 s; c (aired 86 s) is cut at 100 s.
+    assert_eq!(changes[0], (70_000, Some(1)), "{changes:?}");
     assert_eq!(changes[1], (100_000, Some(2)), "{changes:?}");
     assert_eq!(featured_at(&snaps, 85_000), Some(1));
     // No tile is cut to twice and nothing returns inside c's hold.
@@ -699,6 +699,70 @@ fn a_decisive_featured_game_is_kept_for_a_routine_touchdown() {
         .any(|r| r.outcome == MomentOutcome::Missed));
 }
 
+// ---------- ten seconds before the play (ez-082) ----------
+
+/// The whole path: the feed has a snap's result 12 s later, the stream is 45 s behind, and the
+/// switch, the audio and Auto's one-game layout are all in place ten seconds before the play.
+#[test]
+fn the_switch_and_focus_are_on_screen_ten_seconds_before_the_play() {
+    let (delay, snap) = (45_000, 60_000);
+    let a = close_late("a");
+    let b = midfield("b");
+    let scored = after_touchdown(b.clone());
+    let seen = snap + 12_000;
+    let fx = fixture(
+        vec![a.clone(), b.clone()],
+        vec![tile(0, "a", delay), tile(1, "b", delay)],
+        vec![
+            FixtureEvent::Scoreboard {
+                at: 0,
+                games: vec![a, b],
+            },
+            FixtureEvent::Play {
+                at: seen,
+                play: football_play(&scored, 1, PlayType::Touchdown, snap),
+                game: Box::new(scored),
+                home_wp: None,
+            },
+        ],
+        180_000,
+    );
+    let snaps = replay(&fx, EngineConfig::default());
+    let play = snap + delay;
+    for s in snaps
+        .iter()
+        .filter(|s| (play - 10_000..play + 10_000).contains(&s.now))
+    {
+        assert_eq!(s.featured, Some(1), "{}", s.now);
+        assert_eq!(s.audio_tile, Some(1), "{}", s.now);
+        assert_eq!(s.auto_style, AutoStyle::Focus, "{}", s.now);
+    }
+    let changes: Vec<Millis> = cuts(&snaps).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(changes[0], play - 15_000, "{changes:?}");
+}
+
+/// A simulated day with the feed polled every 15 s and streams about 45 s behind: Auto never goes to
+/// one game inside the ten seconds, and a big-moment cut misses them only when the feed was too
+/// late, or the picture it would leave or go to could not give way. That is the smaller part of
+/// them on any one day (about one in eight over 24 days); before ez-082 it was nearly all of them.
+#[test]
+fn a_simulated_day_keeps_the_ten_seconds() {
+    use super::eval::Suite;
+    for suite in [Suite::Football, Suite::Baseball] {
+        let opts = ReplayOptions {
+            feed_poll_ms: 15_000,
+            extra_delay_ms: 40_000,
+            ..Default::default()
+        };
+        let leads = run(&suite.fixture(1), &opts).metrics.leads;
+        let (m, focus) = (leads.moments, leads.focus);
+        assert!(m.n >= 5, "{leads:?}");
+        assert!(m.in_time * 2 > m.n, "{leads:?}");
+        assert!(m.least_ms.is_some_and(|ms| ms >= 10_000), "{leads:?}");
+        assert_eq!(focus.in_time, focus.n, "{leads:?}");
+    }
+}
+
 // ---------- stream latency ----------
 
 /// A tile whose delay nobody measured or set uses the default stream delay from Settings; a tile
@@ -742,14 +806,15 @@ fn the_default_stream_delay_schedules_tiles_without_a_delay_of_their_own() {
         (cut, lead)
     };
     let pre_roll = EngineConfig::default().director.big_moment.pre_roll_ms;
-    // No delay of their own, default 45 s: air at 105 s, cut at 95 s.
+    assert!(pre_roll >= 10_000, "ten seconds before the play (ez-082)");
+    // No delay of their own, default 45 s: air at 105 s, cut at 90 s.
     assert_eq!(
         run(0, 45_000),
         (Some(td_at + 45_000 - pre_roll), Some(pre_roll as i64))
     );
     // Default 0 (the shipped value): level with the feed, so the cut is at once, on air.
     assert_eq!(run(0, 0), (Some(td_at), Some(0)));
-    // A tile with its own 20 s delay ignores the default: air at 80 s, cut at 70 s.
+    // A tile with its own 20 s delay ignores the default: air at 80 s, cut at 65 s.
     assert_eq!(
         run(20_000, 45_000),
         (Some(td_at + 20_000 - pre_roll), Some(pre_roll as i64))

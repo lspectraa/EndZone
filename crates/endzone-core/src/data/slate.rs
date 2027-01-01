@@ -179,6 +179,9 @@ pub struct Slate {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LastScore {
     pub at: Millis,
+    /// The last board that did not have it, when a board is all that says when it happened. `None`
+    /// when `at` is the time of the play itself.
+    pub seen_without: Option<Millis>,
     pub side: Side,
     pub play_type: Option<PlayType>,
     /// Scoring team's WP before → after, when known.
@@ -392,6 +395,7 @@ impl Slate {
             .filter(|s| Some(s.at) == t.last_score_at);
         Some(LastScore {
             at: t.last_score_at?,
+            seen_without: logged.and_then(|s| s.seen_without),
             side: t.last_scoring_side?,
             play_type: t.last_scoring_type,
             wp: t.last_scoring_wp,
@@ -436,29 +440,32 @@ impl Slate {
             .collect()
     }
 
-    /// Last-play text changes on the saved boards with `from <= at <= to`, oldest first.
-    /// Used when a game has no play-by-play feed (ez-048).
+    /// Last-play text changes on the saved boards with `from <= at <= to`, oldest first: the board
+    /// each was on, the board before it, and the text. Used when a game has no play-by-play feed
+    /// (ez-048).
     pub fn last_play_texts_between(
         &self,
         id: &str,
         from: Millis,
         to: Millis,
-    ) -> Vec<(Millis, String)> {
+    ) -> Vec<(Millis, Millis, String)> {
         let Some(history) = self.history.get(id) else {
             return Vec::new();
         };
         let mut out = Vec::new();
         let mut prev: Option<&str> = None;
+        let mut before = None;
         for sample in history {
             let text = sample.game.last_play_text.as_deref();
             if text != prev {
                 if let Some(t) = text.filter(|t| !t.is_empty()) {
                     if sample.at >= from && sample.at <= to {
-                        out.push((sample.at, t.to_string()));
+                        out.push((sample.at, before.unwrap_or(sample.at), t.to_string()));
                     }
                 }
                 prev = text;
             }
+            before = Some(sample.at);
         }
         out
     }
@@ -630,6 +637,7 @@ impl Slate {
                         if !(close && g.sport.is_football()) {
                             let score = LastScore {
                                 at: now,
+                                seen_without: t.on_board_at.or(Some(now)),
                                 side,
                                 play_type: None,
                                 wp: None,
@@ -759,7 +767,8 @@ impl Slate {
                 continue;
             }
             let at = p.wallclock.map(|w| w.min(now)).unwrap_or(now);
-            if p.wallclock.is_none() {
+            let unstamped = p.wallclock.is_none();
+            if unstamped {
                 p.wallclock = Some(at);
             }
             if p.is_scoring() {
@@ -773,6 +782,7 @@ impl Slate {
                     let points = scoring_points(prev, &p, side);
                     let score = LastScore {
                         at,
+                        seen_without: unstamped.then(|| t.on_board_at.unwrap_or(now)),
                         side,
                         play_type: Some(p.play_type),
                         wp: None,
@@ -1493,6 +1503,52 @@ mod tests {
         f.apply_scoreboard(15_000, board(Sport::ProFootball, 6, 0));
         f.apply_scoreboard(45_000, board(Sport::ProFootball, 8, 0));
         assert_eq!(sides(&f), [(Side::Away, 6)]);
+    }
+
+    /// A board says only that the score came after the board before it (ez-082).
+    #[test]
+    fn a_score_from_a_board_remembers_the_last_board_without_it() {
+        let mut s = Slate::new();
+        let mut g = game("g");
+        for at in [0, 15_000, 30_000] {
+            s.apply_scoreboard(at, vec![g.clone()]);
+        }
+        g.away_score = 6;
+        g.last_play_text = Some("CWT touchdown".into());
+        s.apply_scoreboard(45_000, vec![g.clone()]);
+        let score = s.last_score("g").unwrap();
+        assert_eq!((score.at, score.seen_without), (45_000, Some(30_000)));
+        let text = (45_000, 30_000, "CWT touchdown".to_string());
+        assert_eq!(s.last_play_texts_between("g", 0, 60_000), [text]);
+        // The play-by-play has the time of the play itself, when it is stamped.
+        for (stamp, seen_without) in [(Some(70_000), None), (None, Some(45_000))] {
+            let mut s = s.clone();
+            let play = Play {
+                id: "g-1".into(),
+                game_id: "g".into(),
+                seq: 1,
+                period: 1,
+                clock_secs: 600,
+                play_type: PlayType::Touchdown,
+                offense: Some(Side::Home),
+                down: Some(1),
+                distance: Some(10),
+                yards_to_goal: Some(30),
+                home_score: 6,
+                away_score: 6,
+                text: "Pass for a touchdown".into(),
+                wallclock: stamp,
+                change_of_possession: false,
+            };
+            let up = PlaysUpdate {
+                plays: vec![play],
+                ..Default::default()
+            };
+            s.apply_plays(80_000, "g", up);
+            let score = s.last_score("g").unwrap();
+            assert_eq!(score.at, stamp.unwrap_or(80_000));
+            assert_eq!(score.seen_without, seen_without);
+        }
     }
 
     #[test]

@@ -868,9 +868,13 @@ pub struct BigMomentConfig {
     /// Stay on a game this long after its big moment reaches the stream (Settings → "Big-moment
     /// hold"). Normal cuts wait; only a stronger moment elsewhere may preempt. Suggested default.
     pub hold_ms: u64,
-    /// Land the cut this long before the moment reaches the stream, so the viewer sees the snap
-    /// or the build-up, not just the celebration. Suggested default.
+    /// Land the cut this long before the play starts on the stream. What is over
+    /// [`BigMomentConfig::MIN_LEAD_MS`] covers the tick, drawing the switch, and a stream delay
+    /// that is a little off. A lower value counts as that minimum. Suggested default.
     pub pre_roll_ms: u64,
+    /// A play takes at most about this long. It stands in for the start of a play when a board is
+    /// all that says when it happened (every sport but football). Suggested default.
+    pub play_ms: u64,
     /// A moment the director only learns about after the stream has shown it still cuts (and is
     /// logged as late) up to this long after it aired. Later than that it is let go.
     pub late_window_ms: u64,
@@ -886,6 +890,15 @@ pub struct BigMomentConfig {
 }
 
 impl BigMomentConfig {
+    /// A switch for an exciting play is on screen at least this long before the play starts on the
+    /// stream (ez-082).
+    pub const MIN_LEAD_MS: u64 = 10_000;
+
+    /// How long before the play starts on the stream the cut lands.
+    pub fn lead_ms(&self) -> u64 {
+        self.pre_roll_ms.max(Self::MIN_LEAD_MS)
+    }
+
     /// Settings bounds for [`BigMomentConfig::hold_ms`].
     pub const HOLD: MsBounds = MsBounds {
         min: 0,
@@ -899,7 +912,8 @@ impl Default for BigMomentConfig {
         Self {
             enabled: true,
             hold_ms: Self::HOLD.default,
-            pre_roll_ms: 10_000,
+            pre_roll_ms: 15_000,
+            play_ms: 12_000,
             late_window_ms: 30_000,
             football_field_goals: true,
             protect_situation_tier: 2,
@@ -1086,7 +1100,9 @@ pub struct AutoFocusConfig {
     /// So is a play the feed reported and the stream has not shown, of this tier or stronger
     /// (`moments.rs`: 2 is a touchdown, a goal, a home run or a lead change).
     pub play_tier: u8,
-    /// Either counts from this long before the stream reaches it, until the stream has shown it.
+    /// Either counts from this long before the stream reaches it (the start of the play, when it is
+    /// one), until the stream has shown it. Focus itself never starts in the last
+    /// [`BigMomentConfig::MIN_LEAD_MS`] before the play. `rest_ms` fits in between.
     pub lead_ms: u64,
     /// Focus lasts at least this long, unless its game leaves the feature or goes off the air.
     pub hold_ms: u64,
@@ -1103,7 +1119,7 @@ impl Default for AutoFocusConfig {
             min_score: 60.0,
             situation_tier: 4,
             play_tier: 2,
-            lead_ms: 20_000,
+            lead_ms: 30_000,
             hold_ms: 20_000,
             rest_ms: 15_000,
         }

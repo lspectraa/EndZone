@@ -8,8 +8,11 @@
 #[cfg(test)]
 mod big_moments;
 pub mod eval;
+mod lead;
 #[cfg(test)]
 mod watermark;
+
+pub use lead::{LeadTiming, Leads};
 
 use crate::breaks::watermark::{MarkRead, Tag};
 use crate::breaks::{Hint, LabelKind};
@@ -151,8 +154,26 @@ pub struct ReplayOptions {
     /// of the scorebug dropouts are replays with a REPLAY tag (the other half close-ups).
     #[serde(default)]
     pub simulate_watermark: bool,
+    /// The feed is read this often, and has a football play's result only once the play is over. 0
+    /// hands over every event at once (the eval baselines).
+    #[serde(default)]
+    pub feed_poll_ms: u64,
+    /// Every stream runs this much further behind than the fixture says.
+    #[serde(default)]
+    pub extra_delay_ms: u64,
     pub seed: u64,
     pub engine: EngineConfig,
+}
+
+impl ReplayOptions {
+    /// When the feed hands over what happened at `at`.
+    fn known_at(&self, at: Millis, football: bool) -> Millis {
+        let poll = self.feed_poll_ms;
+        if poll == 0 {
+            return at;
+        }
+        (at + if football { lead::SIM_PLAY_MS } else { 0 }).div_ceil(poll) * poll
+    }
 }
 
 impl Default for ReplayOptions {
@@ -162,6 +183,8 @@ impl Default for ReplayOptions {
             simulate_scorebug: true,
             bug_dropout_rate: 0.01,
             simulate_watermark: false,
+            feed_poll_ms: 0,
+            extra_delay_ms: 0,
             seed: 1,
             engine: EngineConfig::default(),
         }
@@ -479,6 +502,9 @@ pub struct Metrics {
     /// FeatureScore cuts, and how they waited for play to stop on the stream they left (ez-058).
     #[serde(default)]
     pub cuts: CutTiming,
+    /// How long before an exciting play the switch to it landed (ez-082).
+    #[serde(default)]
+    pub leads: LeadTiming,
     /// Big moments by outcome: cut before they aired, cut late, held on the featured game,
     /// suggested only, missed (not gated).
     #[serde(default)]
@@ -689,6 +715,13 @@ struct ModeAcc {
 
 /// Replay a fixture and compute metrics.
 pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
+    let mut behind = fx.clone();
+    for t in &mut behind.tiles {
+        t.delay_ms += opts.extra_delay_ms;
+    }
+    let fx = &behind;
+    let football = fx.games.iter().all(|g| g.sport.is_football());
+    let mut leads = lead::LeadWatch::new(fx, |at| opts.known_at(at, football));
     let mut e = engine_for(fx, EngineMode::Replay, opts.engine.clone());
     let tick = opts.tick_ms.max(100);
     let mut cursor = 0usize;
@@ -707,7 +740,7 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
 
     let mut t = fx.start_ms;
     while t <= fx.end_ms {
-        while cursor < fx.events.len() && fx.events[cursor].at() <= t {
+        while cursor < fx.events.len() && opts.known_at(fx.events[cursor].at(), football) <= t {
             apply_event(&mut e, &fx.events[cursor], t);
             cursor += 1;
         }
@@ -740,6 +773,7 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
                     }
                 }
             }
+            leads.tick(t, &snap, out.switched);
             prev_featured = out.featured;
             states.push(TickState {
                 t,
@@ -848,6 +882,7 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         .filter(|d| d.kind == DecisionKind::BigMoment)
         .count();
     m.cuts = CutTiming::of(fx, &decisions);
+    m.leads = leads.finish(fx, &decisions);
     for r in e.director.moment_log() {
         let key = match r.outcome {
             crate::director::MomentOutcome::Cut { .. } => "cut_before_air",
