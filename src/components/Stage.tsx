@@ -43,6 +43,8 @@ export interface SwapRequest {
 
 interface Props extends TileActions {
   tiles: TileView[];
+  /** Tiles whose stream is being looked for because the user asked (ez-084). */
+  finding?: ReadonlySet<number>;
   games: GameView[];
   featured: number | null;
   caption: CaptionT | null;
@@ -246,6 +248,7 @@ export function Stage(p: Props) {
     epoch: p.epoch ?? 0,
     away: p.away === true,
     systemText: p.systemText,
+    finding: p.finding?.has(t.index),
     isMain: slot === 0 && !info.equal,
     // Only a tile whose game is off shows a time that runs.
     now: gameOff(t.brk.state) ? p.now : undefined,

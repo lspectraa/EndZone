@@ -2,6 +2,17 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — A tile says when it is finding a stream (ez-084, 2026-12-31)
+
+- **A tile with no moving picture tells you why.** A small note says "Finding a new stream…", "Loading stream…" or
+  "Reconnecting…" on the desktop and the phone, in every layout: when a stream fails or freezes, when you ask for
+  another one or swap to a game with no stream yet, and while a new one starts.
+- **The picture stays in view.** The note replaces the cover that hid the whole tile during a search. It is in the
+  middle while there is no picture and in a corner while there is.
+- It waits half a second, so a quick change shows nothing, and it is gone when the picture is back or the tile shows
+  an error.
+- Screen readers announce it, and with reduced motion it stands still.
+
 ## [Unreleased] — Scores under the logos on the phone (ez-081, 2026-12-31)
 
 - **Each team's score is right below its own logo** on the phone's game cards: on Live, in Your teams, in Recommended

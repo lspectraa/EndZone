@@ -1,0 +1,73 @@
+/*
+ * "Finding a new stream…" on a tile (ez-084, `FindingPill`). The desktop and the phone tile share it. It is
+ * under the menus and over the picture, the break band and the error card.
+ */
+
+.finding {
+  position: absolute;
+  z-index: 9;
+  left: 50%;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 12px);
+  padding: 6px 12px 6px 9px;
+  overflow: hidden;
+  font: 700 13px/1.25 var(--f-ui);
+  color: #fff;
+  white-space: nowrap;
+  background: rgba(8, 10, 14, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.finding b {
+  min-width: 0;
+  overflow: hidden;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.finding i {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgba(255, 255, 255, 0.32);
+  border-top-color: var(--amber);
+  border-radius: 50%;
+  animation: finding-turn 0.9s linear infinite;
+}
+@keyframes finding-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* The picture is on: keep to the bottom-left corner, above the controls. */
+.finding[data-at='corner'] {
+  left: 8px;
+  top: auto;
+  bottom: calc(var(--safe, var(--m-lift, 0px)) + 8px);
+  transform: none;
+}
+/* The phone's "Director · in" stamp has the middle. */
+.m-stamp ~ .finding[data-at='mid'] {
+  margin-top: 36px;
+}
+.tile.s-tiny .finding,
+.m-tile:not(.r-main) .finding {
+  gap: 6px;
+  padding: 4px 9px 4px 7px;
+  font-size: 11.5px;
+}
+
+/* Less motion: the same note, standing still. */
+.rm .finding i {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .finding i {
+    animation: none;
+  }
+}

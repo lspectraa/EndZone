@@ -24,7 +24,6 @@ import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { emptyFreezeWatch, FREEZE_POLL_MS, freezeTick } from '../players/freeze';
 import {
   STREAM_FALLBACK_CAP,
-  STREAM_FALLBACK_TEXT,
   clearFailedPlayback,
   failedForGame,
   fallbackWasTried,
@@ -42,6 +41,7 @@ import {
   tileSkipClickActive,
 } from '../lib/tileDrag';
 import { useFreezeRecovery } from '../lib/freezeRecovery';
+import { useAskedFor } from '../lib/streamSearch';
 import { DIAG_TEXT, eventSourceName, playbackFromFlags } from '../lib/diagnostics';
 import { clearTilePlayback, recordDiagEvent, reportTilePlayback } from '../lib/diagnosticsStore';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
@@ -66,6 +66,7 @@ import {
   SwapIcon,
   UnpinIcon,
 } from './icons';
+import { FindingPill } from './FindingPill';
 import { TeamLogo } from './TeamLogo';
 import { BreakLowerThird, FinalCard, KeptFinalTag, LikelyChip } from './TileOverlays';
 
@@ -148,6 +149,8 @@ interface Props extends TileActions {
   away?: boolean;
   /** False when no system text engine reads the OCR bands (Settings `systemText`, ez-006). */
   systemText?: boolean;
+  /** The user asked for another stream or game here, and it is being looked for (ez-084). */
+  finding?: boolean;
   /** Slot 0 of a 1 + N layout: the large main tile. */
   isMain?: boolean;
   /** Engine clock, for time in break. Left out while the game is on. */
@@ -700,6 +703,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     kind?.kind === 'demo' ||
     kind?.kind === 'video_embed' ||
     ((kind?.kind === 'stream_url' || kind?.kind === 'tuner') && !tsStream);
+  // What the tile waits for while it has no moving picture (ez-084). An error card and a final score
+  // explain themselves; only a search the user asked for shows over the card.
+  const asked = useAskedFor(p.finding === true, key);
+  const stream = {
+    on: t.source != null && !p.offscreen && !stopped && (!playError || asked) && (st !== 'final' || kept),
+    watched: decoded && !tsStream && !playError,
+    finding: switching || asked,
+    stay: `${key} ${attempt} ${life}`,
+    video: () => host.current?.querySelector('video') ?? null,
+  };
   const setRefs = (el: HTMLDivElement | null) => {
     host.current = el;
     if (typeof outerRef === 'function') outerRef(el);
@@ -844,13 +857,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           )}
         </div>
       )}
-      {switching && !playError && (
-        <div className="player-note play-error" role="status">
-          <div>
-            <b>{STREAM_FALLBACK_TEXT.switching}</b>
-          </div>
-        </div>
-      )}
+      <FindingPill stream={stream} tile={t.index} width={w} corner={st === 'live'} />
       {playError && (
         <div className="player-note play-error" role="status">
           <div>

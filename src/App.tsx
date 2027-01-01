@@ -73,6 +73,7 @@ import {
   STREAM_FALLBACK_TEXT,
   tileShown,
 } from './lib/streamFallback';
+import { FOUND_LINGER_MS, useTileFinding } from './lib/streamSearch';
 import { replaceFrozenOnDesktop } from './lib/freezeReplace';
 import { pickFreezeReplacement } from './lib/freezeSwitch';
 import { useKeepAwake } from './lib/keepAwake';
@@ -892,6 +893,7 @@ export function App({ bridge }: { bridge: Bridge }) {
     },
     [channelTileOf, findChannel, removeWithToast, toast],
   );
+  const tileFinding = useTileFinding();
   const openGame = useCallback(
     async (gameId: string, replacing: number, final: boolean): Promise<number | null> => {
       const g = snapRef.current?.games.find((x) => x.id === gameId);
@@ -1590,7 +1592,8 @@ export function App({ bridge }: { bridge: Bridge }) {
           swap={swap}
           onSwapClose={() => setSwap(null)}
           onSwap={openSwap}
-          onOpenGame={openGame}
+          onOpenGame={(gameId, tile, final) => tileFinding.during(tile, openGame(gameId, tile, final))}
+          finding={tileFinding.finding}
           onMakeMain={makeMain}
           onVisible={(v) => (visibleRef.current = v)}
           controls={
@@ -1610,7 +1613,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           onToggleCommercials={(tile, on) => void send({ type: 'set_commercials', tile, on })}
           onFindAnother={(tile) => {
             toast('Finding another stream');
-            void bridge.findAnother(tile).then(
+            void tileFinding.during(tile, bridge.findAnother(tile), FOUND_LINGER_MS).then(
               () => toast('Found another stream'),
               (e) => toast(e instanceof Error ? e.message : String(e)),
             );

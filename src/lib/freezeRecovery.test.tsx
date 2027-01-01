@@ -16,6 +16,10 @@ import {
   STREAM_FALLBACK_TEXT,
   TILE_CHANGED,
 } from './streamFallback';
+import { SEARCH_POLL_MS, SEARCH_SHOW_AFTER_MS, SEARCH_TEXT } from './streamSearch';
+
+/** What the tile shows while it looks for another stream (ez-084). */
+const NOTE = SEARCH_TEXT.find.long;
 
 /**
  * The picture of the fake stream: `stuck` holds the media clock, `ready` is `readyState`, and a
@@ -181,7 +185,7 @@ describe.each([
     await wait(FREEZE_MS);
     expect(h.onPlaybackFailed).toHaveBeenCalledTimes(1);
     expect(h.onPlaybackFailed).toHaveBeenCalledWith(0, true);
-    expect(screen.getByText(STREAM_FALLBACK_TEXT.switching)).toBeInTheDocument();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
     // The search is not started twice while it runs.
     await wait(30_000);
     expect(h.onPlaybackFailed).toHaveBeenCalledTimes(1);
@@ -189,7 +193,7 @@ describe.each([
     await act(async () => found());
     stream.stuck = false;
     rerender(view(hls('b'), h));
-    expect(screen.queryByText(STREAM_FALLBACK_TEXT.switching)).toBeNull();
+    expect(screen.queryByText(NOTE)).toBeNull();
     await wait(60_000);
     expect(h.onStreamFrozen).not.toHaveBeenCalled();
     // The new stream freezes too: it gets its own reload before the search goes on.
@@ -213,7 +217,7 @@ describe.each([
     await wait(FREEZE_MS);
     expect(h.onPlaybackFailed).toHaveBeenCalledTimes(1);
     expect(h.onStreamFrozen).toHaveBeenCalledWith(0);
-    expect(screen.queryByText(STREAM_FALLBACK_TEXT.switching)).toBeNull();
+    expect(screen.queryByText(NOTE)).toBeNull();
     // No other game took the tile: reload now and then, and don't search the catalogs every time.
     await wait(FREEZE_SWITCH_COOLDOWN_MS + FREEZE_MS);
     expect(stream.reloads).toBe(2);
@@ -307,7 +311,6 @@ describe.each([
 
   describe('while it looks for another stream (ez-075)', () => {
     const CARD = 'Stream won’t play';
-    const NOTE = STREAM_FALLBACK_TEXT.switching;
     const died = () => act(async () => onErr?.('The server stopped answering.'));
 
     /** A tile whose stream froze, was reloaded, froze again, and now waits for the search. */
@@ -428,6 +431,7 @@ describe.each([
       expect(h.onStreamFrozen).not.toHaveBeenCalled();
       // Its own errors are not held back by the old search.
       await died();
+      await wait(SEARCH_POLL_MS + SEARCH_SHOW_AFTER_MS);
       expect(screen.queryByText(CARD) ?? screen.queryByText(NOTE)).not.toBeNull();
     });
   });

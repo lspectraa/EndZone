@@ -141,6 +141,7 @@ import {
   STREAM_FALLBACK_TEXT,
   tileShown,
 } from '../lib/streamFallback';
+import { FOUND_LINGER_MS, useTileFinding } from '../lib/streamSearch';
 import { publishNewsArt } from '../lib/newsArtStore';
 import { sourcesLine } from '../lib/sourcesText';
 import { updatesShown } from '../updater/platform';
@@ -1084,15 +1085,16 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     },
     [send, listen, fail],
   );
+  const { finding: tilesFinding, during } = useTileFinding();
   const findAnother = useCallback(
     (tile: number) => {
       say('Finding another stream');
-      void bridge.findAnother(tile).then(
+      void during(tile, bridge.findAnother(tile), FOUND_LINGER_MS).then(
         () => say('Found another stream'),
         (e: unknown) => fail(e instanceof Error ? e.message : String(e)),
       );
     },
-    [bridge, fail, say],
+    [bridge, during, fail, say],
   );
   const onStreamError = useCallback((tile: number, failed: boolean) => {
     setBroken((prev) => {
@@ -1865,6 +1867,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
             landscape,
             scorebug: prefs.scorebug,
             captions,
+            finding: tilesFinding,
             onTap,
             risen,
             onLongPress: openMenu,
@@ -2253,7 +2256,8 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
           onFind={(g) => {
             const replace = overlay.tile;
             setOverlay(null);
-            void watchGame(g, (tile) => setPendingAdd(tile, g.id, replace));
+            const found = watchGame(g, (tile) => setPendingAdd(tile, g.id, replace));
+            if (replace != null) void during(replace, found);
           }}
         />
       )}
