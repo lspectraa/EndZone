@@ -9,6 +9,13 @@ import { BOARD_ART, DESK_ART, PHONE_ART, PHONE_BOARD } from './sizes';
 const star = (id: string, sport: string) => ({ id, sport, name: id, abbr: id });
 
 describe('a game’s art', () => {
+  it('is a final’s only for a final (ez-092)', () => {
+    const states = (['scheduled', 'in_progress', 'halftime', 'delayed', 'final', 'postponed'] as const).map(
+      (status) => paintGame(game('g1', { status }), DESK_ART).state,
+    );
+    expect(states).toEqual(['upcoming', 'live', 'live', 'live', 'final', 'postponed']);
+  });
+
   it('has a motif of its own sport, MMA included', () => {
     const sports: [Sport, string][] = [
       ['pro_football', 'football'],

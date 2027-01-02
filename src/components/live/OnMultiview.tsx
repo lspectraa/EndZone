@@ -1,6 +1,7 @@
 import type { GameView } from '../../types';
 import { sidesNow, slotLine, versus } from '../../lib/fightCard';
 import { matchup } from '../../lib/format';
+import { finalText } from '../../lib/thumb/copy';
 import { TeamLogo } from '../TeamLogo';
 import { Score, matchName, teamVars, type OpenTile } from './bits';
 
@@ -28,9 +29,11 @@ export function OnMultiview({
             {playing.map((t) => {
               const game = games.find((g) => g.id === t.gameId);
               const name = game ? matchName(game) : (t.label ?? `Tile ${t.index + 1}`);
+              // A final is muted like a break, and it is not coming back from one (ez-092).
+              const over = game ? finalText(game) : '';
               const sr = [
                 `Tile ${t.index + 1}: ${name}`,
-                t.inBreak ? 'in break' : null,
+                over || (t.inBreak ? 'in break' : null),
                 t.audible ? 'audio' : null,
                 t.label ?? null,
               ]
@@ -42,7 +45,7 @@ export function OnMultiview({
                 <li key={t.index}>
                   <button
                     type="button"
-                    className={`mvt${t.inBreak ? ' brk' : ''}${t.featured ? ' pgm' : ''}`}
+                    className={`mvt${over ? ' over' : t.inBreak ? ' brk' : ''}${t.featured ? ' pgm' : ''}`}
                     style={game ? teamVars(game) : undefined}
                     title={t.label ?? undefined}
                     onClick={onWatch}
@@ -55,7 +58,7 @@ export function OnMultiview({
                         {t.index + 1}
                       </span>
                       {t.audible ? <span className="aud">Audio</span> : null}
-                      {t.inBreak ? <span className="b">Break</span> : null}
+                      {over || t.inBreak ? <span className="b">{over || 'Break'}</span> : null}
                       {game && sides ? (
                         <span className="logos">
                           <TeamLogo team={sides.away} size={30} />

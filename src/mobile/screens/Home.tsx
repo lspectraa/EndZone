@@ -51,7 +51,7 @@ import { summaryNote, SUMMARY_TEXT } from '../../lib/daySummary';
 import { MOMENTS_SHOWN, MOMENTS_TEXT, NO_MOMENTS } from '../../lib/moments';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
-import { leagueTag } from '../../lib/thumb/copy';
+import { finalText, leagueTag } from '../../lib/thumb/copy';
 import { PHONE_BOARD, PHONE_BOARD_MARKS } from '../../lib/thumb/sizes';
 import { steady } from '../../lib/steady';
 import { useGameDetail } from '../../lib/useGameDetail';
@@ -656,6 +656,7 @@ function HeroTray({
   const t = snap.tiles.find((x) => x.gameId === g.id);
   const why = cap?.reasonLabel ?? (phase === 'live' ? gameReason(g) : '');
   const live = g.status === 'in_progress';
+  const over = finalText(g);
   const state =
     t && isCommercial(t)
       ? `Break · ${breakClock(t, snap.now)}`
@@ -704,7 +705,10 @@ function HeroTray({
           <div className="bb-copy">
             <p className="m-hero-top">
               <span className="m-htag league">{leagueDay(g)}</span>
-              <span className={`m-htag st${live ? ' live' : ''}`}>{state}</span>
+              {/* With a score, "Final" is beside it (ez-092). */}
+              {over && !slot ? null : (
+                <span className={`m-htag st${live ? ' live' : over ? ' is-over' : ''}`}>{state}</span>
+              )}
               <FavTag sides={fav} short />
               {g.champLabel ? <ChampTag label={g.champLabel} /> : null}
             </p>
@@ -737,6 +741,7 @@ function HeroTray({
                 {score(g.awayScore, g.homeScore)}
                 <span className="bb-dash">–</span>
                 {score(g.homeScore, g.awayScore)}
+                {over ? <span className="bb-over">{over}</span> : null}
               </div>
             )}
             {cap && <p className="sr-only">{cap.headline}</p>}

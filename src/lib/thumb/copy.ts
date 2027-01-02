@@ -46,13 +46,19 @@ function regulation(sport: Sport | undefined): number {
   }
 }
 
+/** What the thumbnail of a finished game says (ez-092). */
+const FINAL = 'Final';
 /** What a game that went past regulation is called. */
-export const OVERTIME = 'OT';
+const OVERTIME = 'OT';
 
-/** "Final / OT" once the game went past regulation. Otherwise nothing. */
-export function finalExtra(game: GameView): string {
-  if (game.status !== 'final' || game.period <= regulation(game.sport)) return '';
-  return `Final / ${OVERTIME}`;
+/**
+ * "Final", "Final / OT", or "Final / 11" for baseball, which counts its innings. Empty for a game that is
+ * not final. The core keeps a game `in_progress` until a delayed stream has shown its end, so this does too.
+ */
+export function finalText(game: GameView): string {
+  if (game.status !== 'final') return '';
+  if (game.period <= regulation(game.sport)) return FINAL;
+  return `${FINAL} / ${game.sport === 'baseball' ? game.period : OVERTIME}`;
 }
 
 /** One line of the time in the middle of a card. `sep` joined it to the line before. */
