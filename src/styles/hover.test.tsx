@@ -140,6 +140,14 @@ describe('every button on the desktop has a hover effect (ez-034)', () => {
     ['a game page', LIVE, () => press(/^Open /)],
     ['a playoff game’s page', `${LIVE}&playoff=demo`, () => press(/^Open Quarry Hill/)],
     ['the playoff bracket', `${LIVE}&playoff=demo`, () => press(/^CFP bracket/)],
+    [
+      'a league’s playoffs',
+      `${LIVE}&playoffs=partial`,
+      async () => {
+        await press('Playoff brackets');
+        await press("NCAA Men's BB");
+      },
+    ],
     ['an upcoming top game', 'screen=live&channels=demo&favs=demo&upnext=1'],
     ['a clip', LIVE, () => press(/^Play clip/)],
     ['a selection', LIVE, async () => void fireEvent.click(screen.getAllByRole('checkbox')[0]!)],
@@ -201,6 +209,7 @@ describe('every button on the phone has a hover effect for a mouse (ez-034)', ()
     ],
     ['a game page', HOME, () => press(/^Details for/)],
     ['the playoff bracket', `${HOME}&playoff=demo`, () => press('Open playoff bracket')],
+    ['a league’s playoffs', `${HOME}&playoffs=partial`, () => press('Playoff brackets')],
     ['Multiview', 'tab=multiview&layout=1p3&t3=likely&t4=likely'],
     ['Multiview, a final', 'tab=multiview&layout=1p3&main=2&t2=final&t4=final'],
     ['Multiview, a kept final', 'tab=multiview&layout=1p3&main=2&kept=2'],

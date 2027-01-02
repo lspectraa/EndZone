@@ -7,4 +7,5 @@ package-lock.json
 *.md
 crates
 src/demo/timeline.json
+src/demo/playoffs.json
 docs/screenshots/layout-report.json

@@ -24,6 +24,7 @@ pub mod model;
 pub mod news;
 pub mod open_times;
 pub mod patch;
+pub mod playoffs;
 pub mod ranking;
 pub mod replay;
 pub mod secret;

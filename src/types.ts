@@ -761,6 +761,8 @@ export interface UiSnapshot {
   daySummary?: DaySummary;
   /** The brackets of the tournaments on the scoreboards (ez-090). Absent when there is none. */
   brackets?: BracketView[];
+  /** The playoffs that were opened from the Sports section (ez-091). Absent until one is. */
+  playoffs?: PlayoffView[];
   /** Old games that were taken out, oldest first. Absent until there is one (ez-087). */
   removals?: Removal[];
 }
@@ -803,17 +805,51 @@ export interface BracketMatchup {
   broadcasts?: string[];
   /** Top and bottom. */
   slots: [BracketSlot, BracketSlot];
+  /** The conference, league or region it is in. Absent once those have met (ez-091). */
+  group?: string;
+  /** Absent for a single game (ez-091). The slots' scores are wins then. */
+  series?: BracketSeries;
+}
+
+/** The matchup's other fields are about the game of it that is on, or the next one. */
+export interface BracketSeries {
+  bestOf: number;
+  /** Which game of the series that is. Absent when none is on the schedule. */
+  game?: number;
+  /** The score of the game that is on, top and bottom. */
+  points?: [number, number];
 }
 
 export interface BracketSlot {
   /** Absent until it is known who plays here. */
   team?: Team;
   seed?: number;
+  /** In place of a number: "A1", "WC2" (the NHL, ez-091). */
+  label?: string;
   /** Absent before the game and while its score is pending. */
   score?: number;
   won: boolean;
   /** The two teams whose winner comes here. One entry: the name of that game, as its teams are not known. */
   awaits?: string[];
+  /** Who comes here when it is not the winner of `awaits` (ez-091). */
+  comes?: 'loser' | 'lowest_seed' | 'other_winner' | 'other_conference';
+}
+
+/** A league's playoffs, real or projected (core `playoffs::PlayoffView`, ez-091). */
+export interface PlayoffView {
+  sport: Sport;
+  state: 'loading' | 'ready' | 'failed' | 'early' | 'none' | 'no_feed';
+  /** "2026-27". */
+  season?: string;
+  /** Set for a projection: where its seeds are from. Absent for the real bracket. */
+  projected?: 'standings' | 'committee' | 'poll' | 'projected_field';
+  /** When the seeds or the scores are from. Absent once every game is over. */
+  asOf?: number;
+  /** The season is over, and the next one has not started. */
+  offSeason: boolean;
+  /** Something could not be read, so games may be missing or old. */
+  partial: boolean;
+  bracket?: BracketView;
 }
 
 /** Why a game was taken out (core `open_times::RemovalReason`). */
@@ -990,8 +1026,8 @@ export type Command =
   | { type: 'trade_slots'; a: number; b: number }
   | { type: 'add_slot'; tile: number }
   | { type: 'remove_slot'; tile: number }
-  /** A bracket is on screen, so the core reads its structure. */
-  | { type: 'open_bracket' };
+  /** A bracket is on screen, so the core reads its structure. With a sport: that league's playoffs. */
+  | { type: 'open_bracket'; sport?: Sport };
 
 export interface CommandResult {
   ok: boolean;

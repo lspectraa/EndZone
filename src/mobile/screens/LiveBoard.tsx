@@ -25,6 +25,7 @@ import { PHONE_CLIP } from '../../lib/thumb/sizes';
 import type { ListFollow } from '../../lib/useFollowList';
 import { useFitNames } from '../../lib/useFitNames';
 import { useRowScroll } from '../../lib/useRowScroll';
+import { PLAYOFF_TEXT } from '../../lib/playoffs';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
 import type { Clip, GameView, LinearChannel } from '../../types';
 import { ChipGroup, ChipRail, Choices, RailChip, RemoveChip, SectionHead } from '../chrome';
@@ -64,14 +65,23 @@ export function SportRail({
   filters,
   onChange,
   onFilters,
+  onBrackets,
 }: {
   tabs: readonly SportTab[];
   filters: LiveFilters;
   onChange: (next: LiveFilters) => void;
   onFilters: () => void;
+  /** Opens the playoffs of a league, real or projected (ez-091). */
+  onBrackets?: () => void;
 }) {
   return (
     <ChipRail label="Filters for this page">
+      {/* First, so it is in view without scrolling the rail. */}
+      {onBrackets && (
+        <RailChip name={PLAYOFF_TEXT.buttonName} menu onClick={onBrackets}>
+          {PLAYOFF_TEXT.button}
+        </RailChip>
+      )}
       {tabs.length > 1 && (
         <ChipGroup label="Sport" on={`${filters.sport} ${tabs.join(' ')}`}>
           {tabs.map((tab) => (

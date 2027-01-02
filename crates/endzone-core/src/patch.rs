@@ -61,6 +61,7 @@ impl Patch {
             moments,
             day_summary,
             brackets,
+            playoffs,
             removals,
         } = new;
         patch.field("now", &old.now, now);
@@ -94,6 +95,7 @@ impl Patch {
         let was = old.day_summary.as_ref();
         patch.sometimes("daySummary", was, day_summary.as_ref());
         patch.sometimes("brackets", some(&old.brackets), some(brackets));
+        patch.sometimes("playoffs", some(&old.playoffs), some(playoffs));
         patch.sometimes("removals", some(&old.removals), some(removals));
         patch
     }

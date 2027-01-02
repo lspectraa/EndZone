@@ -737,6 +737,7 @@ mod tests {
             moments: Vec::new(),
             day_summary: None,
             brackets: Vec::new(),
+            playoffs: Vec::new(),
             removals: Vec::new(),
         }
     }

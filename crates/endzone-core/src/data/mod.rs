@@ -12,6 +12,7 @@ use crate::bracket::BracketSpot;
 use crate::detail::GameDetail;
 use crate::http::HttpRequest;
 use crate::model::{Board, CatalogTeam, Game, Pregame, Situation, Skaters, Sport, WinProbPoint};
+use crate::playoffs::{PlayoffAnswer, PlayoffRead};
 use serde::{Deserialize, Serialize};
 
 pub use crate::model::Play;
@@ -158,6 +159,22 @@ pub trait DataAdapter: Send + Sync {
     fn parse_bracket_spot(&self, body: &str) -> Option<BracketSpot> {
         let _ = body;
         None
+    }
+
+    /// What a playoff bracket the user opened is drawn from (ez-091). The default has none.
+    fn playoff_request(&self, sport: Sport, read: &PlayoffRead) -> Option<HttpRequest> {
+        let _ = (sport, read);
+        None
+    }
+
+    fn parse_playoffs(
+        &self,
+        sport: Sport,
+        read: &PlayoffRead,
+        body: &str,
+    ) -> Result<PlayoffAnswer, DataError> {
+        let _ = (sport, read, body);
+        Err(DataError::Shape("no playoffs".into()))
     }
 
     /// Per-play win probability, when it is a separate call.

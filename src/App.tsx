@@ -78,7 +78,7 @@ import { replaceFrozenOnDesktop } from './lib/freezeReplace';
 import { pickFreezeReplacement } from './lib/freezeSwitch';
 import { useKeepAwake } from './lib/keepAwake';
 import { usePrefersReducedMotion } from './lib/useReducedMotion';
-import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapshot } from './types';
+import type { Command, DisplayMode, GameView, LinearChannel, Settings, Sport, UiSnapshot } from './types';
 import { publishNewsArt } from './lib/newsArtStore';
 import { ageClock, pageClock } from './lib/pageClock';
 import { steady } from './lib/steady';
@@ -88,6 +88,7 @@ import { GameSheet, type PageBar } from './components/live/GameSheet';
 import type { MomentActions } from './components/moments/MomentList';
 import { MomentsDialog } from './components/moments/MomentsDialog';
 import { bracketOf, BRACKET_TEXT, NO_BRACKETS } from './lib/bracket';
+import { playoffsOf } from './lib/playoffs';
 import { MOMENTS_TEXT, NO_MOMENTS } from './lib/moments';
 import { countSources } from './lib/countSources';
 import { shallowEqual, useSame, useSameList } from './lib/useStable';
@@ -182,6 +183,8 @@ export function App({ bridge }: { bridge: Bridge }) {
   const [playsOf, setPlaysOf] = useState<GameView | null>(null);
   /** The open playoff bracket, and the game whose page it was opened from (ez-090). */
   const [bracket, setBracket] = useState<{ id: string; from: string | null } | null>(null);
+  /** The league whose playoffs are open, from the Sports section (ez-091). */
+  const [playoffsSport, setPlayoffsSport] = useState<Sport | null>(null);
   const [newsFilters, setNewsFilters] = useState<NewsFilterState>(DEFAULT_NEWS_FILTERS);
   const channels = useLinearChannels(bridge, settings.savedAddons, true);
   const [railOpen, setRailOpen] = useState(() => {
@@ -661,6 +664,7 @@ export function App({ bridge }: { bridge: Bridge }) {
     setMomentsOpen(false);
     setPlaysOf(null);
     setBracket(null);
+    setPlayoffsSport(null);
   }, []);
   /** The playoff bracket (ez-090). The core reads its structure once it is on screen. */
   const openBracket = useCallback(
@@ -668,6 +672,15 @@ export function App({ bridge }: { bridge: Bridge }) {
       closeMoments();
       setBracket({ id, from });
       void send({ type: 'open_bracket' });
+    },
+    [closeMoments, send],
+  );
+  /** Any league's playoffs (ez-091). The core reads them when this is sent, and not again after. */
+  const openPlayoffs = useCallback(
+    (sport: Sport) => {
+      closeMoments();
+      setPlayoffsSport(sport);
+      void send({ type: 'open_bracket', sport });
     },
     [closeMoments, send],
   );
@@ -1168,7 +1181,7 @@ export function App({ bridge }: { bridge: Bridge }) {
   // runs first), , . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, / search, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (panel || sheet || liveSheet || clip || momentsOpen || playsOf || bracket) return;
+      if (panel || sheet || liveSheet || clip || momentsOpen || playsOf || bracket || playoffsSport) return;
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
@@ -1257,6 +1270,7 @@ export function App({ bridge }: { bridge: Bridge }) {
     momentsOpen,
     playsOf,
     bracket,
+    playoffsSport,
     menu,
     snap,
     send,
@@ -1446,7 +1460,9 @@ export function App({ bridge }: { bridge: Bridge }) {
   /** That game, as the board has it now. */
   const playsGame = playsOf && (games.find((g) => g.id === playsOf.id) ?? playsOf);
   const playsOpen = playsGame != null && openTiles.some((t) => t.gameId === playsGame.id);
-  const playsBracket = playsGame && !bracket ? bracketOf(brackets, playsGame) : undefined;
+  const playoffs = playoffsSport && snap ? playoffsOf(snap, playoffsSport) : null;
+  const atBracket = bracket != null || playoffs != null;
+  const playsBracket = playsGame && !atBracket ? bracketOf(brackets, playsGame) : undefined;
   /** The top bar over that page. A tab in it leaves the page, also the one for the screen under it. */
   const playsBar: PageBar = ({ controls }) => {
     const leave = (go: () => void) => () => {
@@ -1580,6 +1596,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           daySummary={daySummary}
           brackets={brackets}
           onBracket={openBracket}
+          onPlayoffs={openPlayoffs}
         />
       ) : snap ? (
         <Stage
@@ -1779,12 +1796,23 @@ export function App({ bridge }: { bridge: Bridge }) {
           onClose={() => setBracket(null)}
         />
       )}
+      {playoffs && snap && (
+        <BracketPage
+          bracket={playoffs.bracket}
+          playoffs={{ ...playoffs, onSport: openPlayoffs, onRetry: () => openPlayoffs(playoffs.sport) }}
+          now={now}
+          actions={bracketActions}
+          status={snap.dataStatus}
+          bar={playsBar}
+          onClose={() => setPlayoffsSport(null)}
+        />
+      )}
       {playsGame && snap && (
         <GameSheet
           key={playsGame.id}
           game={playsGame}
-          atPlays={!bracket}
-          backText={bracket ? BRACKET_TEXT.back : MOMENTS_TEXT.back}
+          atPlays={!atBracket}
+          backText={atBracket ? BRACKET_TEXT.back : MOMENTS_TEXT.back}
           layer={BACK.overlay}
           watching={playsOpen}
           pending={pendingId === playsGame.id}
@@ -1792,8 +1820,8 @@ export function App({ bridge }: { bridge: Bridge }) {
           pinned={false}
           onPin={null}
           onBracket={playsBracket ? () => openBracket(playsBracket.id, playsGame.id) : null}
-          atStart={bracket ? (startAdds?.option(playsGame, playsOpen) ?? null) : null}
-          atStartNote={bracket && !playsOpen ? (startAdds?.note(playsGame.id) ?? null) : null}
+          atStart={atBracket ? (startAdds?.option(playsGame, playsOpen) ?? null) : null}
+          atStartNote={atBracket && !playsOpen ? (startAdds?.note(playsGame.id) ?? null) : null}
           scores={snap.scores}
           bridge={bridge}
           detailRev={snap.detailRev ?? 0}

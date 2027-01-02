@@ -33,6 +33,15 @@ export const BRACKET_TEXT = {
   /** Who comes to a slot: the winner of two teams, or of a bowl whose teams are not known. */
   winnerOf: (teams: string) => `Winner of ${teams}`,
   bowlWinner: (bowl: string) => `${bowl} winner`,
+  /** A slot of the other leagues' formats (ez-091): in full, and where the columns are narrow. */
+  comes: {
+    loser: [(game: string) => `Loser of ${game}`, (game: string) => `${game} loser`],
+    lowest_seed: [() => 'Lowest seed still in', () => 'Lowest seed'],
+    other_winner: [() => 'Another winner', () => 'Winner'],
+    other_conference: [() => 'Best team of the other conferences', () => 'Other conf.'],
+  },
+  /** Which game of a series it is: in full, and where the columns are narrow. */
+  game: [(n: number) => `Game ${n}`, (n: number) => `G${n}`],
   /** Where the winner goes, in the phone's list, which has no lines. */
   goesTo: (place: string) => `Winner goes to ${place}`,
   /** The button on Live: "CFP bracket", with how many of its games are on. */
@@ -91,8 +100,15 @@ const STATE_WORD: Partial<Record<GameStatus, string>> = {
   postponed: 'Postponed',
 };
 
-/** "Q4 1:58", "Final/OT", "Sat, Jan 2 · 2:00 PM". */
-export function matchupStatus(m: BracketMatchup, now: number): string {
+/** "Q4 1:58", "Final/OT", "Sat, Jan 2 · 2:00 PM", and in a series "Game 5 · Q3 4:21". */
+export function matchupStatus(m: BracketMatchup, now: number, short = false): string {
+  const game = m.series?.game;
+  return [game != null ? BRACKET_TEXT.game[short ? 1 : 0](game) : null, gameStatus(m, now)]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function gameStatus(m: BracketMatchup, now: number): string {
   if (m.gameId == null) return BRACKET_TEXT.noGame;
   if (m.status === 'scheduled') return kickoffLabel(m.startsAt, now);
   // The feed writes "FINAL/OT".
@@ -101,18 +117,26 @@ export function matchupStatus(m: BracketMatchup, now: number): string {
 }
 
 /** Who is in a slot, or whose winner it waits for: "Winner of CWT–IWS", "Harbor Bowl winner". */
-export function slotName({ team, awaits }: BracketSlot, short = false): string {
+export function slotName({ team, awaits, comes }: BracketSlot, short = false): string {
   if (team) return short ? team.abbr : team.name;
+  const game = awaits?.join('–') ?? '';
+  if (comes && (game || comes !== 'loser')) return BRACKET_TEXT.comes[comes][short ? 1 : 0](game);
   if (!awaits?.length) return BRACKET_TEXT.tbd;
-  const game = awaits.join('–');
   if (short) return game;
   return awaits.length === 2 ? BRACKET_TEXT.winnerOf(game) : BRACKET_TEXT.bowlWinner(game);
+}
+
+/** The score of the series game that is on: "DET 91, ORL 88". */
+export function seriesPoints({ series, slots }: BracketMatchup): string | null {
+  if (!series?.points) return null;
+  return slots.map((s, i) => `${slotName(s, true)} ${series.points![i]}`).join(', ');
 }
 
 /** The whole matchup for a screen reader: "Quarterfinals: Coldwater Tech 7, Ironwood State 24, Q4 8:28". */
 export function matchupName(m: BracketMatchup, round: BracketRound, now: number): string {
   const sides = m.slots.map((s) => [slotName(s), s.score].filter((part) => part != null).join(' '));
-  return `${round.name}: ${[...sides, matchupStatus(m, now)].join(', ')}`;
+  const where = [round.name, m.group].filter(Boolean).join(', ');
+  return `${where}: ${[...sides, matchupStatus(m, now), seriesPoints(m)].filter(Boolean).join(', ')}`;
 }
 
 export function championOf({ rounds }: BracketView): Team | undefined {
@@ -132,6 +156,8 @@ export function bracketLine(b: BracketView): string {
 export function bracketNote({ rounds }: BracketView): string | null {
   const all = rounds.flatMap((r) => r.matchups);
   if (all.every((m) => m.slots.every((s) => !s.team))) return BRACKET_TEXT.noTeams;
+  // The NFL's pairs are drawn again, which the page says in its own words.
+  if (all.some((m) => m.slots.some((s) => s.comes === 'lowest_seed'))) return null;
   const ahead = rounds.slice(0, -1).flatMap((r) => r.matchups);
   return ahead.some((m) => !m.next) ? BRACKET_TEXT.loose : null;
 }

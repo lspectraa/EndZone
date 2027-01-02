@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { game } from '../test/fixtures';
 import { playoffSnapshot } from '../test/playoff';
+import { playoffs } from '../test/playoffs';
 import type { BracketMatchup, BracketView, GameStatus } from '../types';
 import {
   bracketLine,
@@ -13,6 +14,7 @@ import {
   nextPlace,
   roundLines,
   roundOf,
+  seriesPoints,
   slotName,
 } from './bracket';
 
@@ -125,6 +127,45 @@ describe('the bracket in a line', () => {
     expect(bracketNote(demo())).toBeNull();
     expect(bracketNote(early())).toBe('The teams are not set yet.');
     expect(bracketNote(with_(demo(), 'r1-1', { next: undefined }))).toMatch(/^Some lines are missing/);
+  });
+});
+
+describe('the other leagues’ matchups (ez-091)', () => {
+  const nba = () => playoffs('basketball').bracket!;
+
+  it('a series game says which one it is, and keeps its own score apart from the series', () => {
+    const b = nba();
+    const on = at(b, 'r2-1');
+    expect([matchupStatus(on, NOW), matchupStatus(on, NOW, true)]).toEqual([
+      'Game 5 · Q3 4:21',
+      'G5 · Q3 4:21',
+    ]);
+    expect(on.slots.map((s) => s.score)).toEqual([1, 3]);
+    expect(seriesPoints(on)).toBe('QUG 91, FOG 88');
+    expect(matchupName(on, b.rounds[1]!, NOW)).toBe(
+      'First Round, East: Quarry Grove 1, Foxglove Grove 3, Game 5 · Q3 4:21, QUG 91, FOG 88',
+    );
+  });
+
+  it('a series that is over, or has no game on, has only the games won', () => {
+    expect(matchupStatus(at(nba(), 'r2-5'), NOW)).toBe('Final');
+    expect(seriesPoints(at(nba(), 'r2-5'))).toBeNull();
+    expect(seriesPoints(at(nba(), 'r2-2'))).toBeNull();
+  });
+
+  it('a slot of a play-in waits for a loser or for a game with a name', () => {
+    const b = playoffs('basketball', 'projected').bracket!;
+    const names = (id: string, short = false) => at(b, id).slots.map((s) => slotName(s, short));
+    expect(names('r1-1')).toEqual(['Loser of JUB–MAB', 'Winner of EMR–FOG']);
+    expect(names('r1-1', true)).toEqual(['JUB–MAB loser', 'EMR–FOG']);
+    expect(names('r2-1')).toEqual(['Lantern Point', '8 seed game winner']);
+  });
+
+  it('the NFL’s next pairs are not known, which is no line missing', () => {
+    const b = playoffs('pro_football').bracket!;
+    expect(at(b, 'r2-1').slots.map((s) => slotName(s))).toEqual(['Alder Falls', 'Lowest seed still in']);
+    expect(at(b, 'r2-2').slots.map((s) => slotName(s, true))).toEqual(['Winner', 'Winner']);
+    expect(bracketNote(b)).toBeNull();
   });
 });
 

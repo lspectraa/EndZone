@@ -786,9 +786,32 @@ multiview. These came up while building ([ADR-020](adrs/020-playoff-bracket.md))
 | Is the bracket only behind a game's page? | No. While there is one it is also on Live, desktop and phone, so it can be found when no playoff game is on |
 | Does another bowl's page lead to it? | Yes, any college football game of the postseason |
 | How long does it stay after the final? | While the scoreboard has one of its games |
-| Which tournaments? | Only the College Football Playoff. The NFL needs more boards than the app reads |
+| Which tournaments? | The College Football Playoff. The other leagues came with ez-091, below |
 
 Open:
 
 - **Not seen live:** a playoff game that ends while its bracket is open, and the feed filling in a semifinal. First check:
   2027-01-14 and 15.
+
+## Brackets for every sport: defaults to confirm (ez-091, 2027-01-01)
+
+Spectra asked for the bracket "for every sport", in the Sports section of the home screen, with "projected playoffs for
+sports still in the regular season", and for "just … a new button". These came up while building
+([ADR-021](adrs/021-playoffs-for-every-sport.md)).
+
+| Question | Shipped default |
+|---|---|
+| A button for each sport, or one? | One, Brackets, with a picker. It opens the sport you filtered to |
+| Which sport first, with no filter? | One whose bracket is on the scoreboard (now the College Football Playoff), else the NFL |
+| Soccer and MMA? | No bracket. The Premier League is decided by its table, and MMA has no playoffs |
+| What is a projection? | Who would play if the regular season ended now. It is not a forecast |
+| College basketball has no seeds in its standings | ESPN's projected tournament field. Its regions are only numbered 1 to 4 |
+| College football before the committee's first ranking? | The AP poll, and the page says so |
+| What shows in the off-season? | The last bracket, with its champion, and a line that the season is over |
+| How new is it? | It is read when you open it, and again after 10 minutes when you open it again. It does not change by itself, except for games on today's scoreboard |
+
+Open:
+
+- **Not seen live:** the NFL's first round with its teams (from 2027-01-11), a series while its games are on, and the
+  76-team college tournament (from 2027-03-14). The headlines of its opening round may have other words than the board
+  has now.

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject }
 import { CLIP_TEXT } from '../../lib/clips';
 import type { LiveFilters } from '../../lib/liveFilters';
 import { RECOMMENDED_TODAY } from '../../lib/liveConfig';
+import { PLAYOFF_TEXT } from '../../lib/playoffs';
 import type { LeagueChip } from '../../lib/sportTabs';
 import { useGlide } from '../../lib/useGlide';
 import { Glider } from '../Glider';
@@ -87,6 +88,7 @@ export function FilterBar({
   whole = true,
   search,
   bracket = null,
+  onBrackets,
   onChange,
   onJump,
 }: {
@@ -109,6 +111,8 @@ export function FilterBar({
   search?: ReactNode;
   /** The button to the playoff bracket, at the right of the jump links, while there is one (ez-090). */
   bracket?: ReactNode;
+  /** Opens the playoffs of a league, real or projected (ez-091). The button is last in the sports. */
+  onBrackets?: () => void;
   onChange: (next: LiveFilters) => void;
   onJump: (id: string) => void;
 }) {
@@ -150,6 +154,17 @@ export function FilterBar({
               </button>
             ),
           )}
+          {onBrackets ? (
+            <button
+              type="button"
+              className="lchip"
+              aria-haspopup="dialog"
+              aria-label={PLAYOFF_TEXT.buttonName}
+              onClick={onBrackets}
+            >
+              {PLAYOFF_TEXT.button}
+            </button>
+          ) : null}
         </div>
         <div className="fbar-row alt" role="group" aria-label="Status" ref={state}>
           <Glider />

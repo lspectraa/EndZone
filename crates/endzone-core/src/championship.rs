@@ -136,7 +136,7 @@ impl Note {
     }
 
     /// "Game 7" is 7.
-    fn game(&self) -> Option<u8> {
+    pub(crate) fn game(&self) -> Option<u8> {
         self.parts.iter().flat_map(|p| p.windows(2)).find_map(|w| {
             let n = w[1].parse().ok().filter(|n| (1..=9).contains(n));
             n.filter(|_| w[0] == "game" || w[0] == "gm")

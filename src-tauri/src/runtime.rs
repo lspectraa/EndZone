@@ -429,6 +429,7 @@ impl Runtime {
         if let Mode::Live { engine: old, .. } = &self.mode {
             engine.set_day_log(old.day_log().clone());
             engine.set_bracket_book(old.bracket_book().clone());
+            engine.set_playoff_book(old.playoff_book().clone());
         }
         let poller = self.live_adapter().map(|kind| {
             let adapter: Box<dyn DataAdapter> = match kind {
@@ -442,6 +443,7 @@ impl Runtime {
             poller.set_poll_intervals(&self.stored.prefs.budget_config());
             Box::new(poller)
         });
+        engine.set_feed(poller.is_some());
         // Streams only (no adapter) is explained by the status line in the snapshot.
         if self.live_adapter() == Some(AdapterKind::Espn) {
             engine.info(now, endzone_core::data::espn::PERSONAL_USE_NOTICE);
@@ -1549,7 +1551,7 @@ impl Runtime {
             cache.rewrite(&mut snap.games, now);
             cache.rewrite_marks(&mut snap.league_marks, now);
             cache.rewrite_news_teams(&mut snap.news_teams, now);
-            cache.rewrite_brackets(&mut snap.brackets, now);
+            cache.rewrite_brackets(&mut snap.brackets, &mut snap.playoffs, now);
             cache.pump();
         } else {
             for m in &mut snap.league_marks {
@@ -1559,7 +1561,7 @@ impl Runtime {
             for t in &mut snap.news_teams {
                 t.logo = None;
             }
-            for logo in crate::logos::bracket_logos(&mut snap.brackets) {
+            for logo in crate::logos::bracket_logos(&mut snap.brackets, &mut snap.playoffs) {
                 *logo = None;
             }
         }

@@ -62,6 +62,14 @@ describe('the phone’s page over the whole app, from Catch me up or the bracket
     expect(rule('.m-gsheet .m-sheet-body').isolation).toBe('isolate');
   });
 
+  it('keeps the bracket’s chips where they are when it is held sideways (ez-091)', () => {
+    // Live's own chips go after the page's name there, which put these under the whole bracket.
+    const chips = rules(read('bracket.css')).find(
+      (r) => r.selector === ".m-app[data-rail='1'] .m-bk .m-chiprail",
+    );
+    expect(chips?.body).toMatch(/order: 0;/);
+  });
+
   it('has the room of the nav it covers', () => {
     expect(rule('.m-app > .m-gsheet .m-sheet-body')['padding-bottom']).toBe('var(--m-bot)');
     expect(rule(".m-app[data-rail='1'] > .m-gsheet .m-sheet-body")['padding-left']).toBe('var(--m-left)');

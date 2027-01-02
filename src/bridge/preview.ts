@@ -7,6 +7,18 @@
 export const PLAYOFF_MOMENTS = ['demo', 'early'] as const;
 export type PlayoffMoment = (typeof PLAYOFF_MOMENTS)[number];
 
+/** What the Brackets button opens (ez-091). `partial`: some of it could not be read. */
+export const PLAYOFFS_PREVIEWS = [
+  'demo',
+  'projected',
+  'partial',
+  'loading',
+  'failed',
+  'early',
+  'none',
+] as const;
+export type PlayoffsPreview = (typeof PLAYOFFS_PREVIEWS)[number];
+
 /** `soon`: not started. `hidden`: the stream is behind the feed. `gap`: between two bouts. */
 export const CARD_MOMENTS = ['soon', 'hidden', 'walkouts', 'round', 'gap', 'title', 'final'] as const;
 export type CardMoment = (typeof CARD_MOMENTS)[number];
@@ -62,6 +74,12 @@ export interface PreviewParams {
   champs: boolean;
   /** `playoff=demo`: a made-up playoff with its bracket, or `early`, before its teams are known (ez-090). */
   playoff: PlayoffMoment | null;
+  /**
+   * `playoffs=demo`: the Brackets button has made-up playoffs to open (ez-091), `projected` has more
+   * of them still in the regular season, and the others are the states without a bracket. Without it
+   * the button says that there is no data feed, as in the app's demo.
+   */
+  playoffs: PlayoffsPreview | null;
   /** `mma=round`: a made-up UFC card in that moment (`CARD_MOMENTS`) and a later PFL card (ez-038). */
   mma: CardMoment | null;
   /** `upnext=1`: nothing has started yet, so the top event is a game coming up (ez-023). */
@@ -135,6 +153,7 @@ export function previewParams(search: string): PreviewParams {
     week: q.get('slate') === 'week',
     champs: q.get('champs') === 'demo',
     playoff: PLAYOFF_MOMENTS.find((m) => m === q.get('playoff')) ?? null,
+    playoffs: PLAYOFFS_PREVIEWS.find((m) => m === q.get('playoffs')) ?? null,
     mma: CARD_MOMENTS.find((m) => m === q.get('mma')) ?? null,
     upnext: q.get('upnext') === '1',
     channels: q.get('channels') === 'demo',

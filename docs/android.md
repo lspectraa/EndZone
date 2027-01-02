@@ -251,7 +251,8 @@ it yet: wiring it into the workflow is the owner's call.
 in `localStorage` as `endzone.ui`). Preview switches used by the captures:
 `&tab=home|multiview|news|feeds`, `&settings=1`, `&pip=1`, `&saver=1` (battery saver on), `&layout=auto|single|1p3|grid` (both ways round),
 `&fill=1|2|3` (that many games are on), `&mma=round` (a fight card), `&chrome=hidden`,
-`&playoff=demo|early` (a playoff with its bracket),
+`&playoff=demo|early` (a playoff with its bracket), `&playoffs=demo|projected|partial|loading|failed|early|none` (what
+Brackets opens),
 `&sheet=controls|slab|swap|picture|moments`, `&page=` (with `settings=1`: `sources`, `look`, `fav`, `news`, `data`,
 `bb`, `time`, `director`, `dir`, `phone`, `delay`, `alerts`, `about`), `&insets=s26`, `&freeze=1`,
 `&logos=demo`, `&promo=1` (a director promotion, with its stamp and Keep button) and `&provider=N` (tile N becomes a
@@ -543,6 +544,15 @@ Added with the playoff bracket (ez-090, 2027-01-01; not run on a device yet):
 70. In the bracket, tap a game and press Back: the bracket is there again, and Back once more is Live. Tap Watch on a game
     that is on: it is the main game on Multiview.
 71. Open Catch me up, then a game's page: its title and close button show over the moving background.
+
+Added with the brackets of every league (ez-091, 2027-01-01; not run on a device yet):
+
+72. On Live, tap Brackets, the first chip. The NFL opens (or the sport you filtered to) in a second or two. In the regular
+    season it says Projected, with the time of the standings.
+73. Go through the leagues, upright and sideways. Sideways a league is one tree, and NCAA Men's BB is one region at a time.
+    Turn the phone while it is open: it stays on the same league.
+74. Turn on airplane mode and tap Brackets for a league you have not opened yet: it says that it could not be read. Go back
+    online and tap Try again.
 
 ## Troubleshooting
 
