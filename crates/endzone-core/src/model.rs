@@ -819,6 +819,10 @@ pub struct Game {
     /// thumbnail's championship tag read the title round from it. None on most games.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The feed's number for the tournament the game belongs to. The College Football Playoff is
+    /// 98. None on most games.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tournament_id: Option<u32>,
     /// Stoppage time and cards. Only soccer games carry this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soccer: Option<SoccerState>,
@@ -1258,6 +1262,7 @@ pub(crate) mod test_support {
             baseball: None,
             season_type: None,
             note: None,
+            tournament_id: None,
             soccer: None,
             team_stats: Vec::new(),
             league: None,

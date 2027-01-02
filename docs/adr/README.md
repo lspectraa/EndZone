@@ -21,3 +21,4 @@
 | [017](../adrs/017-top-game-ranking.md) | Top-game ranking in the core, on the engine tick; a place per game, not a score | Accepted (defaults open) |
 | [018](../adrs/018-fight-cards.md) | An MMA card is one game with its bouts; the director leaves between bouts and returns at Round Start | Accepted (defaults open) |
 | [019](../adrs/019-old-games.md) | A game that is over, or open for 12 hours, leaves the multiview and Sources; its times are saved | Accepted (defaults open) |
+| [020](../adrs/020-playoff-bracket.md) | The playoff bracket is drawn from the boards; a record of each game gives its lines, else the seeds | Accepted (defaults open) |

@@ -507,6 +507,7 @@ impl WireCard {
             soccer: None,
             team_stats: Vec::new(),
             league: Some(promotion.label().into()),
+            tournament_id: None,
             matchup_info: None,
             fight_card: Some(Box::new(card)),
         })

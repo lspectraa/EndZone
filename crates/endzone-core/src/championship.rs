@@ -101,12 +101,12 @@ const PLAIN: &[&str] = &[
 
 /// A board headline as words, in the parts it is written in: "NBA Finals - Game 7" is
 /// `[nba finals] [game 7]`.
-struct Note {
+pub(crate) struct Note {
     parts: Vec<Vec<String>>,
 }
 
 impl Note {
-    fn read(headline: &str) -> Self {
+    pub(crate) fn read(headline: &str) -> Self {
         let text = headline.to_lowercase().replace(['–', '—'], " - ");
         let parts = text
             .split([',', ':', '|', '·'])
@@ -131,7 +131,7 @@ impl Note {
     }
 
     /// These words, side by side, in one part.
-    fn says(&self, phrase: &[&str]) -> bool {
+    pub(crate) fn says(&self, phrase: &[&str]) -> bool {
         self.parts.iter().any(|p| part_says(p, phrase))
     }
 

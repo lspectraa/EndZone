@@ -1,0 +1,122 @@
+[
+ {
+  "id": "401779840",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 96,
+  "tournamentMatchup": {
+   "id": "96",
+   "roundNumber": 1,
+   "bracketLocation": 2,
+   "winnerAdvancesTo": "100"
+  }
+ },
+ {
+  "id": "401779843",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 95,
+  "tournamentMatchup": {
+   "id": "95",
+   "roundNumber": 1,
+   "bracketLocation": 1,
+   "winnerAdvancesTo": "99"
+  }
+ },
+ {
+  "id": "401779842",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 97,
+  "tournamentMatchup": {
+   "id": "97",
+   "roundNumber": 1,
+   "bracketLocation": 3,
+   "winnerAdvancesTo": "101"
+  }
+ },
+ {
+  "id": "401779841",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 98,
+  "tournamentMatchup": {
+   "id": "98",
+   "roundNumber": 1,
+   "bracketLocation": 4,
+   "winnerAdvancesTo": "102"
+  }
+ },
+ {
+  "id": "401769070",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 102,
+  "tournamentMatchup": {
+   "id": "102",
+   "roundNumber": 2,
+   "bracketLocation": 4,
+   "winnerAdvancesTo": "104"
+  }
+ },
+ {
+  "id": "401769072",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 100,
+  "tournamentMatchup": {
+   "id": "100",
+   "roundNumber": 2,
+   "bracketLocation": 2,
+   "winnerAdvancesTo": "103"
+  }
+ },
+ {
+  "id": "401769073",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 101,
+  "tournamentMatchup": {
+   "id": "101",
+   "roundNumber": 2,
+   "bracketLocation": 3,
+   "winnerAdvancesTo": "104"
+  }
+ },
+ {
+  "id": "401769071",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 99,
+  "tournamentMatchup": {
+   "id": "99",
+   "roundNumber": 2,
+   "bracketLocation": 1,
+   "winnerAdvancesTo": "103"
+  }
+ },
+ {
+  "id": "401769075",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 104,
+  "tournamentMatchup": {
+   "id": "104",
+   "roundNumber": 3,
+   "bracketLocation": 2,
+   "winnerAdvancesTo": "105"
+  }
+ },
+ {
+  "id": "401769074",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 103,
+  "tournamentMatchup": {
+   "id": "103",
+   "roundNumber": 3,
+   "bracketLocation": 1,
+   "winnerAdvancesTo": "105"
+  }
+ },
+ {
+  "id": "401769076",
+  "tournamentId": 98,
+  "tournamentMatchUpId": 105,
+  "tournamentMatchup": {
+   "id": "105",
+   "roundNumber": 4,
+   "bracketLocation": 1
+  }
+ }
+]

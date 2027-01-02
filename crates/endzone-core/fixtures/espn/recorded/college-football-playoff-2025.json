@@ -1,0 +1,1109 @@
+{
+ "leagues": [
+  {
+   "id": "23",
+   "abbreviation": "NCAAF",
+   "name": "NCAA - Football"
+  }
+ ],
+ "events": [
+  {
+   "id": "401778302",
+   "date": "2025-12-14T01:00Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401778302",
+     "date": "2025-12-14T01:00Z",
+     "notes": [
+      {
+       "headline": "Bucked Up LA Bowl"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ABC"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "264",
+       "homeAway": "home",
+       "winner": true,
+       "score": "38",
+       "team": {
+        "id": "264",
+        "location": "Washington",
+        "name": "Huskies",
+        "abbreviation": "WASH",
+        "displayName": "Washington Huskies",
+        "shortDisplayName": "Washington",
+        "color": "33006f",
+        "alternateColor": "e8d3a2",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/264.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/264.png"
+       },
+       "curatedRank": {
+        "current": 99
+       }
+      },
+      {
+       "id": "68",
+       "homeAway": "away",
+       "winner": false,
+       "score": "10",
+       "team": {
+        "id": "68",
+        "location": "Boise State",
+        "name": "Broncos",
+        "abbreviation": "BOIS",
+        "displayName": "Boise State Broncos",
+        "shortDisplayName": "Boise St",
+        "color": "0033a0",
+        "alternateColor": "d64309",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/68.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/68.png"
+       },
+       "curatedRank": {
+        "current": 99
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401778303",
+   "date": "2025-12-17T02:00Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401778303",
+     "date": "2025-12-17T02:00Z",
+     "notes": [
+      {
+       "headline": "IS4S Salute to Veterans Bowl"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "55",
+       "homeAway": "home",
+       "winner": true,
+       "score": "17",
+       "team": {
+        "id": "55",
+        "location": "Jacksonville State",
+        "name": "Gamecocks",
+        "abbreviation": "JVST",
+        "displayName": "Jacksonville State Gamecocks",
+        "shortDisplayName": "Jax State",
+        "color": "cc0000",
+        "alternateColor": "000000",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/55.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/55.png"
+       },
+       "curatedRank": {
+        "current": 99
+       }
+      },
+      {
+       "id": "2653",
+       "homeAway": "away",
+       "winner": false,
+       "score": "13",
+       "team": {
+        "id": "2653",
+        "location": "Troy",
+        "name": "Trojans",
+        "abbreviation": "TROY",
+        "displayName": "Troy Trojans",
+        "shortDisplayName": "Troy",
+        "color": "862633",
+        "alternateColor": "b1b1b1",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2653.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2653.png"
+       },
+       "curatedRank": {
+        "current": 99
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401779840",
+   "date": "2025-12-20T01:00Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401779840",
+     "date": "2025-12-20T01:00Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff First Round Game"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ABC",
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "201",
+       "homeAway": "home",
+       "winner": false,
+       "score": "24",
+       "team": {
+        "id": "201",
+        "location": "Oklahoma",
+        "name": "Sooners",
+        "abbreviation": "OU",
+        "displayName": "Oklahoma Sooners",
+        "shortDisplayName": "Oklahoma",
+        "color": "990000",
+        "alternateColor": "ffffff",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/201.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/201.png"
+       },
+       "curatedRank": {
+        "current": 8
+       }
+      },
+      {
+       "id": "333",
+       "homeAway": "away",
+       "winner": true,
+       "score": "34",
+       "team": {
+        "id": "333",
+        "location": "Alabama",
+        "name": "Crimson Tide",
+        "abbreviation": "ALA",
+        "displayName": "Alabama Crimson Tide",
+        "shortDisplayName": "Alabama",
+        "color": "9e1b32",
+        "alternateColor": "ffffff",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/333.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/333.png"
+       },
+       "curatedRank": {
+        "current": 9
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401779843",
+   "date": "2025-12-21T00:30Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401779843",
+     "date": "2025-12-21T00:30Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff First Round Game"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "TNT",
+        "HBO Max",
+        "truTV",
+        "TBS"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "2483",
+       "homeAway": "home",
+       "winner": true,
+       "score": "51",
+       "team": {
+        "id": "2483",
+        "location": "Oregon",
+        "name": "Ducks",
+        "abbreviation": "ORE",
+        "displayName": "Oregon Ducks",
+        "shortDisplayName": "Oregon",
+        "color": "00934b",
+        "alternateColor": "fff41b",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2483.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2483.png"
+       },
+       "curatedRank": {
+        "current": 5
+       }
+      },
+      {
+       "id": "256",
+       "homeAway": "away",
+       "winner": false,
+       "score": "34",
+       "team": {
+        "id": "256",
+        "location": "James Madison",
+        "name": "Dukes",
+        "abbreviation": "JMU",
+        "displayName": "James Madison Dukes",
+        "shortDisplayName": "James Madison",
+        "color": "450084",
+        "alternateColor": "cbb677",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/256.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/256.png"
+       },
+       "curatedRank": {
+        "current": 12
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401779842",
+   "date": "2025-12-20T20:30Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401779842",
+     "date": "2025-12-20T20:30Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff First Round Game"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "TNT",
+        "HBO Max",
+        "truTV",
+        "TBS"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "145",
+       "homeAway": "home",
+       "winner": true,
+       "score": "41",
+       "team": {
+        "id": "145",
+        "location": "Ole Miss",
+        "name": "Rebels",
+        "abbreviation": "MISS",
+        "displayName": "Ole Miss Rebels",
+        "shortDisplayName": "Ole Miss",
+        "color": "13294b",
+        "alternateColor": "cf142b",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/145.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/145.png"
+       },
+       "curatedRank": {
+        "current": 6
+       }
+      },
+      {
+       "id": "2655",
+       "homeAway": "away",
+       "winner": false,
+       "score": "10",
+       "team": {
+        "id": "2655",
+        "location": "Tulane",
+        "name": "Green Wave",
+        "abbreviation": "TULN",
+        "displayName": "Tulane Green Wave",
+        "shortDisplayName": "Tulane",
+        "color": "006747",
+        "alternateColor": "418fde",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2655.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2655.png"
+       },
+       "curatedRank": {
+        "current": 11
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401779841",
+   "date": "2025-12-20T17:00Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401779841",
+     "date": "2025-12-20T17:00Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff First Round Game"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ABC",
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "245",
+       "homeAway": "home",
+       "winner": false,
+       "score": "3",
+       "team": {
+        "id": "245",
+        "location": "Texas A&M",
+        "name": "Aggies",
+        "abbreviation": "TA&M",
+        "displayName": "Texas A&M Aggies",
+        "shortDisplayName": "Texas A&M",
+        "color": "500000",
+        "alternateColor": "ffffff",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/245.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/245.png"
+       },
+       "curatedRank": {
+        "current": 7
+       }
+      },
+      {
+       "id": "2390",
+       "homeAway": "away",
+       "winner": true,
+       "score": "10",
+       "team": {
+        "id": "2390",
+        "location": "Miami",
+        "name": "Hurricanes",
+        "abbreviation": "MIA",
+        "displayName": "Miami Hurricanes",
+        "shortDisplayName": "Miami",
+        "color": "f47423",
+        "alternateColor": "035131",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2390.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2390.png"
+       },
+       "curatedRank": {
+        "current": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401769070",
+   "date": "2026-01-01T00:30Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401769070",
+     "date": "2026-01-01T00:30Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff Quarterfinal at the Goodyear Cotton Bowl Classic"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "194",
+       "homeAway": "home",
+       "winner": false,
+       "score": "14",
+       "team": {
+        "id": "194",
+        "location": "Ohio State",
+        "name": "Buckeyes",
+        "abbreviation": "OSU",
+        "displayName": "Ohio State Buckeyes",
+        "shortDisplayName": "Ohio State",
+        "color": "ba0c2f",
+        "alternateColor": "a8adb4",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/194.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/194.png"
+       },
+       "curatedRank": {
+        "current": 2
+       }
+      },
+      {
+       "id": "2390",
+       "homeAway": "away",
+       "winner": true,
+       "score": "24",
+       "team": {
+        "id": "2390",
+        "location": "Miami",
+        "name": "Hurricanes",
+        "abbreviation": "MIA",
+        "displayName": "Miami Hurricanes",
+        "shortDisplayName": "Miami",
+        "color": "f47423",
+        "alternateColor": "035131",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2390.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2390.png"
+       },
+       "curatedRank": {
+        "current": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401769072",
+   "date": "2026-01-01T21:00Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401769072",
+     "date": "2026-01-01T21:00Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff Quarterfinal at the Rose Bowl Presented by Prudential"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "84",
+       "homeAway": "home",
+       "winner": true,
+       "score": "38",
+       "team": {
+        "id": "84",
+        "location": "Indiana",
+        "name": "Hoosiers",
+        "abbreviation": "IU",
+        "displayName": "Indiana Hoosiers",
+        "shortDisplayName": "Indiana",
+        "color": "970310",
+        "alternateColor": "ffffff",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/84.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/84.png"
+       },
+       "curatedRank": {
+        "current": 1
+       }
+      },
+      {
+       "id": "333",
+       "homeAway": "away",
+       "winner": false,
+       "score": "3",
+       "team": {
+        "id": "333",
+        "location": "Alabama",
+        "name": "Crimson Tide",
+        "abbreviation": "ALA",
+        "displayName": "Alabama Crimson Tide",
+        "shortDisplayName": "Alabama",
+        "color": "9e1b32",
+        "alternateColor": "ffffff",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/333.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/333.png"
+       },
+       "curatedRank": {
+        "current": 9
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401769073",
+   "date": "2026-01-02T01:00Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401769073",
+     "date": "2026-01-02T01:00Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff Quarterfinal at the Allstate Sugar Bowl"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "61",
+       "homeAway": "home",
+       "winner": false,
+       "score": "34",
+       "team": {
+        "id": "61",
+        "location": "Georgia",
+        "name": "Bulldogs",
+        "abbreviation": "UGA",
+        "displayName": "Georgia Bulldogs",
+        "shortDisplayName": "Georgia",
+        "color": "ba0c2f",
+        "alternateColor": "2c2a29",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/61.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/61.png"
+       },
+       "curatedRank": {
+        "current": 3
+       }
+      },
+      {
+       "id": "145",
+       "homeAway": "away",
+       "winner": true,
+       "score": "39",
+       "team": {
+        "id": "145",
+        "location": "Ole Miss",
+        "name": "Rebels",
+        "abbreviation": "MISS",
+        "displayName": "Ole Miss Rebels",
+        "shortDisplayName": "Ole Miss",
+        "color": "13294b",
+        "alternateColor": "cf142b",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/145.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/145.png"
+       },
+       "curatedRank": {
+        "current": 6
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401769071",
+   "date": "2026-01-01T17:00Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401769071",
+     "date": "2026-01-01T17:00Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff Quarterfinal at the Capital One Orange Bowl"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "2641",
+       "homeAway": "home",
+       "winner": false,
+       "score": "0",
+       "team": {
+        "id": "2641",
+        "location": "Texas Tech",
+        "name": "Red Raiders",
+        "abbreviation": "TTU",
+        "displayName": "Texas Tech Red Raiders",
+        "shortDisplayName": "Texas Tech",
+        "color": "da291c",
+        "alternateColor": "000000",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2641.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2641.png"
+       },
+       "curatedRank": {
+        "current": 4
+       }
+      },
+      {
+       "id": "2483",
+       "homeAway": "away",
+       "winner": true,
+       "score": "23",
+       "team": {
+        "id": "2483",
+        "location": "Oregon",
+        "name": "Ducks",
+        "abbreviation": "ORE",
+        "displayName": "Oregon Ducks",
+        "shortDisplayName": "Oregon",
+        "color": "00934b",
+        "alternateColor": "fff41b",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2483.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2483.png"
+       },
+       "curatedRank": {
+        "current": 5
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401769075",
+   "date": "2026-01-09T00:30Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401769075",
+     "date": "2026-01-09T00:30Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff Semifinal at the Vrbo Fiesta Bowl"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "145",
+       "homeAway": "home",
+       "winner": false,
+       "score": "27",
+       "team": {
+        "id": "145",
+        "location": "Ole Miss",
+        "name": "Rebels",
+        "abbreviation": "MISS",
+        "displayName": "Ole Miss Rebels",
+        "shortDisplayName": "Ole Miss",
+        "color": "13294b",
+        "alternateColor": "cf142b",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/145.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/145.png"
+       },
+       "curatedRank": {
+        "current": 6
+       }
+      },
+      {
+       "id": "2390",
+       "homeAway": "away",
+       "winner": true,
+       "score": "31",
+       "team": {
+        "id": "2390",
+        "location": "Miami",
+        "name": "Hurricanes",
+        "abbreviation": "MIA",
+        "displayName": "Miami Hurricanes",
+        "shortDisplayName": "Miami",
+        "color": "f47423",
+        "alternateColor": "035131",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2390.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2390.png"
+       },
+       "curatedRank": {
+        "current": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401769074",
+   "date": "2026-01-10T00:30Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401769074",
+     "date": "2026-01-10T00:30Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff Semifinal at the Chick-fil-A Peach Bowl"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "84",
+       "homeAway": "home",
+       "winner": true,
+       "score": "56",
+       "team": {
+        "id": "84",
+        "location": "Indiana",
+        "name": "Hoosiers",
+        "abbreviation": "IU",
+        "displayName": "Indiana Hoosiers",
+        "shortDisplayName": "Indiana",
+        "color": "970310",
+        "alternateColor": "ffffff",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/84.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/84.png"
+       },
+       "curatedRank": {
+        "current": 1
+       }
+      },
+      {
+       "id": "2483",
+       "homeAway": "away",
+       "winner": false,
+       "score": "22",
+       "team": {
+        "id": "2483",
+        "location": "Oregon",
+        "name": "Ducks",
+        "abbreviation": "ORE",
+        "displayName": "Oregon Ducks",
+        "shortDisplayName": "Oregon",
+        "color": "00934b",
+        "alternateColor": "fff41b",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2483.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2483.png"
+       },
+       "curatedRank": {
+        "current": 5
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401769076",
+   "date": "2026-01-20T00:30Z",
+   "season": {
+    "year": 2025,
+    "type": 3,
+    "slug": "post-season"
+   },
+   "competitions": [
+    {
+     "id": "401769076",
+     "date": "2026-01-20T00:30Z",
+     "tournamentId": 98,
+     "notes": [
+      {
+       "headline": "College Football Playoff National Championship Presented by AT&T"
+      }
+     ],
+     "broadcasts": [
+      {
+       "names": [
+        "ESPN"
+       ]
+      }
+     ],
+     "status": {
+      "clock": 0.0,
+      "displayClock": "0:00",
+      "period": 4,
+      "type": {
+       "id": "3",
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "id": "84",
+       "homeAway": "home",
+       "winner": true,
+       "score": "27",
+       "team": {
+        "id": "84",
+        "location": "Indiana",
+        "name": "Hoosiers",
+        "abbreviation": "IU",
+        "displayName": "Indiana Hoosiers",
+        "shortDisplayName": "Indiana",
+        "color": "970310",
+        "alternateColor": "ffffff",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/84.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/84.png"
+       },
+       "curatedRank": {
+        "current": 1
+       }
+      },
+      {
+       "id": "2390",
+       "homeAway": "away",
+       "winner": false,
+       "score": "21",
+       "team": {
+        "id": "2390",
+        "location": "Miami",
+        "name": "Hurricanes",
+        "abbreviation": "MIA",
+        "displayName": "Miami Hurricanes",
+        "shortDisplayName": "Miami",
+        "color": "f47423",
+        "alternateColor": "035131",
+        "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2390.png",
+        "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2390.png"
+       },
+       "curatedRank": {
+        "current": 10
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -60,6 +60,7 @@ impl Patch {
             news_teams,
             moments,
             day_summary,
+            brackets,
             removals,
         } = new;
         patch.field("now", &old.now, now);
@@ -92,6 +93,7 @@ impl Patch {
         patch.growing("moments", &old.moments, moments);
         let was = old.day_summary.as_ref();
         patch.sometimes("daySummary", was, day_summary.as_ref());
+        patch.sometimes("brackets", some(&old.brackets), some(brackets));
         patch.sometimes("removals", some(&old.removals), some(removals));
         patch
     }
@@ -364,6 +366,29 @@ mod tests {
         other.league_marks[0].logo = None;
         other.data_status.as_mut().unwrap().retry_in_ms = None;
         check(&full, &other, "changed");
+    }
+
+    #[test]
+    fn a_score_in_a_bracket_is_sent_without_the_rest_of_it() {
+        use crate::data::espn::EspnAdapter;
+        use crate::data::DataAdapter;
+        use crate::engine::{Engine, EngineConfig};
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let none = engine.tick(0);
+        let board = include_str!("../fixtures/espn/recorded/college-football-playoff-2026.json");
+        let mut games = EspnAdapter::new(true).parse_scoreboard(board).unwrap();
+        engine.ingest_scoreboard(0, games.clone());
+        let before = engine.tick(1_000);
+        check(&none, &before, "in");
+        check(&before, &none, "out");
+        let on = games.iter_mut().find(|g| g.status.is_live()).unwrap();
+        on.home_score += 7;
+        engine.ingest_scoreboard(2_000, games);
+        let after = engine.tick(2_000);
+        assert_ne!(before.brackets, after.brackets);
+        let sent = check(&before, &after, "a touchdown");
+        let whole = serde_json::to_string(&after.brackets).unwrap().len();
+        assert!(sent * 5 < whole, "{sent} bytes, the bracket is {whole}");
     }
 
     #[test]

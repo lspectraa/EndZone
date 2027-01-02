@@ -3,6 +3,7 @@
 //! Live mode, demo mode and the replay harness all drive this same type, so the demo and the
 //! eval exercise exactly the code that runs on a real Saturday.
 
+use crate::bracket::{BracketBook, BracketSpot, BracketView};
 use crate::breaks::picture::{self, PictureWatch};
 use crate::breaks::watermark::{MarkRead, Tag, Watermark, WatermarkSignal, WatermarkTracker};
 use crate::breaks::{
@@ -23,7 +24,7 @@ use crate::fight::{Bout, BoutPhase, FightCard};
 use crate::media::{Clip, ClipLinks};
 use crate::model::{
     BaseballState, Board, BreakState, DetectionMode, Game, GameId, GameStatus, LeagueMark, Millis,
-    Side, SourceKind, Sport, Team, Tile, WinProbPoint, MAX_STREAM_DELAY_MS,
+    SeasonType, Side, SourceKind, Sport, Team, Tile, WinProbPoint, MAX_STREAM_DELAY_MS,
 };
 use crate::news::NewsCard;
 use crate::open_times::Removal;
@@ -143,6 +144,10 @@ pub struct GameView {
     /// Its score is stuck, so Home does not offer it. Absent when false and on older snapshots.
     #[serde(default, skip_serializing_if = "is_false")]
     pub off_board: bool,
+    /// A playoff or bowl game. Its page leads to the bracket, when its sport has one on the boards
+    /// ([`UiSnapshot::brackets`]). Absent when false and on older snapshots.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub postseason: bool,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -367,6 +372,9 @@ pub struct UiSnapshot {
     /// The day in short, once its last game is over (ez-065).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_summary: Option<Arc<DaySummary>>,
+    /// The brackets of the tournaments on the boards (ez-090). An unchanged one keeps its `Arc`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brackets: Vec<Arc<BracketView>>,
     /// Old games that were taken out, oldest first. The shell fills it in, for Settings ›
     /// Diagnostics. ADR-019, see docs/adrs/019-old-games.md.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -532,6 +540,8 @@ pub enum Command {
     AddSlot { tile: u8 },
     /// Take a tile off the phone's screens for a while.
     RemoveSlot { tile: u8 },
+    /// A bracket is on screen, so its structure is worth reading ([`BracketBook::unread`]).
+    OpenBracket,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -635,6 +645,8 @@ pub struct Engine {
     clock_stands: BTreeMap<u8, ClockStand>,
     /// Today's moments across the slate (ez-056).
     day_log: DayLog,
+    /// The playoff brackets of the games on the boards (ez-090).
+    brackets: BracketBook,
 }
 
 /// A game clock on the picture that has read `secs` from `since` to `seen`.
@@ -742,6 +754,7 @@ impl ViewOf {
             note: g.note.clone(),
             top_rank: self.top_rank,
             off_board: self.off_board,
+            postseason: g.season() == Some(SeasonType::Postseason),
         }
     }
 }
@@ -997,6 +1010,7 @@ impl Engine {
             clock_reads: BTreeMap::new(),
             clock_stands: BTreeMap::new(),
             day_log: DayLog::default(),
+            brackets: BracketBook::default(),
         }
     }
 
@@ -1017,6 +1031,21 @@ impl Engine {
 
     pub fn set_day_log(&mut self, log: DayLog) {
         self.day_log = log;
+    }
+
+    /// The brackets, to carry over when a live engine is rebuilt for new settings. What was read of
+    /// their structure is not asked for again.
+    pub fn bracket_book(&self) -> &BracketBook {
+        &self.brackets
+    }
+
+    pub fn set_bracket_book(&mut self, book: BracketBook) {
+        self.brackets = book;
+    }
+
+    /// Where the feed says a tournament game is in its bracket (ez-090).
+    pub fn learn_bracket_spot(&mut self, game_id: &str, spot: BracketSpot) {
+        self.brackets.learn(game_id, spot);
     }
 
     /// Local time minus UTC. The day log tells one day from the next with it.
@@ -1885,6 +1914,7 @@ impl Engine {
                     self.hand_over(now, tile, next);
                 }
             }
+            Command::OpenBracket => self.brackets.open(),
         }
         res
     }
@@ -2499,6 +2529,8 @@ impl Engine {
             })
             .collect();
         let games: Vec<Arc<GameView>> = drawn.iter().map(|(_, view)| view.clone()).collect();
+        self.brackets
+            .update(now, drawn.iter().map(|(of, view)| (&of.game, view)));
         self.views = drawn;
         self.log_moments(now);
 
@@ -2655,6 +2687,7 @@ impl Engine {
             news_teams: Vec::new(),
             moments: self.day_log.moments().to_vec(),
             day_summary: self.day_log.summary().cloned(),
+            brackets: self.brackets.views().to_vec(),
             removals: Vec::new(),
         };
         let mut snap = snap;

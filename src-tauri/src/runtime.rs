@@ -428,6 +428,7 @@ impl Runtime {
         // So does the day's Moments list, from one live engine to the next (ez-056).
         if let Mode::Live { engine: old, .. } = &self.mode {
             engine.set_day_log(old.day_log().clone());
+            engine.set_bracket_book(old.bracket_book().clone());
         }
         let poller = self.live_adapter().map(|kind| {
             let adapter: Box<dyn DataAdapter> = match kind {
@@ -1548,6 +1549,7 @@ impl Runtime {
             cache.rewrite(&mut snap.games, now);
             cache.rewrite_marks(&mut snap.league_marks, now);
             cache.rewrite_news_teams(&mut snap.news_teams, now);
+            cache.rewrite_brackets(&mut snap.brackets, now);
             cache.pump();
         } else {
             for m in &mut snap.league_marks {
@@ -1556,6 +1558,9 @@ impl Runtime {
             }
             for t in &mut snap.news_teams {
                 t.logo = None;
+            }
+            for logo in crate::logos::bracket_logos(&mut snap.brackets) {
+                *logo = None;
             }
         }
         // Before the news, so the few pictures the cards show are the first ones asked for.
@@ -3221,6 +3226,7 @@ impl Runtime {
                 soccer: None,
                 team_stats: Vec::new(),
                 league: None,
+                tournament_id: None,
                 matchup_info: None,
                 fight_card: None,
             })
@@ -4805,6 +4811,7 @@ mod tests {
             soccer: None,
             team_stats: Vec::new(),
             league: None,
+            tournament_id: None,
             matchup_info: None,
             fight_card: None,
         };
@@ -4876,6 +4883,7 @@ mod tests {
             soccer: None,
             team_stats: Vec::new(),
             league: None,
+            tournament_id: None,
             matchup_info: None,
             fight_card: None,
         };
@@ -4975,6 +4983,7 @@ mod tests {
             soccer: None,
             team_stats: Vec::new(),
             league: None,
+            tournament_id: None,
             matchup_info: None,
             fight_card: None,
         }
