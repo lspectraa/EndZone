@@ -1287,6 +1287,8 @@ pub enum PollTarget {
     Plays(GameId),
     /// A hockey game's situation resource: is there a power play (ez-059).
     PowerPlay(GameId),
+    /// A tournament game's own record: where it is in the bracket (ez-090).
+    Bracket(GameId),
     WinProb(GameId),
     /// A page that names scoreboard paths. The string is the URL that was fetched.
     Discover(String),
@@ -1349,6 +1351,8 @@ pub struct LivePoller {
     lead_board: Option<Board>,
     /// When the power-play flags were last asked for.
     power_plays_at: Option<Millis>,
+    /// When each game's place in the bracket was last asked for.
+    brackets_asked: BTreeMap<GameId, Millis>,
     /// Feed health: backoff and the status line (backlog item 6).
     pub health: DataHealth,
 }
@@ -1356,6 +1360,12 @@ pub struct LivePoller {
 /// How often a scoreboard is read again for its league mark. The board's league can change when
 /// the user types another path; the mark rarely does otherwise.
 const LEAGUE_MARK_RECHECK_MS: Millis = 30 * 60_000;
+
+/// How many bracket records are asked for at a time. The playoff has 11, one for each game.
+const BRACKET_READS: usize = 4;
+
+/// A bracket record that did not come is asked for again after this long. One that came is not.
+const BRACKET_RETRY_MS: Millis = 5 * 60_000;
 
 /// How often a fight board is read while none of its cards is on or about to start. One answer is
 /// five weeks of cards, about 125 KB for UFC, and most days have no card. ADR-018, see
@@ -1394,6 +1404,7 @@ impl LivePoller {
             league_mark_checked: BTreeMap::new(),
             lead_board: None,
             power_plays_at: None,
+            brackets_asked: BTreeMap::new(),
             health,
         }
     }
@@ -1503,6 +1514,35 @@ impl LivePoller {
             }
         }
         jobs.extend(self.power_play_jobs(now, engine));
+        jobs.extend(self.bracket_jobs(now, engine));
+        jobs
+    }
+
+    /// Where the games of an open bracket are in it. That does not change, so each game is read
+    /// once. ADR-020, see docs/adrs/020-playoff-bracket.md.
+    fn bracket_jobs(&mut self, now: Millis, engine: &Engine) -> Vec<PollJob> {
+        let asked = &self.brackets_asked;
+        let jobs: Vec<PollJob> = engine
+            .bracket_book()
+            .unread()
+            .filter(|g| {
+                asked
+                    .get(&g.id)
+                    .is_none_or(|at| now.saturating_sub(*at) >= BRACKET_RETRY_MS)
+            })
+            .filter_map(|g| {
+                Some(PollJob {
+                    target: PollTarget::Bracket(g.id.clone()),
+                    request: self.adapter.bracket_request(&g.id, g.sport)?,
+                })
+            })
+            .take(BRACKET_READS)
+            .collect();
+        for job in &jobs {
+            if let PollTarget::Bracket(g) = &job.target {
+                self.brackets_asked.insert(g.clone(), now);
+            }
+        }
         jobs
     }
 
@@ -1618,6 +1658,21 @@ impl LivePoller {
                 Ok(body) => {
                     if let Some(on) = self.adapter.parse_power_play(body) {
                         engine.ingest_power_play(now, g, on);
+                    }
+                }
+                Err(f @ FetchFailure::RateLimited { .. }) => {
+                    self.health.record_failure(now, f, false);
+                }
+                Err(_) => {}
+            }
+            return Ok(());
+        }
+        // An extra too. Without it the bracket is worked out from the seeds.
+        if let PollTarget::Bracket(g) = target {
+            match response {
+                Ok(body) => {
+                    if let Some(spot) = self.adapter.parse_bracket_spot(body) {
+                        engine.learn_bracket_spot(g, spot);
                     }
                 }
                 Err(f @ FetchFailure::RateLimited { .. }) => {
@@ -1759,7 +1814,7 @@ impl LivePoller {
                 engine.slate.apply_pregame(&rows);
             }
             // Read in `ingest_response`.
-            PollTarget::PowerPlay(_) => {}
+            PollTarget::PowerPlay(_) | PollTarget::Bracket(_) => {}
             PollTarget::Plays(g) => {
                 let sport = engine.slate.game(g).map(|gm| gm.sport).unwrap_or_default();
                 let up = self.adapter.parse_plays_for(g, sport, body)?;
@@ -3352,6 +3407,96 @@ mod tests {
             assert_eq!(answer(&mut engine, r), (Ok(()), true, true), "{r:?}");
         }
         assert_eq!(engine.slate.game("h0").unwrap().situation.power_play, None);
+    }
+
+    /// A live engine with the recorded playoff on its board, drawn once.
+    fn playoff_day() -> (LivePoller, Engine) {
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let adapter = EspnAdapter::new(true);
+        let board = include_str!("../fixtures/espn/recorded/college-football-playoff-2026.json");
+        engine.ingest_scoreboard(0, adapter.parse_scoreboard(board).unwrap());
+        engine.tick(0);
+        let poller = LivePoller::new(Box::new(adapter), slate_query_for(0));
+        (poller, engine)
+    }
+
+    fn bracket_asks(p: &mut LivePoller, now: Millis, engine: &Engine) -> Vec<(GameId, String)> {
+        p.due(now, engine)
+            .into_iter()
+            .filter_map(|j| match j.target {
+                PollTarget::Bracket(g) => Some((g, j.request.url)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_open_bracket_is_read_once_a_few_games_at_a_time() {
+        let (mut p, mut engine) = playoff_day();
+        assert!(bracket_asks(&mut p, 0, &engine).is_empty(), "not opened");
+        engine.command(0, crate::engine::Command::OpenBracket);
+        let record = r#"{"tournamentMatchup":{"id":"96","roundNumber":1,"bracketLocation":2}}"#;
+        let mut asked = Vec::new();
+        for (second, want) in [(1, 4), (2, 4), (3, 3), (4, 0), (600, 0)] {
+            let now = second * 1_000;
+            let jobs = bracket_asks(&mut p, now, &engine);
+            assert_eq!(jobs.len(), want, "at {second} s");
+            for (game, url) in jobs {
+                assert_eq!(
+                    url,
+                    format!("https://sports.core.api.espn.com/v2/sports/football/leagues/college-football/events/{game}/competitions/{game}")
+                );
+                let target = PollTarget::Bracket(game.clone());
+                p.ingest_response(&mut engine, now, &target, "example.org", Ok(record))
+                    .unwrap();
+                asked.push(game);
+            }
+        }
+        asked.sort();
+        asked.dedup();
+        assert_eq!(asked.len(), 11);
+    }
+
+    #[test]
+    fn a_bracket_record_that_does_not_come_is_quiet_and_asked_for_later() {
+        let (mut p, mut engine) = playoff_day();
+        engine.command(0, crate::engine::Command::OpenBracket);
+        let drawn = engine.tick(0).brackets;
+        let first = bracket_asks(&mut p, 0, &engine);
+        let host = || "example.org".to_string();
+        let gone = FetchFailure::Http {
+            host: host(),
+            status: 404,
+        };
+        let off = FetchFailure::Offline { host: host() };
+        for (r, (game, _)) in [Ok("{}"), Ok("<html>"), Err(&gone), Err(&off)]
+            .into_iter()
+            .zip(&first)
+        {
+            let target = PollTarget::Bracket(game.clone());
+            let said = p.ingest_response(&mut engine, 0, &target, "example.org", r);
+            assert_eq!(said, Ok(()), "{r:?}");
+            assert!(
+                p.health.can_poll(1) && p.health.status(1).is_none(),
+                "{r:?}"
+            );
+        }
+        assert_eq!(engine.tick(0).brackets, drawn, "still drawn from the seeds");
+        // The other games are asked for, and then these again.
+        assert_eq!(bracket_asks(&mut p, 1_000, &engine).len(), 4);
+        assert_eq!(bracket_asks(&mut p, 2_000, &engine).len(), 3);
+        assert!(bracket_asks(&mut p, BRACKET_RETRY_MS - 1, &engine).is_empty());
+        assert_eq!(bracket_asks(&mut p, BRACKET_RETRY_MS, &engine), first);
+        // A host that asks for fewer requests gets fewer.
+        let slow = FetchFailure::RateLimited {
+            host: host(),
+            retry_after_s: Some(60),
+        };
+        let target = PollTarget::Bracket(first[0].0.clone());
+        let now = BRACKET_RETRY_MS;
+        p.ingest_response(&mut engine, now, &target, "example.org", Err(&slow))
+            .unwrap();
+        assert!(!p.health.can_poll(now + 1_000));
     }
 
     #[test]

@@ -154,6 +154,8 @@ export interface GameView {
    * clock are stuck. It is not offered as a game to watch. Absent when false and on older snapshots.
    */
   offBoard?: boolean;
+  /** A playoff or bowl game: its page leads to the bracket. Absent when false and on older snapshots. */
+  postseason?: boolean;
   /**
    * MMA: the card's bouts. One card is one game, with its main event's two fighters as `away` and
    * `home`, and it never has a score. Absent for other sports. Read it through `lib/fightCard.ts`.
@@ -757,8 +759,61 @@ export interface UiSnapshot {
   moments?: Moment[];
   /** The day in short, once its last game is over (ez-065). */
   daySummary?: DaySummary;
+  /** The brackets of the tournaments on the scoreboards (ez-090). Absent when there is none. */
+  brackets?: BracketView[];
   /** Old games that were taken out, oldest first. Absent until there is one (ez-087). */
   removals?: Removal[];
+}
+
+/** A playoff bracket (core `bracket::BracketView`, ez-090). */
+export interface BracketView {
+  /** The tournament: "cfp". */
+  id: string;
+  sport: Sport;
+  /** "College Football Playoff". */
+  title: string;
+  /** "CFP". */
+  short: string;
+  /** First round first. */
+  rounds: BracketRound[];
+  /** The round being played or up next, as a place in `rounds`. */
+  current: number;
+}
+
+export interface BracketRound {
+  name: string;
+  /** Top to bottom. */
+  matchups: BracketMatchup[];
+}
+
+export interface BracketMatchup {
+  /** "r2-1": the round and the place in it. */
+  id: string;
+  /** Absent while the feed does not have the game yet. */
+  gameId?: string;
+  /** Where it is played, from the headline: "Rose Bowl". */
+  site?: string;
+  /** The matchup the winner goes to. Absent on the last game, and while it is not known. */
+  next?: string;
+  status: GameStatus;
+  clockLabel: string;
+  startsAt?: number | null;
+  /** The stream is behind the feed, so there is no score here yet. */
+  scorePending: boolean;
+  broadcasts?: string[];
+  /** Top and bottom. */
+  slots: [BracketSlot, BracketSlot];
+}
+
+export interface BracketSlot {
+  /** Absent until it is known who plays here. */
+  team?: Team;
+  seed?: number;
+  /** Absent before the game and while its score is pending. */
+  score?: number;
+  won: boolean;
+  /** The two teams whose winner comes here. One entry: the name of that game, as its teams are not known. */
+  awaits?: string[];
 }
 
 /** Why a game was taken out (core `open_times::RemovalReason`). */
@@ -934,7 +989,9 @@ export type Command =
   | { type: 'swap_slot'; outgoing: number; incoming: number }
   | { type: 'trade_slots'; a: number; b: number }
   | { type: 'add_slot'; tile: number }
-  | { type: 'remove_slot'; tile: number };
+  | { type: 'remove_slot'; tile: number }
+  /** A bracket is on screen, so the core reads its structure. */
+  | { type: 'open_bracket' };
 
 export interface CommandResult {
   ok: boolean;

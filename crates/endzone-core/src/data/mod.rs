@@ -8,6 +8,7 @@ pub mod espn;
 pub mod parse;
 pub mod slate;
 
+use crate::bracket::BracketSpot;
 use crate::detail::GameDetail;
 use crate::http::HttpRequest;
 use crate::model::{Board, CatalogTeam, Game, Pregame, Situation, Skaters, Sport, WinProbPoint};
@@ -143,6 +144,18 @@ pub trait DataAdapter: Send + Sync {
     }
 
     fn parse_power_play(&self, body: &str) -> Option<bool> {
+        let _ = body;
+        None
+    }
+
+    /// The body that says where a tournament game is in its bracket (ez-090). The default has none,
+    /// and the bracket is worked out from the seeds.
+    fn bracket_request(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        let _ = (game_id, sport);
+        None
+    }
+
+    fn parse_bracket_spot(&self, body: &str) -> Option<BracketSpot> {
         let _ = body;
         None
     }

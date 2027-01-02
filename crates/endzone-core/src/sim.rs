@@ -596,6 +596,7 @@ pub fn simulate(cfg: &SimConfig) -> Fixture {
             soccer: None,
             team_stats: Vec::new(),
             league: None,
+            tournament_id: None,
             matchup_info: None,
             fight_card: None,
         };

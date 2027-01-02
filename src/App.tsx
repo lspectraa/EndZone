@@ -82,9 +82,12 @@ import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapsho
 import { publishNewsArt } from './lib/newsArtStore';
 import { ageClock, pageClock } from './lib/pageClock';
 import { steady } from './lib/steady';
+import type { BracketActions } from './components/bracket/BracketBoard';
+import { BracketPage } from './components/bracket/BracketPage';
 import { GameSheet, type PageBar } from './components/live/GameSheet';
 import type { MomentActions } from './components/moments/MomentList';
 import { MomentsDialog } from './components/moments/MomentsDialog';
+import { bracketOf, BRACKET_TEXT, NO_BRACKETS } from './lib/bracket';
 import { MOMENTS_TEXT, NO_MOMENTS } from './lib/moments';
 import { countSources } from './lib/countSources';
 import { shallowEqual, useSame, useSameList } from './lib/useStable';
@@ -177,6 +180,8 @@ export function App({ bridge }: { bridge: Bridge }) {
   // streams keep playing, and the page is over the list, which is as it was when the page closes.
   const [momentsOpen, setMomentsOpen] = useState(false);
   const [playsOf, setPlaysOf] = useState<GameView | null>(null);
+  /** The open playoff bracket, and the game whose page it was opened from (ez-090). */
+  const [bracket, setBracket] = useState<{ id: string; from: string | null } | null>(null);
   const [newsFilters, setNewsFilters] = useState<NewsFilterState>(DEFAULT_NEWS_FILTERS);
   const channels = useLinearChannels(bridge, settings.savedAddons, true);
   const [railOpen, setRailOpen] = useState(() => {
@@ -655,7 +660,17 @@ export function App({ bridge }: { bridge: Bridge }) {
   const closeMoments = useCallback(() => {
     setMomentsOpen(false);
     setPlaysOf(null);
+    setBracket(null);
   }, []);
+  /** The playoff bracket (ez-090). The core reads its structure once it is on screen. */
+  const openBracket = useCallback(
+    (id: string, from: string | null = null) => {
+      closeMoments();
+      setBracket({ id, from });
+      void send({ type: 'open_bracket' });
+    },
+    [closeMoments, send],
+  );
   /** Show this game. The list stays up while the stream is looked for, and when there is none. */
   const showMoment = useCallback(
     (game: GameView) => void play([game]).then((shown) => shown && closeMoments()),
@@ -1153,7 +1168,7 @@ export function App({ bridge }: { bridge: Bridge }) {
   // runs first), , . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, / search, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (panel || sheet || liveSheet || clip || momentsOpen || playsOf) return;
+      if (panel || sheet || liveSheet || clip || momentsOpen || playsOf || bracket) return;
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
@@ -1241,6 +1256,7 @@ export function App({ bridge }: { bridge: Bridge }) {
     clip,
     momentsOpen,
     playsOf,
+    bracket,
     menu,
     snap,
     send,
@@ -1422,8 +1438,15 @@ export function App({ bridge }: { bridge: Bridge }) {
     }),
     [games, openTiles, pendingId, showMoment],
   );
+  const bracketActions: BracketActions = useMemo(
+    () => ({ ...momentActions, open: setPlaysOf }),
+    [momentActions],
+  );
+  const brackets = snap?.brackets ?? NO_BRACKETS;
   /** That game, as the board has it now. */
   const playsGame = playsOf && (games.find((g) => g.id === playsOf.id) ?? playsOf);
+  const playsOpen = playsGame != null && openTiles.some((t) => t.gameId === playsGame.id);
+  const playsBracket = playsGame && !bracket ? bracketOf(brackets, playsGame) : undefined;
   /** The top bar over that page. A tab in it leaves the page, also the one for the screen under it. */
   const playsBar: PageBar = ({ controls }) => {
     const leave = (go: () => void) => () => {
@@ -1555,6 +1578,8 @@ export function App({ bridge }: { bridge: Bridge }) {
           momentActions={momentActions}
           onMoments={openMoments}
           daySummary={daySummary}
+          brackets={brackets}
+          onBracket={openBracket}
         />
       ) : snap ? (
         <Stage
@@ -1743,18 +1768,32 @@ export function App({ bridge }: { bridge: Bridge }) {
           onClose={closeMoments}
         />
       )}
+      {bracket && snap && (
+        <BracketPage
+          bracket={brackets.find((b) => b.id === bracket.id)}
+          from={bracket.from}
+          now={now}
+          actions={bracketActions}
+          status={snap.dataStatus}
+          bar={playsBar}
+          onClose={() => setBracket(null)}
+        />
+      )}
       {playsGame && snap && (
         <GameSheet
           key={playsGame.id}
           game={playsGame}
-          atPlays
-          backText={MOMENTS_TEXT.back}
+          atPlays={!bracket}
+          backText={bracket ? BRACKET_TEXT.back : MOMENTS_TEXT.back}
           layer={BACK.overlay}
-          watching={openTiles.some((t) => t.gameId === playsGame.id)}
+          watching={playsOpen}
           pending={pendingId === playsGame.id}
           channel={channels.find((ch) => playsGame.broadcasts?.includes(ch.name)) ?? null}
           pinned={false}
           onPin={null}
+          onBracket={playsBracket ? () => openBracket(playsBracket.id, playsGame.id) : null}
+          atStart={bracket ? (startAdds?.option(playsGame, playsOpen) ?? null) : null}
+          atStartNote={bracket && !playsOpen ? (startAdds?.note(playsGame.id) ?? null) : null}
           scores={snap.scores}
           bridge={bridge}
           detailRev={snap.detailRev ?? 0}

@@ -736,6 +736,7 @@ mod tests {
             news_teams: Vec::new(),
             moments: Vec::new(),
             day_summary: None,
+            brackets: Vec::new(),
             removals: Vec::new(),
         }
     }

@@ -3,6 +3,10 @@
  * apart from the preview's own data, which the app never loads (ez-039).
  */
 
+/** `demo`: in the quarterfinals. `early`: the field is not set, so every side is open. */
+export const PLAYOFF_MOMENTS = ['demo', 'early'] as const;
+export type PlayoffMoment = (typeof PLAYOFF_MOMENTS)[number];
+
 /** `soon`: not started. `hidden`: the stream is behind the feed. `gap`: between two bouts. */
 export const CARD_MOMENTS = ['soon', 'hidden', 'walkouts', 'round', 'gap', 'title', 'final'] as const;
 export type CardMoment = (typeof CARD_MOMENTS)[number];
@@ -56,6 +60,8 @@ export interface PreviewParams {
   week: boolean;
   /** `champs=demo`: a made-up title game in each sport, the featured game included (ez-053). */
   champs: boolean;
+  /** `playoff=demo`: a made-up playoff with its bracket, or `early`, before its teams are known (ez-090). */
+  playoff: PlayoffMoment | null;
   /** `mma=round`: a made-up UFC card in that moment (`CARD_MOMENTS`) and a later PFL card (ez-038). */
   mma: CardMoment | null;
   /** `upnext=1`: nothing has started yet, so the top event is a game coming up (ez-023). */
@@ -128,6 +134,7 @@ export function previewParams(search: string): PreviewParams {
     slate: q.get('slate') === 'multi' || q.get('slate') === 'week',
     week: q.get('slate') === 'week',
     champs: q.get('champs') === 'demo',
+    playoff: PLAYOFF_MOMENTS.find((m) => m === q.get('playoff')) ?? null,
     mma: CARD_MOMENTS.find((m) => m === q.get('mma')) ?? null,
     upnext: q.get('upnext') === '1',
     channels: q.get('channels') === 'demo',

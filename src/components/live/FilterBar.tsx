@@ -86,6 +86,7 @@ export function FilterBar({
   teams = true,
   whole = true,
   search,
+  bracket = null,
   onChange,
   onJump,
 }: {
@@ -106,6 +107,8 @@ export function FilterBar({
   whole?: boolean;
   /** The search box, at the right of the row. */
   search?: ReactNode;
+  /** The button to the playoff bracket, at the right of the jump links, while there is one (ez-090). */
+  bracket?: ReactNode;
   onChange: (next: LiveFilters) => void;
   onJump: (id: string) => void;
 }) {
@@ -176,18 +179,21 @@ export function FilterBar({
         </div>
         {search}
       </div>
-      <nav aria-label="Jump to a section" ref={nav}>
-        {jumps.map((j) => (
-          <button
-            key={j.id}
-            type="button"
-            aria-current={j.id === here ? 'true' : undefined}
-            onClick={() => onJump(j.id)}
-          >
-            {j.label}
-          </button>
-        ))}
-      </nav>
+      <div className="fbar-foot">
+        <nav aria-label="Jump to a section" ref={nav}>
+          {jumps.map((j) => (
+            <button
+              key={j.id}
+              type="button"
+              aria-current={j.id === here ? 'true' : undefined}
+              onClick={() => onJump(j.id)}
+            >
+              {j.label}
+            </button>
+          ))}
+        </nav>
+        {bracket}
+      </div>
     </section>
   );
 }

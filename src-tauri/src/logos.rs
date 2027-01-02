@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use endzone_core::bracket::BracketView;
 use endzone_core::engine::GameView;
 use endzone_core::model::{CatalogTeam, LeagueMark};
 
@@ -166,6 +167,13 @@ impl LogoCache {
         }
     }
 
+    /// Local URLs for the teams in the brackets (ez-090). They are the teams of games on the board.
+    pub fn rewrite_brackets(&self, brackets: &mut [Arc<BracketView>], now: u64) {
+        for logo in bracket_logos(brackets) {
+            *logo = logo.as_deref().and_then(|u| self.resolve(u, now));
+        }
+    }
+
     /// Local URLs for the starred teams a news thumbnail can show. Unlike a full league list
     /// these are few, so missing logos are queued.
     pub fn rewrite_news_teams(&self, teams: &mut [CatalogTeam], now: u64) {
@@ -209,6 +217,18 @@ impl LogoCache {
     pub(crate) fn idle(&self) -> bool {
         self.inner.idle()
     }
+}
+
+/// Every team logo in the brackets, to swap or to take out.
+pub fn bracket_logos(
+    brackets: &mut [Arc<BracketView>],
+) -> impl Iterator<Item = &mut Option<String>> {
+    brackets
+        .iter_mut()
+        .flat_map(|b| &mut Arc::make_mut(b).rounds)
+        .flat_map(|round| &mut round.matchups)
+        .flat_map(|m| &mut m.slots)
+        .filter_map(|slot| Some(&mut slot.team.as_mut()?.logo))
 }
 
 /// Answer an `ezlogo://localhost/<key>` request from the cache.
@@ -439,6 +459,50 @@ mod tests {
         let mut rest = board[1..].to_vec();
         cache.rewrite(&mut rest, 3 + TTL_MS);
         assert_eq!(*rest[0], *board[1]);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn bracket_teams_get_local_urls_only() {
+        use endzone_core::bracket::{Matchup, RoundView, Slot};
+        use endzone_core::model::{GameStatus, Sport};
+        let dir = tmp("bracket");
+        let cache = LogoCache::new(dir.clone(), Fake::png());
+        let side = |logo: &str| Slot {
+            team: Some(game([Some(logo), None]).home.clone()),
+            ..Slot::default()
+        };
+        let sent = Arc::new(BracketView {
+            id: "cup".into(),
+            sport: Sport::Hockey,
+            title: "Harbor Cup".into(),
+            short: "Cup".into(),
+            rounds: vec![RoundView {
+                name: "Final".into(),
+                matchups: vec![Matchup {
+                    id: "r1-1".into(),
+                    game_id: None,
+                    site: None,
+                    next: None,
+                    status: GameStatus::Scheduled,
+                    clock_label: String::new(),
+                    starts_at: None,
+                    score_pending: false,
+                    broadcasts: Vec::new(),
+                    slots: [side(URL), side("http://cdn.example.org/x.png")],
+                }],
+            }],
+            current: 0,
+        });
+        let logos = |now| {
+            let mut all = vec![sent.clone()];
+            cache.rewrite_brackets(&mut all, now);
+            let logos: Vec<_> = bracket_logos(&mut all).map(|l| l.clone()).collect();
+            logos
+        };
+        assert_eq!(logos(0), [None, None], "not cached yet");
+        assert!(cache.process_one(1));
+        assert_eq!(logos(2), [Some(local_url(&key(URL))), None]);
         let _ = fs::remove_dir_all(dir);
     }
 

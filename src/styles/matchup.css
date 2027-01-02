@@ -31,7 +31,7 @@
 /* The game's own scene (ez-026) behind the cards, on the desktop and the phone (ez-041). It fills the
    page, not the window: the phone's page stops at its tab bar. */
 .game-page .bgd,
-.m-page .m-gsheet .bgd {
+.m-sheet.m-gsheet .bgd {
   position: absolute;
   z-index: -1;
 }
@@ -1676,6 +1676,13 @@
 .m-app[data-rail='1'] .m-gsheet .m-sheet-body {
   padding-bottom: var(--m-bot);
   padding-left: calc(var(--m-left) + var(--m-rail-w));
+}
+/* Opened over the whole app, from Catch me up or the bracket, it covers the nav and has all of its room. */
+.m-app > .m-gsheet .m-sheet-body {
+  padding-bottom: var(--m-bot);
+}
+.m-app[data-rail='1'] > .m-gsheet .m-sheet-body {
+  padding-left: var(--m-left);
 }
 .m-app[data-rail='1'] .m-gsheet-cols {
   display: block;

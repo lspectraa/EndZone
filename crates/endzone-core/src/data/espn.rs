@@ -41,6 +41,7 @@ use super::parse::{
     placeholder_color, team_color,
 };
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
+use crate::bracket::BracketSpot;
 use crate::fight::Promotion;
 use crate::http::{encode_query, CallKind, HttpRequest};
 use crate::matchup::{self, BoardMatchup};
@@ -704,6 +705,9 @@ struct Competition {
     /// "Game 2" on the second game of a doubleheader, "World Series - Game 2" on a title series.
     #[serde(default)]
     notes: Vec<Note>,
+    /// The tournament a playoff game belongs to.
+    #[serde(default, deserialize_with = "lenient_u32")]
+    tournament_id: Option<u32>,
     /// Soccer: goals and cards so far, each with the team it went to.
     #[serde(default, deserialize_with = "skip_bad")]
     details: Vec<EspnDetail>,
@@ -1171,6 +1175,11 @@ fn lenient_u16<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u16>, D:
         Some(serde_json::Value::String(s)) => s.trim().parse().ok(),
         _ => None,
     })
+}
+
+/// An id that the feed may send as a number or as a numeric string.
+fn lenient_u32<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    Ok(lenient_string(d)?.and_then(|s| s.trim().parse().ok()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1889,6 +1898,43 @@ fn scoreboard_query(sport: Sport, date: Option<&str>) -> String {
     q
 }
 
+/// A game's record on the host of the league lists: only what the bracket needs.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CompetitionRecord {
+    #[serde(default)]
+    tournament_matchup: Option<TournamentMatchup>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TournamentMatchup {
+    #[serde(default, deserialize_with = "lenient_string")]
+    id: Option<String>,
+    #[serde(default, deserialize_with = "lenient_u8")]
+    round_number: Option<u8>,
+    #[serde(default, deserialize_with = "lenient_u8")]
+    bracket_location: Option<u8>,
+    #[serde(default, deserialize_with = "lenient_string")]
+    winner_advances_to: Option<String>,
+}
+
+impl EspnAdapter {
+    /// A game's record, or a part of it, on the host of the league lists. A typed path that is not
+    /// `sport/league` has none there.
+    fn competition_request(&self, game_id: &str, sport: Sport, part: &str) -> Option<HttpRequest> {
+        let path = self.path_for_sport(sport)?;
+        let (group, league) = path.split_once('/').filter(|(_, l)| !l.contains('/'))?;
+        let id = encode_query(game_id);
+        Some(HttpRequest::get(
+            CallKind::Plays,
+            format!(
+                "https://{CATALOG_HOST}/v2/sports/{group}/leagues/{league}/events/{id}/competitions/{id}{part}"
+            ),
+        ))
+    }
+}
+
 impl DataAdapter for EspnAdapter {
     fn kind(&self) -> AdapterKind {
         AdapterKind::Espn
@@ -2130,6 +2176,7 @@ impl DataAdapter for EspnAdapter {
                 baseball,
                 season_type,
                 note,
+                tournament_id: comp.tournament_id,
                 soccer,
                 team_stats: stats,
                 league: board_league.clone(),
@@ -2287,24 +2334,33 @@ impl DataAdapter for EspnAdapter {
         })
     }
 
-    /// On the host of the league lists. A typed path that is not `sport/league` has none there.
     fn power_play_request(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
         if sport != Sport::Hockey {
             return None;
         }
-        let path = self.path_for_sport(sport)?;
-        let (group, league) = path.split_once('/').filter(|(_, l)| !l.contains('/'))?;
-        let id = encode_query(game_id);
-        Some(HttpRequest::get(
-            CallKind::Plays,
-            format!(
-                "https://{CATALOG_HOST}/v2/sports/{group}/leagues/{league}/events/{id}/competitions/{id}/situation"
-            ),
-        ))
+        self.competition_request(game_id, sport, "/situation")
     }
 
     fn parse_power_play(&self, body: &str) -> Option<bool> {
         hockey::power_play(body)
+    }
+
+    /// The game's own record, which has its place in the bracket. The board does not.
+    /// ADR-020, see docs/adrs/020-playoff-bracket.md.
+    fn bracket_request(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        self.competition_request(game_id, sport, "")
+    }
+
+    fn parse_bracket_spot(&self, body: &str) -> Option<BracketSpot> {
+        let m = serde_json::from_str::<CompetitionRecord>(body)
+            .ok()?
+            .tournament_matchup?;
+        Some(BracketSpot {
+            id: m.id?,
+            round: m.round_number?,
+            location: m.bracket_location?,
+            next: m.winner_advances_to,
+        })
     }
 
     fn win_prob_request(&self, _game_id: &str) -> Option<HttpRequest> {
@@ -3058,6 +3114,53 @@ mod tests {
         assert_eq!(games[0].home_score, 20);
         assert_eq!(games[0].away_score, 17);
         assert!(games[0].starts_at.is_some());
+    }
+
+    #[test]
+    fn a_playoff_game_says_its_tournament_and_its_record_says_where_it_is() {
+        let a = EspnAdapter::new(true);
+        let board = |id: &str| {
+            let body = format!(
+                r#"{{"events":[{{"id":"1","season":{{"type":3}},"competitions":[{{"tournamentId":{id},"competitors":[
+                    {{"homeAway":"home","team":{{"id":"2001","abbreviation":"IWS"}}}},
+                    {{"homeAway":"away","team":{{"id":"2002","abbreviation":"CWT"}}}}]}}]}}]}}"#
+            );
+            a.parse_scoreboard(&body).unwrap().remove(0).tournament_id
+        };
+        assert_eq!((board("98"), board("\"98\"")), (Some(98), Some(98)));
+        for odd in ["null", "-1", "{}", "\"x\""] {
+            assert_eq!(board(odd), None, "{odd}");
+        }
+
+        let url = |a: &EspnAdapter| {
+            let r = a.bracket_request("401 1", Sport::CollegeFootball);
+            r.map(|r| r.url)
+        };
+        assert_eq!(
+            url(&a).unwrap(),
+            "https://sports.core.api.espn.com/v2/sports/football/leagues/college-football/events/401%201/competitions/401%201"
+        );
+
+        let spot = |m: &str| a.parse_bracket_spot(&format!(r#"{{"tournamentMatchup":{m}}}"#));
+        let last = spot(r#"{"id":105,"roundNumber":"4","bracketLocation":1}"#).unwrap();
+        assert_eq!(
+            last,
+            BracketSpot {
+                id: "105".into(),
+                round: 4,
+                location: 1,
+                next: None
+            }
+        );
+        for odd in [
+            "null",
+            "{}",
+            r#"{"id":"1"}"#,
+            r#"{"id":"1","roundNumber":900,"bracketLocation":1}"#,
+        ] {
+            assert_eq!(spot(odd), None, "{odd}");
+        }
+        assert_eq!(a.parse_bracket_spot("<html>"), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@ import { ADD_AT_START } from '../../lib/addAtStart';
 import { sceneOf } from '../../lib/backdrop';
 import { BACK } from '../../lib/backStack';
 import { beforeStart, startsText } from '../../lib/beforeStart';
+import { BRACKET_TEXT } from '../../lib/bracket';
 import { directorScoreFor } from '../../lib/directorScore';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { cardParts, type CardPart } from '../../lib/fightCard';
@@ -93,6 +94,7 @@ export function GameSheet({
   onPlay,
   onGoWatch,
   onPin,
+  onBracket = null,
   scores = [],
   atStart = null,
   atStartNote = null,
@@ -118,6 +120,8 @@ export function GameSheet({
   onPlay: (game: GameView) => void;
   onGoWatch: () => void;
   onPin: (() => void) | null;
+  /** Opens the bracket this playoff or bowl game leads to (ez-090). Null: there is none. */
+  onBracket?: (() => void) | null;
   /** The snapshot's director rows. The page shows the game's place with its factors. */
   scores?: readonly TileScore[];
   /** Add at game start (ez-020). Null: not offered for this game. */
@@ -237,6 +241,11 @@ export function GameSheet({
                 >
                   {atStart.on ? null : <span aria-hidden="true">+</span>}
                   {ADD_AT_START.label}
+                </button>
+              ) : null}
+              {onBracket ? (
+                <button type="button" className="fbtn" onClick={onBracket}>
+                  {BRACKET_TEXT.open}
                 </button>
               ) : null}
               <p className="gp-chan">

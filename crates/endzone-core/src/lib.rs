@@ -4,6 +4,7 @@
 //! a decision (director, top-game ranking, break detector, source parsing, polling
 //! budget) lives here so it can be unit tested and replayed deterministically.
 
+pub mod bracket;
 pub mod breaks;
 pub mod championship;
 pub mod clips;

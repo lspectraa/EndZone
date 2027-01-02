@@ -198,6 +198,52 @@ stamps equals the gap on the game clock). The parser still
 reads those keys; the synthetic scoreboard covers them. Broadcasts and odds were present on
 the scheduled pro games. Odds fill the pregame favorite.
 
+### The College Football Playoff bracket (ez-090)
+
+Checked on 2027-01-01 with plain keyless GETs, during the quarterfinals. **No single address has the bracket.** The board
+and one small record for each game have all of it between them.
+
+**The board the app already polls** (`.../college-football/scoreboard?groups=80&limit=300`, no date) had the whole
+postseason: 47 games, all 11 playoff games among them, also the ones with no teams yet.
+
+| Field | What arrived | What we use |
+|---|---|---|
+| `competitions[0].tournamentId` | 98 on the 11 playoff games, absent on other bowls | Which tournament a game is in (`Game.tournament_id`) |
+| `notes[0].headline` | "College Football Playoff Quarterfinal at the Rose Bowl Game" | The round, and the bowl after "at the". A game with no `tournamentId` is known by these words |
+| `curatedRank.current` | The seed, 1–12, on a playoff team. 99 on a side that is not known | The seed |
+| A side that is not known | A team with id `-1` or `-2`, abbreviation `TBD` | An open slot |
+| Rounds, pairs, who goes where | **Not there** | |
+
+**The record of a game** has the structure:
+`https://sports.core.api.espn.com/v2/sports/football/leagues/college-football/events/{id}/competitions/{id}`, 5–11 KB,
+`max-age` 393–900. `tournamentMatchup` is `{ "id": "99", "roundNumber": 2, "bracketLocation": 1, "winnerAdvancesTo": "103" }`.
+On all 33 playoff games of 2024, 2025 and 2026 the winner was in the game it points to. The ids are the same every
+year: 95–98, 99–102, 103 and 104, 105. A bye is not written down: a quarterfinal has one game that points to it.
+
+It is read once for each game, four at a time, and only after the user opens a bracket. What it says does not change.
+
+**Until then, or when a record can't be read, the bracket is derived** from the round in the headline and the seeds: the
+seeds that can come out of each quarter are fixed (4-5-12, 1-8-9, 3-6-11, 2-7-10). The two agree on 2025 and 2026 in
+the tests. What neither gives is a pair before its teams are known. Such a game has its place in the round and no line.
+
+Asked and not there:
+
+| Address | Answer |
+|---|---|
+| `/apis/site/v2/sports/football/college-football/` + `bracket`, `playoffs`, `tournament`, `tournaments/98`, `tournaments/98/bracket` | 404 |
+| The same under `apis/v2`, `apis/site/v3` and `apis/common/v3`; pro football `playoff-bracket`; pro basketball `bracket` | 404 |
+| `.../college-football/tournaments` | 200: an id and a name (`98`, `ncaaf-playoff`), nothing else |
+| Core API `tournaments/98`, `tournaments/98/seasons/2026` | 200: `numberOfRounds: 4`, no games |
+| Core API `tournaments/98/seasons/2026/bracketology` | 400, "not supported for football/college-football" |
+| Core API `tournaments/98/...` `bracket`, `matchups`, `events`, `rounds` | 404 |
+| The scoreboard with `dates=20261218-20270125` | 400. `seasontype=3&week=999&dates=2026` is 200, with the 11 playoff games only |
+
+Other sports, for a later row in the table (ADR-020):
+
+- **Pro football** has no `tournamentId` and no seeds, and its board is one week at a time. The pairs are drawn again
+  after every round, so its row would have no seed lines, and a line appears once a pair is known.
+- **College basketball** has `tournamentId: 22` and the region and the round in the headline.
+
 ### Hockey
 
 Sunday's board was all scheduled. Saturday was 10 finals (period 3) and 2 finals in overtime

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge/types';
 import type {
+  BracketView,
   Clip,
   DaySummary,
   EngineMode,
@@ -11,6 +12,7 @@ import type {
   TileScore,
 } from '../types';
 import { beforeStart } from '../lib/beforeStart';
+import { bracketLine, bracketOf, BRACKET_TEXT, NO_BRACKETS } from '../lib/bracket';
 import { channelKey } from '../lib/channels';
 import { summaryNote, SUMMARY_SECTION, SUMMARY_TEXT } from '../lib/daySummary';
 import type { FavoriteTeam } from '../lib/favorites';
@@ -144,6 +146,8 @@ export function Home({
   momentActions = null,
   onMoments,
   daySummary = null,
+  brackets = NO_BRACKETS,
+  onBracket,
   bridge = null,
   detailRev = 0,
   triggers = null,
@@ -198,6 +202,10 @@ export function Home({
   onMoments?: () => void;
   /** The day in short, first under the top event once the last game is over (ez-065). */
   daySummary?: DaySummary | null;
+  /** The playoff brackets on the boards (ez-090). */
+  brackets?: readonly BracketView[];
+  /** Opens one. `from` is the game whose page it was opened from. */
+  onBracket?: (id: string, from?: string) => void;
   bridge?: Bridge | null;
   detailRev?: number;
   /**
@@ -337,6 +345,7 @@ export function Home({
   // The sheet opens on a game and then follows it on the board: its score, status and start option.
   const sheetNow = sheet ? (games.find((g) => g.id === sheet.id) ?? sheet) : null;
   const sheetOpen = sheet != null && playing.some((t) => t.gameId === sheet.id);
+  const sheetBracket = sheetNow && onBracket ? bracketOf(brackets, sheetNow) : undefined;
 
   const sportBoard = slate(games, { ...active, conf: 'all', status: 'all' }, favorites, now);
   const order = later ? LIVE_SECTION_ORDER : LIVE_SECTION_ORDER.slice(0, LIVE_SECTIONS_FIRST);
@@ -622,6 +631,11 @@ export function Home({
         teams={sections.teams != null}
         whole={later}
         search={<LiveSearch query={query} onQuery={setQuery} />}
+        bracket={brackets.map((b) => (
+          <button key={b.id} type="button" className="fbar-bracket" onClick={() => onBracket?.(b.id)}>
+            <b>{BRACKET_TEXT.entry(b.short)}</b> {bracketLine(b)} <span aria-hidden="true">›</span>
+          </button>
+        ))}
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />
@@ -781,6 +795,7 @@ export function Home({
           onClose={() => setSheet(null)}
           onPlay={play1}
           onGoWatch={onWatch}
+          onBracket={sheetBracket ? () => onBracket?.(sheetBracket.id, sheetNow.id) : null}
           onPin={
             sheetChannel
               ? () =>

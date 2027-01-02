@@ -7,6 +7,7 @@ import { MatchCard } from '../components/live/MatchupSections';
 import { StoryCard } from '../components/live/PageNumbers';
 import { matchName, sportIdOf, starred, teamVars } from '../components/live/bits';
 import { ADD_AT_START } from '../lib/addAtStart';
+import { BRACKET_TEXT } from '../lib/bracket';
 import { sceneOf } from '../lib/backdrop';
 import { directorScoreFor } from '../lib/directorScore';
 import type { FavoriteTeam } from '../lib/favorites';
@@ -44,6 +45,7 @@ export function PhoneGameSheet({
   action = null,
   atStart = null,
   atStartNote = null,
+  onBracket = null,
   dynamicBackground = false,
   still = false,
   atPlays = false,
@@ -64,6 +66,8 @@ export function PhoneGameSheet({
   atStart?: StartOption | null;
   /** Why the game was not added when it started. */
   atStartNote?: string | null;
+  /** Opens the bracket this playoff or bowl game leads to (ez-090). Null: there is none. */
+  onBracket?: (() => void) | null;
   /** The Dynamic background setting: the game's own scene behind the cards, as on Live (ez-041). */
   dynamicBackground?: boolean;
   /** The phone's battery saver is on: that scene keeps still. */
@@ -121,8 +125,13 @@ export function PhoneGameSheet({
             </div>
             {action}
           </div>
-          {atStart || onStar ? (
+          {atStart || onStar || onBracket ? (
             <div className="m-gsheet-chips">
+              {onBracket ? (
+                <button type="button" className="m-gchip" onClick={onBracket}>
+                  {BRACKET_TEXT.open}
+                </button>
+              ) : null}
               {atStart ? (
                 <button
                   type="button"
