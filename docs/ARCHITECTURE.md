@@ -512,6 +512,14 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   gives its page the button. The desktop's `BracketPage` and the phone's `BracketSheet` share
   `BracketBoard.tsx`. Its actions are those of the Moments timeline. `?playoff=demo` and `?playoff=early` show
   it in the browser preview, with made-up teams.
+- **Any league's playoffs (ez-091, ADR-021).** The Brackets button of the sport chips sends `open_bracket` with a sport.
+  `PlayoffBook` (`playoffs.rs`) then asks for the league's seeds, and for its playoff games once they are set
+  (`PollTarget::Playoffs`, no polling). `UiSnapshot.playoffs` has a `PlayoffView` for each league that was opened: its
+  state, whether it is projected and from what, as of when, and the bracket. `playoffs/format.rs` has a row for each
+  league, and `playoffs/draw.rs` draws both the projection and the real bracket from it. `playoffsOf`
+  (`src/lib/playoffs.ts`) takes the boards' own bracket first. A bracket with more than 16 games in a round is shown
+  by region (`bracketParts`). `?playoffs=demo`, `projected`, `partial`, `loading`, `failed`, `early` and `none` show them
+  in the browser preview. `src/demo/playoffs.json` is the core's own output: `export_the_preview` in `playoffs/tests.rs`.
 - **Add at game start (ez-020).** A scheduled game's sheet (desktop and phone) and its right-click
   menu (desktop) offer it while `WATCH_LATER_AUTO_ADD` is on. The rules are in
   `src/lib/addAtStart.ts`; `src/lib/useAddAtStart.ts` runs them on each snapshot, for `App` and

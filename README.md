@@ -30,8 +30,9 @@ telemetry of its own. On Android, a Google library that reads the score sends Go
 - **A page for every game:** the matchup, betting line, injuries and weather before the start, then the box score,
   leaders and scoring. A part the feed doesn't have is left out.
 - **Add at game start** opens a marked game's stream when it begins. A stream never opens before the scheduled start.
-- **The playoff bracket** shows every round of the College Football Playoff, with live scores. Tap a game for its page,
-  or Watch to put it on the multiview.
+- **Playoff brackets** for the NFL, NBA, NHL, MLB and both NCAA sports, with series scores and live games. Tap a game for
+  its page, or Watch to put it on the multiview. In the regular season the bracket is a projection from the standings
+  ([ADR-021](docs/adrs/021-playoffs-for-every-sport.md)).
 - **Moments** lists the day's big plays from every game. When the last game ends, a **day summary** has the biggest
   swings, the upsets and how your teams did.
 

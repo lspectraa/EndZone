@@ -11,7 +11,10 @@ import {
 import type { DataStatus, GameView, PlayoffView, Sport } from '../../types';
 import { BracketTree, type BracketActions } from './BracketBoard';
 
-/** What the Brackets button opens (ez-091): a league, and how to get to another one. */
+/**
+ * What the Brackets button opens (ez-091): a league, and how to get to another one. ADR-021, see
+ * docs/adrs/021-playoffs-for-every-sport.md.
+ */
 export interface Playoffs extends OpenPlayoffs {
   onSport: (sport: Sport) => void;
   /** Read it again after something could not be read. */

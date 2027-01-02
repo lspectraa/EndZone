@@ -64,12 +64,13 @@ We chose option 3.
 ## Consequences
 
 - No new polling. Opening the bracket asks for at most 11 small records, once while the app runs.
-- To add a tournament: a row in `TOURNAMENTS`, a recorded board and a test like
+- The other leagues are in [ADR-021](021-playoffs-for-every-sport.md), with a table of their own.
+- To add a tournament the app's boards have whole: a row in `TOURNAMENTS`, a recorded board and a test like
   `another_sports_tournament_is_one_more_row`. A tournament whose board shows one week at a time also needs the
   other weeks' boards, which nothing reads yet. One whose pairs are drawn again after each round leaves `lines`
   empty.
 - A bracket with more than one game in its last round, or a best-of-seven series, does not fit the table. A game is
-  one matchup.
+  one matchup. Those are in ADR-021.
 - A final that is tied has no winner here. College football can't end that way; a shoot-out in soccer could.
 - If the feed renames the rounds in its headlines, those games are placed by their records alone, or not at all. A
   test reads the recorded headlines.

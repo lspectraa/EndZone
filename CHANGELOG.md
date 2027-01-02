@@ -2,6 +2,21 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Brackets for every sport (ez-091, 2027-01-01)
+
+- **Brackets is a new button with the sports on Live:** last in the row on the desktop, first on the phone. It opens the
+  playoffs of the NFL, NBA, MLB, NHL, NCAA Football or NCAA Men's Basketball, and you can go from one to the next there.
+- **In the regular season it is a projection:** who would play if the season ended now, with each league's own rules for
+  divisions, wild cards, byes and the play-in. It says Projected, what it comes from and from when.
+- **Once the teams are set it is the real bracket,** and the projection is gone. In the off-season you see the last one,
+  with its champion.
+- **A series shows the games won,** which game is next or on, and the points of the one that is on.
+- The NCAA tournament is shown by region, then from the Elite 8 on. On the phone it is a round at a time.
+- College basketball uses ESPN's projected field, and college football the committee's ranking or the AP poll.
+- The Premier League and MMA have no playoffs, so they have no bracket.
+- A bracket is read when you open it, and not in the background. If it can't be read, the page says so, with Try again.
+- The College Football Playoff works as before, and is now behind this button too.
+
 ## [Unreleased] — Playoff bracket (ez-090, 2027-01-01)
 
 - **The College Football Playoff has a bracket:** every round, with seeds, scores, the clock of a live game, and a line

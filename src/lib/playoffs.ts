@@ -7,7 +7,7 @@ import { LEAGUE_ORDER, tabForSport, type SportTab } from './sportTabs';
 /**
  * The Brackets button of the Sports section (ez-091): every league with playoffs, the real bracket
  * or the projected one. The core reads and draws them (`crates/endzone-core/src/playoffs.rs`). This
- * file has the words and which league is shown.
+ * file has the words and which league is shown. ADR-021, see docs/adrs/021-playoffs-for-every-sport.md.
  */
 export const PLAYOFF_TEXT = {
   /** The button in the row of sports. */

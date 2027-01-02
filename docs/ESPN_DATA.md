@@ -238,11 +238,53 @@ Asked and not there:
 | Core API `tournaments/98/...` `bracket`, `matchups`, `events`, `rounds` | 404 |
 | The scoreboard with `dates=20261218-20270125` | 400. `seasontype=3&week=999&dates=2026` is 200, with the 11 playoff games only |
 
-Other sports, for a later row in the table (ADR-020):
+The other leagues are in the next part.
 
-- **Pro football** has no `tournamentId` and no seeds, and its board is one week at a time. The pairs are drawn again
-  after every round, so its row would have no seed lines, and a line appears once a pair is known.
-- **College basketball** has `tournamentId: 22` and the region and the round in the headline.
+### Every league's playoffs (ez-091)
+
+Checked on 2027-01-01 with plain keyless GETs. All of it is asked for only when the user opens a league's bracket
+([ADR-021](adrs/021-playoffs-for-every-sport.md)). The addresses are in `data/espn/playoffs.rs`. `SITE` is
+`https://site.web.api.espn.com/apis/site/v2/sports`, `V2` is `https://site.web.api.espn.com/apis/v2/sports`.
+
+| League | Seeds, and the calendar | Games of the bracket |
+|---|---|---|
+| Pro football | `V2/football/nfl/standings?level=3` | `SITE/football/nfl/scoreboard?limit=300&dates=YYYY&seasontype=3&week=N`, N = 1, 2, 3, 5. Week 4 is the all-star game |
+| Pro basketball | `V2/basketball/nba/standings?level=3` | `SITE/basketball/nba/scoreboard?limit=300&dates=YYYYMMDD` for the month the postseason starts in, then `dates=YYYYMM` |
+| Hockey | `V2/hockey/nhl/standings?level=3` | The same on `hockey/nhl` |
+| Baseball | `V2/baseball/mlb/standings?level=3` | The same on `baseball/mlb` |
+| College basketball | `https://site.web.api.espn.com/apis/fitt/v3/sports/basketball/mens-college-basketball/powerindex?region=us&lang=en&limit=80&sort=resume.projectedtournamentorder:asc` | `SITE/basketball/mens-college-basketball/scoreboard?limit=300&dates=YYYY03` and `YYYY04`, with `groups=100` |
+| College football | `SITE/football/college-football/rankings` | The board the app polls. Once it is gone from there: `scoreboard?limit=300&dates=YYYY&seasontype=3&week=999` |
+
+`&season=YYYY` on the standings gives the last seeds of that season.
+
+| Field | What arrived | What we use |
+|---|---|---|
+| Standings `playoffSeed` | 1–15 or 1–16 in each conference or league, division winners first (hockey: by points only) | The seed. It gave every pair of the first round that was played in 2025–26: 6 in pro football, 8 in pro basketball, 8 in hockey once its division rule is applied, and 4 in baseball |
+| Standings `seasons[].types[]` | Start and end of the preseason (1), the regular season (2), the postseason (3), the off-season (4), and the play-in (5, pro basketball) | Where in its season a league is |
+| Standings, third level | Divisions | Hockey: three from each division, two wild cards |
+| `notes[0].headline` of a game | "East 1st Round - Game 1", "NBA Play-In - East - 8th Seed Game", "ALDS - Game 3", "AFC Wild Card Playoffs", "… - West Region - 1st Round" | The conference and the round |
+| `series` of a game | The tally after that game, and `totalCompetitions` | Not used: see ADR-021 on streams that are behind |
+| `curatedRank.current` of a tournament game | 1–16 | The seed in the region |
+| Rankings `cfp`, else `ap` | 25 teams with their conference, and `lastUpdated` | The field of 12 |
+| Power index `projectedtournamentseed`, `projectedtournamentorder` | 1–16 and 1–76, and `lastUpdated` | The field of 76, dealt over four regions in that order |
+
+- **A college basketball game's record** has the place in the region, as in college football. One first-round game of each
+  region is read, as it says which two regions meet in the Final Four. In 2026 66 of 66 winners were in the game it names.
+- **The 2027 college tournament has 76 teams:** the March board already has 12 games of an "Opening Round", with no
+  teams. The projected field's lines have 4, 6 (11), 8 (12), 6 (15) and 8 (16) teams, which makes the same 12 games.
+- **Whole months are large:** April 2026 is 2.0 MB in pro basketball and 3.2 MB in hockey, and September 7.1 MB in baseball.
+  So the month the postseason starts in is asked for by day.
+- **Soccer** (`eng.1`) has a table, and no `playoffSeed`, round or final. **MMA** has cards of separate bouts.
+
+Asked and not there:
+
+| Address | Answer |
+|---|---|
+| `SITE/basketball/nba/` + `playoffs`, `series`; `SITE/hockey/nhl/bracket`; `SITE/baseball/mlb/bracket` | 404 |
+| `V2/basketball/nba/` + `playoffs`, `playoff-bracket` | 404 |
+| The scoreboard with `dates=YYYYMMDD-YYYYMMDD`, in every league here | 400 |
+| `scoreboard?seasontype=3&dates=2026` in pro basketball, hockey and baseball | 200, but the season type is ignored: 300 games from January on, 4–6 MB |
+| Core API `tournaments/22/seasons/2027/bracketology` | 200 with an empty list, for 2026 too |
 
 ### Hockey
 
