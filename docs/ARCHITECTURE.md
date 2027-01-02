@@ -505,6 +505,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   every card's clock stands in the middle of the art where the start time was, between the scores, and
   follows each new snapshot. The hero's clock and start time are in the middle of its art too. A sport with
   seven motifs has one for each of the six looks, and the first look shares the seventh (`motifIndex`).
+- **Finals on the thumbnails (ez-092).** `finalText` (`src/lib/thumb/copy.ts`) is "Final", "Final / OT" or
+  "Final / 11", and empty for any other status. `MarqueeArt` puts it in the clock's place, the phone's hero
+  beside the score, and On the multiview in the tile's tag. An MMA card has its result there, so its pill says
+  it. `.thumb.is-final > .tsvg` (`floodlight.css`) greys the picture alone. Both read `GameView.status`, which
+  stays `in_progress` until a delayed tile's picture has reached the end. Postponed is its own art state.
 - **The playoff bracket (ez-090, ADR-020).** `bracket.rs` in the core draws it from the tournament's games on
   the boards: `UiSnapshot.brackets`, one for each tournament in its table with a game on a board. The places
   come from the feed's record of each game (`PollTarget::Bracket`, read once after `open_bracket`), else from

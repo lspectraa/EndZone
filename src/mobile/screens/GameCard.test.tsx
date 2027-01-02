@@ -157,7 +157,10 @@ describe('a game card on the phone (ez-033)', () => {
 
     it('says once that a final went long', () => {
       const li = card({ status: 'final', period: 5, champLabel: 'SUPER BOWL' }, ctx());
-      expect(face(li)).toMatchObject({ top: ['Final', 'SUPER BOWL'], time: 'OT' });
+      // Between the marks since ez-092, so the tag has the corner to itself.
+      expect(face(li)).toMatchObject({ top: ['SUPER BOWL'], time: undefined });
+      expect(li.querySelector('.mq-when')).toHaveTextContent('Final / OT');
+      expect(li.querySelector('.mq-frame')!.textContent!.match(/final/gi)).toHaveLength(1);
     });
   });
 
@@ -240,8 +243,9 @@ describe('the artwork on a phone card (ez-033)', () => {
 
   it('says a final once, overtime included', () => {
     const li = card({ status: 'final', clockLabel: 'Final / OT', period: 5 }, ctx());
-    expect(top(li)).toHaveLength(2);
-    expect(top(li)[1]).toMatch(/^Final/);
+    expect(top(li)).toEqual(['NCAAF']);
+    expect(li.querySelector('.mq-when')).toHaveTextContent(/^Final \/ OT$/);
+    expect(li.querySelector('.mq-frame')!.textContent!.match(/final/gi)).toHaveLength(1);
     expect(li.querySelector('.mq-clk, .mq-time')).toBeNull();
   });
 

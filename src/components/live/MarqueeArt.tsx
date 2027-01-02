@@ -5,9 +5,8 @@ import { kickoffLabel } from '../../lib/format';
 import {
   clockLines,
   dayPill,
-  finalExtra,
+  finalText,
   leagueTag,
-  OVERTIME,
   startLines,
   statusShort,
   widest,
@@ -43,12 +42,11 @@ type MarqueeArtProps = {
 );
 
 /**
- * Where the game is. A finished game already wears a Final chip. The clock would only repeat it, unless
- * the game went long ("Final / OT"). An MMA card has its round and clock where the scores go.
+ * Where the game is: the clock, or that it is over ("Final", "Final / OT"; ez-092). An MMA card has its
+ * round and clock where the scores go.
  */
 function clockWords(game: GameView): string {
-  if (game.status === 'final') return finalExtra(game);
-  return game.status === 'scheduled' || game.fightCard ? '' : game.clockLabel;
+  return game.status === 'scheduled' || game.fightCard ? '' : finalText(game) || game.clockLabel;
 }
 
 /** One game of a doubleheader says which, whatever its clock. */
@@ -57,7 +55,7 @@ function doubleheader(game: GameView): string {
   return dh != null ? `Game ${dh}` : '';
 }
 
-/** The lines of the time in the middle of a desktop card, each with its length for the stylesheet. */
+/** The lines of the time in the middle of a card, each with its length for the stylesheet. */
 function Lines({ lines, dh = false }: { lines: readonly WhenLine[]; dh?: boolean }) {
   return lines.map((line, i) => (
     <Fragment key={i}>
@@ -108,17 +106,19 @@ export function MarqueeArt(props: MarqueeArtProps) {
   const upcoming = game.status === 'scheduled';
   const over = game.status === 'final';
   const hide = !!game.scorePending;
-  const extra = finalExtra(game);
   const label = clockWords(game);
-  // On the phone a paused game's status says it all, and a long game wears one pill ("Final / OT").
-  const quiet = phone && game.status !== 'in_progress';
-  // The phone's clock is under the art's middle. The desktop's takes the place of the start time in the
-  // middle, and is read from `game` on every render, so each new snapshot moves it.
+  // On the phone a paused game's status says it all.
+  const quiet = game.status !== 'in_progress';
+  // "Final" has the clock's place, so no pill says it again. An MMA card has its result there, and the pill.
+  const pill = !over || game.fightCard != null;
+  // The phone's clock is under the art's middle, and its "Final" between the marks. The desktop's takes the
+  // place of the start time in the middle, and is read from `game` on every render, so each new snapshot
+  // moves it.
   const dh = doubleheader(game);
-  const under = phone ? [dh, quiet ? tagged && extra && OVERTIME : label].filter(Boolean).join(' · ') : '';
+  const under = phone ? [dh, quiet ? '' : label].filter(Boolean).join(' · ') : '';
   const when = upcoming ? kickoffLabel(game.startsAt, now) : '';
-  const lines =
-    phone || !chrome ? [] : upcoming ? startLines(when) : clockLines([dh, label].filter(Boolean).join(' · '));
+  const middle = phone ? (over ? label : '') : [dh, label].filter(Boolean).join(' · ');
+  const lines = !chrome ? [] : upcoming ? (phone ? [] : startLines(when)) : clockLines(middle);
   // How wide a score and the time are, so the stylesheet can keep them apart on a narrow card.
   const digits = hide ? 1 : Math.max(String(game.awayScore).length, String(game.homeScore).length);
   const place = marks ?? (chrome ? (phone ? PHONE_MARKS : CARD_MARKS) : undefined);
@@ -146,15 +146,11 @@ export function MarqueeArt(props: MarqueeArtProps) {
             {paint.champ ? null : <span className="mq-lg">{leagueTag(game, true)}</span>}
             {upcoming ? (
               <span className="mq-pill is-soon">{dayPill(game.startsAt, now)}</span>
-            ) : (
-              <span className={`mq-pill ${statusClass(game.status)}`}>
-                {tagged && phone ? (
-                  <ShortStatus status={game.status} />
-                ) : (
-                  (phone && extra) || statusWord(game.status)
-                )}
+            ) : pill ? (
+              <span className={`mq-pill ${statusClass(game.status)}${over ? ' is-over' : ''}`}>
+                {tagged && phone ? <ShortStatus status={game.status} /> : statusWord(game.status)}
               </span>
-            )}
+            ) : null}
             {paint.champ ? (
               <ChampTag label={paint.champ.label} />
             ) : tagged ? (
@@ -178,13 +174,10 @@ export function MarqueeArt(props: MarqueeArtProps) {
             <>
               <Score side="l" n={game.awayScore} other={game.homeScore} hide={hide} lose={over && !hide} />
               <Score side="r" n={game.homeScore} other={game.awayScore} hide={hide} lose={over && !hide} />
-              {phone ? (
-                under ? (
-                  <span className="mq-time">{under}</span>
-                ) : null
-              ) : lines.length > 0 ? (
-                <span className="mq-when mq-live">
-                  <Lines lines={lines} dh={dh !== ''} />
+              {under ? <span className="mq-time">{under}</span> : null}
+              {lines.length > 0 ? (
+                <span className={`mq-when mq-live${over ? ' is-over' : ''}`}>
+                  <Lines lines={lines} dh={!phone && dh !== ''} />
                 </span>
               ) : null}
             </>

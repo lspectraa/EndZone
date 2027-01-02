@@ -1020,7 +1020,7 @@
 .mvt.brk .logos {
   filter: grayscale(1) brightness(0.5);
 }
-.mvt.brk .b {
+.mvt:is(.brk, .over) .b {
   position: absolute;
   top: 4px;
   right: 6px;
@@ -1032,7 +1032,7 @@
   padding: 2px 6px;
   transform: rotate(-4deg);
 }
-.mvt.brk .aud {
+.mvt:is(.brk, .over) .aud {
   top: 24px;
 }
 .favs {
@@ -2439,7 +2439,14 @@ html.ez-pad .gc.marquee:focus {
 .thumb.is-upcoming {
   filter: saturate(0.8) brightness(0.86);
 }
-.thumb.is-final {
+/* A final (ez-092): the picture behind the marks loses its colour, the marks and the words keep theirs. The
+   filter is on the picture alone, so a skin that takes the one off its box (slash.css) leaves this one. */
+.thumb.is-final > .tsvg,
+.mvt.over .pitch {
+  filter: grayscale(1) brightness(0.62);
+}
+/* Called off is not a final. */
+.thumb.is-postponed {
   filter: grayscale(0.85) brightness(0.62);
 }
 .thumb.is-offseason {
@@ -2453,8 +2460,8 @@ html.ez-pad .gc.marquee:focus {
 .gc.marquee:focus-within .thumb.is-upcoming {
   filter: saturate(0.8) brightness(0.94);
 }
-.gc.marquee:hover .thumb.is-final,
-.gc.marquee:focus-within .thumb.is-final {
+.gc.marquee:hover .thumb.is-postponed,
+.gc.marquee:focus-within .thumb.is-postponed {
   filter: grayscale(0.85) brightness(0.72);
 }
 .mk {
@@ -2592,6 +2599,9 @@ html.ez-pad .gc.marquee:focus {
     1px -1px 0 #000,
     -1px 1px 0 #000,
     1px 1px 0 #000;
+}
+.mq-when.is-over {
+  text-transform: uppercase;
 }
 /* An MMA card (ez-038): the round and the clock where the scores go, over whose bout it is. */
 .mq-bout {

@@ -71,6 +71,22 @@ describe('phone Home: the featured game', () => {
     expect(within(hero).getByText('Two-minute drill')).toBeInTheDocument();
   });
 
+  it('says Final beside the score once nothing is on, and how it went long (ez-092)', () => {
+    const over = at('over', 'AAA', { status: 'final', clockLabel: 'FINAL', topRank: 1 });
+    const hero = show(snapshot({ games: [over], tiles: [] }));
+    expect(hero.querySelector('.bb-score')).toHaveTextContent(/^17–20Final$/);
+    expect(within(hero).getAllByText(/final/i)).toHaveLength(1);
+    expect(hero.querySelector('.thumb')).toHaveClass('is-final');
+    cleanup();
+    const long = show(snapshot({ games: [{ ...over, period: 5 }], tiles: [] }));
+    expect(long.querySelector('.bb-over')).toHaveTextContent('Final / OT');
+    cleanup();
+    const live = show(snapshot({ games: [at('on', 'AAA', { topRank: 1 })], tiles: [] }));
+    expect(live.querySelector('.bb-over')).toBeNull();
+    expect(live.querySelector('.m-htag.live')).toHaveTextContent('Live · Q4 2:11');
+    expect(live.querySelector('.thumb')).toHaveClass('is-live');
+  });
+
   it('is the top game when the tiles only show scores, without the caption of another game', async () => {
     const tiles = [tile(0, 'g1', { featured: true, source: null }), tile(1, 'g2', { source: null })];
     const hero = show(snapshot({ games, tiles }));

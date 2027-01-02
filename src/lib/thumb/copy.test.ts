@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { game, pflCard, ufcCard } from '../../test/fixtures';
-import { cardLine, clockLines, leagueTag, startLines, widest } from './copy';
+import type { GameStatus, Sport } from '../../types';
+
+import { cardLine, clockLines, finalText, leagueTag, startLines, widest } from './copy';
 
 describe('the line under a fight card', () => {
   const NOW = new Date(2026, 11, 26, 12).getTime();
@@ -34,6 +36,33 @@ describe('the league on a card', () => {
     expect(leagueTag({ ...cfb, league: 'FCS' }, true)).toBe('FCS');
     expect(leagueTag({ ...cfb, league: 'FCS' })).toBe('FCS');
   });
+});
+
+describe('what a finished game says (ez-092)', () => {
+  it.each<[Sport, number, string]>([
+    ['college_football', 4, 'Final'],
+    ['college_football', 5, 'Final / OT'],
+    ['pro_football', 5, 'Final / OT'],
+    ['basketball', 4, 'Final'],
+    ['basketball', 6, 'Final / OT'],
+    ['college_basketball', 2, 'Final'],
+    ['college_basketball', 3, 'Final / OT'],
+    ['hockey', 3, 'Final'],
+    ['hockey', 4, 'Final / OT'],
+    ['soccer', 2, 'Final'],
+    ['baseball', 9, 'Final'],
+    ['baseball', 8, 'Final'],
+    ['baseball', 11, 'Final / 11'],
+  ])('%s after period %i: %s', (sport, period, words) => {
+    expect(finalText(game('g', { sport, period, status: 'final' }))).toBe(words);
+  });
+
+  it.each<GameStatus>(['scheduled', 'in_progress', 'halftime', 'intermission', 'delayed', 'postponed'])(
+    'nothing for a game that is %s, overtime or not',
+    (status) => {
+      expect(finalText(game('g', { status, period: 5, clockLabel: 'FINAL' }))).toBe('');
+    },
+  );
 });
 
 describe('the time in the middle of a card', () => {
