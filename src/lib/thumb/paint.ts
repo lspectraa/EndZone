@@ -15,7 +15,7 @@ import type { ArtBox } from './sizes';
 export type ThumbSport =
   'football' | 'basketball' | 'baseball' | 'hockey' | 'soccer' | 'softball' | 'mma' | 'generic';
 
-export type ThumbState = 'live' | 'upcoming' | 'final' | 'offseason';
+export type ThumbState = 'live' | 'upcoming' | 'final' | 'postponed' | 'offseason';
 
 export interface ThumbPaint {
   key: string;
@@ -72,7 +72,7 @@ export function cardState(status: GameView['status']): Exclude<ThumbState, 'offs
       return 'upcoming';
     case 'final':
     case 'postponed':
-      return 'final';
+      return status;
     case 'in_progress':
     case 'halftime':
     case 'intermission':

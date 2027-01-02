@@ -762,6 +762,18 @@ values of both are ignored, whatever they were.
 | A commercial does run during a pitching change? | A tile with a picture to read still calls it, when the scorebug is gone. A tile with only the data stays live |
 | Can the no-hit watch be turned off some other way? | Not by itself. A multiplier below 1× turns all of baseball down for the director |
 
+## A final on the thumbnail (ez-092, 2027-01-01)
+
+**Asked by Spectra on 2027-01-01:** when a game goes final, show the final text on the thumbnail and take the color out
+of its background.
+
+| Question | Shipped default |
+|---|---|
+| Do the logos go grey too? | No, only the picture behind them. On the phone they did before |
+| What does extra time say? | Final / OT. Baseball has its innings, as in Final / 11 |
+| Does a postponed or canceled game look final? | No. It says Postponed and looks as before |
+| And the bracket? | Its cards already say Final and have no picture, so they stay as they are |
+
 ## The playoff bracket: defaults to confirm (ez-090, 2027-01-01)
 
 Spectra asked for a bracket opened from a playoff or bowl game's page, where a tap opens the game or adds it to the

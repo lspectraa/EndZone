@@ -17,6 +17,18 @@ All notable changes to EndZone. Dates are UTC.
 - A bracket is read when you open it, and not in the background. If it can't be read, the page says so, with Try again.
 - The College Football Playoff works as before, and is now behind this button too.
 
+## [Unreleased] — Finals look final (ez-092, 2027-01-01)
+
+- **A finished game says FINAL on its thumbnail,** in the place of the clock: on the cards of Home on the desktop and
+  the phone, beside the score of the latest final on the phone, and on the small tiles under On the multiview. Those
+  said Break before.
+- **The picture behind it goes grey.** On the desktop it kept its full colors. On the phone it was grey already, but so
+  were the logos; now the logos, the score and the text stay clear.
+- Overtime reads Final / OT. A baseball game with extra innings says how many, as in Final / 11, and no longer OT.
+- A fight card has its result in the middle, so Final is in a light tag at the top.
+- A thumbnail turns final only when your stream has reached the end, like the score. Live, upcoming and postponed games
+  look as before.
+
 ## [Unreleased] — Playoff bracket (ez-090, 2027-01-01)
 
 - **The College Football Playoff has a bracket:** every round, with seeds, scores, the clock of a live game, and a line

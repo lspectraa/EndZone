@@ -1586,6 +1586,14 @@ html:root[data-theme][data-cards='hybrid-cb'] .mq-top > .mq-pill.hm-status:not(.
 html:root[data-theme][data-cards='hybrid-cb'] .mq-top > .mq-pill:is(.is-soon, .is-paused) {
   color: var(--sl-on);
 }
+/* "Final" where a result has the clock's place: an MMA card, and the phone's hero (ez-092). */
+html:root[data-theme][data-cards='hybrid-cb'] .mq-top > .mq-pill.is-over,
+html:root[data-theme][data-cards='hybrid-cb'] .m-hero-top > .m-htag.is-over {
+  height: 18px;
+  background: var(--paper);
+  color: var(--on-paper);
+  font-size: 12px;
+}
 html:root[data-theme][data-cards='hybrid-cb'] .mq-top > :is(.mq-clk, .gt-fav, .gt-champ) {
   margin-left: auto;
 }

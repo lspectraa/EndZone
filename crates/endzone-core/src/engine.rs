@@ -6498,6 +6498,35 @@ mod tests {
         );
     }
 
+    /// ez-092: every thumbnail reads `status` and `clock_label` for "Final" and its grey picture.
+    #[test]
+    fn a_game_is_final_only_once_its_delayed_stream_has_shown_the_end() {
+        let mut e = engine();
+        e.tiles[0].delay_ms = 30_000;
+        let board = |id: &str| Game {
+            status: GameStatus::Final,
+            period: 5,
+            ..game(id)
+        };
+        let seen = |s: &UiSnapshot, id: &str| {
+            let g = s.games.iter().find(|g| g.id == id).unwrap();
+            (g.status, g.clock_label.clone())
+        };
+        let done = (GameStatus::Final, "FINAL".to_string());
+
+        // No board is as old as the picture yet. Game b is on a tile with no delay.
+        e.ingest_scoreboard(1_000, vec![board("a"), board("b")]);
+        let s = e.tick(1_000);
+        assert_eq!(seen(&s, "a"), (GameStatus::InProgress, String::new()));
+        assert_eq!(seen(&s, "b"), done);
+        // The board from before the end is.
+        let s = e.tick(30_999);
+        assert_eq!(seen(&s, "a").0, GameStatus::InProgress);
+        assert_ne!(seen(&s, "a").1, done.1);
+        // Nothing but the clock moves, and the game is over.
+        assert_eq!(seen(&e.tick(31_000), "a"), done);
+    }
+
     /// The games with a place, best first.
     fn top_games(s: &UiSnapshot) -> Vec<&str> {
         let mut placed: Vec<(u16, &str)> = s

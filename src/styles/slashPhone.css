@@ -551,6 +551,14 @@ html:root[data-theme][data-cards='hybrid-cb'] .m-hero.billboard :is(.bb-score, .
 html:root[data-theme][data-cards='hybrid-cb'] .m-hero.billboard .bb-score .trail {
   color: var(--sl-trail);
 }
+html:root[data-theme][data-cards='hybrid-cb'] .m-hero.billboard .bb-over {
+  margin-left: 10px;
+  color: var(--sl-lead);
+  font: 800 20px/1 var(--f-num);
+  text-shadow: var(--sl-time-ink);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
 html:root[data-theme][data-cards='hybrid-cb'] .m-hero.billboard .bb-dash {
   margin: 0 -0.04em;
   color: var(--sl-dash);
@@ -738,6 +746,20 @@ html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .mq-ov > .mq-time {
   padding: 0 3px;
   font-size: 7.5px;
   letter-spacing: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .mq-top > .mq-pill.is-over {
+  height: 16px;
+  font-size: 10px;
+}
+/* Over (ez-092): "Final" between the marks and clear of the scores, and under it how it went long. */
+html:root[data-theme][data-cards='hybrid-cb'] .m-home .m-tv .mq-when.is-over {
+  inset: calc(var(--mk-y) - 7px) auto auto 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font: 800 13px/1.15 var(--f-num);
+  white-space: nowrap;
+  transform: translateX(-50%);
 }
 /* Centred under its own mark, so a long score grows to both sides and never into the other one. It hangs
    from the mark: the phone's font size (Android's text zoom) makes it taller downwards. */
