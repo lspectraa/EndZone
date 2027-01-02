@@ -5,6 +5,7 @@ import { afterCursor, newestFirst } from '../lib/newsFormat';
 import type {
   AddonInfo,
   BracketMatchup,
+  BracketView,
   BracketSlot,
   BreakState,
   ChannelView,
@@ -34,12 +35,14 @@ import type {
   TileBreakView,
   TileView,
   UiSnapshot,
+  Sport,
 } from '../types';
 import { demoCards, demoCardScores } from './demoCard';
 import { DEMO_FEATURED_TITLE, demoChampGames } from './demoChamps';
 import { fictionalDetail } from './demoDetail';
 import { demoMoments } from './demoMoments';
 import { demoPlayoff } from './demoPlayoff';
+import { demoPlayoffs, type DemoPlayoffs } from './demoPlayoffs';
 import { DemoSources, detectDemo } from './demoSources';
 import { demoWrap } from './demoWrap';
 import { previewParams, type PreviewParams, type PreviewState } from './preview';
@@ -843,15 +846,20 @@ function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
       away: { ...g.away, logo: g.away.logo ?? placeholderLogo(g.away) },
       home: { ...g.home, logo: g.home.logo ?? placeholderLogo(g.home) },
     })),
-    brackets: s.brackets?.map((b) => ({
-      ...b,
-      rounds: b.rounds.map((r) => ({
-        ...r,
-        matchups: r.matchups.map((m) => {
-          const [top, bottom] = m.slots;
-          return { ...m, slots: [withLogo(top), withLogo(bottom)] as BracketMatchup['slots'] };
-        }),
-      })),
+    brackets: s.brackets?.map(withLogos),
+    playoffs: s.playoffs?.map((p) => ({ ...p, bracket: p.bracket && withLogos(p.bracket) })),
+  };
+}
+
+function withLogos(b: BracketView): BracketView {
+  return {
+    ...b,
+    rounds: b.rounds.map((r) => ({
+      ...r,
+      matchups: r.matchups.map((m) => {
+        const [top, bottom] = m.slots;
+        return { ...m, slots: [withLogo(top), withLogo(bottom)] as BracketMatchup['slots'] };
+      }),
     })),
   };
 }
@@ -918,6 +926,9 @@ export class BrowserBridge implements Bridge {
   );
   private seeded = false;
   private loading: Promise<void> | null = null;
+  /** The leagues whose playoffs were opened (ez-091), and what they show. */
+  private playoffs: Sport[] = [];
+  private madePlayoffs: DemoPlayoffs | null = null;
 
   private freeze = false;
   private logos = false;
@@ -947,7 +958,10 @@ export class BrowserBridge implements Bridge {
 
   private async load() {
     if (!this.loading) {
-      this.loading = import('../demo/timeline.json').then((m) => {
+      this.loading = import('../demo/timeline.json').then(async (m) => {
+        if (this.preview.playoffs) {
+          this.madePlayoffs = (await import('../demo/playoffs.json')).default as unknown as DemoPlayoffs;
+        }
         this.frames = (m.default as unknown as UiSnapshot[]) ?? [];
         if (this.i >= this.frames.length) this.i = 0;
         // `follow=0`: the audio stays where the recording had it.
@@ -975,6 +989,7 @@ export class BrowserBridge implements Bridge {
         this.slots,
       ),
     );
+    s = this.withPlayoffs(s);
     const start = this.frames[0]?.now ?? s.now;
     s = this.preview.wrap ? demoWrap(s, start) : { ...s, moments: demoMoments(s.games, start) };
     // The phone refills slots up to four. These capture switches want the spare cells left empty.
@@ -983,6 +998,17 @@ export class BrowserBridge implements Bridge {
       s = { ...s, slots: { ...s.slots, order } };
     }
     return this.logos ? withPlaceholderLogos(s) : s;
+  }
+
+  private withPlayoffs(s: UiSnapshot): UiSnapshot {
+    const { playoffs } = this.preview;
+    const on = playoffs === 'demo' ? this.madePlayoffs?.game : null;
+    if (!on && this.playoffs.length === 0) return s;
+    return {
+      ...s,
+      games: on ? [...s.games, { ...on, startsAt: s.now - 2 * 60 * 60 * 1000 }] : s.games,
+      playoffs: this.playoffs.map((sport) => demoPlayoffs(this.madePlayoffs, playoffs, sport, s.now)),
+    };
   }
 
   /** Mirror of the engine's `had_audio`: did the tile hold the audio when it went final? */
@@ -1135,8 +1161,14 @@ export class BrowserBridge implements Bridge {
         this.preview.states.delete(cmd.tile);
         break;
       }
+      case 'open_bracket': {
+        // While a tournament is on the boards, its bracket is drawn from there.
+        const { sport } = cmd;
+        const onBoards = cur?.brackets?.some((b) => b.sport === sport);
+        if (sport && !onBoards && !this.playoffs.includes(sport)) this.playoffs.push(sport);
+        break;
+      }
       case 'map_tile':
-      case 'open_bracket':
         break;
       default:
         return { ok: false, message: DESKTOP_ONLY };

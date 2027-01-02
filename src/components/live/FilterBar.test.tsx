@@ -59,6 +59,17 @@ const current = () =>
 describe('the filter bar (ez-067)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('has Brackets after the sports, which is a button and not one of them (ez-091)', async () => {
+    const onBrackets = vi.fn();
+    const { props, user } = show({ onBrackets });
+    const sports = within(screen.getByRole('group', { name: 'Sport' })).getAllByRole('button');
+    expect(sports.at(-1)).toHaveAccessibleName('Playoff brackets');
+    expect(sports.at(-1)).not.toHaveAttribute('aria-pressed');
+    await user.click(sports.at(-1)!);
+    expect(onBrackets).toHaveBeenCalledTimes(1);
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
   it('has one glider in each track, and none in the jump links', () => {
     show();
     for (const name of ['Sport', 'Status'])

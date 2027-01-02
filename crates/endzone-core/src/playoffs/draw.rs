@@ -478,13 +478,12 @@ impl<'a> Board<'a> {
                     team.is_some_and(|t| from.is_some_and(|p| p.side_of(t).is_some()))
                 };
                 let from = match entry {
-                    Entry::Winner(r, p) if *r < to.0 => {
-                        Some((*r, *p)).filter(|at| team.is_none() || held(at))
-                    }
+                    // Also within the play-in, where the screen has no line to draw.
+                    Entry::Winner(r, p) => Some((*r, *p)).filter(|at| team.is_none() || held(at)),
                     Entry::Lowest | Entry::Other | Entry::Open => (0..self.nodes[to.0 - 1].len())
                         .map(|p| (to.0 - 1, p))
                         .find(held),
-                    _ => None,
+                    Entry::Seed(..) | Entry::Loser(..) => None,
                 };
                 if let Some(from) = from {
                     lines.insert(from, *to);

@@ -275,6 +275,96 @@
   }
 }
 
+/* ---------- any league's playoffs (ez-091) ---------- */
+.bk-projected b {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 2px 8px 3px;
+  background: var(--amber);
+  border-radius: 3px;
+  color: var(--amber-ink);
+  font: 800 12px/1.2 var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.bk-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bk-picks button,
+.bk-retry {
+  min-height: 32px;
+  padding: 0 14px;
+  background: var(--gp-btn);
+  border: 1px solid var(--gp-line-2);
+  border-radius: 3px;
+  color: var(--gp-ink-2);
+  font: 700 13px/1 var(--f-ui);
+}
+.bk-picks button[aria-pressed='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.bk-retry {
+  justify-self: start;
+}
+.bk-none .bk-retry {
+  justify-self: center;
+  margin-top: 6px;
+}
+.bk-round h3 small {
+  display: block;
+  margin-top: 3px;
+  color: var(--gp-mut);
+  font: 600 11px/1.2 var(--f-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* "Game 6 · Sat, Jan 3 · 7:00 AM" can fill a column. The conference then goes under it. */
+.bk-tree[data-series] .bk-head {
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.bk-tree[data-series] .bk-head b {
+  flex: 0 1 auto;
+}
+/* "WC2" in place of a number, and as wide where there is none yet. */
+.bk-list:has([data-label]) .bk-seed {
+  width: 26px;
+}
+.bk-group {
+  display: grid;
+  gap: 8px;
+}
+.bk-group h3 {
+  margin: 6px 0 0;
+  color: var(--gp-mut);
+  font: 800 12px/1.2 var(--f-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.bk-length {
+  margin: 0;
+  color: var(--gp-mut);
+  font: 600 12px/1.3 var(--f-ui);
+}
+:is(.bk-picks button, .bk-retry):is(:focus-visible, html.ez-pad :focus) {
+  outline: none;
+  box-shadow: var(--gp-ring);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.bk-picks button:not([aria-pressed='true']), .bk-retry):hover {
+    background: var(--gp-well);
+    color: var(--gp-ink);
+  }
+  .bk-picks button[aria-pressed='true']:hover {
+    background: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+}
+
 /* ---------- the phone ---------- */
 .m-bk .m-sheet-scroll {
   display: grid;
@@ -298,6 +388,22 @@
 .m-bk .bk-watch {
   min-height: 44px;
   padding: 0 18px;
+}
+.m-bk .bk-title:empty {
+  display: none;
+}
+.m-bk .bk-title {
+  padding: 0;
+}
+.m-bk .bk-retry {
+  min-height: 44px;
+  padding: 0 18px;
+}
+/* Sideways the page's own chips go after its name (mobile.css). These stay where they are. */
+.m-app[data-rail='1'] .m-bk .m-chiprail {
+  flex: none;
+  order: 0;
+  justify-content: safe start;
 }
 /* Four columns on a phone held sideways. */
 .m-bk .bk-tree {

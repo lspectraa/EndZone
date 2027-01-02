@@ -24,6 +24,7 @@ import { tooEarly } from '../lib/beforeStart';
 import { matchup } from '../lib/format';
 import { loadSettings } from '../lib/loadSettings';
 import { bracketOf, BRACKET_TEXT } from '../lib/bracket';
+import { playoffsOf } from '../lib/playoffs';
 import { canShow, MOMENTS_TEXT, NO_MOMENTS } from '../lib/moments';
 import type { BracketActions } from '../components/bracket/BracketBoard';
 import type { MomentActions } from '../components/moments/MomentList';
@@ -57,6 +58,7 @@ import type {
   SourcesState,
   TileView,
   UiSnapshot,
+  Sport,
 } from '../types';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
 import { channelAddedText, channelKey } from '../lib/channels';
@@ -163,6 +165,8 @@ type Overlay =
   | { kind: 'moments' }
   /** The playoff bracket (ez-090), and the game whose page it was opened from. */
   | { kind: 'bracket'; id: string; from: string | null }
+  /** A league's playoffs, from the Sports section (ez-091). */
+  | { kind: 'playoffs'; sport: Sport }
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
@@ -1071,7 +1075,10 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     storyId == null &&
     clip == null &&
     // Show this game in the Moments timeline is such a tap, on either tab. So is Watch in the bracket.
-    (overlay?.kind === 'moments' || overlay?.kind === 'bracket' || (tab === 'home' && overlay == null));
+    (overlay?.kind === 'moments' ||
+      overlay?.kind === 'bracket' ||
+      overlay?.kind === 'playoffs' ||
+      (tab === 'home' && overlay == null));
   /** Add at game start (ez-020): empty screens only. A full phone gets an error. */
   const freeHere = (s: UiSnapshot, placed: ReadonlySet<number>) => freeScreens(s.slots, s.tiles, placed);
   const startAdds = useAddAtStart({
@@ -1406,6 +1413,14 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
     void send({ type: 'open_bracket' });
   });
   const bracketOpen = overlay?.kind === 'bracket' ? overlay : null;
+  /** Any league's playoffs (ez-091). The core reads them when this is sent, and not again after. */
+  const openPlayoffs = useStable((sport: Sport) => {
+    setPlaysOf(null);
+    setOverlay({ kind: 'playoffs', sport });
+    void send({ type: 'open_bracket', sport });
+  });
+  const playoffs = overlay?.kind === 'playoffs' && snap ? playoffsOf(snap, overlay.sport) : null;
+  const atBracket = bracketOpen != null || playoffs != null;
   const bracketActions: BracketActions = {
     ...momentActions,
     // A game can have a tile and not be on one of the phone's screens.
@@ -1415,7 +1430,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
   };
   /** The game that page is about, as the board has it now. */
   const playsGame = playsOf && (snap?.games.find((g) => g.id === playsOf.id) ?? playsOf);
-  const playsBracket = playsGame && !bracketOpen ? bracketOf(snap?.brackets, playsGame) : undefined;
+  const playsBracket = playsGame && !atBracket ? bracketOf(snap?.brackets, playsGame) : undefined;
   const newsWall = useSameList(
     (snap?.tiles ?? NO_TILES).flatMap((t) => (t.source && t.gameId ? [t.gameId] : [])),
   );
@@ -1873,6 +1888,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
               onQueuePick={watchTile}
               onMoments={() => setOverlay({ kind: 'moments' })}
               onBracket={openBracket}
+              onPlayoffs={openPlayoffs}
               onDataSettings={() => {
                 setSettingsOpen(true);
                 setPage('data');
@@ -2049,15 +2065,26 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
           onClose={() => setOverlay(null)}
         />
       )}
+      {playoffs && (
+        <BracketSheet
+          bracket={playoffs.bracket}
+          playoffs={{ ...playoffs, onSport: openPlayoffs, onRetry: () => openPlayoffs(playoffs.sport) }}
+          now={snap.now}
+          actions={bracketActions}
+          status={snap.dataStatus}
+          landscape={landscape}
+          onClose={() => setOverlay(null)}
+        />
+      )}
       {playsGame && (
         <PhoneGameSheet
           key={playsGame.id}
           game={playsGame}
           snap={snap}
           bridge={bridge}
-          atPlays={!bracketOpen}
-          atStart={bracketOpen ? startAdds.option(playsGame, momentActions.isOpen(playsGame.id)) : null}
-          atStartNote={bracketOpen ? startAdds.note(playsGame.id) : null}
+          atPlays={!atBracket}
+          atStart={atBracket ? startAdds.option(playsGame, momentActions.isOpen(playsGame.id)) : null}
+          atStartNote={atBracket ? startAdds.note(playsGame.id) : null}
           onBracket={playsBracket ? () => openBracket(playsBracket.id, playsGame.id) : null}
           headlines={snap.news}
           favorites={settings.favoriteTeams}
@@ -2072,7 +2099,7 @@ export function MobileApp({ bridge, media: injectedMedia }: { bridge: Bridge; me
               >
                 {looking.has(playsGame.id)
                   ? MOMENTS_TEXT.finding
-                  : bracketOpen
+                  : atBracket
                     ? BRACKET_TEXT.watch
                     : MOMENTS_TEXT.show}
               </button>

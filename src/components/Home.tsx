@@ -10,9 +10,11 @@ import type {
   Moment,
   NewsCard,
   TileScore,
+  Sport,
 } from '../types';
 import { beforeStart } from '../lib/beforeStart';
 import { bracketLine, bracketOf, BRACKET_TEXT, NO_BRACKETS } from '../lib/bracket';
+import { firstPlayoffs } from '../lib/playoffs';
 import { channelKey } from '../lib/channels';
 import { summaryNote, SUMMARY_SECTION, SUMMARY_TEXT } from '../lib/daySummary';
 import type { FavoriteTeam } from '../lib/favorites';
@@ -148,6 +150,7 @@ export function Home({
   daySummary = null,
   brackets = NO_BRACKETS,
   onBracket,
+  onPlayoffs,
   bridge = null,
   detailRev = 0,
   triggers = null,
@@ -206,6 +209,8 @@ export function Home({
   brackets?: readonly BracketView[];
   /** Opens one. `from` is the game whose page it was opened from. */
   onBracket?: (id: string, from?: string) => void;
+  /** Opens a league's playoffs, from the row of sports (ez-091). */
+  onPlayoffs?: (sport: Sport) => void;
   bridge?: Bridge | null;
   detailRev?: number;
   /**
@@ -636,6 +641,7 @@ export function Home({
             <b>{BRACKET_TEXT.entry(b.short)}</b> {bracketLine(b)} <span aria-hidden="true">›</span>
           </button>
         ))}
+        onBrackets={onPlayoffs && (() => onPlayoffs(firstPlayoffs(active.sport, brackets)))}
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />

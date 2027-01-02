@@ -437,6 +437,38 @@ describe('browser preview switches', () => {
     }
   });
 
+  it('playoffs=demo serves each league once it is opened, and its live game is on the board (ez-091)', async () => {
+    const { snap, b, stop } = await open('playoffs=demo');
+    expect(snap().playoffs).toEqual([]);
+    for (const sport of ['basketball', 'hockey', 'basketball'] as const) {
+      expect(await b.command({ type: 'open_bracket', sport })).toMatchObject({ ok: true });
+    }
+    const [nba, nhl, ...more] = snap().playoffs!;
+    expect(more).toEqual([]);
+    expect([nba!.projected ?? null, nhl!.projected]).toEqual([null, 'standings']);
+    expect(nhl!.asOf).toBe(snap().now);
+    const on = nba!.bracket!.rounds.flatMap((r) => r.matchups).filter((m) => m.status === 'in_progress');
+    expect(on).toHaveLength(1);
+    expect(snap().games.find((g) => g.id === on[0]!.gameId)?.sport).toBe('basketball');
+    stop();
+  });
+
+  it('playoffs= has the states without a bracket, and the demo has no data feed (ez-091)', async () => {
+    for (const state of ['loading', 'failed', 'early', 'none', 'no_feed'] as const) {
+      const { snap, b, stop } = await open(state === 'no_feed' ? '' : `playoffs=${state}`);
+      await b.command({ type: 'open_bracket', sport: 'baseball' });
+      expect(snap().playoffs).toEqual([{ sport: 'baseball', state, offSeason: false, partial: false }]);
+      stop();
+    }
+  });
+
+  it('draws the league whose bracket is on the boards from there (ez-091)', async () => {
+    const { snap, b, stop } = await open('playoff=demo&playoffs=demo');
+    await b.command({ type: 'open_bracket', sport: 'college_football' });
+    expect(snap().playoffs).toEqual([]);
+    stop();
+  });
+
   it('slate=multi appends fictional games and channels=demo serves a lineup', async () => {
     const { snap, b, stop } = await open('slate=multi&channels=demo');
     const sports = new Set(snap().games.map((g) => g.sport ?? 'college_football'));

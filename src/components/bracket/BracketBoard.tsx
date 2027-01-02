@@ -6,9 +6,11 @@ import {
   matchupStatus,
   nextPlace,
   roundLines,
+  seriesPoints,
   slotName,
 } from '../../lib/bracket';
 import { canShow } from '../../lib/moments';
+import { PLAYOFF_TEXT } from '../../lib/playoffs';
 import type {
   BracketMatchup,
   BracketRound,
@@ -37,6 +39,8 @@ interface Shared {
   actions: BracketActions;
   /** The game whose page the bracket was opened from. */
   from?: string | null;
+  /** Nothing of it is on a schedule, so no game says that it is not (ez-091). */
+  projected?: boolean;
 }
 
 /** The whole bracket: a column for each round, and a line from each game to the winner's next one. */
@@ -50,8 +54,13 @@ export function BracketTree({
   short?: boolean;
 }) {
   const { rounds } = bracket;
+  const series = rounds.some((r) => r.matchups.some((m) => m.series));
   return (
-    <div className="bk-tree" style={{ ['--bk-rounds' as string]: rounds.length }}>
+    <div
+      className="bk-tree"
+      data-series={series ? '' : undefined}
+      style={{ ['--bk-rounds' as string]: rounds.length }}
+    >
       {rounds.map((round, i) => (
         <section
           key={round.name}
@@ -59,7 +68,11 @@ export function BracketTree({
           aria-label={round.name}
           data-current={i === bracket.current ? '' : undefined}
         >
-          <h3 aria-hidden="true">{round.name}</h3>
+          <h3 aria-hidden="true">
+            {round.name}
+            {/* In every column, so they stay level. */}
+            {series ? <small>{PLAYOFF_TEXT.bestOf(bestOf(round))}</small> : null}
+          </h3>
           <div className="bk-col">
             <Matchups round={round} short={short} {...shared} />
             <svg className="bk-lines" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true">
@@ -79,20 +92,59 @@ export function BracketTree({
   );
 }
 
-/** One round as a list, where there is no room for the tree. Each game says where its winner goes. */
+function bestOf({ matchups }: BracketRound): number {
+  return matchups[0]?.series?.bestOf ?? 1;
+}
+
+/**
+ * One round as a list, where there is no room for the tree. Each game says where its winner goes. A
+ * round of two conferences or four regions has a list for each.
+ */
 export function BracketRoundList({
   bracket,
   round,
   ...shared
 }: Shared & { bracket: BracketView; round: BracketRound }) {
-  return <Matchups round={round} goesTo={(m) => nextPlace(bracket, m)} {...shared} />;
+  const groups = [...new Set(round.matchups.map((m) => m.group))];
+  const goesTo = (m: BracketMatchup) => nextPlace(bracket, m);
+  const length = bestOf(round) > 1 ? <p className="bk-length">{PLAYOFF_TEXT.bestOf(bestOf(round))}</p> : null;
+  if (!groups[0]) {
+    return (
+      <>
+        {length}
+        <Matchups round={round} goesTo={goesTo} {...shared} />
+      </>
+    );
+  }
+  return (
+    <>
+      {length}
+      {groups.map((group) => (
+        <section key={group} className="bk-group" aria-label={group}>
+          <h3 aria-hidden="true">{group}</h3>
+          <Matchups
+            round={{ ...round, matchups: round.matchups.filter((m) => m.group === group) }}
+            goesTo={goesTo}
+            grouped
+            {...shared}
+          />
+        </section>
+      ))}
+    </>
+  );
 }
 
 function Matchups({
   round,
   goesTo,
   ...shared
-}: Shared & { round: BracketRound; short?: boolean; goesTo?: (m: BracketMatchup) => string | null }) {
+}: Shared & {
+  round: BracketRound;
+  short?: boolean;
+  /** Under a heading that names the group. */
+  grouped?: boolean;
+  goesTo?: (m: BracketMatchup) => string | null;
+}) {
   return (
     <ul className="bk-list" role="list">
       {round.matchups.map((m) => (
@@ -110,21 +162,34 @@ function Matchup({
   now,
   actions: { games, isOpen, isFinding, show, open },
   from = null,
+  projected = false,
   short = false,
+  grouped = false,
   goesTo,
-}: Shared & { m: BracketMatchup; round: BracketRound; short?: boolean; goesTo: string | null }) {
+}: Shared & {
+  m: BracketMatchup;
+  round: BracketRound;
+  short?: boolean;
+  grouped?: boolean;
+  goesTo: string | null;
+}) {
   const phase = matchupPhase(m);
+  const place = [grouped ? null : m.group, m.site].filter(Boolean).join(' · ');
   // A game the board does not have at the moment has no page to open.
   const game = games.find((g) => g.id === m.gameId);
   const body = (
     <>
-      <span className="bk-head">
-        <b data-phase={phase}>
-          {phase === 'live' ? <i aria-hidden="true" /> : null}
-          {matchupStatus(m, now)}
-        </b>
-        {m.site ? <span className="bk-site">{m.site}</span> : null}
-      </span>
+      {projected ? (
+        place && <span className="bk-head">{place}</span>
+      ) : (
+        <span className="bk-head">
+          <b data-phase={phase}>
+            {phase === 'live' ? <i aria-hidden="true" /> : null}
+            {matchupStatus(m, now, short)}
+          </b>
+          {place ? <span className="bk-site">{place}</span> : null}
+        </span>
+      )}
       {m.slots.map((s, i) => (
         <Slot key={i} s={s} short={short} lost={!s.won && m.slots.some((other) => other.won)} />
       ))}
@@ -132,7 +197,7 @@ function Matchup({
   );
   const channels = phase === 'final' || short ? '' : (m.broadcasts ?? []).join(', ');
   const watch = game && phase === 'live' && canShow(game, isOpen(game.id)) ? game : null;
-  const foot = [channels, goesTo ? TEXT.goesTo(goesTo) : null].filter(Boolean);
+  const foot = [seriesPoints(m), channels, goesTo ? TEXT.goesTo(goesTo) : null].filter(Boolean);
   return (
     <article
       className="bk-m"
@@ -182,7 +247,9 @@ function watchText(
 function Slot({ s, short, lost }: { s: BracketSlot; short: boolean; lost: boolean }) {
   return (
     <span className="bk-slot" data-won={s.won ? '' : undefined} data-lost={lost ? '' : undefined}>
-      <span className="bk-seed">{s.seed}</span>
+      <span className="bk-seed" data-label={s.label ? '' : undefined}>
+        {s.label ?? s.seed}
+      </span>
       {s.team ? <TeamLogo team={s.team} size={short ? 18 : 22} /> : <span className="bk-noteam" />}
       <span className={s.team ? 'bk-name' : 'bk-name is-open'}>{slotName(s, short)}</span>
       {s.score != null ? <span className="bk-score">{s.score}</span> : null}

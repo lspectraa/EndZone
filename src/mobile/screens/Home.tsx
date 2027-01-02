@@ -18,6 +18,7 @@ import { dayLists } from '../../lib/dayLists';
 import { favoriteSides, type FavoriteTeam } from '../../lib/favorites';
 import { hasManyDays } from '../../lib/groupGames';
 import { bracketLine, bracketOf, BRACKET_TEXT, NO_BRACKETS } from '../../lib/bracket';
+import { firstPlayoffs } from '../../lib/playoffs';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { clipStrip } from '../../lib/clips';
 import { liveSummary } from '../../lib/hero';
@@ -58,7 +59,7 @@ import { useGameDetail } from '../../lib/useGameDetail';
 import { useLater } from '../../lib/useLater';
 import { useSwept } from '../../lib/useSwept';
 import { shallowEqual, useSameList } from '../../lib/useStable';
-import type { GameDetail, GameView, LinearChannel, Settings, UiSnapshot } from '../../types';
+import type { GameDetail, GameView, LinearChannel, Settings, Sport, UiSnapshot } from '../../types';
 import { LivePill, OnScreenBar, PageChrome, PageDock, SectionHead, SettingsButton, TopBar } from '../chrome';
 import { PhoneGameSheet } from '../GameSheet';
 import { DirectorQueue } from '../stage';
@@ -130,6 +131,7 @@ export function Home({
   onDataSettings,
   onMoments,
   onBracket,
+  onPlayoffs,
   startAdds = null,
   follow = null,
   still = false,
@@ -190,6 +192,8 @@ export function Home({
   onMoments?: () => void;
   /** Opens a playoff bracket (ez-090). `from` is the game whose page it was opened from. */
   onBracket?: (id: string, from?: string) => void;
+  /** Opens a league's playoffs, from the rail of sports (ez-091). */
+  onPlayoffs?: (sport: Sport) => void;
   /** Add at game start (ez-020): the choice for each game that has not started. */
   startAdds?: StartAdds | null;
   /** Watch a Recommended today list in the multiview (ez-027). */
@@ -340,7 +344,13 @@ export function Home({
             onFilters={() => setFiltering(true)}
           />
         ) : (
-          <SportRail tabs={tabs} filters={active} onChange={onChange} onFilters={() => setFiltering(true)} />
+          <SportRail
+            tabs={tabs}
+            filters={active}
+            onChange={onChange}
+            onFilters={() => setFiltering(true)}
+            onBrackets={onPlayoffs && (() => onPlayoffs(firstPlayoffs(active.sport, brackets)))}
+          />
         )}
         <LiveSearch query={query} onQuery={setQuery} className="m-live-search" />
       </PageChrome>

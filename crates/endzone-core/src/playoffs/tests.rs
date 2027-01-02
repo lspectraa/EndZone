@@ -312,7 +312,7 @@ fn a_projection_has_the_play_in() {
         [
             // The loser of 7 and 8 has another chance, against the winner of 9 and 10.
             "r1-1 East | L(NY/CLE) - W(IND/CHA) > r2-1",
-            "r1-2 East | 9 IND - 10 CHA",
+            "r1-2 East | 9 IND - 10 CHA > r1-1",
             "r1-3 East | 7 NY - 8 CLE > r2-4",
         ]
     );
@@ -586,10 +586,10 @@ fn the_play_in_gives_its_winners_their_seeds() {
         [
             // Orlando was seventh or eighth before it, lost the first game and won the last.
             "r1-1 East | 8 ORL 121 * - 9 CHA 90 > r2-1",
-            "r1-2 East | 9 CHA 127 * - 10 MIA 126",
+            "r1-2 East | 9 CHA 127 * - 10 MIA 126 > r1-1",
             "r1-3 East | 7 PHI 109 * - 8 ORL 97 > r2-4",
             "r1-4 West | 7 PHX 111 * - 10 GS 96 > r2-5",
-            "r1-5 West | 9 LAC 121 - 10 GS 126 *",
+            "r1-5 West | 9 LAC 121 - 10 GS 126 * > r1-4",
             "r1-6 West | 7 PHX 110 - 8 POR 114 * > r2-8",
         ]
     );
@@ -1159,4 +1159,171 @@ fn the_football_playoff_on_the_boards_is_not_read_again() {
     let snapshot = engine.tick(now);
     assert_eq!((snapshot.brackets.len(), snapshot.playoffs.len()), (1, 0));
     assert_eq!(engine.playoff_book().unread().count(), 0);
+}
+
+// ---------- the browser preview ----------
+
+/// What `src/demo/playoffs.json` has: the time it is drawn for, a page for each sport, more of them
+/// for the other kind, and the game that is on, for the board.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Preview {
+    now: Millis,
+    demo: Vec<PlayoffView>,
+    projected: Vec<PlayoffView>,
+    game: GameView,
+}
+
+const PREVIEW: &str = include_str!("../../../../src/demo/playoffs.json");
+
+/// Teams that do not exist, one for each that the feed has.
+#[derive(Default)]
+struct MadeUp(Vec<String>);
+
+impl MadeUp {
+    fn rename(&mut self, team: &mut Team) {
+        const FIRST: [&str; 16] = [
+            "Alder", "Copper", "Juniper", "Harbor", "Lantern", "Quarry", "Birch", "Ember", "Maple",
+            "Kestrel", "Granite", "Foxglove", "Orchard", "Summit", "Willow", "Dune",
+        ];
+        const LAST: [&str; 6] = ["Falls", "Ridge", "Bay", "Mesa", "Point", "Grove"];
+        const COLORS: [&str; 10] = [
+            "#2f7fb5", "#3f8f5a", "#8a5bd1", "#c8622e", "#5f8f3a", "#b23a55", "#2a9a95", "#a8479a",
+            "#d09a2c", "#4a63c8",
+        ];
+        if !bracket::known(team) {
+            return;
+        }
+        let at = self
+            .0
+            .iter()
+            .position(|id| *id == team.id)
+            .unwrap_or_else(|| {
+                self.0.push(team.id.clone());
+                self.0.len() - 1
+            });
+        let (first, last) = (
+            FIRST[at % FIRST.len()],
+            LAST[(at / FIRST.len() + at) % LAST.len()],
+        );
+        *team = Team {
+            id: format!("made-up-{at}"),
+            abbr: format!("{}{}", &first[..2], &last[..1]).to_uppercase(),
+            name: format!("{first} {last}"),
+            color: COLORS[at % COLORS.len()].into(),
+            rank: team.rank,
+            ..serde_json::from_value(serde_json::json!({
+                "id": "", "abbr": "", "name": "", "color": "", "rank": null
+            }))
+            .unwrap()
+        };
+    }
+
+    fn page(&mut self, feed: &Feed, now: &str) -> PlayoffBook {
+        let now = at(now);
+        let mut book = PlayoffBook::default();
+        book.open(now, feed.sport, true);
+        loop {
+            let reads: Vec<(Sport, PlayoffRead)> = book.unread().collect();
+            if reads.is_empty() {
+                break;
+            }
+            for (sport, read) in reads {
+                let mut answer = feed.answer(&read);
+                match &mut answer {
+                    PlayoffAnswer::Seeds(sheet) => {
+                        sheet.rows.iter_mut().for_each(|r| self.rename(&mut r.team));
+                    }
+                    PlayoffAnswer::Games(games) => {
+                        for g in games {
+                            self.rename(&mut g.away);
+                            self.rename(&mut g.home);
+                            g.id = format!("playoffs-{}", g.id);
+                            g.broadcasts.truncate(1);
+                            for b in &mut g.broadcasts {
+                                b.name = "Harbor Network".into();
+                            }
+                        }
+                    }
+                    PlayoffAnswer::Place(_) => {}
+                }
+                book.learn(now, sport, read, answer);
+            }
+        }
+        book.update(now, std::iter::empty());
+        book
+    }
+}
+
+/// The pages of the browser preview are the core's own, drawn from the recorded answers with
+/// made-up teams. Run it after a change to what the page has:
+/// `cargo test -p endzone-core --lib export_the_preview -- --ignored`
+#[test]
+#[ignore = "writes src/demo/playoffs.json"]
+fn export_the_preview() {
+    const NOW: &str = "2026-04-30T00:30Z";
+    let basketball = NBA
+        .with_sheet(NBA.past)
+        .back_at(NOW)
+        .change("401869416", |g| on(g, 3, 88, 91));
+    // Every page is shown at the same time, so each moves to it.
+    let page = |feed: &Feed, now: &str| {
+        let mut made_up = MadeUp::default();
+        let book = made_up.page(feed, now);
+        let moved = at(NOW).wrapping_sub(at(now));
+        let mut view = only(&book).clone();
+        // The recorded ranking is from after the day its page is drawn for.
+        view.as_of = view.as_of.map(|t| t.min(at(now)).wrapping_add(moved));
+        for m in view
+            .bracket
+            .iter_mut()
+            .flat_map(|b| &mut b.rounds)
+            .flat_map(|r| &mut r.matchups)
+        {
+            m.starts_at = m.starts_at.map(|t| t.wrapping_add(moved));
+        }
+        view
+    };
+    let mut made_up = MadeUp::default();
+    let book = made_up.page(&basketball, NOW);
+    let desk = &book.desks[&Sport::Basketball];
+    let game = desk.read_games().find(|(g, _)| g.status.is_live()).unwrap();
+    let preview = Preview {
+        now: at(NOW),
+        demo: vec![
+            page(&NFL, "2027-01-01T20:00Z"),
+            only(&book).clone(),
+            page(&MLB, "2027-01-01T20:00Z"),
+            page(&NHL, "2027-01-01T20:00Z"),
+            page(&ranked(&[(21, "Pac-12")]), "2026-11-20T20:00Z"),
+            page(&COLLEGE, "2027-01-01T20:00Z"),
+        ],
+        projected: vec![
+            page(&NBA, "2027-01-01T20:00Z"),
+            page(&MLB, "2026-08-01T20:00Z"),
+        ],
+        game: GameView {
+            postseason: true,
+            ..(*game.1).clone()
+        },
+    };
+    let text = serde_json::to_string(&preview).unwrap();
+    std::fs::write(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/demo/playoffs.json"),
+        text + "\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_preview_has_what_the_core_sends() {
+    let preview: Preview = serde_json::from_str(PREVIEW).unwrap();
+    let have: Vec<Sport> = preview.demo.iter().map(|p| p.sport).collect();
+    assert_eq!(have.len(), sports().count());
+    assert!(sports().all(|s| have.contains(&s)));
+    let again: serde_json::Value = serde_json::from_str(PREVIEW).unwrap();
+    assert_eq!(
+        serde_json::to_value(&preview).unwrap(),
+        again,
+        "export it again"
+    );
 }
