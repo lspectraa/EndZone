@@ -416,6 +416,27 @@ describe('browser preview switches', () => {
     stop();
   });
 
+  it('playoff=demo and playoff=early have a bracket whose games are on the board (ez-090)', async () => {
+    const plain = await open('');
+    expect(plain.snap().brackets ?? []).toEqual([]);
+    plain.stop();
+    for (const [moment, sizes, teams] of [
+      ['demo', [4, 4, 2, 1], 18],
+      ['early', [4, 4, 2, 1], 0],
+    ] as const) {
+      const { snap, b, stop } = await open(`playoff=${moment}`);
+      const [bracket, ...more] = snap().brackets!;
+      expect(more).toEqual([]);
+      expect(bracket!.rounds.map((r) => r.matchups.length)).toEqual(sizes);
+      const matchups = bracket!.rounds.flatMap((r) => r.matchups);
+      const ids = new Set(snap().games.map((g) => g.id));
+      for (const m of matchups) if (m.gameId) expect(ids.has(m.gameId), m.id).toBe(true);
+      expect(matchups.flatMap((m) => m.slots).filter((s) => s.team)).toHaveLength(teams);
+      expect(await b.command({ type: 'open_bracket' })).toMatchObject({ ok: true });
+      stop();
+    }
+  });
+
   it('slate=multi appends fictional games and channels=demo serves a lineup', async () => {
     const { snap, b, stop } = await open('slate=multi&channels=demo');
     const sports = new Set(snap().games.map((g) => g.sport ?? 'college_football'));

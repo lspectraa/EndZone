@@ -1,0 +1,372 @@
+/*
+ * The playoff bracket (ez-090): a page on the desktop, a sheet on the phone. `bk-` throughout. Every
+ * round is a column of equal cells with a game in the middle of each, so a line between two rounds only
+ * needs the places of its two games (`lib/bracket.ts`).
+ */
+.bk-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 6px 0 2px;
+}
+.bk-title h2 {
+  margin: 0;
+  color: var(--gp-ink);
+  font: 800 30px/1.05 var(--f-disp);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.bk-title p {
+  margin: 0;
+  color: var(--amber);
+  font: 700 13px/1.3 var(--f-ui);
+}
+.bk-notes p,
+.bk-none p {
+  margin: 0;
+  color: var(--gp-ink-2);
+  font: 500 13px/1.45 var(--f-ui);
+}
+.bk-notes {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  background: var(--gp-panel);
+  border: 1px solid var(--gp-line);
+  border-left: 3px solid var(--amber);
+  border-radius: 3px;
+}
+.bk-none {
+  display: grid;
+  gap: 6px;
+  padding: 28px 20px;
+  background: var(--gp-panel);
+  border: 1px solid var(--gp-line);
+  border-radius: 4px;
+  text-align: center;
+}
+.bk-none b {
+  color: var(--gp-ink);
+  font-size: 15px;
+}
+
+/* ---------- the tree ---------- */
+.bk-tree {
+  --bk-gap: 36px;
+  display: grid;
+  grid-template-columns: repeat(var(--bk-rounds), minmax(0, 1fr));
+  gap: var(--bk-gap);
+}
+.bk-round {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.bk-round h3 {
+  margin: 0;
+  overflow: hidden;
+  padding: 7px 10px;
+  background: var(--gp-strip);
+  border-bottom: 2px solid var(--gp-line-2);
+  color: var(--gp-mut);
+  font: 800 12px/1.2 var(--f-ui);
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.bk-round[data-current] h3 {
+  border-bottom-color: var(--amber);
+  color: var(--gp-ink);
+}
+.bk-col {
+  position: relative;
+  min-width: 0;
+}
+.bk-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bk-tree .bk-list {
+  grid-auto-rows: minmax(0, 1fr);
+  height: 100%;
+}
+.bk-tree .bk-list > li {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  padding: 6px 0;
+}
+.bk-lines {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: var(--bk-gap);
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.bk-lines path {
+  fill: none;
+  stroke: var(--gp-line-2);
+  stroke-width: 2;
+}
+.bk-lines path[data-done] {
+  stroke: var(--amber-deep);
+}
+
+/* ---------- a game ---------- */
+.bk-m {
+  min-width: 0;
+  background: var(--gp-panel);
+  border: 1px solid var(--gp-line-2);
+  border-radius: 4px;
+}
+.bk-m[data-phase='live'] {
+  border-color: var(--gp-live);
+}
+.bk-m[data-phase='open'] {
+  background: transparent;
+  border-style: dashed;
+}
+/* The one the bracket was opened from. */
+.bk-m[data-from] {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.bk-open {
+  display: grid;
+  gap: 5px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  color: var(--gp-ink);
+  font: 600 13.5px/1.2 var(--f-ui);
+  text-align: left;
+}
+.bk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  color: var(--gp-mut);
+  font: 600 11.5px/1.3 var(--f-ui);
+}
+.bk-head b {
+  flex: none;
+  color: var(--gp-ink-2);
+  font-weight: 700;
+}
+.bk-head b[data-phase='live'] {
+  color: var(--gp-out-ink);
+}
+.bk-head b i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--gp-live);
+  vertical-align: 1px;
+}
+.bk-site {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bk-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 24px;
+}
+.bk-seed {
+  flex: none;
+  width: 16px;
+  color: var(--gp-mut);
+  font: 600 11px/1 var(--f-num);
+  text-align: right;
+}
+.bk-noteam {
+  flex: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 1px dashed var(--gp-line-2);
+  border-radius: 3px;
+}
+.bk-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bk-name.is-open {
+  color: var(--gp-mut);
+  font-weight: 500;
+}
+.bk-score {
+  flex: none;
+  font: 700 15px/1 var(--f-num);
+  font-variant-numeric: tabular-nums;
+}
+.bk-slot[data-won] {
+  font-weight: 800;
+}
+.bk-slot[data-won] .bk-score {
+  color: var(--amber);
+}
+.bk-slot[data-lost] {
+  color: var(--gp-mut);
+}
+.bk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 30px;
+  padding: 0 10px 8px;
+}
+.bk-foot p {
+  margin: 0;
+  color: var(--gp-mut);
+  font: 500 11.5px/1.35 var(--f-ui);
+}
+.bk-watch {
+  flex: none;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0 14px;
+  background: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: 3px;
+  color: var(--amber-ink);
+  font: 800 12px/1 var(--f-ui);
+}
+.bk-watch:disabled {
+  background: var(--gp-btn);
+  border-color: var(--gp-line-2);
+  color: var(--gp-mut);
+}
+:is(.bk-open, .bk-watch):is(:focus-visible, html.ez-pad :focus) {
+  position: relative;
+  z-index: 4;
+  outline: none;
+  box-shadow: var(--gp-ring);
+}
+@media (hover: hover) and (pointer: fine) {
+  button.bk-open:hover {
+    background: var(--gp-well);
+  }
+  .bk-watch:hover:not(:disabled) {
+    background: var(--amber-2);
+    border-color: var(--amber-2);
+  }
+}
+
+/* ---------- the phone ---------- */
+.m-bk .m-sheet-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-content: start;
+}
+.m-bk .bk-list {
+  gap: 10px;
+}
+.m-bk .bk-tree .bk-list {
+  gap: 0;
+}
+.m-bk .bk-open {
+  min-height: 44px;
+  padding: 10px 12px;
+}
+.m-bk .bk-foot {
+  padding: 0 12px 10px;
+}
+.m-bk .bk-watch {
+  min-height: 44px;
+  padding: 0 18px;
+}
+/* Four columns on a phone held sideways. */
+.m-bk .bk-tree {
+  --bk-gap: 16px;
+}
+.m-bk .bk-tree .bk-round h3 {
+  padding: 6px 8px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.m-bk .bk-tree .bk-list > li {
+  padding: 4px 0;
+}
+.m-bk .bk-tree .bk-open {
+  gap: 3px;
+  padding: 7px 9px;
+}
+.m-bk .bk-tree .bk-noteam {
+  width: 18px;
+  height: 18px;
+}
+.m-bk .bk-tree .bk-slot {
+  gap: 6px;
+  min-height: 20px;
+}
+.m-bk .bk-tree .bk-foot {
+  padding: 0 9px 7px;
+}
+
+/* ---------- the button on the desktop's Live page: in the row of jump links, set like them ---------- */
+.fbar-foot {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 8px;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar .fbar-foot nav {
+  flex: none;
+  margin-top: 0;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar .fbar-bracket {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 16px;
+  margin-left: auto;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--sl-link);
+  font: 500 12px/1.3 var(--f-ui);
+  letter-spacing: 0;
+  white-space: nowrap;
+  transform: none;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar .fbar-bracket b {
+  color: var(--sl-ink);
+  font-weight: 700;
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar .fbar-bracket span {
+  color: var(--sl-on);
+}
+html:root[data-theme][data-cards='hybrid-cb'] .fbar .fbar-bracket ~ .fbar-bracket {
+  margin-left: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  html:root[data-theme][data-cards='hybrid-cb'] .fbar .fbar-bracket:hover:not(:disabled) {
+    background: none;
+    color: var(--sl-on);
+    transform: none;
+  }
+}

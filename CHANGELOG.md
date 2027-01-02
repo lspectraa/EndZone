@@ -2,6 +2,20 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Playoff bracket (ez-090, 2027-01-01)
+
+- **The College Football Playoff has a bracket:** every round, with seeds, scores, the clock of a live game, and a line
+  from each game to the winner's next one. Winners move on as soon as their game ends.
+- **Open it from the page of any playoff or bowl game,** with Playoff bracket. During the playoff it is also on Live: at
+  the right of the jump links on the desktop, and as CFP bracket on the phone.
+- **Tap a game to open its page.** From there you can watch it, or add it at the start. A game that is on also has
+  Watch in the bracket, which puts it on the multiview.
+- A team with a bye, a side that waits for a winner, and a game with no date yet each have their place. A slot says whose
+  winner comes there.
+- On the phone the bracket is one round at a time, and the whole tree when you hold it sideways.
+- A bracket shows a result only when your stream has reached it, like every other score.
+- On the phone, a game's page opened from Catch me up had no title and no close button to see. It has both again.
+
 ## [Unreleased] — No more Baseball settings (ez-089, 2027-01-01)
 
 - **The Baseball section is gone from Settings,** on the desktop and the phone. It had two switches, and both are now

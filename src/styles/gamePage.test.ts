@@ -52,6 +52,22 @@ const contrast = (a: string, b: string) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
+describe('the phone’s page over the whole app, from Catch me up or the bracket (ez-090)', () => {
+  it('keeps its scene behind the header there too, not only on Live', () => {
+    // Anything that asks for Live's own page (`.m-page`) leaves these two with a covered title.
+    expect(rule('.game-page .bgd, .m-sheet.m-gsheet .bgd')).toEqual({
+      position: 'absolute',
+      'z-index': '-1',
+    });
+    expect(rule('.m-gsheet .m-sheet-body').isolation).toBe('isolate');
+  });
+
+  it('has the room of the nav it covers', () => {
+    expect(rule('.m-app > .m-gsheet .m-sheet-body')['padding-bottom']).toBe('var(--m-bot)');
+    expect(rule(".m-app[data-rail='1'] > .m-gsheet .m-sheet-body")['padding-left']).toBe('var(--m-left)');
+  });
+});
+
 describe('the desktop page: the frame (ez-032)', () => {
   it('fills the window, with 1320px of desk in the middle', () => {
     expect(rule('.game-page')).toMatchObject({ position: 'fixed', inset: '0', display: 'flex' });

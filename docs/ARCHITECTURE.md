@@ -505,6 +505,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   every card's clock stands in the middle of the art where the start time was, between the scores, and
   follows each new snapshot. The hero's clock and start time are in the middle of its art too. A sport with
   seven motifs has one for each of the six looks, and the first look shares the seventh (`motifIndex`).
+- **The playoff bracket (ez-090, ADR-020).** `bracket.rs` in the core draws it from the tournament's games on
+  the boards: `UiSnapshot.brackets`, one for each tournament in its table with a game on a board. The places
+  come from the feed's record of each game (`PollTarget::Bracket`, read once after `open_bracket`), else from
+  the seeds. `GameView.postseason` is on every playoff and bowl game, and `bracketOf` (`src/lib/bracket.ts`)
+  gives its page the button. The desktop's `BracketPage` and the phone's `BracketSheet` share
+  `BracketBoard.tsx`. Its actions are those of the Moments timeline. `?playoff=demo` and `?playoff=early` show
+  it in the browser preview, with made-up teams.
 - **Add at game start (ez-020).** A scheduled game's sheet (desktop and phone) and its right-click
   menu (desktop) offer it while `WATCH_LATER_AUTO_ADD` is on. The rules are in
   `src/lib/addAtStart.ts`; `src/lib/useAddAtStart.ts` runs them on each snapshot, for `App` and

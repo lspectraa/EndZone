@@ -19,6 +19,7 @@ import './styles/news.css';
 import './styles/clips.css';
 import './styles/matchup.css';
 import './styles/moments.css';
+import './styles/bracket.css';
 import './styles/controller.css';
 import './styles/titlebar.css';
 import './styles/hover.css';

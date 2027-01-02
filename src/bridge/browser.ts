@@ -4,6 +4,8 @@ import { gameOff, localDay } from '../lib/format';
 import { afterCursor, newestFirst } from '../lib/newsFormat';
 import type {
   AddonInfo,
+  BracketMatchup,
+  BracketSlot,
   BreakState,
   ChannelView,
   ClipSourceCheck,
@@ -37,6 +39,7 @@ import { demoCards, demoCardScores } from './demoCard';
 import { DEMO_FEATURED_TITLE, demoChampGames } from './demoChamps';
 import { fictionalDetail } from './demoDetail';
 import { demoMoments } from './demoMoments';
+import { demoPlayoff } from './demoPlayoff';
 import { DemoSources, detectDemo } from './demoSources';
 import { demoWrap } from './demoWrap';
 import { previewParams, type PreviewParams, type PreviewState } from './preview';
@@ -372,6 +375,12 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
       ...demoChampGames(),
     ];
   }
+  let brackets = s.brackets;
+  if (p.playoff) {
+    const made = demoPlayoff(games, s.now, p.playoff);
+    games = made.games;
+    brackets = [made.bracket];
+  }
   if (p.mma) {
     const [card, later] = demoCards(p.mma, s.now, p.logos);
     games = [...games, card, later];
@@ -387,7 +396,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
     const now = Date.now();
     games = games.map((g, i) => notStarted(g, now + (2 + (i % 3)) * 60 * 60 * 1000));
     tiles = tiles.map((t) => ({ ...t, source: null }));
-    return { ...s, now, games, tiles, scores: [], caption: null };
+    return { ...s, now, games, tiles, scores: [], caption: null, brackets };
   }
   let slots = s.slots;
   if (p.fill) {
@@ -421,7 +430,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
     });
   }
   const autoStyle = p.fill === 2 ? ('grid' as const) : s.autoStyle;
-  if (p.states.size === 0) return { ...s, games, tiles, scores, slots, autoStyle };
+  if (p.states.size === 0) return { ...s, games, tiles, scores, slots, autoStyle, brackets };
   tiles = tiles.map((t) => {
     const st = p.states.get(t.index);
     return st ? { ...t, brk: forcedBreak(t.brk, st, s.now), redZone: st === 'live' && t.redZone } : t;
@@ -439,7 +448,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
       redZone: st === 'live' && g.redZone,
     };
   });
-  return { ...s, games, tiles, scores, slots, autoStyle };
+  return { ...s, games, tiles, scores, slots, autoStyle, brackets };
 }
 
 function side(
@@ -834,7 +843,21 @@ function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
       away: { ...g.away, logo: g.away.logo ?? placeholderLogo(g.away) },
       home: { ...g.home, logo: g.home.logo ?? placeholderLogo(g.home) },
     })),
+    brackets: s.brackets?.map((b) => ({
+      ...b,
+      rounds: b.rounds.map((r) => ({
+        ...r,
+        matchups: r.matchups.map((m) => {
+          const [top, bottom] = m.slots;
+          return { ...m, slots: [withLogo(top), withLogo(bottom)] as BracketMatchup['slots'] };
+        }),
+      })),
+    })),
   };
+}
+
+function withLogo(s: BracketSlot): BracketSlot {
+  return s.team ? { ...s, team: { ...s.team, logo: s.team.logo ?? placeholderLogo(s.team) } } : s;
 }
 
 /**
@@ -1113,6 +1136,7 @@ export class BrowserBridge implements Bridge {
         break;
       }
       case 'map_tile':
+      case 'open_bracket':
         break;
       default:
         return { ok: false, message: DESKTOP_ONLY };

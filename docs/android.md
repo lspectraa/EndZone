@@ -251,6 +251,7 @@ it yet: wiring it into the workflow is the owner's call.
 in `localStorage` as `endzone.ui`). Preview switches used by the captures:
 `&tab=home|multiview|news|feeds`, `&settings=1`, `&pip=1`, `&saver=1` (battery saver on), `&layout=auto|single|1p3|grid` (both ways round),
 `&fill=1|2|3` (that many games are on), `&mma=round` (a fight card), `&chrome=hidden`,
+`&playoff=demo|early` (a playoff with its bracket),
 `&sheet=controls|slab|swap|picture|moments`, `&page=` (with `settings=1`: `sources`, `look`, `fav`, `news`, `data`,
 `bb`, `time`, `director`, `dir`, `phone`, `delay`, `alerts`, `about`), `&insets=s26`, `&freeze=1`,
 `&logos=demo`, `&promo=1` (a director promotion, with its stamp and Keep button) and `&provider=N` (tile N becomes a
@@ -534,6 +535,14 @@ Added with Remove clearing Sources (ez-088, 2027-01-01; not run on a device yet)
 67. Remove a game that is on: its stream is gone from Settings › Sources, and the game is not back after six minutes or
     after the app was swiped away and opened again. Diagnostics says "you removed it". Open the game from Live: it plays.
 68. Remove a tile with a channel of a playlist or a network: it is gone from Multiview and still in Sources.
+
+Added with the playoff bracket (ez-090, 2027-01-01; not run on a device yet):
+
+69. During the College Football Playoff, open CFP bracket on Live, upright and sideways: one round at a time, then the
+    whole tree. Turn the phone while it is open: it stays open.
+70. In the bracket, tap a game and press Back: the bracket is there again, and Back once more is Live. Tap Watch on a game
+    that is on: it is the main game on Multiview.
+71. Open Catch me up, then a game's page: its title and close button show over the moving background.
 
 ## Troubleshooting
 

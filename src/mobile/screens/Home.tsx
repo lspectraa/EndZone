@@ -17,6 +17,7 @@ import { BACK, useBackLayer } from '../../lib/backStack';
 import { dayLists } from '../../lib/dayLists';
 import { favoriteSides, type FavoriteTeam } from '../../lib/favorites';
 import { hasManyDays } from '../../lib/groupGames';
+import { bracketLine, bracketOf, BRACKET_TEXT, NO_BRACKETS } from '../../lib/bracket';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { clipStrip } from '../../lib/clips';
 import { liveSummary } from '../../lib/hero';
@@ -128,6 +129,7 @@ export function Home({
   onQueuePick,
   onDataSettings,
   onMoments,
+  onBracket,
   startAdds = null,
   follow = null,
   still = false,
@@ -186,6 +188,8 @@ export function Home({
   onDataSettings?: () => void;
   /** Catch me up: the Moments timeline (ez-056). */
   onMoments?: () => void;
+  /** Opens a playoff bracket (ez-090). `from` is the game whose page it was opened from. */
+  onBracket?: (id: string, from?: string) => void;
   /** Add at game start (ez-020): the choice for each game that has not started. */
   startAdds?: StartAdds | null;
   /** Watch a Recommended today list in the multiview (ez-027). */
@@ -234,6 +238,7 @@ export function Home({
   const [more, setMore] = useState<string | null>(null);
   const [filtering, setFiltering] = useState(false);
   const sheetGame = sheet ? snap.games.find((g) => g.id === sheet) : undefined;
+  const sheetBracket = sheetGame && onBracket ? bracketOf(snap.brackets, sheetGame) : undefined;
   const moreGame = more ? snap.games.find((g) => g.id === more) : undefined;
   useBackLayer(sheetGame != null, () => setSheet(null), BACK.gameSheet);
   useBackLayer(moreGame != null, () => setMore(null), BACK.gameSheet);
@@ -287,7 +292,7 @@ export function Home({
     else if (full) onFull?.(room);
     else setPicked((cur) => [...cur, g.id]);
   };
-  const { tiles, moments = NO_MOMENTS, daySummary } = snap;
+  const { tiles, moments = NO_MOMENTS, daySummary, brackets = NO_BRACKETS } = snap;
   const isOpen = useCallback((g: GameView) => tiles.some((t) => t.gameId === g.id && t.source), [tiles]);
   // The cards read these while they draw, so they are new only when an answer can be.
   const atStart = useCallback((g: GameView) => startAdds?.option(g, isOpen(g)) ?? null, [startAdds, isOpen]);
@@ -402,6 +407,22 @@ export function Home({
                   <DaySummaryParts summary={daySummary} />
                 </section>
               )}
+              {!searching &&
+                brackets.map((b) => (
+                  <section key={b.id} className="m-lsec" aria-labelledby={`m-bracket-${b.id}-h`}>
+                    <SectionHead
+                      id={`m-bracket-${b.id}-h`}
+                      title={BRACKET_TEXT.entry(b.short)}
+                      note={bracketLine(b)}
+                      action={{
+                        label: BRACKET_TEXT.entryOpen,
+                        name: BRACKET_TEXT.entryName,
+                        onClick: () => onBracket?.(b.id),
+                      }}
+                      actionButton
+                    />
+                  </section>
+                ))}
               {(!searching || found.some((g) => isFavoriteGame(g, favorites))) && (
                 <PhoneYourTeams games={found} c={ctx} />
               )}
@@ -587,6 +608,7 @@ export function Home({
           }
           atStart={atStart(sheetGame)}
           atStartNote={isOpen(sheetGame) ? null : (startAdds?.note(sheetGame.id) ?? null)}
+          onBracket={sheetBracket ? () => onBracket?.(sheetBracket.id, sheetGame.id) : null}
           dynamicBackground={settings.dynamicBackground}
           still={still}
           onClose={() => setSheet(null)}

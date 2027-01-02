@@ -761,3 +761,22 @@ values of both are ignored, whatever they were.
 |---|---|
 | A commercial does run during a pitching change? | A tile with a picture to read still calls it, when the scorebug is gone. A tile with only the data stays live |
 | Can the no-hit watch be turned off some other way? | Not by itself. A multiplier below 1× turns all of baseball down for the director |
+
+## The playoff bracket: defaults to confirm (ez-090, 2027-01-01)
+
+Spectra asked for a bracket opened from a playoff or bowl game's page, where a tap opens the game or adds it to the
+multiview. These came up while building ([ADR-020](adrs/020-playoff-bracket.md)).
+
+| Question | Shipped default |
+|---|---|
+| What does a tap on a matchup do? | It opens the game's page, live, later or final. A live game has Watch beside it, which puts it on the multiview |
+| And on a game with no date yet? | Nothing. There is no page for it |
+| Is the bracket only behind a game's page? | No. While there is one it is also on Live, desktop and phone, so it can be found when no playoff game is on |
+| Does another bowl's page lead to it? | Yes, any college football game of the postseason |
+| How long does it stay after the final? | While the scoreboard has one of its games |
+| Which tournaments? | Only the College Football Playoff. The NFL needs more boards than the app reads |
+
+Open:
+
+- **Not seen live:** a playoff game that ends while its bracket is open, and the feed filling in a semifinal. First check:
+  2027-01-14 and 15.
