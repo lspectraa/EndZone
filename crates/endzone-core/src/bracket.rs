@@ -7,6 +7,9 @@
 //!
 //! Nothing here knows a sport. A tournament is a row in [`TOURNAMENTS`].
 //! ADR-020, see docs/adrs/020-playoff-bracket.md.
+//!
+//! The other leagues' brackets and the projections (ez-091) are drawn by [`crate::playoffs`], as
+//! the same [`BracketView`].
 
 use crate::championship::Note;
 use crate::engine::GameView;
@@ -137,6 +140,39 @@ pub struct Matchup {
     pub broadcasts: Vec<String>,
     /// Top and bottom. A team with a bye, then the winners of the round before from the top.
     pub slots: [Slot; 2],
+    /// The conference, league or region it is in. Absent once those have met (ez-091).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Absent for a single game (ez-091). The teams' scores are their wins then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<Series>,
+}
+
+/// A best-of series. The matchup's other fields are about the game that is on, or the next one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Series {
+    pub best_of: u8,
+    /// Which game of the series that is. Absent when none is on the schedule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<u8>,
+    /// The score of the game that is on, top and bottom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub points: Option<[u16; 2]>,
+}
+
+/// Who comes to an open slot, when it is not the winner of the two it names (ez-091).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Comes {
+    /// The loser of the two it names (the NBA play-in).
+    Loser,
+    /// The NFL draws its second round again: the lowest seed still in, and the other winners.
+    LowestSeed,
+    OtherWinner,
+    /// The best team from outside the big conferences, when the ranking has none (a projected
+    /// College Football Playoff).
+    OtherConference,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -147,6 +183,9 @@ pub struct Slot {
     pub team: Option<Team>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u8>,
+    /// In place of a number: "A1", "WC2" (the NHL, ez-091).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// Absent before the game and while its score is pending.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<u16>,
@@ -156,6 +195,8 @@ pub struct Slot {
     /// known yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub awaits: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comes: Option<Comes>,
 }
 
 /// A game that was on no board for this long is out of its bracket. The slate drops a final after
@@ -511,7 +552,7 @@ impl Tournament {
                     score: (started && !v.score_pending).then_some(score),
                     won: winner == Some(side),
                     team: Some(team.clone()),
-                    awaits: Vec::new(),
+                    ..Slot::default()
                 })
             })
             .collect();
@@ -548,6 +589,8 @@ impl Tournament {
             score_pending: view.is_some_and(|v| v.score_pending),
             broadcasts: view.map(|v| v.broadcasts.clone()).unwrap_or_default(),
             slots: [top, bottom],
+            group: None,
+            series: None,
         }
     }
 
@@ -591,17 +634,37 @@ impl Tournament {
     }
 }
 
-fn matchup_id((round, place): At) -> String {
+/// The bracket of a sport's tournament from games that are on no board: last season's, or one the
+/// user has no board for (ez-091). The places come from the seeds.
+pub(crate) fn from_games<'a>(
+    sport: Sport,
+    games: impl Iterator<Item = (&'a Arc<Game>, &'a Arc<GameView>)>,
+) -> Option<BracketView> {
+    let t = TOURNAMENTS.iter().find(|t| t.sport == sport)?;
+    let members: Vec<Member> = games
+        .filter(|(game, _)| t.holds(game))
+        .map(|(game, view)| Member {
+            tournament: 0,
+            game: game.clone(),
+            view: view.clone(),
+            seen: 0,
+        })
+        .collect();
+    let members: Vec<&Member> = members.iter().collect();
+    (!members.is_empty()).then(|| t.draw(&members, &BTreeMap::new()))
+}
+
+pub(crate) fn matchup_id((round, place): At) -> String {
     format!("r{}-{}", round + 1, place + 1)
 }
 
 /// The feed fills a side that is not known yet with a team that is called "TBD".
-fn known(team: &Team) -> bool {
+pub(crate) fn known(team: &Team) -> bool {
     !(team.abbr.is_empty() || team.abbr.eq_ignore_ascii_case("TBD") || team.id.starts_with('-'))
 }
 
 /// Who won, as the screen has it. `None` while the stream is behind the end of the game.
-fn winner(v: &GameView) -> Option<Side> {
+pub(crate) fn winner(v: &GameView) -> Option<Side> {
     if !v.status.is_over() || v.score_pending || v.home_score == v.away_score {
         return None;
     }

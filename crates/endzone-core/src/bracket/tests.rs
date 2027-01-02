@@ -516,7 +516,7 @@ fn nothing_is_left_to_read_until_a_bracket_is_opened() {
     let mut e = live(parsed(BOARD_2026));
     e.tick(0);
     assert_eq!(e.bracket_book().unread().count(), 0);
-    assert!(e.command(0, Command::OpenBracket).ok);
+    assert!(e.command(0, Command::OpenBracket { sport: None }).ok);
     assert_eq!(e.bracket_book().unread().count(), 11);
     learn(&mut e, spots(SPOTS_2026));
     assert_eq!(e.bracket_book().unread().count(), 0);

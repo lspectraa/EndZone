@@ -29,11 +29,15 @@
 //! become the game's pregame favorite, which the Upset alert reads. What each board actually
 //! sends, and what this parser leaves unused, is written up in `docs/ESPN_DATA.md`.
 //!
+//! A playoff bracket reads the standings, the college rankings or the power index, and the
+//! scoreboards of the postseason ([`playoffs`]), only after the user opens it.
+//!
 //! The UFC and PFL boards are the exception: an event is a card with a competition for each bout.
 //! They have a parser of their own ([`mma`]) and no summary.
 
 pub(crate) mod hockey;
 mod mma;
+mod playoffs;
 mod stats;
 
 use super::parse::{
@@ -49,6 +53,7 @@ use crate::model::{
     BaseballState, Board, Broadcast, CatalogTeam, Game, GameStatus, InningHalf, Play, Pregame,
     Side, Situation, SoccerState, Sport, Team, TeamStat, WinProb, WinProbPoint,
 };
+use crate::playoffs::{PlayoffAnswer, PlayoffRead};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1589,35 +1594,33 @@ pub(crate) fn feed_names(
 }
 
 fn team_of(c: &Competitor) -> Team {
-    let parsed = feed_hex(c.team.color.as_deref());
-    let color = parsed
-        .clone()
-        .unwrap_or_else(|| placeholder_color(&c.team.id));
-    let (nick, aliases) = feed_names(
-        &c.team.display_name,
-        &c.team.short_display_name,
-        &c.team.name,
-        &c.team.abbreviation,
-    );
+    team_from(&c.team, c.curated_rank.as_ref().and_then(|r| r.current))
+}
+
+fn team_from(t: &EspnTeam, rank: Option<u8>) -> Team {
+    let parsed = feed_hex(t.color.as_deref());
+    let color = parsed.clone().unwrap_or_else(|| placeholder_color(&t.id));
+    // A ranking has the two parts of the name only.
+    let full = match t.display_name.trim() {
+        "" => format!("{} {}", t.location.trim(), t.name.trim()),
+        name => name.to_string(),
+    };
+    let (nick, aliases) = feed_names(&full, &t.short_display_name, &t.name, &t.abbreviation);
     Team {
-        id: c.team.id.clone(),
-        abbr: c.team.abbreviation.clone(),
-        name: c.team.display_name.clone(),
+        id: t.id.clone(),
+        abbr: t.abbreviation.clone(),
+        name: full.trim().to_string(),
         color,
-        rank: c
-            .curated_rank
-            .as_ref()
-            .and_then(|r| r.current)
-            .filter(|r| (1..=25).contains(r)),
+        rank: rank.filter(|r| (1..=25).contains(r)),
         short_name: nick,
         aliases,
-        logo: c.team.best_logo(),
+        logo: t.best_logo(),
         // The site feed's conference is a numeric group id, not a name.
         conference: None,
-        alternate_color: feed_hex(c.team.alternate_color.as_deref()),
+        alternate_color: feed_hex(t.alternate_color.as_deref()),
         color_missing: parsed.is_none(),
-        location: c.team.location.trim().to_string(),
-        mascot: c.team.name.trim().to_string(),
+        location: t.location.trim().to_string(),
+        mascot: t.name.trim().to_string(),
     }
 }
 
@@ -1923,16 +1926,19 @@ impl EspnAdapter {
     /// A game's record, or a part of it, on the host of the league lists. A typed path that is not
     /// `sport/league` has none there.
     fn competition_request(&self, game_id: &str, sport: Sport, part: &str) -> Option<HttpRequest> {
-        let path = self.path_for_sport(sport)?;
-        let (group, league) = path.split_once('/').filter(|(_, l)| !l.contains('/'))?;
-        let id = encode_query(game_id);
-        Some(HttpRequest::get(
-            CallKind::Plays,
-            format!(
-                "https://{CATALOG_HOST}/v2/sports/{group}/leagues/{league}/events/{id}/competitions/{id}{part}"
-            ),
-        ))
+        record_request(&self.path_for_sport(sport)?, game_id, part)
     }
+}
+
+fn record_request(path: &str, game_id: &str, part: &str) -> Option<HttpRequest> {
+    let (group, league) = path.split_once('/').filter(|(_, l)| !l.contains('/'))?;
+    let id = encode_query(game_id);
+    Some(HttpRequest::get(
+        CallKind::Plays,
+        format!(
+            "https://{CATALOG_HOST}/v2/sports/{group}/leagues/{league}/events/{id}/competitions/{id}{part}"
+        ),
+    ))
 }
 
 impl DataAdapter for EspnAdapter {
@@ -2360,6 +2366,34 @@ impl DataAdapter for EspnAdapter {
             round: m.round_number?,
             location: m.bracket_location?,
             next: m.winner_advances_to,
+        })
+    }
+
+    fn playoff_request(&self, sport: Sport, read: &PlayoffRead) -> Option<HttpRequest> {
+        if let PlayoffRead::Place(game) = read {
+            return record_request(playoffs::league_path(sport)?, game, "");
+        }
+        let url = playoffs::address(&self.sports_root(), sport, read)?;
+        Some(HttpRequest::get(CallKind::Scoreboard, url))
+    }
+
+    fn parse_playoffs(
+        &self,
+        sport: Sport,
+        read: &PlayoffRead,
+        body: &str,
+    ) -> Result<PlayoffAnswer, DataError> {
+        Ok(match read {
+            PlayoffRead::Seeds(_) => PlayoffAnswer::Seeds(playoffs::seeds(sport, body)?),
+            PlayoffRead::Place(_) => {
+                let spot = self.parse_bracket_spot(body);
+                PlayoffAnswer::Place(
+                    spot.ok_or_else(|| DataError::Shape("no place in a bracket".into()))?,
+                )
+            }
+            PlayoffRead::Week { .. } | PlayoffRead::Day(..) | PlayoffRead::Month(..) => {
+                PlayoffAnswer::Games(self.parse_scoreboard_for(body, sport)?)
+            }
         })
     }
 

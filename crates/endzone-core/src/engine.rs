@@ -28,6 +28,7 @@ use crate::model::{
 };
 use crate::news::NewsCard;
 use crate::open_times::Removal;
+use crate::playoffs::{PlayoffAnswer, PlayoffBook, PlayoffRead, PlayoffView};
 use crate::ranking::feed::{game_input, Shown};
 use crate::ranking::{RankingConfig, SlateKey, TopGames, UserProfile};
 use crate::timeline::{DayLog, DaySummary, Moment};
@@ -375,6 +376,10 @@ pub struct UiSnapshot {
     /// The brackets of the tournaments on the boards (ez-090). An unchanged one keeps its `Arc`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub brackets: Vec<Arc<BracketView>>,
+    /// The playoffs the user opened from the Sports section (ez-091). An unchanged one keeps its
+    /// `Arc`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub playoffs: Vec<Arc<PlayoffView>>,
     /// Old games that were taken out, oldest first. The shell fills it in, for Settings ›
     /// Diagnostics. ADR-019, see docs/adrs/019-old-games.md.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -540,8 +545,13 @@ pub enum Command {
     AddSlot { tile: u8 },
     /// Take a tile off the phone's screens for a while.
     RemoveSlot { tile: u8 },
-    /// A bracket is on screen, so its structure is worth reading ([`BracketBook::unread`]).
-    OpenBracket,
+    /// A bracket is on screen, so its structure is worth reading ([`BracketBook::unread`]). With a
+    /// sport, it was opened from the Sports section: that league's seeds and games are read too
+    /// ([`PlayoffBook::unread`]), and a second time tries again what failed.
+    OpenBracket {
+        #[serde(default)]
+        sport: Option<Sport>,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -647,6 +657,10 @@ pub struct Engine {
     day_log: DayLog,
     /// The playoff brackets of the games on the boards (ez-090).
     brackets: BracketBook,
+    /// The playoffs that were opened from the Sports section (ez-091).
+    playoffs: PlayoffBook,
+    /// Live with streams only: no data feed is switched on.
+    no_feed: bool,
 }
 
 /// A game clock on the picture that has read `secs` from `since` to `seen`.
@@ -756,6 +770,23 @@ impl ViewOf {
             off_board: self.off_board,
             postseason: g.season() == Some(SeasonType::Postseason),
         }
+    }
+}
+
+impl GameView {
+    /// A game that is on none of the app's boards, as it was read (ez-091). No stream of it is
+    /// matched, so there is nothing to hold its score back for.
+    pub(crate) fn as_read(game: Arc<Game>) -> Self {
+        ViewOf {
+            status: game.status,
+            game,
+            score_pending: false,
+            return_confirmed: false,
+            break_state: BreakState::default(),
+            top_rank: None,
+            off_board: false,
+        }
+        .view()
     }
 }
 
@@ -1011,6 +1042,8 @@ impl Engine {
             clock_stands: BTreeMap::new(),
             day_log: DayLog::default(),
             brackets: BracketBook::default(),
+            playoffs: PlayoffBook::default(),
+            no_feed: false,
         }
     }
 
@@ -1041,6 +1074,34 @@ impl Engine {
 
     pub fn set_bracket_book(&mut self, book: BracketBook) {
         self.brackets = book;
+    }
+
+    /// The playoffs that were read, to carry over the same way (ez-091).
+    pub fn playoff_book(&self) -> &PlayoffBook {
+        &self.playoffs
+    }
+
+    pub fn set_playoff_book(&mut self, book: PlayoffBook) {
+        self.playoffs = book;
+    }
+
+    /// Whether the app has a data feed to read brackets from.
+    pub fn set_feed(&mut self, on: bool) {
+        self.no_feed = !on;
+    }
+
+    /// An answer for a bracket, or `None` when it could not be read.
+    pub fn learn_playoffs(
+        &mut self,
+        now: Millis,
+        sport: Sport,
+        read: PlayoffRead,
+        answer: Option<PlayoffAnswer>,
+    ) {
+        match answer {
+            Some(answer) => self.playoffs.learn(now, sport, read, answer),
+            None => self.playoffs.failed(sport, read),
+        }
     }
 
     /// Where the feed says a tournament game is in its bracket (ez-090).
@@ -1914,7 +1975,15 @@ impl Engine {
                     self.hand_over(now, tile, next);
                 }
             }
-            Command::OpenBracket => self.brackets.open(),
+            Command::OpenBracket { sport } => {
+                self.brackets.open();
+                // While a tournament is on the boards, its bracket is drawn from there.
+                let on_boards = self.brackets.views().iter().any(|b| Some(b.sport) == sport);
+                if let Some(sport) = sport.filter(|_| !on_boards) {
+                    let live = self.mode == EngineMode::Live && !self.no_feed;
+                    self.playoffs.open(now, sport, live);
+                }
+            }
         }
         res
     }
@@ -2531,6 +2600,7 @@ impl Engine {
         let games: Vec<Arc<GameView>> = drawn.iter().map(|(_, view)| view.clone()).collect();
         self.brackets
             .update(now, drawn.iter().map(|(of, view)| (&of.game, view)));
+        self.playoffs.update(now, games.iter());
         self.views = drawn;
         self.log_moments(now);
 
@@ -2688,6 +2758,7 @@ impl Engine {
             moments: self.day_log.moments().to_vec(),
             day_summary: self.day_log.summary().cloned(),
             brackets: self.brackets.views().to_vec(),
+            playoffs: self.playoffs.views().to_vec(),
             removals: Vec::new(),
         };
         let mut snap = snap;

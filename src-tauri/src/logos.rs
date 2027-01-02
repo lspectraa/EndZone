@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use endzone_core::bracket::BracketView;
 use endzone_core::engine::GameView;
 use endzone_core::model::{CatalogTeam, LeagueMark};
+use endzone_core::playoffs::PlayoffView;
 
 use crate::imgcache::{self, ImageCache};
 
@@ -167,9 +168,15 @@ impl LogoCache {
         }
     }
 
-    /// Local URLs for the teams in the brackets (ez-090). They are the teams of games on the board.
-    pub fn rewrite_brackets(&self, brackets: &mut [Arc<BracketView>], now: u64) {
-        for logo in bracket_logos(brackets) {
+    /// Local URLs for the teams in the brackets: those of games on the board (ez-090), and of the
+    /// playoffs the user opened (ez-091).
+    pub fn rewrite_brackets(
+        &self,
+        brackets: &mut [Arc<BracketView>],
+        playoffs: &mut [Arc<PlayoffView>],
+        now: u64,
+    ) {
+        for logo in bracket_logos(brackets, playoffs) {
             *logo = logo.as_deref().and_then(|u| self.resolve(u, now));
         }
     }
@@ -220,12 +227,18 @@ impl LogoCache {
 }
 
 /// Every team logo in the brackets, to swap or to take out.
-pub fn bracket_logos(
-    brackets: &mut [Arc<BracketView>],
-) -> impl Iterator<Item = &mut Option<String>> {
+pub fn bracket_logos<'a>(
+    brackets: &'a mut [Arc<BracketView>],
+    playoffs: &'a mut [Arc<PlayoffView>],
+) -> impl Iterator<Item = &'a mut Option<String>> {
+    let opened = playoffs
+        .iter_mut()
+        .filter_map(|p| Arc::make_mut(p).bracket.as_mut());
     brackets
         .iter_mut()
-        .flat_map(|b| &mut Arc::make_mut(b).rounds)
+        .map(Arc::make_mut)
+        .chain(opened)
+        .flat_map(|b| &mut b.rounds)
         .flat_map(|round| &mut round.matchups)
         .flat_map(|m| &mut m.slots)
         .filter_map(|slot| Some(&mut slot.team.as_mut()?.logo))
@@ -466,6 +479,7 @@ mod tests {
     fn bracket_teams_get_local_urls_only() {
         use endzone_core::bracket::{Matchup, RoundView, Slot};
         use endzone_core::model::{GameStatus, Sport};
+        use endzone_core::playoffs::PlayoffState;
         let dir = tmp("bracket");
         let cache = LogoCache::new(dir.clone(), Fake::png());
         let side = |logo: &str| Slot {
@@ -490,19 +504,34 @@ mod tests {
                     score_pending: false,
                     broadcasts: Vec::new(),
                     slots: [side(URL), side("http://cdn.example.org/x.png")],
+                    group: None,
+                    series: None,
                 }],
             }],
             current: 0,
         });
+        let opened = Arc::new(PlayoffView {
+            sport: Sport::Hockey,
+            state: PlayoffState::Ready,
+            season: String::new(),
+            projected: None,
+            as_of: None,
+            off_season: false,
+            partial: false,
+            bracket: Some((*sent).clone()),
+        });
         let logos = |now| {
-            let mut all = vec![sent.clone()];
-            cache.rewrite_brackets(&mut all, now);
-            let logos: Vec<_> = bracket_logos(&mut all).map(|l| l.clone()).collect();
+            let (mut all, mut opened) = (vec![sent.clone()], vec![opened.clone()]);
+            cache.rewrite_brackets(&mut all, &mut opened, now);
+            let logos: Vec<_> = bracket_logos(&mut all, &mut opened)
+                .map(|l| l.clone())
+                .collect();
             logos
         };
-        assert_eq!(logos(0), [None, None], "not cached yet");
+        assert_eq!(logos(0), [None, None, None, None], "not cached yet");
         assert!(cache.process_one(1));
-        assert_eq!(logos(2), [Some(local_url(&key(URL))), None]);
+        let local = || Some(local_url(&key(URL)));
+        assert_eq!(logos(2), [local(), None, local(), None]);
         let _ = fs::remove_dir_all(dir);
     }
 
